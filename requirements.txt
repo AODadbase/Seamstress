@@ -5,6 +5,12 @@ pygame-ce>=2.5.8
 Pillow>=10.0
 pycaw>=20240210; sys_platform == "win32"
 comtypes>=1.2; sys_platform == "win32"
+# 2.4.1：读系统媒体控制（网易云在不在放 / 放的哪首）。可选：缺了退回音量表 / 窗口标题（seamstress/media_win.py）
+# 4.x 的投影包版本号带 epoch（4!10.0.x），上限 <5!0（下一个 epoch 可能不兼容）；Foundation.Collections 显式列出（get_sessions 返回的列表类型在它里面）
+winrt-runtime>=4,<5; sys_platform == "win32"
+winrt-Windows.Media.Control>=4!10.0,<5!0; sys_platform == "win32"
+winrt-Windows.Foundation>=4!10.0,<5!0; sys_platform == "win32"
+winrt-Windows.Foundation.Collections>=4!10.0,<5!0; sys_platform == "win32"
 tomli>=2.0; python_version < "3.11"
 # R212 赛后语音播报（可选：缺了只是不能播；DAVE 端到端加密要 discord.py ≥ 2.7 + davey）
 discord.py>=2.7.1,<2.8

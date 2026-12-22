@@ -46,6 +46,7 @@ DEFAULT_GENERAL = {
     "fade_out_ms": 1500,          # 游戏声音渐弱到目标音量的时间
     "fade_in_ms": 2500,           # 音乐结束后游戏声音恢复的时间
     "music_volume": 0.8,          # 内置播放器音量 0~1
+    "music_volume_ext": 1.0,      # 2.4.1：外部播放器（网易云等）在系统音量合成器里的音量倍率 0~1；1 = 不改（升级后听感不变）
     "external_player_process": "cloudmusic.exe",
     "game_processes": ["League of Legends.exe"],
     "client_processes": ["LeagueClientUxRender.exe", "LeagueClientUx.exe", "LeagueClient.exe"],
@@ -215,6 +216,7 @@ NEW_GENERAL_KEYS_FAME_CLOUD = ("fame_cloud",)
 NEW_GENERAL_KEYS_BG_WAVE = ("bg_form", "wave_style")
 BG_FORMS = ("auto", "flow", "ripple", "wrap")
 WAVE_STYLES = ("bars", "line", "cross", "matte")
+NEW_GENERAL_KEYS_2_4_1 = ("music_volume_ext",)   # 2.4.1 播放器音量滑条接外部播放器
 UI_THEMES = ("", "ink", "blue-white")
 # R-007 PR A（PM 12-19）：2.4.0 起新装默认墨白；老用户保持 ""（格温深蓝），界面里给一次提示（theme_hint_v）。
 # 新装默认只写在这一处：George 不同意时把它改回 "" 即可（新装就和老用户一样是格温，提示也不会再对新装出现）。
@@ -282,7 +284,8 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "overlay", "overlay_secs", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
     + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1 \
     + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4 + NEW_GENERAL_KEYS_2_2 + NEW_GENERAL_KEYS_AI_COMMENTS \
-    + NEW_GENERAL_KEYS_UI_THEME + NEW_GENERAL_KEYS_BETS_MINI + NEW_GENERAL_KEYS_FAME_CLOUD + NEW_GENERAL_KEYS_BG_WAVE
+    + NEW_GENERAL_KEYS_UI_THEME + NEW_GENERAL_KEYS_BETS_MINI + NEW_GENERAL_KEYS_FAME_CLOUD + NEW_GENERAL_KEYS_BG_WAVE \
+    + NEW_GENERAL_KEYS_2_4_1
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {
@@ -414,6 +417,7 @@ class Config:
     # 别的设置落盘时 apply_settings 会用盘上的值整个覆盖 general——这个值不为 None 时 music_volume 以它为准（拖动中音量不跳回去）；
     # 一次明确写了 music_volume 的保存（松手后的 settings_patch、预设、恢复出厂）把它清掉。
     live_music_volume: float | None = None
+    live_music_volume_ext: float | None = None     # 2.4.1：同上，外部播放器音量（music_volume_ext）
 
     def resolve_path(self, p: str) -> str:
         if not p:
@@ -688,6 +692,9 @@ def apply_settings(cfg: "Config", data: dict) -> None:
     live = getattr(cfg, "live_music_volume", None)
     if live is not None:                             # 拖动中的实时音量盖过盘上的旧值（见 Config.live_music_volume）
         cfg.general["music_volume"] = live
+    live_ext = getattr(cfg, "live_music_volume_ext", None)
+    if live_ext is not None:
+        cfg.general["music_volume_ext"] = live_ext
     from .players import apply_to_general
     apply_to_general(cfg.general)
 
@@ -731,6 +738,8 @@ def save_settings(cfg: "Config", general: dict | None = None, moments: dict | No
             raise OSError("settings.json 写不进去")      # 写不进去：实时音量留着，关窗口时还能补写
         if general and "music_volume" in general and getattr(cfg, "live_music_volume", None) is not None:
             cfg.live_music_volume = None              # 明确保存了配乐音量且已落盘：实时值作废，以这次写的为准（要在 apply 之前清）
+        if general and "music_volume_ext" in general and getattr(cfg, "live_music_volume_ext", None) is not None:
+            cfg.live_music_volume_ext = None
         # REVIEW-2 建议 3：apply 也在锁里——两个线程同时保存时，后写盘的那个不会先 apply、让内存少掉另一个线程刚写的键
         apply_settings(cfg, data)
 

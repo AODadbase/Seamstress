@@ -302,7 +302,7 @@ def test_volume_keyboard_and_wheel(env):
     P.p.mouse.wheel(0, 100)
     P.p.wait_for_timeout(50)
     assert now(P) == 5
-    assert P.js("() => [document.querySelector('.ms-vtr').getAttribute('role'), document.querySelector('.ms-vtr').getAttribute('aria-label')]") == ["slider", "配乐音量"]
+    assert P.js("() => [document.querySelector('.ms-vtr').getAttribute('role'), document.querySelector('.ms-vtr').getAttribute('aria-label')]") == ["slider", "本地音乐音量"]
     P.close()
 
 
@@ -351,50 +351,6 @@ def test_volume_syncs_with_settings_both_ways(env):
     P.close()
 
 
-def test_volume_disabled_for_external_player(env):
-    """review S-1 / QA H1：外接播放器 = 真的禁用。指针 / 滚轮 / 键盘都不改音量、不发接口；轨道不在 Tab 顺序里（tabIndex -1）、aria-disabled；
-    看得见的说明在音量行下面（不只是 title），喇叭和轨道都 aria-describedby 指向它；说明字不跟着变暗。"""
-    P = page(env, w=1440, h=900, ext=True, vol=.5)
-    r = P.js("""() => { const v = document.querySelector('.ms-vol'), t = document.querySelector('.ms-vtr'), m = document.querySelector('.ms-mute'), n = document.querySelector('.ms-vnote');
-        let op = 1; for (let e = n; e; e = e.parentElement) op *= +getComputedStyle(e).opacity;
-        return [v.classList.contains('dis'), t.tabIndex, t.getAttribute('aria-disabled'), m.getAttribute('aria-disabled'), t.getAttribute('aria-describedby'), m.getAttribute('aria-describedby'),
-                n.id, n.hidden, n.getBoundingClientRect().height > 0, n.querySelector('.ms-vnote-t').textContent, op, getComputedStyle(t).pointerEvents]; }""")
-    # CHECK-1（QA L3）：describedby 只指向说明句 .ms-vnote-t（指路按钮的文字不并进描述）
-    assert r == [True, -1, "true", "true", "ms-vnote-t", "ms-vnote-t", "ms-vnote", False, True, "外部播放器的音量请在播放器里调", 1, "none"], r
-    P.calls.clear()
-    t = rect(P, ".ms-vtr")
-    P.p.mouse.click(t["x"] + t["w"] * .2, t["y"] + 10)
-    P.p.mouse.move(t["x"] + t["w"] / 2, t["y"] + 10)
-    P.p.mouse.wheel(0, -100)
-    # 键盘：从喇叭 Tab 出去不会落到轨道上；就算程序把焦点放到轨道上，按键也不改
-    P.js("() => document.querySelector('.ms-mute').focus()")
-    P.p.keyboard.press("Tab")
-    assert not P.js("() => document.activeElement.classList.contains('ms-vtr')")
-    P.js("() => document.querySelector('.ms-vtr').focus()")
-    for k in ("ArrowRight", "End", "Home", "PageUp"):
-        P.p.keyboard.press(k)
-    P.js("() => document.querySelector('.ms-mute').focus()")
-    P.p.keyboard.press("Enter")
-    P.p.wait_for_timeout(600)
-    assert now(P) == 50
-    assert not calls(P, "music_volume_live") and not calls(P, "settings_patch"), P.calls
-    # 外接播放器停了、换回内置：恢复可用
-    P.js("() => MUSIC.onState({playing: 'lobby', track: 'X', bpm: 118, pos: 40, dur: 192, game: true, external: false})")
-    assert P.js("() => [document.querySelector('.ms-vtr').tabIndex, document.querySelector('.ms-vnote').hidden, document.querySelector('.ms-vtr').hasAttribute('aria-describedby')]") == [0, True, False]
-    P.close()
-
-
-def test_volume_disabled_explained_below_1100(env):
-    """< 1100：外接播放器时喇叭仍能聚焦 / 悬停，弹层里不放轨道、只放那句说明（键盘和触屏用户也看得到）。"""
-    P = page(env, w=1000, h=700, ext=True)
-    P.js("() => document.querySelector('.ms-mute').focus()")
-    P.p.wait_for_function("() => +getComputedStyle(document.querySelector('.ms-vpop')).opacity > .99")
-    r = P.js("""() => { const n = document.querySelector('.ms-vnote'), t = document.querySelector('.ms-vtr'), b = n.getBoundingClientRect();
-        return [getComputedStyle(t).display, b.height > 0 && b.top >= 0 && b.right <= innerWidth, n.querySelector('.ms-vnote-t').textContent]; }""")
-    assert r == ["none", True, "外部播放器的音量请在播放器里调"], r
-    P.close()
-
-
 @pytest.mark.parametrize("theme", THEMES)
 def test_volume_popover_below_1100(env, theme):
     """< 1100：音量收成喇叭图标；悬停 / 键盘聚焦时在上方弹出横向轨道（在视口里、不压底栏外），拖动照常。"""
@@ -416,90 +372,6 @@ def test_volume_popover_below_1100(env, theme):
     P.p.wait_for_function("() => +getComputedStyle(document.querySelector('.ms-vpop')).opacity < .01")
     P.js("() => document.querySelector('.ms-mute').focus()")                 # 键盘聚焦喇叭也弹出
     P.p.wait_for_function("() => +getComputedStyle(document.querySelector('.ms-vpop')).opacity > .99")
-    P.close()
-
-
-# ---------------- review nit 9（PR B2）：外接播放器时，本地音效音量的指路 ----------------
-SFX_LINK = {"zh": "本地音效的音量在「设置 › 声音」里调", "en": "Local sound effects: set their volume in Settings › Sound",
-            "es": "Efectos de sonido locales: ajusta su volumen en Ajustes › Sonido",
-            "ja": "ローカル効果音の音量は「設定 › サウンド」で調整できます", "ko": "로컬 효과음 볼륨은 「설정 › 사운드」에서 조절할 수 있습니다"}
-
-
-@pytest.mark.parametrize("lang", list(SFX_LINK))
-def test_external_player_sfx_link_copy(env, lang):
-    """外接播放器的说明后面有一句可点的指路：5 种语言，路径名和设置页的导航 / 分区标题逐字一致；不用「缝」比喻；内置播放器时整行不出现。"""
-    P = page(env, w=1440, h=900, ext=True, lang=lang)
-    r = P.js("""() => { const a = document.querySelector('.ms-vlink'), b = a.getBoundingClientRect();
-        return [a.tagName, a.type, a.textContent, b.width > 0, b.height >= 24, t('settings') + ' › ' + t('sec_sound')]; }""")
-    assert r[:5] == ["BUTTON", "button", SFX_LINK[lang], True, True], r
-    assert r[5] in r[2]
-    for w in ("缝", "縫", "stitch", "sew", "cos", "바느질", "꿰매"):
-        assert w not in r[2].lower(), r[2]
-    P.js("() => MUSIC.onState({playing: 'lobby', track: 'X', bpm: 118, pos: 40, dur: 192, game: true, external: false})")
-    assert P.js("() => document.querySelector('.ms-vlink').getClientRects().length") == 0
-    P.close()
-
-
-@pytest.mark.parametrize("w,h", [(1440, 900), (960, 680)])
-def test_external_player_sfx_link_opens_sound_settings(env, w, h):
-    """点指路：打开 设置 › 声音，焦点在「本地音乐音量」滑条上，那一行有 .goto 描边（离开滑条就去掉）；在这里调的值照常走 MUSIC 的唯一保存入口。
-    < 1100 时指路在喇叭的弹层里（悬停喇叭可见、可点），点了弹层收起。"""
-    P = page(env, w=w, h=h, ext=True, vol=.5)
-    if w < 1100:
-        m = rect(P, ".ms-mute")
-        P.p.mouse.move(m["x"] + m["w"] / 2, m["y"] + m["h"] / 2)
-        P.p.wait_for_function(VPOP + " > .99")
-    P.p.click(".ms-vlink")
-    P.p.wait_for_function("() => document.querySelector('#settings').classList.contains('on') && document.activeElement && !!document.activeElement.closest('#set-music-vol')")
-    r = P.js("""() => { const row = document.querySelector('#set-music-vol').closest('.fr'), b = row.getBoundingClientRect(), body = document.querySelector('#setbody').getBoundingClientRect();
-        return [document.querySelector('#setnav button.on span').textContent, row.classList.contains('goto'), getComputedStyle(row).outlineStyle, b.top >= body.top && b.bottom <= body.bottom]; }""")
-    assert r == ["声音", True, "solid", True], r
-    if w < 1100:
-        assert P.js("() => document.querySelector('.ms-vol').classList.contains('vclosed')")
-    P.calls.clear()
-    P.p.keyboard.press("End")
-    P.p.wait_for_function("() => document.querySelector('#set-music-vol .pill').textContent === '100%'")
-    P.p.wait_for_timeout(600)
-    assert [a.get("value") for a in calls(P, "settings_patch") if a.get("path") == "general.music_volume"] == [1], P.calls
-    P.p.keyboard.press("Tab")
-    assert not P.js("() => document.querySelector('#set-music-vol').closest('.fr').classList.contains('goto')")
-    P.close()
-
-
-@pytest.mark.parametrize("lang", list(SFX_LINK))
-def test_external_player_sfx_link_accessible_name(env, lang):
-    """CHECK-1（QA L3 / review 建议 3）：指路按钮的可访问名称 = 看得见的文字（开头一致，WCAG 2.5.3）+「按下打开设置」；
-    喇叭 / 轨道的描述只有说明句，不含按钮文字。设置页「本地音乐音量」滑条有可访问名称（QA L2，复用 music_vol 文案键）。"""
-    P = page(env, w=1440, h=900, ext=True, lang=lang)
-    r = P.js("""() => { const a = document.querySelector('.ms-vlink'), d = document.getElementById(document.querySelector('.ms-mute').getAttribute('aria-describedby'));
-        return [a.getAttribute('aria-label'), a.textContent, d.textContent, t('vol_ext'), t('music_vol')]; }""")
-    name, vis, desc, ext, mv = r
-    assert name.startswith(vis) and len(name) > len(vis) + 3, r
-    assert desc == ext and vis not in desc, r
-    assert P.p.get_by_role("button", name=name, exact=True).count() == 1
-    P.p.click(".ms-vlink")
-    P.p.wait_for_function("() => document.activeElement && !!document.activeElement.closest('#set-music-vol')")
-    sl = P.p.get_by_role("slider", name=mv, exact=True)
-    assert sl.count() == 1
-    assert P.js("() => document.activeElement.getAttribute('aria-label')") == mv
-    P.close()
-
-
-@pytest.mark.parametrize("how", ["throw", "missing"])
-def test_external_player_sfx_link_focus_falls_back(env, how):
-    """CHECK-1（review 建议 3）：跳转失败（openSettings 抛错 / 打开了但没有那条滑条）时焦点不掉到 <body>，交回喇叭。< 1100 弹层同时收起。"""
-    P = page(env, w=960, h=680, ext=True)
-    if how == "throw":
-        P.js("() => { window.openSettings = async () => { throw new Error('nope'); }; }")
-    else:
-        P.js("() => { window.openSettings = async () => {}; }")
-    P.js("() => document.querySelector('.ms-mute').focus()")
-    P.p.wait_for_function("() => getComputedStyle(document.querySelector('.ms-vpop')).visibility === 'visible'")
-    P.p.keyboard.press("Tab")
-    assert P.js("() => document.activeElement.className") == "ms-vlink"
-    P.p.keyboard.press("Enter")
-    P.p.wait_for_timeout(200)
-    assert P.js("() => document.activeElement.className") == "ms-mute"
     P.close()
 
 
@@ -604,6 +476,133 @@ def test_volume_pending_is_taken_on_close(env):
     taken = P.js("() => FLOW.takePending()")                         # 拖到一半
     assert len(taken) == 1 and taken[0][0] == "general.music_volume" and abs(taken[0][1] - .3) <= .011, taken
     P.p.mouse.up()
+    P.close()
+
+
+# ---------------- 2.4.1 PR B：外接播放器时，播放条滑块调「播放器音量」（general.music_volume_ext） ----------------
+EXT_ON = "() => MUSIC.onState({playing: 'lobby', track: 'X', bpm: 118, pos: 40, dur: 192, game: true, external: true})"
+EXT_OFF = "() => MUSIC.onState({playing: 'lobby', track: 'X', bpm: 118, pos: 40, dur: 192, game: true, external: false})"
+
+
+def test_external_player_volume_is_live(env):
+    """外接播放器 = 滑块照常可用，调的是 general.music_volume_ext（老设置里没有这个键 → 100% = 不动播放器）。
+    名字换成「外部播放器音量」，看得见的小字「外部播放器」；拖动 / 按键发 music_volume_live 带 key；落盘写 general.music_volume_ext；内置音量和设置页滑条都不动。没有说明行。"""
+    P = page(env, w=1440, h=900, ext=True, vol=.5)
+    r = P.js("""() => { const v = document.querySelector('.ms-vol'), t = document.querySelector('.ms-vtr');
+        return [v.classList.contains('dis'), t.tabIndex, t.getAttribute('aria-disabled'), t.getAttribute('aria-label'), !!document.querySelector('.ms-vnote, .ms-vlink'),
+                getComputedStyle(t).pointerEvents]; }""")
+    assert r == [False, 0, None, "外部播放器音量", False, "auto"], r
+    assert now(P) == 100 and P.js("() => document.querySelector('.ms-vcap').innerText.trim()") == "外部播放器"
+    P.calls.clear()
+    P.js("() => document.querySelector('.ms-vtr').focus()")
+    P.p.keyboard.press("PageDown")
+    P.p.keyboard.press("ArrowDown")
+    assert now(P) == 85
+    P.p.wait_for_timeout(600)
+    live = calls(P, "music_volume_live")
+    assert live and all(a["key"] == "music_volume_ext" for a in live) and live[-1]["value"] == .85, live
+    saves = calls(P, "settings_patch")
+    assert [(a["path"], a["value"]) for a in saves] == [("general.music_volume_ext", .85)], saves
+    assert P.js("() => [SET.general.music_volume, SET.general.music_volume_ext, MUSIC.volValue()]") == [.5, .85, .5]
+    t = rect(P, ".ms-vtr")
+    P.p.mouse.click(t["x"] + t["w"] * .4, t["y"] + t["h"] / 2)
+    assert abs(now(P) - 40) <= 1
+    assert calls(P, "settings_patch")[-1]["path"] == "general.music_volume_ext"
+    # 换回内置：滑块回到内置的 50，名字也换回
+    P.js(EXT_OFF)
+    assert now(P) == 50 and P.js("() => [document.querySelector('.ms-vtr').getAttribute('aria-label'), document.querySelector('.ms-vcap').innerText.trim()]") == ["本地音乐音量", "本地音乐"]
+    P.js(EXT_ON)
+    assert abs(now(P) - 40) <= 1
+    P.close()
+
+
+def test_external_player_volume_reads_saved_value(env):
+    """设置里已经存了 music_volume_ext：外接播放器时滑块从它开始。"""
+    P = page(env, w=1440, h=900, play=False, vol=.5)
+    P.js("() => { SET.general.music_volume_ext = .35; }")
+    P.js(EXT_ON)
+    P.p.wait_for_function("() => document.querySelector('#mstrip').classList.contains('on')")
+    assert now(P) == 35
+    P.close()
+
+
+def test_switching_player_commits_old_channel_first(env):
+    """按完键 --d-doherty 内换成内置播放器：外接那个值照常存进自己的键（不串到 music_volume）；拖动中换 = 当松手。"""
+    P = page(env, w=1440, h=900, ext=True, vol=.5)
+    P.calls.clear()
+    P.js("() => document.querySelector('.ms-vtr').focus()")
+    P.p.keyboard.press("Home")
+    P.js(EXT_OFF)
+    P.p.wait_for_timeout(700)
+    saves = [(a["path"], a["value"]) for a in calls(P, "settings_patch")]
+    assert saves == [("general.music_volume_ext", 0)], saves
+    assert now(P) == 50
+    P.calls.clear()
+    t = rect(P, ".ms-vtr")
+    P.p.mouse.move(t["x"] + t["w"] * .2, t["y"] + 10)
+    P.p.mouse.down()
+    P.p.mouse.move(t["x"] + t["w"] * .3, t["y"] + 10)
+    P.js(EXT_ON)
+    assert not P.js("() => document.querySelector('.ms-vol').classList.contains('drag')")
+    P.p.mouse.move(t["x"] + t["w"] * .9, t["y"] + 10)                 # 已经不在拖了：不改外接的值
+    P.p.mouse.up()
+    saves = [(a["path"], round(a["value"], 2)) for a in calls(P, "settings_patch")]
+    assert saves == [("general.music_volume", .3)], saves
+    assert now(P) == 0
+    P.close()
+
+
+def test_external_player_settings_slider_stays_internal(env):
+    """外接播放器时在 设置 › 声音 拉「本地音乐音量」：改的是 music_volume（本地音效也跟它），播放条上的播放器音量不跟着跳。"""
+    P = page(env, w=1440, h=900, ext=True, vol=.8)
+    _sound(P)
+    P.js(SET_RNG, 30)
+    assert now(P) == 100
+    P.p.wait_for_timeout(1500)
+    live = calls(P, "music_volume_live")
+    assert live and live[-1] == {"value": .3, "key": "music_volume"}, live
+    saves = [(a["path"], a["value"]) for a in calls(P, "settings_patch")]
+    assert saves == [("general.music_volume", .3)], saves
+    P.close()
+
+
+def test_external_player_mute_and_take_pending(env):
+    """静音记忆分开存（music_vol_ext_premute）；关窗口时两个键还没落盘的值都交出去。"""
+    P = page(env, w=1440, h=900, ext=True, vol=.5)
+    P.js("() => document.querySelector('.ms-vtr').focus()")
+    P.p.keyboard.press("ArrowLeft")
+    P.p.click(".ms-mute")
+    assert now(P) == 0 and P.js("() => [localStorage.getItem('music_vol_ext_premute'), localStorage.getItem('music_vol_premute')]") == ["0.95", None]
+    assert calls(P, "settings_patch")[-1] == {"path": "general.music_volume_ext", "value": 0}
+    P.p.click(".ms-mute")
+    assert now(P) == 95
+    P.js("() => document.querySelector('.ms-vtr').focus()")
+    P.p.keyboard.press("ArrowLeft")
+    P.js(EXT_OFF)                                                   # 换通道会先存外接的 → 交出来的只剩内置的
+    P.js("() => document.querySelector('.ms-vtr').focus()")
+    P.p.keyboard.press("ArrowRight")
+    assert P.js("() => FLOW.takePending()") == [["general.music_volume", .55]]
+    P.js(EXT_ON)
+    P.js("() => document.querySelector('.ms-vtr').focus()")
+    P.p.keyboard.press("ArrowLeft")
+    assert P.js("() => FLOW.takePending()") == [["general.music_volume_ext", .85]]
+    P.close()
+
+
+@pytest.mark.parametrize("w,h", [(1000, 700)])
+def test_external_player_volume_popover_below_1100(env, w, h):
+    """< 1100：外接播放器时喇叭弹层里就是轨道（不再只放说明），拖动照常，写外接的键。"""
+    P = page(env, w=w, h=h, ext=True)
+    P.p.hover(".ms-mute")
+    P.p.wait_for_function(VPOP + " > .99")
+    t = rect(P, ".ms-vtr")
+    assert t["w"] > 40
+    P.p.mouse.move(t["x"] + t["w"] * .5, t["y"] + 10)
+    P.p.mouse.down()
+    P.p.mouse.move(t["x"] + t["w"] * .6, t["y"] + 10, steps=3)
+    P.p.mouse.up()
+    assert abs(now(P) - 60) <= 1
+    assert calls(P, "settings_patch")[-1]["path"] == "general.music_volume_ext"
     P.close()
 
 
@@ -971,4 +970,36 @@ def test_settings_slider_shows_saved_volume_before_anything_played(env):
     P.js("() => openSettings('sound')")
     P.p.wait_for_selector("#set-music-vol input")
     assert P.js(SET_VAL) == 30
+    P.close()
+
+
+CAPS = {"zh": ("本地音乐", "外部播放器"), "en": ("Local music", "External player"), "es": ("Música local", "Reproductor externo"),
+        "ja": ("ローカル音楽", "外部プレーヤー"), "ko": ("로컬 음악", "외부 플레이어")}
+
+
+@pytest.mark.parametrize("lang", list(CAPS))
+@pytest.mark.parametrize("w", [1100, 1440])
+def test_volume_caption_tells_which_volume(env, lang, w):
+    """2.4.1：音量行有一行看得见的小字说明调的是哪个（本地音乐 / 外部播放器），5 种语言不折行、不挤掉轨道；
+    读屏名字：内置 = 设置页同一个「本地音乐音量」(music_vol)，外接 = vol_label_ext；两者不同。"""
+    P = page(env, w=w, h=900, lang=lang)
+    q = """() => { const c = document.querySelector('.ms-vcap'), k = document.querySelector('.ms-vtr'), r = c.getBoundingClientRect(), tr_ = k.getBoundingClientRect(), v = document.querySelector('.ms-vol').getBoundingClientRect();
+        return [[...c.children].find(x => getComputedStyle(x).visibility === 'visible').textContent, k.getAttribute('aria-label'), r.height < 22, tr_.width >= 120, r.right <= tr_.left, v.right <= innerWidth, t('music_vol'), t('vol_label_ext')]; }"""
+    a = P.js(q)
+    lx = P.js("() => document.querySelector('.ms-vtr').getBoundingClientRect().left")
+    assert a[0] == CAPS[lang][0] and a[1] == a[6] and all(a[2:6]), a
+    P.js(EXT_ON)
+    b = P.js(q)
+    assert b[0] == CAPS[lang][1] and b[1] == b[7] and b[1] != a[1] and all(b[2:6]), b
+    assert P.js("() => document.querySelector('.ms-vtr').getBoundingClientRect().left") == lx, "换播放器时轨道起点不该跳"
+    P.close()
+
+
+def test_mute_button_describes_which_volume(env):
+    """审查 PR B nit 9：喇叭名字固定「静音」，aria-describedby 说它管哪个音量（外接时 = 外部播放器音量）。"""
+    P = page(env, w=1440, h=900)
+    d = "() => { const m = document.querySelector('.ms-mute'); return [m.getAttribute('aria-label'), document.getElementById(m.getAttribute('aria-describedby')).textContent]; }"
+    assert P.js(d) == ["静音", "本地音乐音量"]
+    P.js(EXT_ON)
+    assert P.js(d) == ["静音", "外部播放器音量"]
     P.close()

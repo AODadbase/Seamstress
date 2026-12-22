@@ -82,7 +82,9 @@ def third_party_imports() -> set:
 # requirements.txt 的发行包名 → 导入名；build_*.command / .bat 另装 pywebview（Windows 带 pythonnet，macOS 带 pyobjc）
 DIST_TO_MOD = {"requests": "requests", "psutil": "psutil", "websocket-client": "websocket", "pygame-ce": "pygame", "Pillow": "PIL",
                "pycaw": "pycaw", "comtypes": "comtypes", "tomli": "tomli",
-               "discord.py": "discord", "PyNaCl": "nacl", "davey": "davey"}          # R212 语音播报
+               "discord.py": "discord", "PyNaCl": "nacl", "davey": "davey",          # R212 语音播报
+               "winrt-runtime": "winrt", "winrt-Windows.Media.Control": "winrt",    # 2.4.1 系统媒体控制（media_win）
+               "winrt-Windows.Foundation": "winrt", "winrt-Windows.Foundation.Collections": "winrt"}
 BUILD_EXTRA = {"webview", "clr", "System", "objc", "PyObjCTools", "AppKit", "Foundation", "Quartz", "CoreAudio"}
 
 
@@ -141,3 +143,23 @@ def test_app_imports_headless_and_main_refuses_other_platforms():
     r = subprocess.run([sys.executable, "-I", "-c", code, ROOT], capture_output=True, text=True, timeout=60, env=env, cwd=ROOT)
     assert r.returncode == 0, r.stderr[-2000:]
     assert r.stdout.strip().endswith("ok")
+
+
+def test_requirements_parse_and_winrt_capped():
+    """第七轮审查 9：requirements.txt 每一行都是合法的 PEP 508；winrt 那几个包都有上限（runtime <5，投影包带 epoch 的 <5!0），
+    4.x 能装、下一个大版本 / epoch 不会自动装上。"""
+    req_mod = pytest.importorskip("packaging.requirements")
+    from packaging.version import Version
+    lines = [ln.strip() for ln in open(os.path.join(ROOT, "requirements.txt"), encoding="utf-8")
+             if ln.strip() and not ln.lstrip().startswith("#")]
+    reqs = {r.name: r for r in map(req_mod.Requirement, lines)}
+    winrt = {n: r for n, r in reqs.items() if n.startswith("winrt-")}
+    assert len(winrt) == 4
+    assert reqs["winrt-runtime"].specifier.contains("4.0.1") and not reqs["winrt-runtime"].specifier.contains("5.0")
+    for n, r in winrt.items():
+        if n == "winrt-runtime":
+            continue
+        spec = r.specifier
+        assert spec.contains(Version("4!10.0.3")) and spec.contains(Version("4!10.0.26100.1")), n
+        assert not spec.contains(Version("5!1.0")) and not spec.contains(Version("3.2.1")), n
+        assert any(s.operator == "<" for s in spec), n

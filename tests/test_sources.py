@@ -112,7 +112,7 @@ def test_spotify_playlist_sync(appdir, monkeypatch):
 # ---------------- 引擎：放指定的歌，不是只按“播放” ----------------
 class FakeBackend:
     def __init__(self): self.plays = 0
-    def ext_prepare(self, mute=True): return False
+    def ext_prepare(self, gain=0.0): return False
     def ext_play(self): self.plays += 1
     def ext_pause(self): pass
     def ext_set_gain(self, g): pass

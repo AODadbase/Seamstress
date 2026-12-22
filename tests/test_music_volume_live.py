@@ -84,3 +84,53 @@ def test_live_volume_flushed_on_close(appdir):  # noqa: F811
     assert json.loads((appdir / "settings.json").read_text(encoding="utf-8"))["general"]["music_volume"] == .2
     assert a.cfg.live_music_volume is None
     assert a._pull_ui_pending() == 0
+
+
+# ---------------- 2.4.1 PR B：外部播放器音量（general.music_volume_ext） ----------------
+def test_ext_volume_default_is_one(appdir):  # noqa: F811
+    """老设置里没有这个键：默认 1.0（= 不动播放器音量，升级后听感不变）。"""
+    a = make_app()
+    assert a.cfg.general["music_volume_ext"] == 1.0
+
+
+def test_live_ext_volume_memory_only_and_separate(appdir):  # noqa: F811
+    a = make_app()
+    call(a, "settings_patch", {"path": "general.music_volume", "value": .8})
+    before = (appdir / "settings.json").read_text(encoding="utf-8")
+    assert call(a, "music_volume_live", {"value": .4, "key": "music_volume_ext"}) == {"ok": True, "data": .4}
+    assert a.cfg.general["music_volume_ext"] == .4 and a.cfg.general["music_volume"] == .8
+    assert (appdir / "settings.json").read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("key", ["volume", "general.music_volume", 1, "music_volume_ext2"])
+def test_live_volume_bad_key(appdir, key):  # noqa: F811
+    a = make_app()
+    r = call(a, "music_volume_live", {"value": .4, "key": key})
+    assert r["ok"] is False and r["error"] == "bad_value" and r["extra"]["key"] == "key"
+    assert a.cfg.general["music_volume_ext"] == 1.0
+
+
+def test_live_ext_bad_value_names_its_key(appdir):  # noqa: F811
+    a = make_app()
+    r = call(a, "music_volume_live", {"value": "abc", "key": "music_volume_ext"})
+    assert r["ok"] is False and r["extra"]["key"] == "music_volume_ext"
+
+
+def test_live_ext_volume_survives_other_save_and_flushes_on_close(appdir):  # noqa: F811
+    a = make_app()
+    a.window = None
+    call(a, "music_volume_live", {"value": .3, "key": "music_volume_ext"})
+    assert call(a, "settings_patch", {"path": "general.fade_out_ms", "value": 900})["ok"]
+    assert a.cfg.general["music_volume_ext"] == .3
+    call(a, "music_volume_live", {"value": .6})
+    assert a._pull_ui_pending() == 2                                        # 两个键都补写
+    g = json.loads((appdir / "settings.json").read_text(encoding="utf-8"))["general"]
+    assert g["music_volume_ext"] == .3 and g["music_volume"] == .6
+    assert a.cfg.live_music_volume_ext is None and a.cfg.live_music_volume is None
+    assert a._pull_ui_pending() == 0
+
+
+def test_ext_volume_patch_clamps(appdir):  # noqa: F811
+    a = make_app()
+    assert call(a, "settings_patch", {"path": "general.music_volume_ext", "value": .25})["ok"]
+    assert a.cfg.general["music_volume_ext"] == .25

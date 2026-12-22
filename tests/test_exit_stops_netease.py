@@ -88,7 +88,62 @@ def test_commanded_but_not_ours_is_paused_and_verified(monkeypatch):
     netease.commanded = True
     e = _engine()
     e._hard_restore()
-    assert e.backend.calls == ["restore", "pause_verified", "shutdown"] and e.restored
+    # 第七轮审查 4：先暂停（ext_pause_verified 自己确认在放、按了会等渐弱），再还原音量——不再先还原（会比用户设的大声响一阵）
+    assert e.backend.calls == ["pause_verified", "restore", "shutdown"] and e.restored
+
+
+def test_backend_without_verified_pause_still_waits_fade_before_restoring(monkeypatch):
+    """没有 ext_pause_verified 的后端：按暂停、等渐弱过去、再还原音量，退出时不出声。"""
+    slept = []
+    monkeypatch.setattr(audio.time, "sleep", lambda s: slept.append(s))
+    netease.commanded = True
+    e = _engine()
+    e.backend.ext_pause_verified = None
+    e.backend.FADE_SECS = 1.5
+    e._hard_restore()
+    assert e.backend.calls == ["pause", "restore", "shutdown"] and slept == [1.5]
+    assert e.backend.pause_sent and e.restored
+
+
+# ---------- 第七轮审查 2：Mac 上音量 0 时退出，网易云没有声音 ----------
+class _FakeTap:
+    def __init__(self, events):
+        self.events, self.alive, self.pids = events, True, [7]
+
+    def set(self, g):
+        self.events.append(("gain", g))
+
+    def close(self):
+        self.events.append("close")
+        self.alive = False
+
+
+@pytest.mark.parametrize("sounding,want_sleep", [(True, True), (False, False)])
+def test_hard_restore_at_gain_zero_pauses_before_restoring(monkeypatch, sounding, want_sleep):
+    """Mac：tap 的音量表读增益之前的原始峰值，不用先还原就知道它在不在放 → 先暂停（tap 还压在 0）、等渐弱过去，再关 tap。
+    以前 MacBackend 没有 _ext_quiet，走「先还原（关 tap = 原音量）、再暂停」：音量 0 时退出，网易云以原音量响一下。"""
+    from seamstress import volume_mac
+    monkeypatch.setattr(audio.sys, "platform", "darwin")
+    events = []
+    b = volume_mac.MacBackend({"mac_external_player": "NeteaseMusic"})
+    b.ext_tap = _FakeTap(events)
+    monkeypatch.setattr(b, "_check", lambda tap: tap if tap and tap.alive else None)
+    b.ext_set_gain(0.0)
+    reads = iter([sounding, False])
+    monkeypatch.setattr(b, "_sounding", lambda secs=.5: (events.append("meter"), next(reads))[1])
+    monkeypatch.setattr(b, "_media_key", lambda: events.append("press"))
+    monkeypatch.setattr(audio.time, "sleep", lambda secs: events.append(("sleep", secs)))
+    netease.commanded = True
+    e = audio.AudioEngine.__new__(audio.AudioEngine)
+    e.backend, e.sfx_chan, e.current = b, None, None
+    monkeypatch.setattr(e, "_stop_local", lambda: None)
+    e._hard_restore()
+    assert events[0] == ("gain", 0.0) and events[-1] == "close" and e.restored
+    assert [x for x in events if isinstance(x, tuple) and x[0] == "gain"] == [("gain", 0.0)]   # 关 tap 之前一直压在 0
+    if want_sleep:
+        assert events[1:] == ["meter", "press", "meter", ("sleep", b.FADE_SECS), "close"], events
+    else:
+        assert events[1:] == ["meter", "close"], events                                      # 本来就没在出声：不按、不等
 
 
 def test_never_touched_netease_is_left_alone(monkeypatch):
@@ -164,7 +219,7 @@ def _fake_volume_win(monkeypatch, sounding):
     pressed = []
     fake = types.ModuleType("seamstress.volume_win")
     fake.press_play_pause = lambda: pressed.append(1)
-    fake.ext_sounding_now = lambda general: sounding
+    fake.ext_sounding_now = lambda general, fallback=None: sounding
     monkeypatch.setitem(__import__("sys").modules, "seamstress.volume_win", fake)
     monkeypatch.setattr(app.sys, "platform", "win32")
     return pressed
@@ -184,6 +239,33 @@ def test_emergency_pause_only_when_sounding_or_unknown(monkeypatch, sounding, ex
     netease.commanded = True
     _emerg_app()._emergency_stop()
     assert pressed == expect
+
+
+def test_emergency_restores_volume_only_after_pressing(monkeypatch):
+    """第六轮审查 2：系统媒体控制说在放（ext_sounding_now 返回 True、音量还没还原）：先按暂停、等渐弱，再 ext_restore_now。"""
+    pressed = _fake_volume_win(monkeypatch, True)
+    vw = __import__("sys").modules["seamstress.volume_win"]
+    seq = []
+    vw.press_play_pause = lambda: seq.append("press")
+    vw.ext_restore_now = lambda general: seq.append("restore")
+    monkeypatch.setattr(app.time, "sleep", lambda s: seq.append(("sleep", s)))
+    netease.commanded = True
+    _emerg_app()._emergency_stop()
+    assert seq == ["press", ("sleep", 1.5), "restore"] and not pressed
+
+
+@pytest.mark.parametrize("state", [True, False, None, "junk"])
+def test_emergency_passes_stuck_engine_state_as_fallback(monkeypatch, state):
+    """第七轮审查 5：兜底把卡住的音频线程记的 _ext_state（bool）交给 ext_sounding_now 当后备（读不到媒体控制、音量又很小时用）。"""
+    _fake_volume_win(monkeypatch, False)
+    vw = __import__("sys").modules["seamstress.volume_win"]
+    got = []
+    vw.ext_sounding_now = lambda general, fallback=None: got.append(fallback) or False
+    netease.commanded = True
+    a = _emerg_app()
+    a.engine.backend._ext_state = state
+    a._emergency_stop()
+    assert got == [state if isinstance(state, bool) else None]
 
 
 def test_emergency_does_not_press_again_after_audio_thread_paused(monkeypatch):
@@ -336,3 +418,79 @@ def test_forked_child_exits_normally_under_os_exit_guard():
     p.start()
     p.join(10)
     assert p.exitcode == 0
+
+
+# ---------- 第八轮审查 1：Mac 上停歌后马上退出，不再按一次（按回播放） ----------
+def _mac_backend(monkeypatch, events, after_press=False):
+    from seamstress import volume_mac
+    monkeypatch.setattr(audio.sys, "platform", "darwin")
+    b = volume_mac.MacBackend({"mac_external_player": "NeteaseMusic"})
+    b.ext_tap = _FakeTap(events)
+    monkeypatch.setattr(b, "_check", lambda tap: tap if tap and tap.alive else None)
+    b.ext_set_gain(0.0)
+    state = {"sounding": True}
+
+    def press():
+        events.append("press")
+        state["sounding"] = after_press
+    monkeypatch.setattr(b, "_sounding", lambda secs=.5: (events.append("meter"), state["sounding"])[1])
+    monkeypatch.setattr(b, "_media_key", press)
+    monkeypatch.setattr(b, "_menu_pause", lambda: False)
+    return b
+
+
+def test_mac_quit_right_after_stop_waits_fade_without_pressing(monkeypatch):
+    """Mac：停歌（按了暂停，网易云在渐弱）0.1 秒后退出：以前音量表（增益之前的原始峰值）听到渐弱 → 再按一次 = 按回播放。
+    现在不看、不按，等渐弱过去（FADE_SECS + 0.3 − 0.1）再关 tap；关 tap 之前增益一直是 0。"""
+    events = []
+    b = _mac_backend(monkeypatch, events)
+    clock = [100.0]
+    monkeypatch.setattr(audio.time, "monotonic", lambda: clock[0])
+    from seamstress import volume_mac
+    monkeypatch.setattr(volume_mac.time, "monotonic", lambda: clock[0])
+    e = audio.AudioEngine.__new__(audio.AudioEngine)
+    e.backend, e.sfx_chan, e.current = b, None, None
+    e._mark_ext_paused(b.ext_pause())                     # _stop_external 的那一下
+    assert events.count("press") == 1 and b._paused_at == 100.0
+    events.clear()
+    clock[0] += .1
+    monkeypatch.setattr(audio.time, "sleep", lambda secs: events.append(("sleep", round(secs, 2))))
+    monkeypatch.setattr(e, "_stop_local", lambda: None)
+    netease.commanded = True
+    e._hard_restore()
+    assert events == [("sleep", round(b.FADE_SECS + .2, 2)), "close"], events
+    assert e.restored and b.pause_sent
+
+
+def test_mac_pause_that_failed_is_retried_at_quit(monkeypatch):
+    """Mac：暂停没成功（媒体键被接走、没有辅助功能权限 → 一直静音 _keep_muted）：不算按过，退出时照常再试一次。"""
+    events = []
+    b = _mac_backend(monkeypatch, events, after_press=True)
+    e = audio.AudioEngine.__new__(audio.AudioEngine)
+    e.backend, e.sfx_chan, e.current = b, None, None
+    e._mark_ext_paused(b.ext_pause())
+    assert b._keep_muted and b._paused_at is None
+    events.clear()
+    monkeypatch.setattr(audio.time, "sleep", lambda secs: events.append(("sleep", secs)))
+    monkeypatch.setattr(e, "_stop_local", lambda: None)
+    netease.commanded = True
+    e._hard_restore()
+    assert events[:2] == ["meter", "press"], events
+
+
+@pytest.mark.parametrize("platform", ["darwin", "win32"])
+@pytest.mark.parametrize("lowered", [True, False])
+def test_quit_player_waits_fade_before_restoring_when_lowered(monkeypatch, lowered, platform):
+    """第八轮审查 8：网易云是我们打开的（退出时关掉它）、音量压低着：关掉之后等渐弱过去再在 shutdown 里还原音量。没压低：不等。
+    第九轮审查 3：只有 Mac（osascript quit）会渐弱；Windows 的 quit_player 是 terminate()，进程直接没了，不等。"""
+    monkeypatch.setattr(audio.sys, "platform", platform)
+    seq = []
+    monkeypatch.setattr(netease, "quit_player", lambda: seq.append("quit"))
+    monkeypatch.setattr(audio.time, "sleep", lambda s: seq.append(("sleep", s)))
+    netease.launched_by_us = True
+    e = _engine()
+    e.backend.FADE_SECS = 1.5
+    e.backend.ext_lowered = lambda: lowered
+    e.backend.shutdown = lambda: seq.append("shutdown")
+    e._hard_restore()
+    assert seq == (["quit", ("sleep", 1.5), "shutdown"] if lowered and platform == "darwin" else ["quit", "shutdown"])
