@@ -34,7 +34,10 @@ import hof_identity as H  # noqa: E402
 from seamstress import charts, postgame as P, report_diamond as RD  # noqa: E402
 from seamstress.report_diamond import core  # noqa: E402
 
-FIXTURE = os.path.join(HERE, "fixtures", "hof_fuzz_main.json")
+# main 的参照：CI 在同一台机器上用 main 的代码现场冻结一份（SEAMSTRESS_HOF_FUZZ_REF，见 tests.yml 的 hof-identity）；本机没有就用
+# 仓库里冻结的那份。随机名字里有子集字体没有的字（韩文、泰文、emoji…），这些字逐字符回退到**系统字体**，机器装的系统字体
+# 不同，出图就不同——Pillow / FreeType / zlib 版本全一样也一样（PR 120 CI：200 组里 45 组和本机冻结的参照不同）。
+FIXTURE = os.environ.get("SEAMSTRESS_HOF_FUZZ_REF") or os.path.join(HERE, "fixtures", "hof_fuzz_main.json")
 # PR 上跑 100 组（PM 12-21：CI 时间减半）；打开开关之前手动触发 Tests 工作流、勾 full_brute 跑完整 200 组
 # （SEAMSTRESS_HOF_BRUTE_N=200）。必须是 10 的倍数（分 10 段跑）。
 BRUTE_SEED0 = 910000
