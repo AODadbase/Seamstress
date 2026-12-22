@@ -159,8 +159,8 @@ function ribbon(id, o = {}) {
   const r = W.RECAP ? RECAP.ribbon(name, {mine: !!o.mine && !o.chalk, rarity: o.chalk ? '' : c ? c.rarity : '', small: !!o.sm, id: o.chalk ? '' : id}) : h('span', 'rc-rib', name);
   w.append(r);
   // 我的 + 生效中不再套 --gwen 平针框（George 2026-12-21：成员卡底部那圈虚线框审美怪、看着没对齐）；「我的」由缎带左端的竖线和卡上的「你」表明。
-  // 争夺 / 挑战 / 未解锁的粉笔虚线框照旧（那是状态，不是装饰）
-  const framed = o.chalk || st === 'contested' || st === 'challenging';
+  // 争夺 / 挑战不再套粉笔虚线框（PM 审 PR 138：George 嫌弃虚线框）：缎带降到 .7 + 「争夺中 / 挑战中」布标表达状态；只有未解锁的空位留粉笔框
+  const framed = !!o.chalk;
   if (framed) { const f = sv('svg', {class: 'fm-frame' + (o.chalk || st !== 'active' ? ' chalk' : ''), 'aria-hidden': 'true'}); w.append(f); if (RO) RO.observe(w); }
   if (st === 'lost') r.append(h('i', 'fm-strike'));
   if (st === 'contested' || st === 'challenging') w.append(h('span', 'fm-tag', t(st === 'contested' ? 'fm_state_contested' : 'fm_state_challenging')));
@@ -168,7 +168,7 @@ function ribbon(id, o = {}) {
   w.title = name + (tip && !o.chalk ? ' · ' + tip : '');
   return w;
 }
-// 框：争夺 / 挑战 / 未解锁 = 粉笔虚线（我的 active 的 --gwen 平针框 2026-12-21 去掉）。量出缎带尺寸再画（字体载入后 RO 会重画）
+// 框：只有未解锁 = 粉笔虚线（争夺 / 挑战 2026-12-22 去掉）（我的 active 的 --gwen 平针框 2026-12-21 去掉）。量出缎带尺寸再画（字体载入后 RO 会重画）
 function drawFrame(w) {
   const f = w.querySelector(':scope > .fm-frame'), r = w.querySelector('.rc-rib'); if (!f || !r) return;
   const bw = r.offsetWidth, bh = r.offsetHeight; if (!bw) return;
@@ -1378,6 +1378,7 @@ css.textContent = `
 .fm-frame{position:absolute;pointer-events:none;overflow:visible}
 .fm-frame rect{fill:none}
 .fm-frame.chalk rect{stroke:var(--chalk);stroke-width:1.3;stroke-dasharray:.1 3;stroke-linecap:round}
+.fm-rb.s-contested .rc-rib,.fm-rb.s-challenging .rc-rib{opacity:.7}
 .fm-tag{flex:none;font-size:var(--fs-xs);line-height:1;padding:3px 6px;border-radius:var(--r-sm);color:var(--muted);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--chalk) 70%,transparent);background:var(--surface-3)}
 .fm-rb.s-lost .rc-rib .f,.fm-rb.s-lost .rc-rib .rc-mk,.fm-rb.s-lost .rc-rib::before,.fm-rb.s-lost .rc-rib::after{opacity:.62}
 .fm-rb.s-lost .rc-rib.t-T3 .fm-strike{right:6px}
@@ -1645,7 +1646,7 @@ html[data-motion=lite] .fm-entry:active{transform:none}
 `;
 document.head.append(css);
 
-W.FAME = {ribbon, ribDeco, load, openDrawer, closeDrawer, setMode, tone, onMembers, replay, fit, preview, source, showDetail, _F: F,
+W.FAME = {ribbon, ribDeco, titleGlyph, load, openDrawer, closeDrawer, setMode, tone, onMembers, replay, fit, preview, source, showDetail, _F: F,
   // 称号详情页（fame_detail.js）用的内部件：同一套纹章 / 档位徽记 / 价格 / 条件进度 / 购买 / 装备，不复制一份
   _x: {cat, setSeg, nameOf, emblem, tierBadge, tierName, tier4, tone, segOf, price, equip, confirmBuy, openAch, openSW, plateInfo, big, fmt, lvl, h, sv, surf,
     ensureEntry, viewOwned}};

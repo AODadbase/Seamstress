@@ -85,7 +85,7 @@ def settle(P, ms=4000):
 @pytest.mark.parametrize("lang", ["zh", "en"])
 @pytest.mark.parametrize("w", [1440, 960])
 def test_ribbon_states_render_clean(env, w, lang):
-    """缎带 4 状态：active（我的 = 左侧竖线）/ contested / challenging（粉笔框 + 布标）/ lost（删除线，无横幅）。"""
+    """缎带 4 状态：active（我的 = 左侧竖线）/ contested / challenging（降透明度 + 布标，不套虚线框）/ lost（删除线，无横幅）。"""
     mf = [{"id": "hf_shears", "state": "challenging"}, {"id": "hf_shears", "state": "lost"}, {"id": "hf_crowned", "state": "active"},
           {"id": "hf_couture", "state": "contested"}, None]
     P = open_page(env, stubs(party(mf)), w=w, lang=lang)
@@ -93,11 +93,18 @@ def test_ribbon_states_render_clean(env, w, lang):
     got = P.js("""() => [...document.querySelectorAll('#pt .pt-mem[data-key]')].map(r => { const rb = r.querySelector('.fm-rb');
         return rb ? [rb.className.match(/s-(\\w+)/)[1], !!rb.querySelector('.fm-frame.chalk'), !!rb.querySelector('.fm-strike'),
                      !!rb.querySelector('.fm-tag'), r.classList.contains('tfx'), !!rb.querySelector('.rc-mk')] : null; })""")
-    assert got[0] == ["challenging", True, False, True, False, True]          # 我的：缎带左侧竖线
+    assert got[0] == ["challenging", False, False, True, False, True]          # 我的：缎带左侧竖线
     assert got[1] == ["lost", False, True, False, False, False]
     assert got[2] == ["active", False, False, False, True, False]             # 只有生效中的称号挂横幅
-    assert got[3] == ["contested", True, False, True, False, False]
+    assert got[3] == ["contested", False, False, True, False, False]
     assert got[4] is None
+    assert not P.js("() => document.querySelector('#pt .fm-rb.s-contested .fm-frame, #pt .fm-rb.s-challenging .fm-frame')")
+    # 全应用一个称号一个图标：同一页面上，同一称号 id 的每一处图标字形相同（缎带 .rc-gl ↔ 成员卡大图标 .tfx-emb）
+    seen = P.js("""() => { const by = {}; document.querySelectorAll('#pt .pt-mem').forEach(r => {
+        const rb = r.querySelector('.rc-rib[data-tone]'), id = rb && rb.dataset.tone; if (!id) return;
+        r.querySelectorAll('.rc-gl path, :scope > .tfx-svg .tfx-emb > g:first-child > g > path').forEach(p => { (by[id] = by[id] || new Set()).add(p.getAttribute('d')); }); });
+        return Object.fromEntries(Object.entries(by).map(([k, v]) => [k, v.size])); }""")
+    assert seen and all(n == 1 for n in seen.values()), seen
     txt = T.pt_text(P)
     assert not RAW.search(txt), RAW.search(txt).group(0)
     # 名字那一行不被缎带挤掉（名字完整可见）
@@ -247,11 +254,14 @@ def test_every_title_mounts_a_banner(env):
     res = P.js("""(ids) => { const row = document.querySelector('#pt .pt-mem.me'); const out = {};
         for (const id of ids) { const e = TFX.mount(row, id, {bow: () => row.querySelector('.rc-mk')});
           const nz = parseFloat(row.style.getPropertyValue('--tfx-nz'));
-          out[id] = [e && e.tier, e && e.fam, !!row.querySelector(':scope > .tfx-svg'), nz > 40 && nz < row.clientWidth]; }
+          const g = FAME.titleGlyph(id), ep = row.querySelector(':scope > .tfx-svg .tfx-emb path');
+          out[id] = [e && e.tier, e && e.fam, !!row.querySelector(':scope > .tfx-svg'), nz > 40 && nz < row.clientWidth,
+                     !!g && !!ep && ep.getAttribute('d') === (g[1] || g[0])]; }
         return out; }""", list(FC.IDS))
     assert len(res) == len(FC.IDS)                 # PR 51 四档目录：105 个（新增乱斗之王）
-    for tid, (tier, fam, svg, nz_ok) in res.items():
+    for tid, (tier, fam, svg, nz_ok, same) in res.items():
         assert tier == FC.rarity(tid) and fam and svg and nz_ok, (tid, tier, fam, svg, nz_ok)
+        assert same, (tid, "成员卡上的大图标必须是称号自己的图标（titleGlyph），和缎带同一个")
     P.close()
 
 

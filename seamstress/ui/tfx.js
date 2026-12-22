@@ -446,7 +446,10 @@ function mount(host, id, opt = {}) {
       + `<path d="M${f1(x0)} ${y0} H${w} M${f1(x0)} ${y1} H${w}" stroke="${T.lace}" stroke-width=".8"/>` + Array.from({length: n}, (_, i) => `<circle cx="${f1(x0 + 9 + i * 10)}" cy="${y1 - 3}" r=".7" fill="${T.lace}"/>`).join('') + `</g>`;
   }
   // 绣章（每个称号一枚）：静态 = 末帧；全部裁进卡片
-  const K = kit(G, t, T, rnd), E = EMB[id] ? EMB[id](K) : ['', ''];
+  // 名字旁那一枚 = 称号自己的图标（FAME.titleGlyph，和缎带、衣橱纹章同一个字形：全应用一个称号一个图标；PM 审 PR 138）；
+  // EMB 只留下摆那一道（E[1]）。字形缺失时才退回 EMB 的手绘绣章
+  const K = kit(G, t, T, rnd), E = EMB[id] ? EMB[id](K) : ['', ''], tg = W.FAME && FAME.titleGlyph ? FAME.titleGlyph(id) : null;
+  if (tg) E[0] = K.g(`<path d="${tg[1] || tg[0]}" transform="translate(1 1) scale(${f2(18 / 512)})" fill="${LC}" fill-rule="evenodd"/>`, 'pop', .08, .3);
   g += `<g class="tfx-emb" clip-path="url(#${ids.clip})"><g transform="translate(${f1(K.cx - 10 * K.s)} ${f1(K.cy - 10 * K.s)}) scale(${f2(K.s)})">${E[0]}</g>${E[1]}</g>`;
   // 光（一次性，都在卡片里）：视野锥、涟漪、神殿光、棱彩档的膜光扫一次（G.1：膜色带，不是 --mist 白条）
   const Lk = t.light, gc = (G.col[0] + G.col[1]) / 2;
