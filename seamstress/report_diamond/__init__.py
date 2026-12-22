@@ -34,8 +34,10 @@ from . import metric, platinum  # noqa: E402, F401
 # 有测试钉住：DIAMOND 里的每个 id 都要出现在这条 import 里（test_every_diamond_module_is_a_static_import）。
 # 哪个文件导不进来 = 整个包导不进来（调用方按铂金画法出图）。PILOT = 现在画钻石画布的称号
 from . import hf_couture, hf_dragon_robe, hf_twin_souls  # noqa: E402, F401
+# 宗师画布（title_visual.GRANDMASTER）同一个注册表、同样写死 import：整张卡自己画（Title.paint_ground / paint_canvas）
+from . import hf_fleece  # noqa: E402, F401
 
-CANVAS = {tid: globals()[tid].TITLE for tid in V.DIAMOND}      # 上面那条 import 把模块放进了这个包的名字空间；漏写 → KeyError
+CANVAS = {tid: globals()[tid].TITLE for tid in (*V.DIAMOND, *V.GRANDMASTER)}      # 上面那两条 import 把模块放进了这个包的名字空间；漏写 → KeyError
 PILOT = tuple(CANVAS)
 # 铂金基座：称号 id → platinum.Base（两个家族件：胶囊冲孔 + 左页边的家族边带）
 PLATINUM = platinum.BASE
@@ -52,6 +54,12 @@ OWN_ROW = "A"
 OWN_ROW_BY_TITLE: dict[str, str] = {}
 # 称号名牌（页眉里称号名的显示级处理，D1）：h = 牌高；u = 字号（放不下退到第二个）；slot = 左端母题位；gap = 牌左缘到信息条
 PLAQUE = {"h": 30.0, "u": (21, 15), "pad": 9.0, "slot": 27.0, "gap": 12.0, "max_w": 172.0, "edge": 1.0}
+
+
+def whole_card(tid: str | None) -> bool:
+    """这个称号的画布是不是整张卡自己画（宗师：不铺页眉布、不画名牌和金属框）。"""
+    spec = CANVAS.get(tid)
+    return bool(spec and spec.paint_canvas)
 
 
 def owns_canvas(cv, r: dict) -> bool:
@@ -86,6 +94,17 @@ def ground(cv, tid: str, lose: bool) -> float:
     """数据区底色（页眉以下整张画布平涂；D5：明度和默认卡不同）+ 之后所有半透明线 / 面都按它预混（cv.face）；记下雷达
     小画布怎么铺同一块底、主人那一格图例上的记号、卡底要不要多留一截。返回页眉里要给称号名牌让出的宽度。"""
     spec = CANVAS[tid]
+    if spec.paint_ground is not None:                     # 宗师：整张卡自己铺（页眉也是它的），之后的约定同钻石
+        cv.ground = {"tid": tid, "lose": lose, "base": None, "spec": spec}
+        reserve = spec.paint_ground(cv, lose)
+        cv.ground["base"] = tuple(cv.face)
+        cv.legend_dim = legend_dim(tuple(cv.face))
+        cv.foot = spec.foot(cv) if spec.foot else 0
+        cv.diamond_layers = True
+        cv.row_fx = []
+        core.state(cv, "full")
+        core.gif_keep(cv, tuple(cv.face))
+        return reserve
     base = ground_base(spec, lose)
     k = cv.k
     cv.img.paste(base + (255,), (0, round(H0 * k), cv.img.width, cv.img.height))
@@ -389,6 +408,11 @@ def canvas(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) 
     spec = CANVAS[tid]
     if getattr(cv, "canvas_broken", False):
         raise RuntimeError("钻石画布的主角行没画成，整张卡按退路重画")
+    if spec.paint_canvas is not None:                     # 宗师：整张卡底自己画
+        spec.paint_canvas(cv, w, h, cut, tok, lose)
+        core.redraw(cv)
+        cv.sig_main = None
+        return
     RS._weave(cv, tid, lose)
     spec.header(cv, w, h, tok, lose)
     core.redraw(cv)
