@@ -156,7 +156,7 @@ const RO = W.ResizeObserver ? new ResizeObserver(es => es.forEach(e => drawFrame
 function ribbon(id, o = {}) {
   const c = cat(id), name = o.name || nameOf(id), st = o.state || 'active';
   const w = h('span', 'fm-rb s-' + st + (o.mine ? ' mine' : '') + (o.chalk ? ' chalk' : '') + (o.sm ? ' sm' : ''));
-  const r = W.RECAP ? RECAP.ribbon(name, {mine: !!o.mine && !o.chalk, rarity: o.chalk ? '' : c ? c.rarity : '', small: !!o.sm}) : h('span', 'rc-rib', name);
+  const r = W.RECAP ? RECAP.ribbon(name, {mine: !!o.mine && !o.chalk, rarity: o.chalk ? '' : c ? c.rarity : '', small: !!o.sm, id: o.chalk ? '' : id}) : h('span', 'rc-rib', name);
   w.append(r);
   // 我的 + 生效中不再套 --gwen 平针框（George 2026-12-21：成员卡底部那圈虚线框审美怪、看着没对齐）；「我的」由左端蝴蝶结和卡上的「你」表明。
   // 争夺 / 挑战 / 未解锁的粉笔虚线框照旧（那是状态，不是装饰）
@@ -782,6 +782,25 @@ function tierBadge(k, id) {   // id：按这个称号上色；空 = 不上色（
   if (k === 'T1' || k === 'T0') sv('path', {d: 'M4 3.5V9', class: 'st'}, s);
   if (k === 'T0') sv('path', {d: 'M3.6 3.6H13.6L16.4 6.4V10.4H6.4L3.6 7.6Z', class: 'in'}, s);
   return s;
+}
+// 缎带 v4（PM 批，George「不同称号不同设计」）：每条名人堂缎带 = 这个称号自己的字形 + 颜色（tone，和衣橱纹章同一个色、换主题自动重算）
+// + 档位剪裁（T3 黑铁平头剪角 · T2 铂金燕尾 · T1 钻石燕尾加内线 · T0 宗师再加棱彩膜）。蓝色系（主色相 190°–250°）压暗去饱和（.cool）。
+const RAR_TIER = {silver: 'T3', gold: 'T2', prism: 'T1'};
+const hueOf = hex => { if (!/^#[0-9a-f]{6}$/i.test(String(hex))) return -1; const [r, g, b] = hexRgb(hex).map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (!d) return -1; const x = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return (x * 60 + 360) % 360; };
+function ribDeco(e, id) {
+  const c = cat(id), m = W.TFX_MAP && TFX_MAP.T[id];
+  const tier = c && TIER4.includes(c.tier) ? c.tier : RAR_TIER[(c && c.rarity) || (m && m[1])] || 'T3';
+  e.classList.add('t-' + tier);
+  const hu = hueOf(m && m[2] && m[2][0]); if (hu >= 190 && hu <= 250) e.classList.add('cool');
+  paint(e, id, false);
+  const g = titleGlyph(id), f = e.querySelector('.f');
+  if (g && f) {
+    const s = sv('svg', {viewBox: '0 0 512 512', class: 'rc-gl', 'aria-hidden': 'true', focusable: 'false'});
+    sv('path', {d: g[1] || g[0], 'fill-rule': 'evenodd', fill: 'currentColor'}, s);
+    f.insertBefore(s, f.querySelector('.tx'));
+  }
+  return e;
 }
 // 纹章：每个称号自己的刺绣字形（HOF_ICON_NAMES[称号 id]，tools/hof_icon_map.TITLE_GLYPHS；George 12-21：同题材也要差异化）。
 // 没有映射的新称号才退回族字形，并在控制台报一次，好补映射。
@@ -1624,7 +1643,7 @@ html[data-motion=lite] .fm-entry:active{transform:none}
 `;
 document.head.append(css);
 
-W.FAME = {ribbon, load, openDrawer, closeDrawer, setMode, tone, onMembers, replay, fit, preview, source, showDetail, _F: F,
+W.FAME = {ribbon, ribDeco, load, openDrawer, closeDrawer, setMode, tone, onMembers, replay, fit, preview, source, showDetail, _F: F,
   // 称号详情页（fame_detail.js）用的内部件：同一套纹章 / 档位徽记 / 价格 / 条件进度 / 购买 / 装备，不复制一份
   _x: {cat, setSeg, nameOf, emblem, tierBadge, tierName, tier4, tone, segOf, price, equip, confirmBuy, openAch, openSW, plateInfo, big, fmt, lvl, h, sv, surf,
     ensureEntry, viewOwned}};

@@ -1036,7 +1036,7 @@ function buildBets(b, M) {
     sec.append(hd);
     (d.pairs || []).forEach(p => sec.append(flow(M, p[0], p[1], +p[2] || 0, maxN)));
     winLines(M, d.lines, sec);
-    if (!d.void && d.winner) { const own = h('div', 'db-own'); const rib = R().ribbon(nm, {h: 20, mine: (M.mateOfPid.get(d.winner) || {}).me, rarity: R().names.fameRarity(d.title)});
+    if (!d.void && d.winner) { const own = h('div', 'db-own'); const rib = R().ribbon(nm, {h: 20, mine: (M.mateOfPid.get(d.winner) || {}).me, rarity: R().names.fameRarity(d.title), id: d.title});
       own.append(h('span', null, t('db_duel_own_a')), rib, h('span', null, t('db_duel_own_b')), nameEl(pname(M, d.winner), (M.mateOfPid.get(d.winner) || {}).me)); sec.append(own); }
     box.append(sec);
   });
@@ -1117,7 +1117,7 @@ function buildMate(b, M, m) {
     const fb = m.fame.before || {}, fa = m.fame.after || {}, id = fa.id || fb.id, nm = R().names.fame(id);
     if (nm) {
       const l = h('div', 'ln');
-      l.append(R().ribbon(nm, {h: 20, mine: m.me, rarity: R().names.fameRarity(id)}));
+      l.append(R().ribbon(nm, {h: 20, mine: m.me, rarity: R().names.fameRarity(id), id}));
       const st = x => (x && x.state ? t('db_fs_' + (['active', 'contested', 'challenging', 'lost'].includes(x.state) ? x.state : 'active')) : '');
       if (fa.state === 'lost' && fb.state !== 'lost') l.append(h('span', 'chg down', t('db_fame_lost')));
       else if (fb.state && fa.state && fb.state !== fa.state) l.append(h('span', 'chg', `${st(fb)} → ${st(fa)}`));
@@ -1127,7 +1127,7 @@ function buildMate(b, M, m) {
     }
   }
   for (const id of (m.titles || {}).hidden || []) { const hb = R().hiddenBadge(id, {me: m.me}, 20); const l = h('div', 'ln'); l.append(hb.el, h('span', 'tn', hb.lab), h('small', 'muted', t('db_hidden'))); tbox.append(l); }
-  for (const id of (m.titles || {}).party || []) { const nm = R().names.party(id); if (!nm) continue; const l = h('div', 'ln'); l.append(R().tag(nm, {h: 20}), h('small', 'muted', t('db_party_title'))); tbox.append(l); }
+  for (const id of (m.titles || {}).party || []) { const nm = R().names.party(id); if (!nm) continue; const l = h('div', 'ln'); l.append(R().tag(nm, {h: 20, icon: id}), h('small', 'muted', t('db_party_title'))); tbox.append(l); }
   if (!tbox.firstChild) tbox.append(h('span', 'db-note', t('db_no_title')));
   sec('db_sec_title', tbox);
   // SS币：余额前后（未公开时只写本局 delta）

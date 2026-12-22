@@ -268,3 +268,38 @@ def test_ribbon_api_mine_marker(env):
         a.remove(); b.remove(); c.remove(); return r; }""")
     assert got == [True, False, "BUTTON", "button", False, "2px", "X"], got
     P.close()
+
+
+@pytest.mark.parametrize("theme", ["", "ink", "blue-white"])
+def test_fame_ribbon_per_title_v4(env, theme):
+    """缎带 v4：全部名人堂称号逐个画一条（FAME.ribDeco）。每条都有自己的字形、data-tone（--tc）和档位类；
+    T3 没有燕尾、其它有；蓝色系（rally 等）带 .cool 且面不是亮蓝（饱和度压下来）；字对面 ≥ 4.5 : 1；三主题都成立。"""
+    P = open_page(env)
+    if theme:
+        P.js("(t) => { document.documentElement.dataset.theme = t; }", theme)
+    P.p.wait_for_function("() => window.FAME && (window.FAME_CAT || FAME._F.view)")
+    got = P.js("""() => {
+      const ids = Object.keys(TFX_MAP.T), box = document.createElement('div'); box.style.cssText = 'position:fixed;left:0;top:0;background:var(--surface-1-solid)';
+      document.body.append(box);
+      const rgb = s => { const v = (s.match(/[\\d.]+/g) || []).slice(0, 3).map(Number); return /^color\\(/.test(s) ? v.map(x => x * 255) : v; };   // color-mix 算出来是 color(srgb 0–1)
+      const L = c => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
+      const cr = (a, b) => { const [x, y] = [L(a), L(b)].sort((p, q) => p - q); return (y + .05) / (x + .05); };
+      const sat = c => Math.max(...c) - Math.min(...c);          // 彩度（0–255）：原来的亮蓝缎带面 #3E5FAE = 112
+      const bad = []; let cool = 0;
+      for (const id of ids) {
+        const r = RECAP.ribbon(id, {id, mine: id === ids[0]}); box.append(r);
+        const f = r.querySelector('.f'), cs = getComputedStyle(f), bg = rgb(cs.backgroundColor), fg = rgb(cs.color);
+        const tier = [...r.classList].find(c => /^t-T[0-3]$/.test(c)), tail = getComputedStyle(r, '::before').display !== 'none';
+        if (!r.dataset.tone || !r.querySelector('.rc-gl') || !tier) bad.push([id, 'deco']);
+        if ((tier === 't-T3') === tail) bad.push([id, 'tail', tier]);
+        if (cr(bg, fg) < 4.5) bad.push([id, 'contrast', cr(bg, fg).toFixed(2)]);
+        if (r.classList.contains('cool')) { cool++; if (sat(bg) > 56) bad.push([id, 'cool-sat', Math.round(sat(bg))]); }
+        if (r.querySelector('.rc-bow')) bad.push([id, 'bow']);
+        r.remove();
+      }
+      box.remove();
+      return {bad, cool, n: ids.length};
+    }""")
+    assert got["n"] >= 100 and got["cool"] > 0, got
+    assert not got["bad"], got["bad"][:8]
+    P.close()

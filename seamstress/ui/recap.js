@@ -226,21 +226,34 @@ function bow(s = .5) {
 //   名人堂称号（能买能穿）= 燕尾缎带 ribbon()：--gwen 色系的面、燕尾剪口；档位靠描边（白银 --line-strong / 黄金 --gold / 棱彩底边一道棱彩膜）。
 //   「我的」= 缎带面左侧一道 2px --gwen-hi 竖线（.rc-mk）；不再打蝴蝶结，不再缝平针虚线。o.h = 自定高度（组队战报 20px 小缎带）。
 //   颜色全部走 token：墨白下 --gwen 是白金，格温 / 蓝白各随主题。
+// v4（PM 批，George「不同称号不同设计」）：o.id = 名人堂称号 id → 交给 FAME.ribDeco 上这个称号自己的字形、颜色（tone，随主题重算）和档位剪裁。
 function ribbon(text, o = {}) {
   const rh = o.h || (o.small ? 16 : 22);
   const e = h(o.button ? 'button' : 'span', 'rc-rib' + (o.small ? ' sm' : '') + (o.mine ? ' mine' : '') + (o.rarity ? ' r-' + o.rarity : ''));
   if (o.h) e.style.setProperty('--rh', rh + 'px');
   if (o.button) e.type = 'button';
-  const f = h('span', 'f', text);
-  if (o.mine) f.prepend(h('i', 'rc-mk'));
+  const f = h('span', 'f');
+  f.append(h('span', 'tx', text));
+  if (o.mine) e.append(h('i', 'rc-mk'));          // 挂在 .rc-rib 上（和原来的蝴蝶结同一层），不放进 .f
   e.append(f);
   e.title = text;
+  if (o.id && W.FAME && typeof FAME.ribDeco === 'function') FAME.ribDeco(e, o.id);
   return e;
 }
+// 对局称号的小图标：hof_icons 的刺绣字形（和「对局称号」成就页同一枚）；没有映射就不画
+function tglyph(key, cls) {
+  const nm = typeof HOF_ICON_NAMES !== 'undefined' && HOF_ICON_NAMES[key], g = nm && typeof HOF_GLYPHS !== 'undefined' && HOF_GLYPHS[nm];
+  if (!g) return null;
+  const s = sv('svg', {viewBox: '0 0 512 512', class: cls, 'aria-hidden': 'true', focusable: 'false'});
+  sv('path', {d: g[1] || g[0], fill: 'currentColor', 'fill-rule': 'evenodd'}, s);
+  return s;
+}
 function tag(text, o = {}) {
-  const e = h(o.button ? 'button' : 'span', 'rc-tag' + (o.small ? ' sm' : ''), text);
+  const e = h(o.button ? 'button' : 'span', 'rc-tag' + (o.small ? ' sm' : ''));
   if (o.h) e.style.setProperty('--rh', o.h + 'px');
   if (o.button) e.type = 'button';
+  const g = o.icon && tglyph(o.icon, 'rc-tg'); if (g) e.append(g);
+  e.append(h('span', 'tx', text));
   e.title = text;
   return e;
 }
@@ -735,7 +748,7 @@ function scoreboard(el, game, o = {}) {
           const sub = h('span', 'sub');
           const tn = names.title(p.title);
           sub.append(h('span', 'ch', names.champ(p)));
-          if (tn) sub.append(tag(tn, {small: true}));                                              // 对局称号 = 平签（「你」已在名字旁）
+          if (tn) sub.append(tag(tn, {small: true, icon: p.title}));                                              // 对局称号 = 平签（「你」已在名字旁）
           if ((p.hidden || []).length) sub.append(hiddenBadges(p));
           x.append(top, sub); r.append(x);
         } else if (c === 'kda') {
@@ -812,8 +825,8 @@ function footer(game) {
     const d = h('div', 'rc-fs'); d.append(h('span', 'k', tr('rc_party_titles')));
     const v = h('span', 'v');
     pt.forEach(([id, n]) => {                                                                // 组排称号属于整队 → 平签，不标「我的」
-      if (typeof RECAP.onTitle === 'function') { const b = tag(n, {button: true}); b.onclick = () => RECAP.onTitle(id); v.append(b); }
-      else v.append(tag(n));
+      if (typeof RECAP.onTitle === 'function') { const b = tag(n, {button: true, icon: id}); b.onclick = () => RECAP.onTitle(id); v.append(b); }
+      else v.append(tag(n, {icon: id}));
     });
     d.append(v); parts.push(d); sum.push(tr('rc_sum_party', {n: pt.length}));
   }
@@ -822,7 +835,7 @@ function footer(game) {
   if (fame.length || duels.length) {
     const d = h('div', 'rc-fs'); d.append(h('span', 'k', tr('rc_fame')));
     const v = h('div', 'v col');
-    const rib = (id, mineP) => ribbon(names.fame(id), {mine: mineP, rarity: names.fameRarity(id)});
+    const rib = (id, mineP) => ribbon(names.fame(id), {mine: mineP, rarity: names.fameRarity(id), id});
     fame.forEach(([pid, id]) => { const l = h('div', 'ln'); l.append(h('b', 'name', pn(pid)), rib(id, mine.has(pid))); v.append(l); });
     duels.forEach(du => {
       const l = h('div', 'ln duel'); l.append(duelGlyph(), h('span', 'muted', tr('rc_duel_word')));
@@ -1119,25 +1132,45 @@ function ensureCss() {
 .rc-six .c.r8{background:color-mix(in srgb,var(--off) 40%,transparent);color:var(--text-2)}
 .rc-six .c.na{background:none;color:var(--muted)}
 /* 称号缎带（G.5）：阳面 --gwen-lo + --silver-lo 描边；折回的阴面 --bow 带燕尾剪口；≥ 20px 靠里一道 --mist 60% 缝线；我的左端蝴蝶结 */
-/* 名人堂称号 = 燕尾缎带（George 2026-12-21 改版：去蝴蝶结、去平针虚线、去蓝面）。面 = --gwen 20% 混进实底，字 --text；
-   燕尾 = --gwen 40% 混进 --bg-deep；档位只靠描边：白银 --line-strong / 黄金 --gold / 棱彩 = 底边一道 2px 棱彩膜（材料色，不跟主题）。
-   「我的」= 面左侧一道 2px --gwen-hi 竖线（.rc-mk）。 */
+/* 名人堂称号 = 燕尾缎带（George 2026-12-21 改版：去蝴蝶结、去平针虚线、去蓝面；v4「不同称号不同设计」）。
+   没有称号 id（夹具 / 粉笔）：面 = --gwen 20% 混进实底；档位描边：白银 --line-strong / 黄金 --gold / 棱彩 = 底边棱彩膜。
+   有 id（FAME.ribDeco）：--tc = 这个称号自己的颜色（tone，和衣橱纹章同色、换主题重算）；左侧这个称号自己的字形；
+   剪裁按档位 t-T3 黑铁平头剪角 · t-T2 铂金燕尾 · t-T1 钻石燕尾 + 内线 · t-T0 宗师再加棱彩膜；.cool（蓝色系）面只混 12% 且掺 45% 灰，描边 / 燕尾也压暗。
+   「我的」= 面左侧一道 2px --gwen-hi 竖线（.rc-mk）。字永远 --text。 */
 .rc-rib{--rh:22px;position:relative;isolation:isolate;display:inline-flex;align-items:flex-start;height:var(--rh);padding:0 10px 0 0;margin:0;border:0;background:none;
   font:var(--fs-xs)/1 var(--sans);color:var(--text);vertical-align:middle;flex:none;max-width:100%;box-sizing:border-box;letter-spacing:0;text-transform:none}
 .rc-rib::before{content:"";position:absolute;z-index:-1;right:0;top:3px;bottom:0;width:18px;background:color-mix(in srgb,var(--gwen) 40%,var(--bg-deep));
   clip-path:polygon(0 0,100% 0,calc(100% - 5px) 50%,100% 100%,0 100%)}
-.rc-rib .f{position:relative;display:block;min-width:0;height:calc(var(--rh) - 3px);line-height:calc(var(--rh) - 5px);padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-  box-sizing:border-box;background:color-mix(in srgb,var(--gwen) 20%,var(--surface-1-solid));border:1px solid var(--line-strong);color:var(--text)}
+.rc-rib .f{display:block;min-width:0;height:calc(var(--rh) - 3px);line-height:calc(var(--rh) - 5px);padding:0 8px;box-sizing:border-box;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  background:color-mix(in srgb,var(--gwen) 20%,var(--surface-1-solid));border:1px solid var(--line-strong);color:var(--text)}
+/* .f 不要 position:relative（「我的」竖线挂在 .rc-rib 上）：.f 成为定位容器后，横幅播完的最后一帧和静态在卡角差 4–6/255（test_last_frame_equals_static_all_titles 抓到） */
+.rc-rib .rc-gl{display:inline-block;vertical-align:middle;margin:-2px 4px 0 0;width:calc(var(--rh) - 9px);height:calc(var(--rh) - 9px);color:var(--tc,var(--gwen-hi))}
 .rc-rib.sm{--rh:16px;padding-right:8px}.rc-rib.sm::before{width:14px;clip-path:polygon(0 0,100% 0,calc(100% - 4px) 50%,100% 100%,0 100%)}
-.rc-rib.sm .f{padding:0 6px}
+.rc-rib.sm .f{padding:0 6px}.rc-rib.sm .rc-gl{width:10px;height:10px;margin-right:3px}
 .rc-rib.mine .f{padding-left:12px}.rc-rib.sm.mine .f{padding-left:10px}
-.rc-rib .rc-mk{position:absolute;left:4px;top:3px;bottom:3px;width:2px;background:var(--gwen-hi)}
-.rc-rib.sm .rc-mk{left:3px;top:2px;bottom:2px}
+.rc-rib .rc-mk{position:absolute;z-index:1;left:4px;top:3px;height:calc(var(--rh) - 9px);width:2px;background:var(--gwen-hi)}
+.rc-rib.sm .rc-mk{left:3px;top:2px;height:calc(var(--rh) - 7px)}
 .rc-bow .f{fill:var(--gwen-hi);stroke:var(--bow);stroke-width:.7}.rc-bow .b{fill:var(--gwen)}.rc-bow .b.o{stroke:var(--bow);stroke-width:.7}   /* 只剩名人堂入口图标在用 */
 .rc-rib.r-gold .f{border-color:color-mix(in srgb,var(--gold) 80%,transparent)}
 .rc-rib.r-prism .f{background-image:linear-gradient(90deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5));
   background-size:100% 2px;background-position:0 100%;background-repeat:no-repeat}
 .rc-rib.sm.r-prism .f{background-size:100% 1px}
+/* 有称号 id：自己的颜色 + 档位剪裁（写在后面，压过上面按稀有度的描边） */
+.rc-rib[data-tone] .f{background:color-mix(in srgb,var(--tc) 24%,var(--surface-1-solid));border-color:color-mix(in srgb,var(--tc) 55%,transparent)}
+.rc-rib[data-tone]::before{background:color-mix(in srgb,var(--tc) 45%,var(--bg-deep))}
+.rc-rib[data-tone].cool .f{background:color-mix(in srgb,color-mix(in srgb,var(--tc) 55%,var(--muted)) 12%,var(--surface-1-solid));border-color:color-mix(in srgb,var(--tc) 35%,transparent)}
+.rc-rib[data-tone].cool::before{background:color-mix(in srgb,var(--tc) 28%,var(--bg-deep))}
+.rc-rib.t-T3{padding-right:0}.rc-rib.t-T3::before{display:none}
+.rc-rib.t-T3 .f{clip-path:polygon(0 0,calc(100% - 6px) 0,100% 6px,100% 100%,0 100%)}
+.rc-rib.sm.t-T3 .f{clip-path:polygon(0 0,calc(100% - 4px) 0,100% 4px,100% 100%,0 100%)}
+/* 内线画在 .rc-rib::after 上，不用 outline：.f 上的负 outline-offset 会让横幅播完的最后一帧在卡角差 4/255（test_last_frame_equals_static_all_titles） */
+.rc-rib.t-T1::after,.rc-rib.t-T0::after{content:"";position:absolute;z-index:1;left:3px;top:3px;right:13px;height:calc(var(--rh) - 9px);box-sizing:border-box;
+  border:1px solid color-mix(in srgb,var(--tc,var(--gwen)) 40%,transparent);pointer-events:none}
+.rc-rib.sm.t-T1::after,.rc-rib.sm.t-T0::after{left:2px;top:2px;right:10px;height:calc(var(--rh) - 7px)}
+.rc-rib.t-T0 .f{background-image:linear-gradient(90deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5));
+  background-size:100% 2px;background-position:0 100%;background-repeat:no-repeat}
+.rc-rib.t-T0::before{background:linear-gradient(180deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5))}
 button.rc-rib{cursor:pointer}
 button.rc-rib .f{transition:border-color var(--d-fast) var(--ease-out)}
 @media (hover:hover) and (pointer:fine){button.rc-rib:hover .f{border-color:var(--gwen-hi)}}
@@ -1147,7 +1180,9 @@ button.rc-rib:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 .rc-tag{--rh:22px;display:inline-flex;align-items:center;height:var(--rh);padding:0 9px;margin:0;box-sizing:border-box;max-width:100%;min-width:0;flex:none;vertical-align:middle;
   font-size:var(--fs-xs);font-family:var(--sans);color:var(--text);background:var(--surface-2);border:1px solid var(--line-strong);border-radius:calc(var(--r-sm) - 3px);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:0;text-transform:none}
-.rc-tag.sm{--rh:16px;padding:0 6px}
+.rc-tag{gap:5px}.rc-tag .tx{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.rc-tag .rc-tg{flex:none;width:calc(var(--rh) - 9px);height:calc(var(--rh) - 9px);color:var(--text-2)}
+.rc-tag.sm{--rh:16px;padding:0 6px;gap:3px}.rc-tag.sm .rc-tg{width:10px;height:10px}
 button.rc-tag{cursor:pointer;transition:border-color var(--d-fast) var(--ease-out)}
 @media (hover:hover) and (pointer:fine){button.rc-tag:hover{border-color:var(--gwen-hi)}}
 button.rc-tag:active{transform:scale(.97)}
