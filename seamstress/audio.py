@@ -27,6 +27,9 @@ TICK = 0.03
 SWITCH_MS = 400
 NETEASE_LOAD_SECS = 1.5      # 网易云收到链接到真正出声大约要这么久
 SILENCE_SKIP_SECS = 8        # 网易云这么久没出声：这首多半放不了（地区版权 / 会员），换一首
+EXT_COLD_SECS = 30.0         # 播放器音量 < 100%、网易云的音频会话迟迟没出现（冷启动慢）：最多补设这么久
+EXT_COLD_EVERY = 0.05        # 补设的间隔（音量 0 的前 5 秒每轮都补）
+EXT_COLD_EVERY_MAC = 0.25    # Mac 的补设间隔（第八轮审查 3）：补设 = 找一遍进程、网易云在就起一次 lolduck，不每轮都做
 EXTERNAL_UNKNOWN_LENGTH = 90
 SFX_DUCK = 0.3               # 放音效时，正在放的 BGM 压到这么大
 SFX_DUCK_MS = 250
@@ -129,6 +132,9 @@ class AudioEngine(threading.Thread):
         self.paused_at: float | None = None    # 用户按了“停止”（暂停）：这首停在原处，按“继续”从这里接着放
         self._jump_gen = 0                     # 2.4.1 播放列表：连点几行只放最后点的那首（排队里更早的 jump 作废）
         self._jump_lock = threading.Lock()
+        self._ext_vol_applied = 1.0            # 2.4.1：上次用到的播放器音量（变了就立刻重设一次增益）
+        self._ext_retry_at = self._ext_retry_until = 0.0   # 开播后前几秒补设增益（网易云的音频会话出声后才有）
+        self._ext_cold_until = 0.0             # 第七轮审查 3：音量 < 100% 时，网易云的会话一直没出现（冷启动慢）就一直补设，最多到这个时间
 
     # ---------- 对外接口（任意线程） ----------
     def play(self, m: MomentConfig, at_cut: bool = False, deadline: float | None = None,
@@ -318,6 +324,14 @@ class AudioEngine(threading.Thread):
         self.waiting = None
         self._cmd_play(nxt, force=True)     # 新场景从新歌开始，不沿用刚放完的这首
         return True
+
+    def _ext_volume(self) -> float:
+        """2.4.1：外部播放器音量（0–1，默认 1 = 不改）。坏值当 1。"""
+        try:
+            v = float(self.cfg.general.get("music_volume_ext", 1.0))
+        except (TypeError, ValueError):
+            return 1.0
+        return max(0.0, min(1.0, v)) if v == v else 1.0
 
     def _fade(self) -> bool:
         """换歌时要不要对播放器音量淡入淡出（默认关：直接切）。"""
@@ -533,22 +547,30 @@ class AudioEngine(threading.Thread):
 
     def _ext_play(self, pb: Playback):
         """让外部播放器放 pb 指定的东西（网易云的歌 / 歌单，或 Spotify / Apple Music 的歌）。"""
+        sent = False
         if pb.netease:
-            self._netease_play(pb)
+            sent = self._netease_play(pb)
         elif pb.item:
             from . import sources
             self._arm_track_end(pb)
             sources.play_item(self._player(), pb.item)
+            sent = True
+        mark = getattr(self.backend, "ext_sent_play", None)
+        if sent:
+            self._mark_ext_paused(None, playing=True)
+        if sent and mark:
+            mark()          # 真发出去了才记「它在放」（音量很小、读不到媒体控制时，按暂停要靠这个；只后台播放那条没发，不算）
 
-    def _netease_play(self, pb: Playback):
+    def _netease_play(self, pb: Playback) -> bool:
         from . import netease
         if self._stream_only() and not pb.client:
             # 只后台播放：绝不唤起网易云客户端（它一收到链接就会弹窗口）
             log.info("♫「%s」只能用网易云客户端放，已设置为只后台播放，这次不放", pb.label or pb.netease[1])
-            return
+            return False
         self._arm_track_end(pb)
         netease.play(*pb.netease)
         self._notify_party("on_netease", pb)
+        return True
 
     def _next_song(self, pb: Playback):
         """歌单场景：这首放完了，接着放同一个场景里的下一首（直接切歌，不淡出）。"""
@@ -740,7 +762,7 @@ class AudioEngine(threading.Thread):
                     log.info("♫ 拉回了几次，网易云的标题「%s」还是对不上「%s」（可能是曲名写法不同），不再拉回", title, name)
                 return
             log.info("♫ 网易云自己换到了「%s」，拉回单曲循环「%s」", title, name)
-            self._netease_play(pb)
+            self._ext_play(pb)              # 经 _ext_play：真发出去了也记「它在放」（第七轮审查 8）
             return
         # 不循环的场景里网易云自己换了歌：歌名、进度都改成它真正在放的那首（George 2026-12-17：显示必须和正在放的一致）
         sid = next((t for t in self.library.scene_tracks(pb.cfg.id) if t.isdigit() and same(self.library.name(t))), None)
@@ -768,6 +790,10 @@ class AudioEngine(threading.Thread):
         """网易云收到链接后一直没出声：多半是这首在你的地区放不了（版权）或需要会员。换一首，别干等。"""
         if not (self.levels_ok and pb.external and pb.netease and not pb.stopping and not self.pending) or pb.remote:
             return
+        orig = getattr(self.backend, "ext_originals", None) or {}
+        ev = self._ext_volume()
+        if ev < 1.0 and ev * (min(orig.values()) if orig and sys.platform == "win32" else 1.0) < 0.05:
+            return                          # 实际音量几乎 0（倍率 × 网易云在合成器里的原音量）：音量表读不到声音不代表放不了（别把歌误判成坏的）
         if now - max(pb.last_sound, pb.started_at) < SILENCE_SKIP_SECS:
             return
         if pb.netease[0] == "song":
@@ -782,7 +808,7 @@ class AudioEngine(threading.Thread):
                  pb.label, f"「{self.library.name(nxt)}」" if nxt else "（这个场景没有别的歌了）")
         if nxt:
             self._set_song(pb, nxt)
-            self._netease_play(pb)
+            self._ext_play(pb)              # 同上（第七轮审查 8）
             if not pb.cfg.phase and pb.cfg.duration <= 0 and pb.track_end:
                 pb.end_at = pb.track_end + 0.5
         else:
@@ -909,7 +935,7 @@ class AudioEngine(threading.Thread):
             if self._stream_only() and not pb.client:
                 pass
             else:
-                self.backend.ext_pause()
+                self._mark_ext_paused(self.backend.ext_pause())
         else:
             try:
                 import pygame
@@ -934,6 +960,7 @@ class AudioEngine(threading.Thread):
         if pb.external:
             if play_ext and not (self._stream_only() and not pb.client):
                 self.backend.ext_play()
+                self._mark_ext_paused(None, playing=True)
         elif play_local:
             try:
                 import pygame
@@ -960,23 +987,94 @@ class AudioEngine(threading.Thread):
     def _start_external(self, pb: Playback):
         if self._stream_only() and not pb.client:
             return                      # 只后台播放：不碰网易云客户端
-        playing = self.backend.ext_prepare(mute=self._fade())
+        ev = self._ext_volume()
+        # 第十轮审查 1：一步设成开始时的增益（不先压到 0 再设目标：网易云已经在放时会断几毫秒）。
+        # 淡入 = 从 0 开始；不淡入淡出 = 一开始就是满进度（music 这时可能还没置 1）→ 音效压低 × 播放器音量。
+        # 增益 = 1（播放器音量 100%、没在压低）：Windows 不碰播放器音量；启动还原没做完时（接过备份里的原音量）直接设回原音量
+        playing = self.backend.ext_prepare(gain=0.0 if self._fade() else self.sfx_duck.value * ev)
+        # 停歌后还在等渐弱、没还原：这里接着设播放器音量，那次还原不用了（只有走到这里才取消；只后台播放时上面就返回了，
+        # 那次还原照常到点做，第八轮审查 6）
         self.ext_restore_at = None
+        self._mark_ext_paused(None, playing=True)
+        if ev < 1.0 and not self._fade():
+            # 2.4.1（审查 PR B 6）：播放器音量 < 100% 时，出声之前就设好（不然第一轮循环之前会有一下原音量）——
+            # 上面 ext_prepare 已经一步设成了目标增益（第十轮审查 1），这里只记下、并在会话出现之前接着补设
+            self._ext_vol_applied = ev
+            self._ext_retry_at, self._ext_retry_until = 0.0, time.monotonic() + 5.0
+        # 第七轮审查 3：网易云冷启动可能 5 秒以后才出声（才有会话）——音量 < 100% 时，会话出现之前一直补设（最多 EXT_COLD_SECS 秒）
+        self._ext_cold_until = time.monotonic() + EXT_COLD_SECS if ev < 1.0 else 0.0
         if pb.netease or pb.item:
             self._ext_play(pb)          # 指定歌曲/歌单，播放器会切过去并开始播放
             pb.started_external = True
         elif not playing:
             self.backend.ext_play()
+            self._mark_ext_paused(None, playing=True)
             pb.started_external = True
+
+    def _mark_ext_paused(self, pressed, playing: bool = False):
+        """第八轮审查 1：记下我们最后一次给外部播放器按暂停的时间（backend._paused_at；发了播放就清掉）。
+        退出（_hard_restore）时刚按过暂停、网易云还在渐弱：不再看它在不在放（音量表会听到渐弱的尾巴、再按一次 = 按回播放；
+        媒体控制说「已经暂停」就不按也不等 = 渐弱的尾巴以原音量响出来），等渐弱过去再还原。
+        pressed：ext_pause 的返回值——False = 后端确认它本来就没在放、没按（不用等）；None / True = 按了（或不知道）。
+        Windows / Mac 后端自己按了暂停也会记（_press_until / MacBackend.ext_pause），这里再记一次给没有这个字段的后端。"""
+        if playing:
+            self.backend._paused_at = None
+        elif pressed is not False and not getattr(self.backend, "_keep_muted", False):
+            self.backend._paused_at = time.monotonic()   # Mac 暂停没成功、tap 一直静音（_keep_muted）：不算按成了，退出时照常再试
 
     def _stop_external(self, pb: Playback):
         if pb.started_external:
-            self.backend.ext_pause()
-        self.ext_restore_at = time.monotonic() + 0.5
+            self._mark_ext_paused(self.backend.ext_pause())
+        # 第七轮审查 1：网易云按暂停后还会渐弱 FADE_SECS 秒左右——等渐弱完了再还原音量（音量 0 时停歌，尾巴也听不到）。
+        # 一律等（不分音量）：音量 100% 时还原本来就不改什么，多等一会儿无害。这之前又开始放外部播放器（_start_external）会取消还原、
+        # 自己设好音量；换成本地音乐 / 什么都不放时到点照常还原（见 _tick）
+        self.ext_restore_at = time.monotonic() + getattr(self.backend, "FADE_SECS", 1.5) + 0.3
 
     def _apply_duck(self):
         settled = self.duck.done and self.duck.value >= 1.0
         self.backend.apply_duck(self.duck.value, settled)
+
+    def _ext_fade_until(self, fade: float) -> float:
+        """我们刚按过暂停、网易云可能还在渐弱：渐弱结束的时间（time.monotonic）；没在渐弱返回 0。
+        = 最后一次按暂停 + FADE_SECS + 0.3，和停歌时定的还原时间（ext_restore_at）取晚的那个。"""
+        at = getattr(self.backend, "_paused_at", None)
+        if not isinstance(at, (int, float)) or isinstance(at, bool):
+            return 0.0
+        hold = at + fade + 0.3
+        pending = getattr(self, "ext_restore_at", None)
+        if pending and pending >= at:
+            hold = max(hold, pending)
+        return hold
+
+    def _ext_lowered(self) -> bool:
+        f = getattr(self.backend, "ext_lowered", None)
+        try:
+            return bool(f()) if f else False
+        except Exception:
+            return False
+
+    def _ext_session_present(self, now: float | None = None) -> bool:
+        """播放器的音量已经接上了：Windows 记下了会话的原音量；Mac 的 tap 接上了。
+        第九轮 / 第十轮审查：Mac 的 tap 刚 Popen 时 alive（poll() 还是 None），网易云还没出声的话 lolduck 马上以 2 退出——
+        只算还活着、而且打出过 “ready” 或音量行的 tap（Tap.ready），不然第一次起 lolduck 就把冷启动补设停了。
+        now：不用（保留参数，调用方不变）。"""
+        b = self.backend
+        if getattr(b, "ext_originals", None):
+            return True
+        tap = getattr(b, "ext_tap", None)
+        if tap is None or not bool(getattr(tap, "alive", False)):
+            return False
+        return getattr(tap, "ready", False) is True
+
+    def _ext_session_missing(self, now: float | None = None) -> bool:
+        """冷启动补设用：后端能说出「还没接上」（Windows 有 ext_originals 表、Mac 有 ext_tap）而且确实还没接上。"""
+        b = self.backend
+        orig = getattr(b, "ext_originals", None)
+        if isinstance(orig, dict):
+            return not orig
+        if sys.platform == "darwin" and hasattr(b, "ext_tap"):
+            return not self._ext_session_present(now)
+        return False
 
     def _hard_restore(self):
         from . import netease
@@ -990,16 +1088,45 @@ class AudioEngine(threading.Thread):
         if netease.launched_by_us:
             log.info("网易云是 Seamstress 打开的，一起关掉")
             netease.quit_player()          # 网易云是我们打开的：一起关掉（没在运行时什么也不做）
+            if sys.platform == "darwin" and self._ext_lowered():
+                # 只有 Mac（osascript quit）会渐弱；Windows 的 quit_player 是 terminate()，进程直接没了，不用等（第九轮审查 3）
+                # 第八轮审查 8：音量压低着时，关网易云它也可能渐弱一下——等渐弱过去再在 shutdown 里还原音量
+                time.sleep(getattr(self.backend, "FADE_SECS", 1.5))
         elif netease.launched_by_us is False or netease.commanded or (self.current and self.current.external):
             log.info("暂停播放器（它本来就开着，不关掉）")
-            # 先把播放器音量还原：压低 / 淡出到 0 时音量表读不到声音，会误以为已经暂停，退出后它又出声
+            # 一律先暂停、等渐弱过去，再还原音量（第六轮审查 2、第七轮审查 2 / 4）：先还原再暂停的话，网易云会以原音量
+            # （比用户设的大）响 1–2 秒——PM：拉到 0 就要绝对安静，调小了也不能突然变大。
+            fade = getattr(self.backend, "FADE_SECS", 1.5)
+            try:
+                hold = self._ext_fade_until(fade)
+                now = time.monotonic()
+                if now < hold:
+                    # 第八轮审查 1：刚停歌 / 暂停（我们刚按过暂停）、网易云还在渐弱：不再看它在不在放、不再按——
+                    # 音量表会听到渐弱的尾巴、再按一次 = 按回播放；媒体控制已经说「暂停了」= 不按也不等，尾巴以原音量响出来。
+                    # 等渐弱过去（和停歌时定的还原时间取晚的那个）再还原
+                    log.info("刚按过暂停，网易云还在渐弱：等 %.1f 秒再还原音量", hold - now)
+                    self.backend.pause_sent = True
+                    time.sleep(max(0.0, hold - now))
+                elif getattr(self.backend, "METERS_PRE_GAIN", False):
+                    # Mac：音量表读的是 tap 增益之前的原始峰值，不用还原也判断得了它在不在放 → 先暂停（tap 还按我们的增益压着），
+                    # 渐弱过去再关 tap
+                    if self.backend.ext_pause() is not False:
+                        time.sleep(fade)
+                else:
+                    pause = getattr(self.backend, "ext_pause_verified", None)
+                    if pause:
+                        pause()            # Windows：先确认它在放才按、只按一次；按了会等渐弱（音量很小时按媒体控制 / 记的状态判断，不抬音量）
+                    else:
+                        self.backend.pause_sent = True
+                        self.backend.ext_pause()
+                        time.sleep(fade)
+            except Exception:
+                log.warning("退出时暂停播放器出错", exc_info=True)
+            self.ext_restore_at = None
             try:
                 self.backend.ext_restore()
-                time.sleep(0.3)
             except Exception:
                 pass
-            pause = getattr(self.backend, "ext_pause_verified", None) or self.backend.ext_pause
-            pause()                        # 本来就开着：只暂停（会先确认它在放，避免按成播放；没停下有兜底）
         self.restored = True
         self.backend.shutdown()
 
@@ -1018,12 +1145,16 @@ class AudioEngine(threading.Thread):
             return                          # 暂停中：不换歌、不检测没声音、不结束场景
         # 实时节拍分析：喂入正在播放的音乐的音量
         if pb and not pb.stopping:
+            # 2.4.1：外部播放器的峰值也喂给 backend（Windows：让「它在不在放」跟上用户自己在网易云里的暂停 / 继续，第六轮审查 3）
+            observe = getattr(self.backend, "ext_observe", None) if pb.external else None
             for t, lv in self.backend.music_levels(pb.external, now):
                 self.tracker.feed(t, lv)
                 self.level = lv
                 if lv > 0.003:
                     pb.last_sound = now
                     self.levels_ok = True
+                if observe:
+                    observe(lv, now)
             self._check_silence(pb, now)
         if self.waiting:
             m, deadline, drop = self.waiting
@@ -1043,9 +1174,10 @@ class AudioEngine(threading.Thread):
                     log.info("♪ 没等到小节开头，直接切到【%s】", m.name)
                     self._cmd_play(m)
         if self.ext_restore_at and now >= self.ext_restore_at:
+            # 第八轮审查 6：又开始放外部播放器时 _start_external 已经把它清掉了；还在这里 = 没有谁接着设播放器音量
+            # （换成本地音乐 / 什么都不放 / 只后台播放），到点一律还原
             self.ext_restore_at = None
-            if not (pb and pb.external and not pb.stopping):
-                self.backend.ext_restore()
+            self.backend.ext_restore()
 
         if not pb:
             return
@@ -1053,10 +1185,35 @@ class AudioEngine(threading.Thread):
             self._loaded(pb, now)
         vol = float(self.cfg.general["music_volume"])
         if pb.external:
-            # 关掉淡入淡出时，Windows 上完全不碰播放器音量（Mac 还需要它来接管声音做节拍分析）
-            if sfx_changed or ((music_changed or scan) and (self._fade() or sys.platform == "darwin"
-                                                             or self.sfx_duck.value < 1.0)):
-                self.backend.ext_set_gain(self.music.value * self.sfx_duck.value)
+            # 关掉淡入淡出、播放器音量 100% 时，Windows 上完全不碰播放器音量（Mac 还需要它来接管声音做节拍分析）。
+            # 2.4.1 播放器音量（general.music_volume_ext，默认 1.0 = 升级后听感不变）：是淡入淡出的终点，不是再乘一层——
+            # 增益 = 淡入淡出进度 × 音效压低 × 播放器音量，播放器在系统音量合成器里的原音量 × 这个增益；停 / 退出 / 崩溃后都还原成原音量
+            # 审查 PR B 阻断 1：Windows 上不淡出时停歌，music 一下变 0 —— 别跟着把播放器音量设成 0（接下来要靠音量表判断它在不在放来按暂停，
+            # 那个音量表读的是调过音量之后的值），停下后 ext_restore 还原原音量。Mac 的音量表读 tap 的原始峰值，照旧立刻压到 0（2.4.0 行为）
+            ev = self._ext_volume()
+            # 冷启动（第七轮审查 3 / 第八轮审查 3）：播放器的会话（Windows）/ tap（Mac）还没有 → 音量 < 100% 时一直补设到 EXT_COLD_SECS。
+            # Mac 每次补设要找一遍进程（网易云在的话还会起一次 lolduck）：每 EXT_COLD_EVERY_MAC 秒一次，不每轮都试
+            mac = sys.platform == "darwin"
+            cold = now < self._ext_cold_until and self._ext_session_missing(now)
+            early = ev < 1.0 and (now < self._ext_retry_until or cold) and now >= self._ext_retry_at
+            if pb.stopping and not self._fade() and sys.platform == "win32":
+                pass
+            elif not pb.client and self._stream_only():
+                pass                        # 只后台播放：没让网易云客户端放，不碰它的音量（第八轮审查 6）
+            elif early or sfx_changed or ev != self._ext_vol_applied or ((music_changed or scan) and (
+                    self._fade() or mac or self.sfx_duck.value < 1.0 or ev < 1.0)):
+                self.backend.ext_set_gain(self.music.value * self.sfx_duck.value * ev)
+                self._ext_vol_applied = ev
+                if early:                   # 刚开始放、播放器的会话可能还没出现：补设到会话出现为止（审查第二轮 9）
+                    # 前 5 秒：音量 0 每轮都补（会话一出现就压到 0，第六轮审查 6），其余每 0.05 秒；
+                    # 之后会话还没出现（网易云冷启动慢）：每 EXT_COLD_EVERY 秒补一次，到 EXT_COLD_SECS 为止（第七轮审查 3）。
+                    # 补设 = 枚举一遍系统的音频会话（pycaw），一次约几毫秒：每 0.05 秒一次够快，也不会占满音频线程。
+                    # Mac：一律每 EXT_COLD_EVERY_MAC 秒（第八轮审查 3）
+                    every = EXT_COLD_EVERY_MAC if mac else (
+                        0.0 if ev <= 0.0 and now < self._ext_retry_until else EXT_COLD_EVERY)
+                    self._ext_retry_at = now + every
+                    if self._ext_session_present(now):   # Mac：tap 打出 ready / 音量行才算（第九轮 / 第十轮审查）
+                        self._ext_retry_until = self._ext_cold_until = 0.0
         else:
             try:
                 import pygame

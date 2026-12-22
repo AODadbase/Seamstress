@@ -2,6 +2,8 @@
 import os
 import time
 
+import pytest
+
 from seamstress import audio, config, netease
 
 
@@ -10,7 +12,7 @@ class FakeBackend:
         self.gains, self.plays, self.pauses, self.levels = [], 0, 0, []
         self.player = "cloudmusic.exe"
 
-    def ext_prepare(self, mute=True):
+    def ext_prepare(self, gain=0.0):
         return False
 
     def ext_play(self): self.plays += 1
@@ -750,3 +752,576 @@ def test_jump_while_paused_then_other_scene_uses_its_volume(monkeypatch):
     for _ in range(3):
         eng._tick(0.03, time.monotonic())
     assert eng.duck.target == .6
+
+
+# ---------------- 2.4.1 PR B：外部播放器音量（general.music_volume_ext） ----------------
+def _ext_playing(monkeypatch, platform="win32"):
+    eng, cfg, played = make(monkeypatch)
+    monkeypatch.setattr(audio.sys, "platform", platform)
+    eng._cmd_play(cfg.moments["rift"])
+    assert eng.current.external
+    return eng, cfg
+
+
+def test_ext_volume_default_never_touches_player_on_windows(monkeypatch):
+    """倍率 1、淡入淡出关、Windows：和 2.4.0 一样完全不碰播放器音量（升级后听感和调用都不变）。"""
+    eng, cfg = _ext_playing(monkeypatch)
+    cfg.general.pop("music_volume_ext", None)
+    t = time.monotonic()
+    for i in range(5):
+        eng._tick(0.03, t + i * .03)
+    assert eng.backend.gains == []
+
+
+def test_ext_volume_is_fade_end_not_multiplied(monkeypatch):
+    """倍率 .5：增益 = 淡入进度 × 音效压低 × 倍率；不乘内置的 music_volume。"""
+    eng, cfg = _ext_playing(monkeypatch)
+    cfg.general["music_volume"] = .8
+    cfg.general["music_volume_ext"] = .5
+    eng._tick(0.03, time.monotonic())
+    assert eng.backend.gains == [.5]
+    eng._tick(0.03, time.monotonic())
+    assert eng.backend.gains == [.5]                       # 没变就不重设
+    cfg.general["music_volume_ext"] = .3                   # 拖动滑条：下一轮马上用上
+    eng._tick(0.03, time.monotonic())
+    assert eng.backend.gains[-1] == .3
+    cfg.general["music_volume_ext"] = 1.0                  # 拖回 100%：设回原音量一次，之后不再碰
+    eng._tick(0.03, time.monotonic())
+    eng._tick(0.03, time.monotonic())
+    assert eng.backend.gains[-1] == 1.0
+    n = len(eng.backend.gains)
+    eng._tick(0.03, time.monotonic())
+    assert len(eng.backend.gains) == n
+
+
+def test_ext_volume_with_fade(monkeypatch):
+    eng, cfg = _ext_playing(monkeypatch)
+    cfg.general["music_volume_ext"] = .5
+    eng.music.value, eng.music.target = .4, .4
+    eng._tick(0.03, time.monotonic())
+    assert abs(eng.backend.gains[-1] - .2) < 1e-9
+
+
+@pytest.mark.parametrize("bad", ["abc", None, float("nan"), -3, 7])
+def test_ext_volume_bad_values(monkeypatch, bad):
+    eng, cfg, _ = make(monkeypatch)
+    cfg.general["music_volume_ext"] = bad
+    want = {"abc": 1.0, None: 1.0, -3: 0.0, 7: 1.0}.get(bad, 1.0) if bad == bad else 1.0
+    assert eng._ext_volume() == want
+
+
+def test_silence_skip_off_when_ext_volume_near_zero(monkeypatch):
+    """倍率调到几乎 0：音量表读不到声音不代表这首放不了，不换歌。"""
+    eng, cfg, played = make(monkeypatch)
+    cfg.general["music_volume_ext"] = .02
+    eng.backend.levels = [0.2]
+    eng._cmd_play(cfg.moments["rift"])
+    t = time.monotonic()
+    eng._tick(0.03, t)
+    first = eng.current.netease[1]
+    eng.backend.levels = [0.0]
+    eng._tick(0.03, t + audio.SILENCE_SKIP_SECS + 1)
+    assert first not in eng.bad_songs and eng.current.netease[1] == first
+
+
+def test_ext_volume_applied_before_first_sound(monkeypatch):
+    """审查 PR B 6：播放器音量 < 100% 时，开始放（发 orpheus 链接）之前就设好增益，不会有一下原音量。"""
+    eng, cfg, played = make(monkeypatch)
+    monkeypatch.setattr(audio.sys, "platform", "win32")
+    cfg.general["music_volume_ext"] = .4
+    order = []
+    eng.backend.ext_set_gain = lambda g: order.append(("gain", g))
+    eng.backend.ext_prepare = lambda gain=0.0: order.append(("gain", gain)) or False   # 第十轮审查 1：prepare 一步设好
+    monkeypatch.setattr(netease, "play", lambda kind, id_: order.append(("play", id_)))
+    eng._cmd_play(cfg.moments["rift"])
+    assert order and order[0] == ("gain", .4) and any(o[0] == "play" for o in order), order
+
+
+def test_stop_without_fade_never_zeroes_player_volume(monkeypatch):
+    """审查 PR B 阻断 1：不淡出时停歌，music 一下变 0；之前会把播放器音量也设成 0，接着靠音量表判断「它在不在放」→ 读成没在放 → 不按暂停。
+    现在停歌这一路不改增益，先暂停，0.5 秒后再还原原音量。"""
+    eng, cfg = _ext_playing(monkeypatch)
+    cfg.general["music_volume_ext"] = .5
+    t = time.monotonic()
+    eng._tick(0.03, t)
+    assert eng.backend.gains == [.5]
+    seq = []
+    eng.backend.ext_set_gain = lambda g: seq.append(("gain", g))
+    eng.backend.ext_pause = lambda: seq.append(("pause",))
+    eng.backend.ext_restore = lambda: seq.append(("restore",))
+    eng.current.started_external = True
+    eng._begin_stop(notify=False)
+    for i in range(40):
+        eng._tick(0.03, t + .03 * (i + 1))
+    assert ("gain", 0.0) not in seq and ("pause",) in seq, seq
+
+
+def test_mac_stop_without_fade_mutes_tap_at_once(monkeypatch):
+    """第二轮审查 1：Mac 的音量表读 tap 的原始峰值，停歌不淡出时照旧立刻把 tap 压到 0（和 2.4.0 一样，不多响一会儿）。"""
+    eng, cfg = _ext_playing(monkeypatch, platform="darwin")
+    t = time.monotonic()
+    eng._tick(0.03, t)
+    eng.current.started_external = True
+    eng.backend.ext_pause = lambda: None
+    eng._begin_stop(notify=False)
+    eng._tick(0.03, t + .03)
+    assert eng.backend.gains[-1] == 0.0
+
+
+def test_ext_volume_retried_while_player_session_appears(monkeypatch):
+    """第二轮审查 9：开播时网易云还没有音频会话（刚被我们打开），每 0.05 秒补设一次（第七轮审查 3：原来 0.2 秒），会话出现后就停。"""
+    eng, cfg, _ = make(monkeypatch)
+    monkeypatch.setattr(audio.sys, "platform", "win32")
+    cfg.general["music_volume_ext"] = .4
+    eng.backend.ext_originals = {}
+    eng._cmd_play(cfg.moments["rift"])
+    n0 = len(eng.backend.gains)
+    t = time.monotonic()
+    for i in range(10):                                   # 0.3 秒：0.05 秒一次（每轮 0.03 秒 → 隔一轮一次）
+        eng._tick(0.03, t + .03 * i)
+    n1 = len(eng.backend.gains)
+    assert 4 <= n1 - n0 <= 6
+    eng.backend.ext_originals = {"10|a": .8}              # 会话出现了
+    for i in range(10, 60):
+        eng._tick(0.03, t + .03 * i)
+    n2 = len(eng.backend.gains)
+    assert n2 - n1 <= 2
+    for i in range(60, 200):                              # 之后（没有别的变化）不再每轮设
+        eng._tick(0.03, t + .03 * i)
+    assert len(eng.backend.gains) - n2 <= 5               # 只剩每秒一次的常规刷新
+
+
+def test_silence_skip_uses_effective_level(monkeypatch):
+    """第二轮审查 10：网易云在合成器里本来就很小（.2）× 倍率 .2 = .04：也不当成「放不了」。"""
+    eng, cfg, played = make(monkeypatch)
+    monkeypatch.setattr(audio.sys, "platform", "win32")
+    cfg.general["music_volume_ext"] = .2
+    eng.backend.ext_originals = {"1|a": .2}
+    eng.backend.levels = [0.2]
+    eng._cmd_play(cfg.moments["rift"])
+    t = time.monotonic()
+    eng._tick(0.03, t)
+    first = eng.current.netease[1]
+    eng.backend.levels = [0.0]
+    eng._tick(0.03, t + audio.SILENCE_SKIP_SECS + 1)
+    assert first not in eng.bad_songs
+
+
+def test_ext_volume_zero_retried_every_tick_until_session(monkeypatch):
+    """第六轮审查 6：播放器音量 0、开播时网易云还没有会话：前 5 秒每轮都补设（会话一出现就压到 0，不留 0.2 秒原音量）。"""
+    eng, cfg, _ = make(monkeypatch)
+    monkeypatch.setattr(audio.sys, "platform", "win32")
+    cfg.general["music_volume_ext"] = 0.0
+    eng.backend.ext_originals = {}
+    eng._cmd_play(cfg.moments["rift"])
+    n0 = len(eng.backend.gains)
+    t = time.monotonic()
+    for i in range(10):
+        eng._tick(0.03, t + .03 * i)
+    assert len(eng.backend.gains) - n0 == 10 and set(eng.backend.gains) == {0.0}
+    eng.backend.ext_originals = {"10|a": .8}              # 会话出现了：不再每轮设
+    eng._tick(0.03, t + .3)
+    n1 = len(eng.backend.gains)
+    for i in range(11, 40):
+        eng._tick(0.03, t + .03 * i)
+    assert len(eng.backend.gains) - n1 <= 2
+    eng2, cfg2, _ = make(monkeypatch)                     # 一直没有会话：5 秒后接着补（第七轮审查 3），EXT_COLD_SECS 后才停
+    cfg2.general["music_volume_ext"] = 0.0
+    eng2.backend.ext_originals = {}
+    eng2._cmd_play(cfg2.moments["rift"])
+    t = time.monotonic()
+    n = len(eng2.backend.gains)
+    for i in range(20):
+        eng2._tick(0.03, t + 6 + .03 * i)
+    assert len(eng2.backend.gains) - n >= 8
+    n = len(eng2.backend.gains)
+    for i in range(20):
+        eng2._tick(0.03, t + audio.EXT_COLD_SECS + 1 + .03 * i)
+    assert len(eng2.backend.gains) - n <= 2
+
+
+@pytest.mark.parametrize("fade", [False, True])
+def test_ext_volume_cold_start_keeps_retrying_until_session(monkeypatch, fade):
+    """第七轮审查 3：网易云冷启动超过 5 秒才有会话（才出声）：音量 < 100% 时一直补设（每 0.05 秒，不是每轮），
+    会话一出现马上压下去，之后不再补；只有 ext_originals 的后端（Windows）这样补（Mac 补设要找进程、起 tap）。"""
+    eng, cfg, _ = make(monkeypatch)
+    monkeypatch.setattr(audio.sys, "platform", "win32")
+    cfg.general["music_volume_ext"] = 0.0
+    cfg.general["music_fade"] = fade
+    eng.backend.ext_originals = {}
+    eng._cmd_play(cfg.moments["rift"])
+    eng.music.value = eng.music.target = 1.0              # 淡入已经结束（只剩补设会让增益落下去）
+    t = time.monotonic()
+    n = len(eng.backend.gains)
+    for i in range(100):                                  # 12–15 秒：还没有会话
+        eng._tick(0.03, t + 12 + .03 * i)
+    k = len(eng.backend.gains) - n
+    assert 40 <= k <= 70, k                               # 约每 0.05 秒一次（不是每轮 0.03 秒都枚举会话）
+    eng.backend.ext_originals = {"10|a": .8}              # 15 秒时会话出现了
+    eng._tick(0.03, t + 15.03)
+    assert eng.backend.gains[-1] == 0.0
+    n = len(eng.backend.gains)
+    for i in range(30):
+        eng._tick(0.03, t + 15.1 + .03 * i)
+    assert len(eng.backend.gains) - n <= 2                # 之后只剩每秒一次的常规刷新
+
+
+def test_ext_volume_cold_retry_only_below_full_and_with_session_table(monkeypatch):
+    """音量 100%：会话出现时就是原音量，不用补。说不出「接上了没有」的后端（既没有 ext_originals 也没有 ext_tap）：不做长时间补设。
+    （Mac 的 MacBackend 有 ext_tap：见 test_mac_cold_start_retries_every_quarter_second）"""
+    eng, cfg, _ = make(monkeypatch)
+    monkeypatch.setattr(audio.sys, "platform", "win32")
+    cfg.general["music_volume_ext"] = 1.0
+    eng.backend.ext_originals = {}
+    eng._cmd_play(cfg.moments["rift"])
+    t = time.monotonic()
+    n = len(eng.backend.gains)
+    for i in range(30):
+        eng._tick(0.03, t + 10 + .03 * i)
+    assert len(eng.backend.gains) - n <= 1
+    eng2, cfg2, _ = make(monkeypatch)
+    monkeypatch.setattr(audio.sys, "platform", "darwin")
+    cfg2.general["music_volume_ext"] = 0.0
+    eng2._cmd_play(cfg2.moments["rift"])
+    t = time.monotonic()
+    n = len(eng2.backend.gains)
+    for i in range(30):
+        eng2._tick(0.03, t + 10 + .03 * i)
+    assert len(eng2.backend.gains) - n <= 2
+
+
+@pytest.mark.parametrize("where", ["loop_pull_back", "silence_skip"])
+def test_direct_netease_resends_mark_player_playing(monkeypatch, where):
+    """第七轮审查 8：单曲循环拉回、没声音换一首，这两处重发网易云链接也记「它在放」（backend.ext_sent_play）。"""
+    eng, cfg, played = make(monkeypatch)
+    order = []
+    eng.backend = _MarkBackend(order)
+    monkeypatch.setattr(netease, "play", lambda kind, id_: order.append("play"))
+    eng._cmd_play(cfg.moments["rift"])
+    pb = eng.current
+    order.clear()
+    if where == "loop_pull_back":
+        monkeypatch.setattr(netease, "now_playing_title", lambda: "别的歌 - 歌手")
+        monkeypatch.setattr(eng, "_loops", lambda pb: True)
+        pb.track_end, pb.started_at = None, time.monotonic() - 10
+        eng._tarot_guard(pb, time.monotonic())
+    else:
+        eng.levels_ok = True
+        pb.last_sound = pb.started_at = time.monotonic() - audio.SILENCE_SKIP_SECS - 1
+        eng._check_silence(pb, time.monotonic())
+    assert order == ["play", "mark"], order
+
+
+class _MarkBackend(FakeBackend):
+    def __init__(self, log):
+        super().__init__()
+        self.log, self.seen = log, []
+
+    def ext_sent_play(self): self.log.append("mark")
+    def ext_observe(self, lv, now): self.seen.append(lv)
+
+
+def test_ext_state_marked_only_after_play_sent(monkeypatch):
+    """第六轮审查 3：「它在放」只在真发出播放指令之后记；只后台播放、这次没发链接 → 不记。"""
+    eng, cfg, played = make(monkeypatch)
+    order = []
+    eng.backend = _MarkBackend(order)
+    monkeypatch.setattr(netease, "play", lambda kind, id_: order.append("play"))
+    eng._cmd_play(cfg.moments["rift"])
+    assert eng.current.external and order == ["play", "mark"]
+    order.clear()
+    monkeypatch.setattr(eng, "_stream_only", lambda: True)
+    eng._ext_play(eng.current)
+    assert order == []
+
+
+def test_tick_feeds_player_levels_to_backend(monkeypatch):
+    """第六轮审查 3：音频线程本来就在读的播放器峰值，也交给 backend.ext_observe（不多读一次）；本地音乐不交。"""
+    eng, cfg, played = make(monkeypatch)
+    eng.backend = _MarkBackend([])
+    eng.backend.levels = [0.2]
+    eng._cmd_play(cfg.moments["rift"])
+    eng._tick(0.03, time.monotonic())
+    assert eng.backend.seen == [0.2]
+    eng.current.external = False
+    eng._tick(0.03, time.monotonic())
+    assert eng.backend.seen == [0.2]
+
+
+# ---------- 第八轮审查 3：Mac 冷启动——tap 起来之前每 0.25 秒补设一次 ----------
+# 第九轮 / 第十轮审查：tap 刚 Popen 时 alive，网易云还没出声的话 lolduck 马上以 2 退出——打出 ready / 音量行（Tap.ready）才算接上
+class _Tap:
+    """假的 lolduck tap：ready = 打出过 “ready” / 音量行。die = 网易云还没出声：活一轮就以 2 退出（不打 ready）。"""
+
+    def __init__(self, ready=False, die=False):
+        self.alive, self.ready, self.die = True, ready, die
+        self.proc = type("P", (), {"returncode": None})()
+
+    def kill2(self):
+        self.alive = False
+        self.proc.returncode = 2
+
+
+class _MacFake(FakeBackend):
+    """和 MacBackend.ext_set_gain 一样：tap 死了就丢掉、补起一个新的（网易云没出声 → 新 tap 活一轮就退出）。"""
+    def __init__(self):
+        super().__init__()
+        self.ext_tap = None
+        self.sounding = False
+        self.now = 0.0
+        self.spawned = 0
+
+    def ext_set_gain(self, g):
+        self.gains.append(g)
+        if self.ext_tap is not None and not self.ext_tap.alive:
+            self.ext_tap = None
+        if self.ext_tap is None:
+            self.spawned += 1
+            self.ext_tap = _Tap(die=not self.sounding)
+
+    def ext_prepare(self, gain=0.0):
+        self.ext_set_gain(gain)                           # MacBackend.ext_prepare 也是带着增益起 tap
+        return False
+
+
+def _mac_ticks(eng, b, t0, n=100, dt=.03):
+    for i in range(n):
+        b.now = t0 + dt * i
+        eng._tick(dt, b.now)
+        if b.ext_tap is not None and b.ext_tap.die and b.ext_tap.alive:
+            b.ext_tap.kill2()                             # 活了一轮：lolduck 以 2 退出（网易云还没出声）
+        elif b.ext_tap is not None and b.ext_tap.alive and not b.ext_tap.die:
+            b.ext_tap.ready = True                        # 网易云在出声：活了一轮的 tap 打出了 “ready”
+
+
+@pytest.mark.parametrize("start", [0.0, 12.0])
+def test_mac_cold_start_retries_every_quarter_second(monkeypatch, start):
+    """Mac：音量 < 100%、网易云还没出声：每次补设都会起一个 lolduck，它活一轮就以 2 退出——前 5 秒和之后（冷启动慢）都
+    每 0.25 秒补设一次（不每轮都做），冷启动窗口不会因为 tap 刚起来那一下 alive 就被清掉；网易云出声后 tap 打出 ready
+    就停（第十轮审查 3：不再按「活过 0.5 秒」算）；EXT_COLD_SECS 后也停。"""
+    eng, cfg, _ = make(monkeypatch)
+    monkeypatch.setattr(audio.sys, "platform", "darwin")
+    eng.backend = b = _MacFake()
+    cfg.general["music_volume_ext"] = 0.0
+    t = b.now = time.monotonic()
+    eng._cmd_play(cfg.moments["rift"])                    # 这里就补设了一次（起了 tap）
+    n = len(b.gains)
+    _mac_ticks(eng, b, t + start)                         # 3 秒：网易云还没出声
+    k = len(b.gains) - n
+    assert 10 <= k <= 16, k                               # 约 12 次（外加每秒一次的常规刷新），不是 100 次
+    assert b.spawned >= 10 and eng._ext_cold_until > 0    # 每次都起了 lolduck、都退了；冷启动窗口还在
+    b.sounding = True                                     # 网易云开始出声：下一次补设起的 tap 站得住
+    n = len(b.gains)
+    _mac_ticks(eng, b, t + start + 3.0, n=30)             # 0.9 秒：tap 打出 ready 之后下一次补设看到就停
+    assert b.ext_tap is not None and b.ext_tap.alive and not b.ext_tap.die and b.ext_tap.ready
+    assert 1 <= len(b.gains) - n <= 5, len(b.gains) - n         # 起 tap 那一次（+ 可能还在 5 秒窗口里的一次）
+    assert not eng._ext_session_missing(b.now)            # 站住了：接上了，不再补设
+    n = len(b.gains)
+    _mac_ticks(eng, b, t + start + 3.9)
+    assert len(b.gains) - n <= 4                          # 只剩每秒一次的常规刷新
+
+
+def test_mac_cold_start_tap_dies_with_code_2_keeps_retrying(monkeypatch):
+    """第九轮审查 1：第一次补设起了 lolduck（Popen 刚返回 = alive），下一轮它以 2 退出：冷启动窗口（_ext_cold_until /
+    _ext_retry_until）不能被清掉，之后照样每 0.25 秒补设（不是只剩每秒一次的常规扫描）。"""
+    eng, cfg, _ = make(monkeypatch)
+    monkeypatch.setattr(audio.sys, "platform", "darwin")
+    eng.backend = b = _MacFake()
+    cfg.general["music_volume_ext"] = 0.0
+    t = b.now = time.monotonic()
+    eng._cmd_play(cfg.moments["rift"])                    # 开始放时就补设一次：起了 tap（Popen 刚返回）
+    cold, retry = eng._ext_cold_until, eng._ext_retry_until
+    b.now = t + .01
+    eng._tick(.03, b.now)                                 # 补设 → 起 tap：这一轮它还 alive
+    assert b.ext_tap is not None and b.ext_tap.alive and b.spawned >= 1
+    assert eng._ext_cold_until == cold and eng._ext_retry_until == retry   # 还没站住：不算接上
+    b.ext_tap.kill2()                                     # 以 2 退出
+    at = []
+    orig = b.ext_set_gain
+    b.ext_set_gain = lambda g: (at.append(b.now), orig(g))
+    _mac_ticks(eng, b, t + .04, n=200)                    # 6 秒（过了前 5 秒的补设窗口，冷启动窗口还在）
+    assert eng._ext_cold_until == cold
+    gaps = [round(y - x, 2) for x, y in zip(at, at[1:])]
+    assert len(at) >= 20 and max(gaps) <= .27, gaps       # 一直每 0.25 秒补设一次
+
+
+def test_mac_dead_tap_counts_as_missing(monkeypatch):
+    eng, cfg, _ = make(monkeypatch)
+    monkeypatch.setattr(audio.sys, "platform", "darwin")
+    eng.backend = b = _MacFake()
+    b.ext_tap = _Tap()
+    assert eng._ext_session_missing(100.1)                # 刚起来、还没打出 ready：不算接上（第九轮审查 1）
+    assert eng._ext_session_missing(110.0)                # 活多久都一样：没打出 ready 就不算（第十轮审查 3，不再有 0.5 秒兜底）
+    b.ext_tap.ready = True
+    assert not eng._ext_session_missing(100.05)           # 打出 ready / 音量行：马上算接上
+    b.ext_tap.kill2()
+    assert eng._ext_session_missing(100.6)                # 死了：不算
+    b.ext_tap = type("T", (), {"alive": True})()          # 说不出接没接上：不算接上
+    assert eng._ext_session_missing(100.6)
+    monkeypatch.setattr(audio.sys, "platform", "win32")
+    eng.backend = FakeBackend()
+    assert not eng._ext_session_missing()
+
+
+@pytest.mark.parametrize("out,ready", [("ready\n", True), ("l 0.000\n", True), ("", False), ("garbage\n", False)])
+def test_real_mac_tap_ready_on_ready_or_level_line(monkeypatch, out, ready):
+    """volume_mac.Tap：读到 “ready” 或 “l …” 行才 ready（第十轮审查 3）；lolduck 什么都没打就退出（网易云没出声，以 2 退出）= 没接上。"""
+    import io
+    from seamstress import volume_mac
+
+    class P:
+        def __init__(self, *a, **k):
+            self.stdout, self.stdin, self.stderr = io.StringIO(out), io.StringIO(), None
+
+        def poll(self):
+            return None
+    monkeypatch.setattr(volume_mac.subprocess, "Popen", P)
+    tap = volume_mac.Tap([1], 0.0)
+    assert not hasattr(tap, "started") and not hasattr(volume_mac.Tap, "PROVEN_SECS")
+    for _ in range(100):
+        if tap.ready:
+            break
+        time.sleep(.01)
+    time.sleep(.05)
+    assert tap.ready is ready
+    if out.startswith("l "):
+        assert len(tap.levels) == 1
+
+
+@pytest.mark.parametrize("ev,fade,want", [(0.3, False, 0.3), (1.0, False, 1.0), (1.0, True, 0.0), (0.0, False, 0.0), (0.3, True, 0.0)])
+def test_start_external_prepares_with_target_gain(monkeypatch, ev, fade, want):
+    """第十轮审查 1：ext_prepare 一步设成开始时的增益——淡入从 0 开始；不淡入淡出直接是 音效压低 × 播放器音量
+    （不再先压到 0 再设目标：网易云已经在放时会断几毫秒）。之后 _start_external 不再另外 ext_set_gain。"""
+    eng, cfg, _ = make(monkeypatch)
+    got = []
+
+    class B(FakeBackend):
+        def ext_prepare(self, gain=0.0):
+            got.append(gain)
+            return False
+    eng.backend = b = B()
+    cfg.general["music_volume_ext"] = ev
+    cfg.general["music_fade"] = fade
+    eng._cmd_play(cfg.moments["rift"])
+    assert got == [pytest.approx(want)] and b.gains == []
+
+
+# ---------- 第八轮审查 6：只后台播放的场景不会吞掉待做的还原 ----------
+class _RestoreFake(FakeBackend):
+    def __init__(self):
+        super().__init__()
+        self.restores = 0
+
+    def ext_restore(self):
+        self.restores += 1
+
+
+def test_stream_only_start_keeps_pending_restore(monkeypatch):
+    """停了网易云（还原定在渐弱之后），接着开始一个只后台播放的外部场景（不碰网易云客户端，_start_external 直接返回）：
+    以前 _tick 看到「当前是外部播放」就把待做的还原丢掉，网易云一直停在压低的音量。现在到点照常还原，也不再去设它的音量。"""
+    eng, cfg, _ = make(monkeypatch)
+    eng.backend = b = _RestoreFake()
+    cfg.general["music_volume_ext"] = 0.3
+    eng._cmd_play(cfg.moments["rift"])
+    t = time.monotonic()
+    eng._tick(0.03, t)
+    eng._begin_stop(notify=False)
+    eng._tick(0.03, t + .03)
+    assert eng.current is None and eng.ext_restore_at
+    monkeypatch.setattr(eng, "_stream_only", lambda: True)
+    pb = audio.Playback(cfg=cfg.moments["baron"], external=True)
+    eng._start_external(pb)
+    eng.current = pb
+    assert eng.ext_restore_at                             # 没人接着设音量：不取消
+    n = len(b.gains)
+    for i in range(2, 100):
+        eng._tick(0.03, t + .03 * i)
+    assert b.restores == 1 and eng.ext_restore_at is None
+    assert len(b.gains) == n                              # 只后台播放：不碰网易云的音量
+
+
+def test_external_start_cancels_pending_restore_and_clears_pause_mark(monkeypatch):
+    """真正接着放外部播放器（_start_external 走完）：取消待做的还原，也清掉「刚按过暂停」（退出时照常判断、按暂停）。"""
+    eng, cfg, _ = make(monkeypatch)
+    eng.backend = b = _RestoreFake()
+    eng._cmd_play(cfg.moments["rift"])
+    eng._begin_stop(notify=False)
+    eng._tick(0.03, time.monotonic())
+    assert eng.ext_restore_at and b._paused_at
+    eng._cmd_play(cfg.moments["baron"])
+    assert eng.ext_restore_at is None and b._paused_at is None
+
+
+def test_pause_marks_and_resume_clears(monkeypatch):
+    eng, cfg, _ = make(monkeypatch)
+    eng._cmd_play(cfg.moments["rift"])
+    eng._pause()
+    assert eng.backend.pauses == 1 and eng.backend._paused_at
+    eng._resume()
+    assert eng.backend._paused_at is None
+    eng.backend.ext_pause = lambda: False                 # 后端确认本来就没在放、没按：不用等渐弱
+    eng._pause()
+    assert eng.backend._paused_at is None
+
+
+# ---------- 第十轮审查 1：网易云已经在放时开始场景，播放器音量一步设到目标（不先掉到 0） ----------
+class _WVol:
+    def __init__(self, v, log):
+        self.v, self.log = v, log
+
+    def GetMasterVolume(self):
+        return self.v
+
+    def SetMasterVolume(self, v, _ctx):
+        self.v = v
+        self.log.append(round(v, 6))
+
+
+class _WSess:
+    def __init__(self, pid, v, log, iid):
+        self.SimpleAudioVolume, self.State, self.InstanceIdentifier, self.pid = _WVol(v, log), 1, iid, pid
+
+
+def _real_win(monkeypatch, tmp_path, vols=(.8,)):
+    from seamstress import volume_win as vw
+    monkeypatch.setattr(vw, "STATE_FILE", str(tmp_path / ".volume_backup.json"))
+    monkeypatch.setattr(vw, "press_play_pause", lambda: (_ for _ in ()).throw(AssertionError("已经在放：不该按播放")))
+    log = []
+    sess = [_WSess(10, v, log, "s%d" % i) for i, v in enumerate(vols)]   # 网易云已经在放（State == 1）
+    b = vw.WinBackend({"game_processes": ["League of Legends.exe"], "client_processes": ["LeagueClientUx.exe"],
+                       "external_player_process": "cloudmusic.exe"})
+    b._sessions = lambda: [(s, "cloudmusic.exe", s.pid) for s in sess]
+    b.music_levels = lambda external, now: []
+    return b, log
+
+
+@pytest.mark.parametrize("vols", [(.8,), (.8, .5)])
+def test_win_already_playing_start_sets_target_in_one_step(monkeypatch, tmp_path, vols):
+    """真的 WinBackend + 假会话：网易云已经在放、播放器音量 30%、不淡入淡出 → 每个会话只设一次、直接是 原音量 × 0.3，
+    前面没有 0（以前是 原音量 → 0 → 目标，网易云会断几毫秒）；接下来几轮补设也一直是同一个值。"""
+    eng, cfg, _ = make(monkeypatch)
+    monkeypatch.setattr(audio.sys, "platform", "win32")
+    eng.backend, log = _real_win(monkeypatch, tmp_path, vols)
+    cfg.general["music_volume_ext"] = .3
+    eng._cmd_play(cfg.moments["rift"])
+    want = [round(v * .3, 6) for v in vols]
+    assert log == want, log
+    t = time.monotonic()
+    for i in range(10):
+        eng._tick(.03, t + .03 * i)
+    assert set(log) == set(want) and 0.0 not in log, log
+
+
+def test_win_already_playing_start_with_fade_starts_at_zero(monkeypatch, tmp_path):
+    """淡入：从 0 开始（第一次设的就是 0），之后往上走、不超过 原音量 × 播放器音量。"""
+    eng, cfg, _ = make(monkeypatch)
+    monkeypatch.setattr(audio.sys, "platform", "win32")
+    cfg.general["music_fade"] = True
+    eng.backend, log = _real_win(monkeypatch, tmp_path)
+    cfg.general["music_volume_ext"] = .3
+    eng._cmd_play(cfg.moments["rift"])
+    assert log == [0.0], log
+    t = time.monotonic()
+    for i in range(200):
+        eng._tick(.03, t + .03 * i)
+    assert len(log) > 2 and log == sorted(log) and max(log) <= round(.8 * .3, 6) + 1e-6, log

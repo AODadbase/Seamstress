@@ -41,6 +41,10 @@ class Tap:
 
     def __init__(self, pids: list[int], gain: float):
         self.pids = pids
+        # 第九轮 / 第十轮审查：Popen 刚返回时 proc.poll() 还是 None（alive），但网易云还没出声时 lolduck 会马上以 2 退出——
+        # 冷启动补设要等 tap 真的接上了才停（audio._ext_session_present）：lolduck 打出 “ready”（接管成功、开始放）
+        # 或者音量行（“l …”）才算，不按活了多久猜
+        self.ready = False
         self.proc = subprocess.Popen(
             [helper_path(), "tap", *map(str, pids)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
@@ -49,14 +53,18 @@ class Tap:
         self.set(gain)
 
     def _read(self):
-        """lolduck 每 25 毫秒输出一行 “l 0.523”：被接管声音的原始峰值（不受音量倍率影响）。"""
+        """lolduck 接管成功后先输出一行 “ready”，之后每 25 毫秒输出一行 “l 0.523”：被接管声音的原始峰值（不受音量倍率影响）。
+        读到其中任何一种 = tap 接上了（ready）。"""
         try:
             for line in self.proc.stdout:
                 if line.startswith("l "):
                     try:
                         self.levels.append((time.monotonic(), float(line[2:])))
+                        self.ready = True
                     except ValueError:
                         pass
+                elif line.strip() == "ready":
+                    self.ready = True
         except Exception:
             pass
 
@@ -96,6 +104,11 @@ class Tap:
 
 
 class MacBackend:
+    # 音量表（lolduck 的 “l” 行）读的是增益之前的原始峰值：tap 压到 0 时也判断得了网易云在不在放 →
+    # 退出时可以先暂停（声音还被 tap 压着）、等渐弱过去再关 tap，不用先还原音量（audio._hard_restore，第七轮审查 2）
+    METERS_PRE_GAIN = True
+    FADE_SECS = 1.5                # 网易云暂停后声音会渐弱一会儿：关 tap（还原原音量）之前等这么久
+
     def __init__(self, general: dict):
         self.lol_prefixes = list(general.get("mac_game_processes") or ["League of Legends", "LeagueClient"])
         self.player = str(general.get("mac_external_player") or "NeteaseMusic")
@@ -104,6 +117,7 @@ class MacBackend:
         self.ext_gain = 0.0
         self._warned = False
         self._keep_muted = False   # 暂停没成功：先让 tap 一直静音，保证“停止”真的听不到
+        self._paused_at: float | None = None   # 我们最后一次按暂停的时间（发了播放清掉）：退出时网易云可能还在渐弱（第八轮审查 1）
 
     def init(self):
         if not os.path.exists(helper_path()):
@@ -170,10 +184,12 @@ class MacBackend:
         r = subprocess.run([helper_path(), "running", *map(str, pids)], capture_output=True, text=True)
         return r.stdout.strip() == "1"
 
-    def ext_prepare(self, mute: bool = True) -> bool:
+    def ext_prepare(self, gain: float = 0.0) -> bool:
+        """开始放之前把 tap 的增益一步设成开始时的值（0 = 淡入从 0 开始；< 1 = 不淡入淡出时的目标；1 = 原音量）。
+        返回它是否已经在播放。没有 tap 时这里起一个（起的时候就带着这个增益，不会先以原音量出声）。"""
         self._keep_muted = False
         playing = self._is_playing()
-        self.ext_gain = 0.0 if mute else 1.0
+        self.ext_gain = max(0.0, min(1.0, gain))
         self.ext_tap = self._check(self.ext_tap) or self._start_tap(find_pids([self.player]), self.ext_gain)
         if self.ext_tap:
             self.ext_tap.set(self.ext_gain)
@@ -184,6 +200,7 @@ class MacBackend:
             subprocess.run([helper_path(), "playpause"], timeout=3)
 
     def ext_play(self):
+        self._paused_at = None
         app = self._apple_app()
         if app:
             self._osascript(f'tell application "{app}" to play')
@@ -227,30 +244,45 @@ class MacBackend:
                   'end tell')
         return self._osascript(script) == "ok"
 
-    def ext_pause(self):
+    def ext_pause(self) -> bool:
+        """返回有没有按（False = 它本来就没在出声，没按）。按了就记下时间（_paused_at）。"""
+        pressed = self._ext_pause()
+        # 按成了才记；没停下、改成一直静音（_keep_muted）不记：退出时照常再试一次暂停
+        if pressed:
+            self._paused_at = None if self._keep_muted else time.monotonic()
+        return pressed
+
+    def _ext_pause(self) -> bool:
         app = self._apple_app()
         if app:
             self._osascript(f'tell application "{app}" to pause')
-            return
+            return True
         # 网易云等：媒体键是“播放/暂停”切换，按之前先确认它真的在出声，按完再确认停了，
         # 否则会把已经暂停的又按成播放（停一秒又继续放的原因）。
         before = self._sounding(0.4)
         if before is False:
             log.info("播放器已经没在出声，不用再按暂停")
-            return
+            return False
         self._media_key()
         if before is None:
-            return
+            return True
         if self._sounding(0.8) is False:
-            return
+            return True
         log.info("媒体键没让网易云停下（可能被别的 App 接走了），改点网易云菜单里的“暂停”")
         if self._menu_pause() and self._sounding(0.8) is False:
-            return
+            return True
         log.info("还是没停下：先把网易云静音，下次放歌时再恢复")
         self._keep_muted = True
         self.ext_set_gain(0.0)
+        return True
+
+    def ext_lowered(self) -> bool:
+        """tap 正把播放器压在原音量以下（退出关网易云前要不要等渐弱，第八轮审查 8）。"""
+        return self.ext_tap is not None and self.ext_gain < 1.0 - 1e-6
 
     def ext_set_gain(self, gain: float):
+        """没有 tap 时补建：find_pids 找不到网易云（没开）就不起 lolduck 进程；网易云开着但还没出声时，lolduck 会马上以 2 退出，
+        下次补设再起（音频线程冷启动补设每 0.25 秒一次，第八轮审查 3）。"""
         self.ext_gain = gain
         self.ext_tap = self._check(self.ext_tap)
         if not self.ext_tap:

@@ -388,7 +388,7 @@ for (const k in I18N_114) Object.assign(I18N[k], I18N_114[k]);
 const I18N_115 = {
   zh: {secsub_general: '界面语言、主题和动效', secsub_player: '用哪个播放器放音乐', secsub_rules: '什么时候换歌、等多久', secsub_sound: '音量和游戏声音',
     secsub_scenes: '各场景的开关、触发条件和游戏音量', secsub_party: '与队友同步播放', secsub_update: '版本和自动更新', secsub_adv: '路径、调试和配置文件',
-    lang_d: '界面上所有文字使用的语言。', music_vol: '本地音乐音量', music_vol_d: '导入的本地 BGM 和音效的音量。',
+    lang_d: '界面上所有文字使用的语言。', music_vol: '本地音乐音量', music_vol_d: '导入的本地 BGM、音效，以及后台播放的网易云歌曲的音量。网易云客户端等外部播放器的音量，在播放时用正在播放区的音量条单独调。',
     mute_game: '关闭游戏自带音乐', mute_game_d: '运行期间关闭英雄联盟背景音乐，保留技能与语音音效，退出时恢复。',
     fade_out_d: '音乐切进来时，游戏声音压低用的时间。', fade_in_d: '音乐结束后，游戏声音恢复用的时间。',
     music_fade: '换歌时淡入淡出', music_fade_d: '默认关闭：直接切歌，音量保持稳定。',
@@ -402,7 +402,7 @@ const I18N_115 = {
     kind_toggle: '点击在 BGM 和音效之间切换', sfx_phase: '音效仅适用于事件场景（第一滴血、大龙等），阶段场景请使用 BGM'},
   en: {secsub_general: 'Language, theme and motion', secsub_player: 'Which app plays your music', secsub_rules: 'When to switch and how long to wait', secsub_sound: 'Volumes and game sound',
     secsub_scenes: 'Which moments are on, who triggers them, game volume', secsub_party: 'Listen to the same song as your party', secsub_update: 'Version and automatic updates', secsub_adv: 'Paths, debugging and the config file',
-    lang_d: 'Language for everything in the interface.', music_vol: 'Local music volume', music_vol_d: 'Volume for imported local BGM and sound effects.',
+    lang_d: 'Language for everything in the interface.', music_vol: 'Local music volume', music_vol_d: 'Volume for imported local BGM, sound effects and NetEase songs played in the background. An external player such as the NetEase Cloud Music app has its own volume bar under “Now playing” while it plays.',
     mute_game: "Turn off League's music", mute_game_d: "Mutes League's own background music while Seamstress runs. Ability and voice sounds stay. Restored on quit.",
     fade_out_d: 'How long the game sound takes to dip when music comes in.', fade_in_d: 'How long the game sound takes to come back after the music ends.',
     music_fade: 'Fade between songs', music_fade_d: 'Off by default: songs switch directly and the volume stays steady.',
@@ -416,7 +416,7 @@ const I18N_115 = {
     kind_toggle: 'Click to switch between BGM and sound effect', sfx_phase: 'Sound effects only work on event moments (First blood, Baron…). Use BGM for phases.'},
   es: {secsub_general: 'Idioma, tema y animaciones', secsub_player: 'Qué app reproduce tu música', secsub_rules: 'Cuándo cambiar y cuánto esperar', secsub_sound: 'Volúmenes y sonido del juego',
     secsub_scenes: 'Qué momentos están activos, quién los activa y el volumen del juego', secsub_party: 'Escucha la misma canción que tu grupo', secsub_update: 'Versión y actualizaciones', secsub_adv: 'Rutas, depuración y archivo de configuración',
-    lang_d: 'Idioma de toda la interfaz.', music_vol: 'Volumen de música local', music_vol_d: 'Volumen de la música y efectos locales importados.',
+    lang_d: 'Idioma de toda la interfaz.', music_vol: 'Volumen de música local', music_vol_d: 'Volumen de la música y efectos locales importados, y de las canciones de NetEase que suenan en segundo plano. Un reproductor externo, como la app de NetEase Cloud Music, tiene su propia barra de volumen en «Reproduciendo» mientras suena.',
     mute_game: 'Quitar la música del juego', mute_game_d: 'Silencia la música de fondo de League mientras Seamstress funciona. Los efectos y voces se mantienen.',
     fade_out_d: 'Cuánto tarda en bajar el sonido del juego al entrar la música.', fade_in_d: 'Cuánto tarda en volver el sonido del juego al acabar la música.',
     music_fade: 'Fundido entre canciones', music_fade_d: 'Desactivado: las canciones cambian directamente, sin subidas y bajadas de volumen.',
@@ -430,7 +430,7 @@ const I18N_115 = {
     kind_toggle: 'Clic para cambiar entre BGM y efecto', sfx_phase: 'Los efectos solo sirven para eventos (Primera sangre, Barón…). Usa BGM para las fases.'},
   ja: {secsub_general: '表示言語・テーマ・動き', secsub_player: '音楽を再生するアプリ', secsub_rules: 'いつ切り替え、どれだけ待つか', secsub_sound: '音量とゲームの音',
     secsub_scenes: '各シーンのオン/オフ、発動条件、ゲーム音量', secsub_party: 'パーティーと同じ曲を聴く', secsub_update: 'バージョンと自動更新', secsub_adv: 'パス・デバッグ・設定ファイル',
-    lang_d: '画面のすべての文字の言語。', music_vol: 'ローカル音楽の音量', music_vol_d: '取り込んだ BGM と効果音の音量。',
+    lang_d: '画面のすべての文字の言語。', music_vol: 'ローカル音楽の音量', music_vol_d: '取り込んだ BGM・効果音と、バックグラウンド再生の NetEase の曲の音量。NetEase アプリなどの外部プレーヤーの音量は、再生中に「再生中」の音量バーで別に調整します。',
     mute_game: 'ゲームの BGM をオフ', mute_game_d: '起動中は LoL 自体の BGM を消します。スキル音やボイスはそのまま。終了時に戻します。',
     fade_out_d: '音楽が入るときにゲーム音を下げる時間。', fade_in_d: '音楽が終わってゲーム音を戻す時間。',
     music_fade: '曲の切り替えでフェード', music_fade_d: '既定はオフ：直接切り替え、音量が上下しません。',
@@ -444,7 +444,7 @@ const I18N_115 = {
     kind_toggle: 'クリックで BGM と効果音を切り替え', sfx_phase: '効果音はイベント（ファーストブラッド、バロンなど）専用です。フェーズには BGM を使ってください。'},
   ko: {secsub_general: '언어, 테마, 움직임', secsub_player: '음악을 재생할 앱', secsub_rules: '언제 바꾸고 얼마나 기다릴지', secsub_sound: '볼륨과 게임 소리',
     secsub_scenes: '각 순간 켜기/끄기, 발동 조건, 게임 볼륨', secsub_party: '파티원과 같은 곡 듣기', secsub_update: '버전과 자동 업데이트', secsub_adv: '경로, 디버그, 설정 파일',
-    lang_d: '화면 전체에 쓰이는 언어.', music_vol: '로컬 음악 볼륨', music_vol_d: '가져온 로컬 BGM과 효과음의 볼륨.',
+    lang_d: '화면 전체에 쓰이는 언어.', music_vol: '로컬 음악 볼륨', music_vol_d: '가져온 로컬 BGM과 효과음, 백그라운드로 재생하는 NetEase 곡의 볼륨. NetEase 앱 같은 외부 플레이어 볼륨은 재생 중에 ‘재생 중’ 영역의 볼륨 바에서 따로 조절합니다.',
     mute_game: '게임 배경음 끄기', mute_game_d: '실행 중에는 LoL 자체 배경음을 끕니다. 스킬음과 음성은 유지되며 종료 시 복원됩니다.',
     fade_out_d: '음악이 들어올 때 게임 소리를 줄이는 시간.', fade_in_d: '음악이 끝난 뒤 게임 소리를 되돌리는 시간.',
     music_fade: '곡 전환 시 페이드', music_fade_d: '기본값 꺼짐: 곡이 바로 바뀌어 볼륨이 출렁이지 않습니다.',
@@ -5044,21 +5044,21 @@ const I18N_THEME = {   // R-007 PR A：设置 › 常规 › 界面主题（conf
        theme_hint_tried: '먹백으로 바꿨어요. 되돌리려면 ‘그웬 네이비로 되돌리기’를 누르거나 나중에 설정 › 일반에서 바꾸세요.', theme_hint_back: '그웬 네이비로 되돌리기', theme_hint_backed: '그웬 네이비로 되돌렸어요.', theme_hint_ok: '확인'},
 };
 for (const k in I18N_THEME) Object.assign(I18N[k], I18N_THEME[k]);
-const I18N_B1 = {   // R-007 PR B1：外壳（顶栏页签、右栏空闲说明、配乐音量、底栏「本局」按钮）
+const I18N_B1 = {   // R-007 PR B1：外壳（顶栏页签、右栏空闲说明、配乐音量、底栏「本局」按钮）。2.4.1：vol_cap / vol_cap_ext = 播放条音量那一行看得见的小字；vol_label_ext = 外接播放器时滑块的读屏名字（内置时用设置页同一个 music_vol）
   zh: {hdr_nav: '页面', rail_idle: '没在播放', rail_idle_d: '进入客户端后，这里显示正在播放的歌。',
-       vol_label: '配乐音量', vol_mute: '静音', vol_ext: '外部播放器的音量请在播放器里调',
+       vol_mute: '静音', vol_label_ext: '外部播放器音量', vol_cap: '本地音乐', vol_cap_ext: '外部播放器',
        ms_game_tip: '本局时间轴', skip_player: '跳到播放控制'},
   en: {hdr_nav: 'Pages', rail_idle: 'Nothing playing', rail_idle_d: 'Once the client is open, the song that’s playing shows up here.',
-       vol_label: 'Music volume', vol_mute: 'Mute', vol_ext: 'Set the volume in your external player',
+       vol_mute: 'Mute', vol_label_ext: 'External player volume', vol_cap: 'Local music', vol_cap_ext: 'External player',
        ms_game_tip: 'Game timeline', skip_player: 'Skip to playback controls'},
   es: {hdr_nav: 'Páginas', rail_idle: 'No suena nada', rail_idle_d: 'Con el cliente abierto, aquí verás la canción que está sonando.',
-       vol_label: 'Volumen de la música', vol_mute: 'Silenciar', vol_ext: 'Ajusta el volumen en tu reproductor externo',
+       vol_mute: 'Silenciar', vol_label_ext: 'Volumen del reproductor externo', vol_cap: 'Música local', vol_cap_ext: 'Reproductor externo',
        ms_game_tip: 'Línea de tiempo de la partida', skip_player: 'Ir a los controles de reproducción'},
   ja: {hdr_nav: 'ページ', rail_idle: '再生していません', rail_idle_d: 'クライアントを開くと、再生中の曲がここに表示されます。',
-       vol_label: 'BGM の音量', vol_mute: 'ミュート', vol_ext: '外部プレーヤーの音量はプレーヤー側で調整してください',
+       vol_mute: 'ミュート', vol_label_ext: '外部プレーヤーの音量', vol_cap: 'ローカル音楽', vol_cap_ext: '外部プレーヤー',
        ms_game_tip: '試合のタイムライン', skip_player: '再生コントロールへ移動'},
   ko: {hdr_nav: '페이지', rail_idle: '재생 중인 곡 없음', rail_idle_d: '클라이언트를 열면 재생 중인 곡이 여기에 표시됩니다.',
-       vol_label: '음악 볼륨', vol_mute: '음소거', vol_ext: '외부 플레이어 볼륨은 플레이어에서 조절하세요',
+       vol_mute: '음소거', vol_label_ext: '외부 플레이어 볼륨', vol_cap: '로컬 음악', vol_cap_ext: '외부 플레이어',
        ms_game_tip: '이번 게임 타임라인', skip_player: '재생 컨트롤로 건너뛰기'},
 };
 for (const k in I18N_B1) Object.assign(I18N[k], I18N_B1[k]);
@@ -5113,15 +5113,6 @@ const I18N_CXP = {   // 海克斯图鉴整页（codex.js；后端 aug_codex）�
        cx_err: '증강 도감을 불러오지 못했어요.', cx_err_more: '나머지 증강을 불러오지 못했어요.', cx_unknown: '증강 {n}개는 아직 정보가 없어 목록에 없어요.', cx_open: '증강 도감 열기'},
 };
 for (const k in I18N_CXP) Object.assign(I18N[k], I18N_CXP[k]);
-const I18N_B2 = {   // R-007 PR B2：外接播放器时，本地音效音量的指路（review nit 9）。{p} = 设置 › 声音（由 settings / sec_sound 拼）；
-  // vol_ext_sfx_go = 指路按钮的可访问名称：以看得见的文字 {s} 开头（WCAG 2.5.3 名称含可见标签），后面补一句「按下会打开设置」（CHECK-1 / QA L3）
-  zh: {vol_ext_sfx: '本地音效的音量在「{p}」里调', vol_ext_sfx_go: '{s}（按下打开设置）'},
-  en: {vol_ext_sfx: 'Local sound effects: set their volume in {p}', vol_ext_sfx_go: '{s} (opens Settings)'},
-  es: {vol_ext_sfx: 'Efectos de sonido locales: ajusta su volumen en {p}', vol_ext_sfx_go: '{s} (abre los Ajustes)'},
-  ja: {vol_ext_sfx: 'ローカル効果音の音量は「{p}」で調整できます', vol_ext_sfx_go: '{s}（押すと設定が開きます）'},
-  ko: {vol_ext_sfx: '로컬 효과음 볼륨은 「{p}」에서 조절할 수 있습니다', vol_ext_sfx_go: '{s} (누르면 설정이 열립니다)'},
-};
-for (const k in I18N_B2) Object.assign(I18N[k], I18N_B2[k]);
 const I18N_D1 = {   // R-007 PR D1：押注小窗（bets_mini.html）+ 主窗口「没发出的注已作废」提示。盘口名、借款说明、err_* / bets_reason_* 沿用现有键；不用「缝」之类的比喻
   zh: {mini_title: '押注', mini_close: '收起押注小窗', mini_ph_cs: '选人中', mini_ph_game: '已开局', mini_ph_locked: '已开局 · 已锁定',
        mini_ph_off: '离线', mini_ph_void: '本局已取消', mini_ph_preview: '预览位置 · 拖到想放的地方',

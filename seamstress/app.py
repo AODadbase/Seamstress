@@ -824,20 +824,24 @@ class App:
             return self._save_settings(None, {parts[1]: {parts[2]: _check_value(parts[2], value, config_mod.DEFAULT_MOMENT.get(parts[2]))}})
         raise ApiError("bad_path")
 
-    def _music_volume_live(self, value) -> float:
+    def _music_volume_live(self, value, key: str = "music_volume") -> float:
         """R-007 B1（DESIGN-V4 §4）：配乐音量的实时接口。值夹到 0–1，写进内存里的 general.music_volume（audio.py 每轮循环都读它），
         不落盘（拖动时每秒十几次，落盘交给松手后的 settings_patch）。不是有限的数字（含 True / False、"inf"、NaN）→ ApiError("bad_value")。
         review S-4：值同时记进 cfg.live_music_volume——拖动中别的设置落盘、apply_settings 从盘上重读时不会把音量拉回旧值；
         关窗口时（_pull_ui_pending）界面没交出来的话由后端补一次落盘。"""
         if isinstance(value, bool):
-            raise ApiError("bad_value", key="music_volume")
+            raise ApiError("bad_value", key=key)
         try:
             v = float(value)
         except (TypeError, ValueError):
-            raise ApiError("bad_value", key="music_volume")
+            raise ApiError("bad_value", key=key)
         if not math.isfinite(v):            # NaN / ±inf
-            raise ApiError("bad_value", key="music_volume")
+            raise ApiError("bad_value", key=key)
         v = round(max(0.0, min(1.0, v)), 3)
+        if key == "music_volume_ext":           # 2.4.1：外接播放器时播放条调的是它（audio.py 下一轮循环就把增益设下去）
+            self.cfg.live_music_volume_ext = v
+            self.cfg.general["music_volume_ext"] = v
+            return v
         self.cfg.live_music_volume = v
         self.cfg.general["music_volume"] = v
         return v
@@ -863,15 +867,17 @@ class App:
 
     def _flush_live_volume(self) -> int:
         """R-007 B1（review S-4）：播放条的实时音量还没落盘（界面没来得及交出来，或 evaluate_js 取不到）→ 补写一次。返回写了几条。"""
-        v = getattr(self.cfg, "live_music_volume", None)
-        if v is None:
-            return 0
-        try:
-            self._settings_patch("general.music_volume", v)
-            return 1
-        except Exception:
-            log.debug("实时配乐音量写不进去", exc_info=True)
-            return 0
+        n = 0
+        for attr, key in (("live_music_volume", "music_volume"), ("live_music_volume_ext", "music_volume_ext")):
+            v = getattr(self.cfg, attr, None)
+            if v is None:
+                continue
+            try:
+                self._settings_patch("general." + key, v)
+                n += 1
+            except Exception:
+                log.debug("实时音量 %s 写不进去", key, exc_info=True)
+        return n
 
     def _apply_ui_pending(self, raw) -> int:
         """[[path, value], …]（JSON 字符串或列表）→ 逐条 settings_patch。坏的条目跳过。返回写了几条。"""
@@ -1498,7 +1504,10 @@ class App:
         if name == "settings_patch":        # 2.2 flow：设置页自动保存，一次只改一个键
             return self._settings_patch(str(a.get("path") or ""), a.get("value"))
         if name == "music_volume_live":     # R-007 B1：播放条音量拖动中（≤ 每 60ms 一次）只改内存，内置播放器下一轮循环就用上；松手后界面再 settings_patch 落盘
-            return self._music_volume_live(a.get("value"))
+            key = str(a.get("key") or "music_volume")
+            if key not in ("music_volume", "music_volume_ext"):
+                raise ApiError("bad_value", key="key")
+            return self._music_volume_live(a.get("value"), key)
         if name == "player_test":
             pid = a.get("player", "netease")
             if pid not in players.PLAYERS:
@@ -1943,15 +1952,27 @@ class App:
                     log.warning("兜底：直接关闭由 Seamstress 打开的网易云")
                     netease.quit_player()
                 elif netease.commanded and sys.platform == "win32":
-                    if getattr(getattr(self.engine, "backend", None), "pause_sent", False):
+                    backend = getattr(self.engine, "backend", None)
+                    if getattr(backend, "pause_sent", False):
                         log.info("兜底：音频线程已经发过暂停键，不再按（再按会切回播放）")
                         return
-                    from .volume_win import press_play_pause, ext_sounding_now
-                    if ext_sounding_now(self.cfg.general) is False:
+                    import importlib
+                    volume_win = importlib.import_module(".volume_win", __package__)
+                    # 卡住的音频线程记的「它在不在放」（一个 bool，跨线程读没问题）：读不到媒体控制、音量又很小时按它判断，
+                    # 不先把音量还原了再看音量表（第七轮审查 5）
+                    known = getattr(backend, "_ext_state", None)
+                    st = volume_win.ext_sounding_now(self.cfg.general, fallback=known if isinstance(known, bool) else None)
+                    if st is False:
                         log.info("兜底：网易云已经没在出声，不用按暂停")
                         return
                     log.warning("兜底：直接给网易云按暂停")
-                    press_play_pause()
+                    volume_win.press_play_pause()
+                    if st is True:
+                        # 系统媒体控制说在放：音量还没还原（可能还压在 0），按完暂停、等渐弱过去再还原，退出时不出声
+                        restore = getattr(volume_win, "ext_restore_now", None)
+                        if restore:
+                            time.sleep(getattr(getattr(volume_win, "WinBackend", None), "FADE_SECS", 1.5))
+                            restore(self.cfg.general)
             except Exception:
                 log.warning("兜底停网易云失败", exc_info=True)
         th = threading.Thread(target=run, daemon=True, name="emergency-stop")
@@ -2494,6 +2515,24 @@ def _error_dialog(msg: str):
     _message_box("Seamstress 启动失败", msg)
 
 
+def _prewarm_media():
+    """Windows：守护线程里预先导入 / 读一次系统媒体控制（media_win.prewarm），音频线程启动还原时第一次读不会超时（第八轮审查 2）。"""
+    if sys.platform != "win32":
+        return None
+    def run():
+        try:
+            from . import media_win
+            media_win.prewarm()
+        except Exception:
+            log.debug("预读系统媒体控制失败", exc_info=True)
+    try:
+        t = threading.Thread(target=run, daemon=True, name="media-prewarm")
+        t.start()
+        return t
+    except Exception:
+        return None
+
+
 def main():
     if sys.platform not in ("win32", "darwin"):
         print("本程序只支持 Windows 和 macOS。")
@@ -2513,6 +2552,7 @@ def main():
     try:
         if not claim_instance():
             return
+        _prewarm_media()
         register_url_scheme()
         global _pengu_fixed
         from . import pengu
