@@ -37,8 +37,11 @@ SEEDS = 800
 
 class SimNetEase:
     def __init__(self, rng, load=(0.2, 3.0), first_load=None, exact_dur=True, kinds=("foreign", "foreign", "stop", "selfloop"),
-                 cut=False, frozen=False, title_only=False):
+                 cut=False, frozen=False, title_only=False, quiet=False):
         self.rng, self.load, self.kinds = rng, load, kinds
+        # 第二轮复审 1 / 3：quiet = 每一遍（我们的歌）随机：开头 0–1.5 秒没声、2–9 秒处一段 0.1–0.5 秒没声、结尾 0–2 秒没声
+        self.qrng = random.Random(rng.random()) if quiet else None
+        self.passes = {}
         self.first_load = first_load
         self.exact_dur = exact_dur
         self.cut, self.frozen, self.title_only = cut, frozen, title_only
@@ -90,7 +93,18 @@ class SimNetEase:
                 self.start = at
 
     def audible(self, t):
-        return bool(self.playing and self.cur and self.start <= t < self.start + self.dur(self.cur))
+        if not (self.playing and self.cur and self.start <= t < self.start + self.dur(self.cur)):
+            return False
+        if self.qrng is None or self.cur.startswith("F"):
+            return True
+        key = (self.cur, self.start)
+        q = self.passes.get(key)
+        if q is None:
+            r = self.qrng
+            q = self.passes[key] = (r.uniform(0, 1.5), r.uniform(2.0, 9.0), r.uniform(0.1, 0.5), r.uniform(0, 2.0))
+        intro, gap_at, gap_len, outro = q
+        pos = t - self.start
+        return intro <= pos < self.dur(self.cur) - outro and not gap_at <= pos < gap_at + gap_len
 
     def snapshot(self, t, lib):
         """系统媒体控制（或窗口标题）在 t 这一刻看到的状态。"""
@@ -307,11 +321,11 @@ def run_one(monkeypatch, seed, fail, load=(0.2, 3.0), mode=None, first_load=None
     return out
 
 
-def run_long(monkeypatch, seed, mode, loops, mac=True, cut=False, title_only=False):
+def run_long(monkeypatch, seed, mode, loops, mac=True, cut=False, title_only=False, quiet=False):
     """连放 loops 首（每首都经过一次过渡）。返回别的歌可闻秒数 / 听歌总时长 / 上限次数 / 每次静音时长 / 每次切掉的歌尾 / final_ok。
     歌尾切掉 = 淡出开始比「真正结束 - 淡出时长」早了多少（只算淡出开始时网易云在放要的那首的那些过渡）。"""
     rng = random.Random(seed)
-    sim_kw = dict(cut=cut, title_only=title_only)
+    sim_kw = dict(cut=cut, title_only=title_only, quiet=quiet)
     eng, cfg, clk, sim, lib, sp = _setup(monkeypatch, rng, sim_kw, None if mac else 0.0, mac=mac)
     eng._cmd_play(cfg.moments["rift" if mode == "loop" else "lobby"])
     t0 = t = clk.t
@@ -448,7 +462,7 @@ def test_fuzz_tier(monkeypatch, quiet_logs, name, kw):
 # ---------- 连续多首（复审 1 / 2 / 3） ----------
 LOOPS = 6
 LONG_SEEDS = 80
-# 实测（80 个种子 × 6 首，见 PR 描述）：Mac 单曲循环 不断声 0.53%、断声 0.02%，歌单两种都是 0；
+# 实测（80 个种子 × 6 首，见 PR 描述；第二轮复审后）：Mac 单曲循环 不断声 0.50%、断声 0.01%，歌单两种都是 0；
 # Windows 只有窗口标题：单曲循环 0.41%（4 秒上限 244 / 449 次），歌单 0（上限 8 / 480 次）。阈值 = 实测 + 小余量
 MAC_FOREIGN_MAX = {("loop", False): 0.007, ("loop", True): 0.001, ("playlist", False): 0.0, ("playlist", True): 0.0}
 TITLE_FOREIGN_MAX = {"loop": 0.006, "playlist": 0.0}
@@ -497,6 +511,56 @@ def test_windows_title_only_multi_song(monkeypatch, quiet_logs, mode):
     assert to <= TITLE_CAP_MAX[mode] * n and max(mutes) <= audio.XF_CAP + 2 * DT
     assert all(r["final_ok"] for r in rs)
 
+
+
+# ---------- 第二轮复审 1 / 3：歌里有安静段、开头 / 结尾安静 ----------
+# 每一遍（我们的歌）随机：开头 0–1.5 秒没声、2–9 秒处一段 0.1–0.5 秒没声、结尾 0–2 秒没声（SimNetEase quiet=True）。
+# 实测（80 个种子 × 6 首，见 PR 描述「第二轮复审」）：Mac 单曲循环 不断声 0.57% / 断声 0.22%，歌单 0.04% / 0.00%；
+# Windows 只有窗口标题 单曲循环 0.96% / 歌单 0.05%；Windows 系统媒体控制 0 / 0。第二轮之前：Mac 单曲循环 5.1%，歌单 0.5%，
+# 窗口标题单曲循环 2.2%。阈值 = 实测 + 小余量。final_ok：Mac 单曲循环有 1–2 个种子结束时网易云在放别的歌（结尾安静、估计又早了 3 秒以上，
+# 恢复后的没声监视已经关了），允许 ≤ 3 个
+QUIET_FOREIGN_MAX = {("mac", "loop", False): 0.007, ("mac", "loop", True): 0.003, ("mac", "playlist", False): 0.0007,
+                     ("mac", "playlist", True): 0.0003, ("title", "loop", False): 0.011, ("title", "playlist", False): 0.001,
+                     ("win", "loop", False): 0.0, ("win", "playlist", False): 0.0}
+
+
+@pytest.mark.parametrize("which,mode,cut", [("mac", "loop", False), ("mac", "loop", True), ("mac", "playlist", False),
+                                            ("mac", "playlist", True), ("title", "loop", False), ("title", "playlist", False),
+                                            ("win", "loop", False), ("win", "playlist", False)],
+                         ids=["mac-loop-noncut", "mac-loop-cut", "mac-pl-noncut", "mac-pl-cut", "title-loop", "title-pl",
+                              "win-loop", "win-pl"])
+def test_quiet_gaps_multi_song(monkeypatch, quiet_logs, which, mode, cut):
+    rs = []
+    for seed in range(LONG_SEEDS):
+        with monkeypatch.context() as mp:
+            rs.append(run_long(mp, seed, mode, LOOPS, mac=which == "mac", cut=cut, title_only=which == "title", quiet=True))
+    share, to, mutes = _long_report("安静段 %s %s %s" % (which, mode, "断声" if cut else "不断声"), rs)
+    assert share <= QUIET_FOREIGN_MAX[(which, mode, cut)]
+    assert max(mutes) <= audio.XF_CAP + 2 * DT
+    if which == "mac":
+        assert to == 0
+    assert sum(not r["final_ok"] for r in rs) <= (3 if mode == "loop" else 0)
+
+
+@pytest.mark.parametrize("mode", ["loop", "playlist"])
+def test_mac_onset_unmute_flag(monkeypatch, quiet_logs, mode):
+    """第二轮复审 9：XF_MAC_ONSET_UNMUTE（默认关）。网易云换歌加载时先断声（cut）：开着时歌单换下一首的静音 p50 3.03 → 1.62 秒，
+    别的歌仍是 0；单曲循环几乎不变（多半是网易云停下 / 自己从头放，看不到「有声 → 没声」）。不断声时开着会放出别的歌（歌单 0.14%），
+    所以要 George 真机确认后才打开。"""
+    res = {}
+    for flag in (False, True):
+        for cut in (True, False):
+            monkeypatch.setattr(audio, "XF_MAC_ONSET_UNMUTE", flag)
+            rs = []
+            for seed in range(LONG_SEEDS):
+                with monkeypatch.context() as mp:
+                    rs.append(run_long(mp, seed, mode, LOOPS, mac=True, cut=cut))
+            res[(flag, cut)] = _long_report("Mac %s 出声即恢复=%s %s" % (mode, flag, "断声" if cut else "不断声"), rs)
+    (s_off, _, m_off), (s_on, to_on, m_on) = res[(False, True)], res[(True, True)]
+    assert to_on == 0 and s_on <= s_off + 0.0002
+    if mode == "playlist":
+        assert s_on == 0.0 and _pctl(m_on, .5) < 2.0 < _pctl(m_off, .5)
+        assert res[(True, False)][0] > 0.0          # 不断声时开着会放出别的歌：默认关的原因
 
 
 def test_load_over_cap_lets_foreign_song_through(monkeypatch, caplog):
