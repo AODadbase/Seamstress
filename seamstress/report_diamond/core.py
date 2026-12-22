@@ -1033,6 +1033,11 @@ class Title:
     states: tuple = ("full",)
     own: Own | None = None
     top: bool = False
+    # 宗师画布（title_visual.GRANDMASTER）：整张卡自己画，不走钻石的页眉布 / 名牌 / 金属框。
+    # paint_ground(cv, lose) → 替代 report_diamond.ground 的底色那一段（铺整张卡、声明页眉版式和雷达垫底），返回信息条要让出的宽；
+    # paint_canvas(cv, w, h, cut, tok, lose) → 替代 report_diamond.canvas 的全部（卡定高之后的整张卡底）。None = 钻石的画法。
+    paint_ground: Callable | None = None
+    paint_canvas: Callable | None = None
 
 
 def ground_base(spec: Title, lose: bool) -> tuple:
