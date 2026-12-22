@@ -362,28 +362,68 @@ def test_pause_keeps_song_and_resume_continues(monkeypatch):
     assert pb.track_end >= end + 29              # 歌曲结束时间往后挪了
 
 
+class Clock:
+    """假时钟：替换 audio 模块里的 time（引擎里 time.monotonic() 和 _tick 的 now 是同一个时间）。"""
+    def __init__(self, t=1000.0):
+        self.t = t
+
+    def monotonic(self):
+        return self.t
+
+    def time(self):
+        return time.time()
+
+    def sleep(self, s):
+        self.t += s
+
+
+def fake_clock(monkeypatch, t=1000.0):
+    clk = Clock(t)
+    monkeypatch.setattr(audio, "time", clk)
+    return clk
+
+
+def step_until(eng, t, t_end, dt=0.03, until=None):
+    """按音频线程的节奏（每 dt 秒一轮）把引擎从 t 推到 t_end（PR D：切歌 / 单曲循环是一段静音过渡，不能一下跳过去）。
+    用了 fake_clock 时假时钟跟着走。until(t)：返回真就提前停。返回停下时的时间。"""
+    clk = audio.time if isinstance(audio.time, Clock) else None
+    while t < t_end:
+        if clk is not None:
+            clk.t = t
+        eng._tick(dt, t)
+        if until and until(t):
+            return t
+        t += dt
+    return t
+
+
 def test_single_song_scene_loops_after_track_end(monkeypatch):
-    """单曲场景（如大厅只设了 Awaken）：放完要等网易云真的放完再重发同一首，不能提前 0.3 秒重发（会被忽略，网易云自己跳到别的歌）。"""
+    """单曲场景（如大厅只设了 Awaken）：放完要等网易云真的放完再重发同一首，不能在这首还没放完时重发（会被忽略，网易云自己跳到别的歌）。
+    PR D：这里读不到网易云在放什么（不是 Windows）→ 按时间：估计结束（track_end - 加载余量）前静音，结束后 0.3 秒重发。"""
     eng, cfg, played = make(monkeypatch)
+    fake_clock(monkeypatch)
     eng.library.tracks["lobby"] = ["5"]
     eng._cmd_play(cfg.moments["lobby"])
     pb = eng.current
     assert pb.netease == ("song", "5") and eng._loops(pb)
     n = len(played)
-    eng._tick(0.03, pb.track_end - 0.2)          # 还没放完：不重发
-    assert len(played) == n
-    eng._tick(0.03, pb.track_end + 0.6)          # 放完了：重发同一首
+    est = pb.track_end - audio.NETEASE_LOAD_SECS
+    t = step_until(eng, est - 5, est)                 # 还没放完：不重发，但已经静音
+    assert len(played) == n and eng.xf.value == 0.0
+    t = step_until(eng, t, est + audio.XF_LOOP_RESEND[0] + 0.1)   # 放完了：重发同一首
     assert played[-1] == ("song", "5") and len(played) == n + 1 and eng.current.netease == ("song", "5")
 
 
 def test_single_song_still_loops_when_marked_bad(monkeypatch):
     eng, cfg, played = make(monkeypatch)
+    fake_clock(monkeypatch)
     eng.library.tracks["lobby"] = ["5"]
     eng._cmd_play(cfg.moments["lobby"])
     pb = eng.current
     eng.bad_songs.add("5")
     n = len(played)
-    eng._tick(0.03, pb.track_end + 0.6)
+    est = pb.track_end - audio.NETEASE_LOAD_SECS
+    step_until(eng, est - 3, est + audio.XF_LOOP_RESEND[0] + 0.1)
     assert played[-1] == ("song", "5") and len(played) == n + 1
 
 
@@ -437,18 +477,26 @@ def test_single_song_pullback_gives_up_on_title_mismatch(monkeypatch):
 
 
 def test_single_song_mac_resends_again(monkeypatch):
+    """Mac 读不到网易云在放什么：单曲循环在静音窗口里按时间重发两次（估计结束后 0.3 秒、1.5 秒；第二次如果已经换好会被网易云忽略），
+    原来放完 5 秒后的补发（reloop_at）并进了静音窗口，静音 4 秒以内一定恢复。"""
     eng, cfg, played = make(monkeypatch)
+    fake_clock(monkeypatch)
     monkeypatch.setattr(audio.sys, "platform", "darwin")
     eng.library.tracks["lobby"] = ["5"]
     eng._cmd_play(cfg.moments["lobby"])
     pb = eng.current
-    t = pb.track_end + 0.6
-    eng._tick(0.03, t)
     n = len(played)
-    assert pb.reloop_at
-    pb.track_end = t + 200                # 重发后这首从头放（测试里的 t 是假时间）
-    eng._tick(0.03, t + 5.1)
-    assert len(played) == n + 1 and played[-1] == ("song", "5") and not pb.reloop_at
+    est = pb.track_end - audio.NETEASE_LOAD_SECS
+    t = step_until(eng, est - 3, est + audio.XF_LOOP_RESEND[0] - 0.05)
+    assert len(played) == n and eng.xf.value == 0.0
+    t = step_until(eng, t, est + audio.XF_LOOP_RESEND[0] + 0.1)
+    assert len(played) == n + 1 and played[-1] == ("song", "5")
+    t = step_until(eng, t, est + audio.XF_LOOP_RESEND[1] + 0.1)
+    assert len(played) == n + 2 and played[-1] == ("song", "5") and not pb.reloop_at
+    t = step_until(eng, t, est + 6, until=lambda _t: eng.xf_state == "idle" and eng.xf.value == 1.0)
+    assert eng.xf_state == "idle" and eng.xf.value == 1.0 and len(played) == n + 2
+    unmute = [e for e in eng.xf_log if e[0] == "unmute"][-1]
+    assert unmute[2]["why"] == "time" and unmute[2]["muted"] <= audio.XF_CAP
 
 
 def test_spotify_single_song_keeps_early_restart(monkeypatch):

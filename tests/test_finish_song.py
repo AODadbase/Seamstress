@@ -374,14 +374,22 @@ def test_engine_local_folder_hands_off(monkeypatch, tmp_path):
 
 def test_engine_single_song_loop_hands_off(monkeypatch):
     """单曲场景（循环）放完：阶段变了就换场景，不再重发同一首。"""
+    from tests.test_engine import fake_clock
     eng, cfg, played = make(monkeypatch)
+    fake_clock(monkeypatch)
     eng.library.tracks["lobby"] = ["5"]
     eng.library.tracks["champ_select"] = ["7"]
     eng._cmd_play(cfg.moments["lobby"])
     pb = eng.current
     eng.handoff_target = lambda cur: cfg.moments["champ_select"]
-    eng._tick(0.03, pb.track_end + 0.6)
+    from tests.test_engine import step_until
+    from seamstress import audio
+    est = pb.track_end - audio.NETEASE_LOAD_SECS
+    t = step_until(eng, est - 5, est - 1.2)
+    assert eng.current is pb and played[-1] == ("song", "5")      # 还没到结尾：不换
+    step_until(eng, t, pb.track_end + 0.6, until=lambda _t: eng.current is not pb)
     assert eng.current.cfg.id == "champ_select" and played[-1] == ("song", "7")
+    assert ("song", "5") not in played[played.index(("song", "5")) + 1:]       # 换场景，不再重发同一首
 
 
 def test_phase_change_while_paused_switches_right_away(dj):

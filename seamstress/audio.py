@@ -35,6 +35,20 @@ SFX_DUCK = 0.3               # 放音效时，正在放的 BGM 压到这么大
 SFX_DUCK_MS = 250
 SFX_RESTORE_MS = 800  # 外部播放器无法得知歌曲长度时，duration=0 按 90 秒处理
 
+# PR D：网易云切歌 / 单曲循环的静音过渡（防网易云在我们发下一首之前插放它自己队列里的歌，见 _xf_tick）
+XF_OUT_MS = 600              # 这首最后 0.6 秒把网易云的音量淡到 0
+XF_IN_MS = 150               # 确认放的是要的那首后 150 毫秒淡回来
+XF_CAP = 4.0                 # 静音最多这么久：到了无论如何淡回来（记一行「加载超时」）
+XF_MARGIN_POS = 0.1          # 有系统媒体控制的进度时：静音在真正结束前 0.1 秒完成（淡出从结束前 0.7 秒开始）
+XF_MARGIN_EST = 0.5          # 只靠估计（时间 / 出声时刻）时多留 0.5 秒
+XF_PROBE_LEAD = 8.0          # 按时间估计的结束前 8 秒开始读系统媒体控制（每秒一次），给淡出时间一个新鲜的进度
+XF_LEAVE_FORCE = 1.2         # 单曲循环：静音后这么久还没看到网易云离开这首，就强制重发
+XF_LEAVE_AFTER_POS = 0.35    # 单曲循环、结束时间来自系统媒体控制的进度：结束后这么久（网易云 0–0.3 秒内会离开这首）也强制重发
+XF_TIME_CONFIRM = 3.0        # 读不到网易云在放什么（Mac / Windows 读不到）：发送后这么久按时间当作已经换好
+XF_LOOP_RESEND = (0.3, 1.5)  # 只靠时间的单曲循环：估计结束后 0.3 秒、1.5 秒各重发一次（第二次已经换好时网易云会忽略）
+XF_HOLD_EVERY = 0.1          # 静音期间每 0.1 秒补设一次增益（中途新冒出来的会话也压住）
+XF_STATES = ("fading", "wait_leave", "confirm")
+
 
 def make_backend(general: dict):
     if sys.platform == "darwin":
@@ -97,6 +111,10 @@ class Playback:
     guard_at: float = 0.0                    # 塔罗单曲循环：下次检查网易云是不是自己跳到别的歌的时间
     reloop_at: float = 0.0                   # 单曲循环（macOS 读不到网易云窗口标题）：放完后再补发一次同一首的时间
     guard_miss: int = 0                      # 单曲循环：连续几次拉回后标题仍对不上（曲名和窗口标题写法不同）→ 不再拉回
+    sent_at: float = 0.0                     # PR D：最近一次把这首发给网易云的时间（比这早的识别读数不算）
+    onset: float | None = None               # PR D：听到这首开始出声的时刻（估计结束时间用；只在音量表可信时记）
+    onset_ok: bool = False
+    onset_quiet: bool = False
 
 
 class AudioEngine(threading.Thread):
@@ -135,6 +153,19 @@ class AudioEngine(threading.Thread):
         self._ext_vol_applied = 1.0            # 2.4.1：上次用到的播放器音量（变了就立刻重设一次增益）
         self._ext_retry_at = self._ext_retry_until = 0.0   # 开播后前几秒补设增益（网易云的音频会话出声后才有）
         self._ext_cold_until = 0.0             # 第七轮审查 3：音量 < 100% 时，网易云的会话一直没出现（冷启动慢）就一直补设，最多到这个时间
+        # PR D：切歌 / 单曲循环的静音过渡（_xf_tick）。增益 = music × sfx_duck × 播放器音量 × xf
+        self.xf = Ramp(1.0)
+        self._probe = None                     # np_probe.NowPlayingProbe（Windows 才有；False = 不用，测试注入假的）
+        self._xf_since = 0.0                   # 这首开始读识别的时间（之后有没有读成功过 = 能不能靠识别确认）
+        self._xf_since_key = None
+        self._xf_force = self._xf_release = self._xf_dirty = False
+        self._xf_hold_at = 0.0
+        self._xf_retargeted = False
+        self._xf_exp = None                    # 场景 → (曲目, 每首拆好的歌名)：判断同场景有没有同名歌用的缓存
+        self._np_memo = None                   # 上一次 _np_match 的结果（同一个读数不重复比）
+        self.xf_timeouts = 0                   # 4 秒上限强制淡回来的次数（日志 / 测试）
+        self.xf_log: list[tuple] = []          # 最近的过渡记录（测试 / 排查用，最多 50 条）
+        self._xf_clear()
 
     # ---------- 对外接口（任意线程） ----------
     def play(self, m: MomentConfig, at_cut: bool = False, deadline: float | None = None,
@@ -361,6 +392,8 @@ class AudioEngine(threading.Thread):
             pb.loading, pb.loading_since = cur.loading, cur.loading_since
             pb.external, pb.files, pb.idx = cur.external, cur.files, cur.idx
             pb.started_external = cur.started_external
+            pb.sent_at, pb.onset, pb.onset_ok, pb.onset_quiet = cur.sent_at, cur.onset, cur.onset_ok, cur.onset_quiet
+            pb.guard_at, pb.reloop_at = cur.guard_at, cur.reloop_at
             pb.started_at = time.monotonic()
             if not m.phase:
                 pb.end_at = (cur.track_end + 0.5) if cur.track_end else pb.end_at
@@ -569,6 +602,13 @@ class AudioEngine(threading.Thread):
             return False
         self._arm_track_end(pb)
         netease.play(*pb.netease)
+        pb.sent_at = time.monotonic()
+        # 出声时刻（估计结束时间的第二来源）：音量表读的是增益之后的值（Windows）时，只有一直没静音、增益 ≥ 5% 才可信
+        pb.onset, pb.onset_quiet = None, False
+        pb.onset_ok = bool(getattr(self.backend, "METERS_PRE_GAIN", False)) or (
+            self.xf.value >= 1.0 and self._xf_state == "idle"
+            and self.music.value * self.sfx_duck.value * self._ext_volume() >= 0.05)
+        self._xf_on_send(pb)
         self._notify_party("on_netease", pb)
         return True
 
@@ -738,17 +778,25 @@ class AudioEngine(threading.Thread):
         if not (pb.external and pb.netease and pb.netease[0] == "song" and not pb.remote and not pb.stopping
                 and not self.pending and now >= pb.guard_at and now - pb.started_at > 5):
             return
+        if self._xf_state != "idle":
+            return                          # PR D：静音过渡中（发歌、确认都在这时）不拉回
         pb.guard_at = now + 4
         if pb.track_end and pb.track_end - NETEASE_LOAD_SECS <= now < pb.track_end + 3:
             return                          # 一首放完前后几秒：网易云自己接下一首、我们重发都在这时，别把过渡当成"跑掉了"
-        from . import netease
-        title = netease.now_playing_title()
-        name = self.library.name(pb.song or pb.netease[1])
-        if not title or not name:
+        r = self._guard_reading(now)
+        sid0 = pb.song or pb.netease[1]
+        name = self.library.name(sid0)
+        if r is None or not name:
             return
-        def same(n):
-            return bool(n) and "".join(title.lower().split()).startswith("".join(n.lower().split()) + "-")
-        if same(name):
+        title = r.window or (f"{r.title} - {r.artist}" if r.artist else r.title)
+
+        def same(t):
+            # PR D：用 songmatch 比（只有 True 算同一首；None = 分不出，什么也不做）
+            return self._np_match(r, t, pb.cfg.id) if t else None
+        m = same(sid0)
+        if m is None:
+            return
+        if m:
             pb.guard_miss = 0
             if pb.label != name or not pb.track_end:          # 跑到场景外又回来了：歌名、时长都恢复
                 pb.label = name
@@ -756,6 +804,8 @@ class AudioEngine(threading.Thread):
                     self._arm_track_end(pb)
             return
         if self._loops(pb):
+            if r.source == "gsmtc" and r.playing is False:
+                return                      # 网易云暂停着（用户自己暂停的）：不算跑掉
             pb.guard_miss += 1
             if pb.guard_miss > 3:
                 if pb.guard_miss == 4:
@@ -765,17 +815,29 @@ class AudioEngine(threading.Thread):
             self._ext_play(pb)              # 经 _ext_play：真发出去了也记「它在放」（第七轮审查 8）
             return
         # 不循环的场景里网易云自己换了歌：歌名、进度都改成它真正在放的那首（George 2026-12-17：显示必须和正在放的一致）
-        sid = next((t for t in self.library.scene_tracks(pb.cfg.id) if t.isdigit() and same(self.library.name(t))), None)
+        sid = next((t for t in self.library.scene_tracks(pb.cfg.id) if t.isdigit() and same(t) is True), None)
         if sid and sid != pb.song:
             log.info("♫ 网易云自己换到了「%s」", title)
             pb.song, pb.netease, pb.label = sid, ("song", sid), self.library.name(sid)
             self._arm_track_end(pb)           # 刚发现时这首大约才开始几秒：从现在算结束时间
             return
-        real = title.rsplit(" - ", 1)[0].strip()
+        real = (r.title if r.source == "gsmtc" else title.rsplit(" - ", 1)[0]).strip()
         if not sid and real and real != pb.label:
             log.info("♫ 网易云自己换到了场景以外的「%s」", title)
             pb.label = real
             pb.track_end = None               # 不知道这首多长：进度条显示"未知时长"，也不按旧歌的时间切歌
+
+    def _guard_reading(self, now: float):
+        """单曲循环守卫要的「网易云在放什么」：识别线程正好在跑、读数新鲜（2 秒内）就用它（系统媒体控制有歌手，比窗口标题准）；
+        否则照旧读一次窗口标题（只枚举窗口，不碰 media_win，不会卡音频线程）。"""
+        probe = self._probe or None
+        r = probe.latest() if probe else None
+        if r is not None and 0 <= now - r.at <= 2.0 and (r.title or r.window):
+            return r
+        from . import netease
+        from .np_probe import Reading
+        t = netease.now_playing_title()
+        return Reading("title", title=t, window=t, at=now) if t else None
 
     def _pick_client(self, scene: str, avoid: str | None = None) -> str | None:
         """后台放不了时的退路：场景里网易云的歌（包括会员 / 版权受限的），交给客户端放。"""
@@ -790,6 +852,8 @@ class AudioEngine(threading.Thread):
         """网易云收到链接后一直没出声：多半是这首在你的地区放不了（版权）或需要会员。换一首，别干等。"""
         if not (self.levels_ok and pb.external and pb.netease and not pb.stopping and not self.pending) or pb.remote:
             return
+        if self._xf_state != "idle" or self.xf.value < 1.0:
+            return                          # PR D：静音过渡中音量表读不到声音是我们压的，不算放不了
         orig = getattr(self.backend, "ext_originals", None) or {}
         ev = self._ext_volume()
         if ev < 1.0 and ev * (min(orig.values()) if orig and sys.platform == "win32" else 1.0) < 0.05:
@@ -862,6 +926,7 @@ class AudioEngine(threading.Thread):
     def _start(self, pb: Playback):
         g = self.cfg.general
         prev = self.current
+        self._xf_retargeted = False             # PR D：过渡中把新的这首发给了网易云 → 改成确认它（_xf_on_send）
         if self.paused_at is not None:
             self.paused_at = None           # 暂停时来了新的音乐：直接放新的
             if not pb.external:
@@ -902,6 +967,10 @@ class AudioEngine(threading.Thread):
             self.music.set(1.0, g["fade_out_ms"])
         else:
             self.music.value = self.music.target = 1.0
+        if self._xf_retargeted:
+            self._xf_music = self._xf_music or self._fade()   # 确认后交给 music 的淡入（不叠两层）
+        else:
+            self._xf_reset()
         src = (f"后台播放：{pb.label}" if pb.netease and not pb.external
                else f"网易云：{pb.label or pb.netease[1]}" if pb.netease
                else "外部播放器" if pb.external else os.path.basename(pb.files[0]))
@@ -953,10 +1022,17 @@ class AudioEngine(threading.Thread):
         gap = time.monotonic() - self.paused_at
         self.paused_at = None
         # 暂停的这段时间不算：歌曲结束 / 场景结束的时间都往后挪
-        for f in ("started_at", "end_at", "track_end", "last_sound", "loading_since", "guard_at", "reloop_at"):
+        for f in ("started_at", "end_at", "track_end", "last_sound", "loading_since", "guard_at", "reloop_at", "sent_at", "onset"):
             v = getattr(pb, f)
             if v:
                 setattr(pb, f, v + gap)
+        # PR D：过渡中暂停 = 冻结（暂停期间增益不动），时间点一起往后挪；暂停之前的识别读数不再算
+        for f in ("_xf_t0", "_xf_end", "_xf_mute_at", "_xf_sent_at", "_xf_first_sent", "_xf_unmute_at", "_xf_since"):
+            v = getattr(self, f)
+            if v:
+                setattr(self, f, v + gap)
+        if self._xf_state != "idle":
+            self._xf_ignore_before = time.monotonic()
         if pb.external:
             if play_ext and not (self._stream_only() and not pb.client):
                 self.backend.ext_play()
@@ -975,6 +1051,7 @@ class AudioEngine(threading.Thread):
         if not self.current:
             return
         self.pending = None
+        self._xf_abort()                # PR D：过渡中停止 = 保持静音，暂停后由 ext_restore_at 还原
         self.current.stopping = True
         self.current.notify = notify
         g = self.cfg.general
@@ -987,6 +1064,7 @@ class AudioEngine(threading.Thread):
     def _start_external(self, pb: Playback):
         if self._stream_only() and not pb.client:
             return                      # 只后台播放：不碰网易云客户端
+        self._xf_reset()                # PR D：静音过渡作废，下面 ext_prepare 一步设成开始时的增益
         ev = self._ext_volume()
         # 第十轮审查 1：一步设成开始时的增益（不先压到 0 再设目标：网易云已经在放时会断几毫秒）。
         # 淡入 = 从 0 开始；不淡入淡出 = 一开始就是满进度（music 这时可能还没置 1）→ 音效压低 × 播放器音量。
@@ -1130,6 +1208,381 @@ class AudioEngine(threading.Thread):
         self.restored = True
         self.backend.shutdown()
 
+    # ---------- PR D：切歌 / 单曲循环的静音过渡 ----------
+    # 网易云一首放完，如果我们的下一首还没发到，它会接着放自己队列里的歌（往往是原来的歌单），要 1–2 秒才被我们的下一首换掉。
+    # 做法：这首最后 0.6 秒把网易云的音量淡到 0 → 发下一首（单曲循环：等网易云离开这首再重发同一首）→ 识别到网易云在放
+    # 要的那首（系统媒体控制 → 窗口标题 → 时间）→ 150 毫秒淡回来。静音最多 4 秒。只管网易云客户端，Spotify / Apple Music 不变。
+    #
+    # 状态：idle →（快结束）fading →（静音了）发下一首 / 单曲循环 wait_leave → confirm →（确认 / 时间 / 4 秒上限）fade_in → idle
+    def _xf_clear(self):
+        self._xf_state = "idle"
+        self._xf_t0 = 0.0                  # 开始淡出的时间
+        self._xf_end = 0.0                 # 估计的真正结束时间
+        self._xf_src = ""                  # 估计从哪来：pos（系统媒体控制进度）/ onset（出声时刻 + 时长）/ time（发送时间 + 时长）
+        self._xf_mute_at = None            # 淡到 0 的时间（4 秒上限从这里算）
+        self._xf_sent_at = 0.0             # 最近一次发送
+        self._xf_first_sent = 0.0          # 这次过渡第一次发送（只靠时间时按它算 3 秒）
+        self._xf_want = None               # 要确认的那首
+        self._xf_loop = False              # 单曲循环（重发同一首）
+        self._xf_left = False              # 看到网易云离开了这首（单曲循环）
+        self._xf_old_after_send = False    # 重发之后还读到旧的那遍在放（重发被忽略了）：之后看到它离开要再发一次
+        self._xf_resends = 0
+        self._xf_resend2 = False           # 只靠时间的单曲循环：第二次重发发过了
+        self._xf_nomute = False            # 备份写不成：这次不静音（和以前一样直接切）
+        self._xf_music = False             # 过渡中换了场景、music_fade 开着：确认后交给 music 的淡入
+        self._xf_ignore_before = 0.0       # 比这早的识别读数不算（暂停 / 继续之后）
+        self._xf_unmute_at = None
+
+    @property
+    def xf_state(self) -> str:
+        return self._xf_state
+
+    def _xf_handles(self, pb: Playback) -> bool:
+        """这首由静音过渡来接下一首：网易云客户端放的单曲（只后台播放、不许用客户端时网易云不归我们管）。"""
+        return bool(pb.external and pb.netease and pb.netease[0] == "song" and not (self._stream_only() and not pb.client))
+
+    def _xf_get_probe(self):
+        if self._probe is None and sys.platform == "win32":
+            try:
+                from .np_probe import NowPlayingProbe
+                self._probe = NowPlayingProbe(str(self.cfg.general.get("external_player_process") or "cloudmusic.exe").lower())
+            except Exception:
+                log.debug("起不了识别线程", exc_info=True)
+                self._probe = False
+        return self._probe or None
+
+    def _xf_expect(self, sid: str, scene: str):
+        """要比对的那首：(sid, 场景, 歌名, 歌手, 时长, 同场景里有没有同名歌)。按 (歌名, 场景曲目) 缓存，不每轮都拆一遍歌名。"""
+        lib = self.library
+        name = lib.name(sid) if lib is not None else ""
+        info = (getattr(lib, "songs", None) or {}).get(sid) or {}
+        artist = str(info.get("artist") or "")
+        try:
+            dur = float(lib.dur(sid) or 0) if lib is not None else 0.0
+        except Exception:
+            dur = 0.0
+        amb = False
+        try:
+            from . import songmatch
+            tracks = tuple(lib.scene_tracks(scene))
+            cache = self._xf_exp if isinstance(self._xf_exp, dict) else {}
+            keys = cache.get(scene)
+            if keys is None or keys[0] != tracks:
+                keys = (tracks, {t: songmatch.split_version(lib.name(t) or "") for t in tracks})
+                if len(cache) > 32:
+                    cache.clear()
+                cache[scene] = keys
+                self._xf_exp = cache
+            key = keys[1].get(sid) or songmatch.split_version(name or "")
+            amb = any(t != sid and k == key for t, k in keys[1].items())
+        except Exception:
+            pass
+        return (sid, scene, name, artist, dur, amb)
+
+    def _np_match(self, r, sid: str | None, scene: str) -> bool | None:
+        """识别读数 r 是不是 sid 那首。True 确认；False 明确不是；None 分不出（引擎只把 True 当确认）。"""
+        if r is None or not sid:
+            return None
+        memo = self._np_memo
+        if memo and memo[0] is r and memo[1] == sid and memo[2] == scene:
+            return memo[3]
+        from . import songmatch
+        _, _, name, artist, dur, amb = self._xf_expect(sid, scene)
+        if not name:
+            res = None
+        elif r.source == "title":
+            res = songmatch.window_title_match(r.window or r.title, name, artist, dur, amb)
+        else:
+            res = songmatch.same_song(r.title, r.artist, r.duration, name, artist, dur, amb)
+        self._np_memo = (r, sid, scene, res)
+        return res
+
+    def _xf_end_est(self, pb: Playback, now: float, probe) -> tuple[float, str]:
+        """这首真正结束的时间。越靠后的来源越优先：时间估计 < 出声时刻 + 时长 < 系统媒体控制的进度（pos_at 往前推）。"""
+        r = probe.latest_gsmtc() if probe else None
+        if r is not None and r.playing and r.position is not None and r.duration and r.pos_at is not None \
+                and r.at >= pb.sent_at + 0.1 and r.position <= r.duration + 1.0 and self._np_match(r, pb.song, pb.cfg.id) is True:
+            return r.pos_at + (r.duration - r.position), "pos"
+        if pb.onset is not None and self.library is not None:
+            try:
+                d = float(self.library.dur(pb.song) or 0)
+            except Exception:
+                d = 0.0
+            if d > 0:
+                return pb.onset + d, "onset"
+        return pb.track_end - NETEASE_LOAD_SECS, "time"
+
+    def _xf_push(self):
+        """马上把当前增益设下去（淡到 0、发送之前用：发出去的那一刻一定已经静音）。"""
+        ok = self.backend.ext_set_gain(self.music.value * self.sfx_duck.value * self._ext_volume() * self.xf.value)
+        self._xf_dirty = False
+        self._xf_hold_at = time.monotonic() + XF_HOLD_EVERY
+        self._xf_gain_result(ok)
+
+    def _xf_gain_result(self, ok):
+        """ext_set_gain 返回 False = 音量备份写不成、这次没改音量：这次过渡不静音（和以前一样直接切），记日志。"""
+        if ok is False and self.xf.value < 1.0 and self._xf_state in XF_STATES and not self._xf_nomute:
+            self._xf_nomute = True
+            self.xf.value = self.xf.target = 1.0
+            log.warning("♫ 写不了音量备份：这次换歌不静音（网易云可能会插放一两秒别的歌）")
+
+    def _xf_tick(self, pb: Playback, now: float, dt: float) -> bool:
+        """每轮调一次（暂停中不调）。返回 True = 换了场景（self.current 变了），调用方这一轮到此为止。"""
+        st = self._xf_state
+        if st == "idle":
+            if not self._xf_maybe_begin(pb, now):
+                return False
+            st = self._xf_state
+        if pb.stopping:
+            self._xf_abort()
+            return False
+        if st == "fade_in":
+            if self.xf.tick(dt):
+                self._xf_dirty = True
+            if self.xf.done:
+                self._xf_finish(pb, now)
+            return False
+        probe = self._xf_get_probe()
+        if probe:
+            probe.want(fast=True)
+        if self.xf.tick(dt):
+            self._xf_dirty = True
+        if self._xf_mute_at is None and (self.xf.value <= 0.0 or (self._xf_nomute and now >= self._xf_t0 + XF_OUT_MS / 1000)):
+            self._xf_mute_at = now
+            if self._xf_dirty:
+                self._xf_push()          # 发送之前一定已经设成 0
+        if self._xf_mute_at is not None and now >= self._xf_mute_at + XF_CAP and st in ("wait_leave", "confirm"):
+            name = self.library.name(self._xf_want) if self.library is not None and self._xf_want else ""
+            log.info("♫ 加载超时，可能放出别的歌：静音 %.0f 秒还没认出网易云在放「%s」（%s），先恢复音量", XF_CAP, name, self._xf_want)
+            self.xf_timeouts += 1
+            self._xf_fade_in(now, "timeout")
+            return False
+        detect = bool(probe) and probe.ok_since(self._xf_since)
+        r = probe.latest() if probe else None
+        if st == "fading":
+            if self._xf_mute_at is None:
+                return False
+            if self.pending is not None:
+                self._xf_after_handoff(now, "fading")     # 已经排着换场景（music_fade 的淡出中）：不再发下一首，等它
+                return False
+            if self._handoff(pb):
+                self._xf_after_handoff(now, "fading")
+                return True
+            if self._xf_loop:
+                self._xf_state = "wait_leave"
+                log.info("♫ 单曲循环「%s」：已静音，等网易云放完这首再重发", pb.label)
+                return self._xf_wait_leave(pb, now, detect, r)
+            return self._xf_send(pb, now)
+        if st == "wait_leave":
+            return self._xf_wait_leave(pb, now, detect, r)
+        # confirm
+        cur = self.current
+        if cur is None or cur.stopping:
+            return False
+        if detect:
+            if r is not None and self._xf_confirms(cur, r):
+                self._xf_confirm(cur, r, now)
+                return False
+            if self._xf_loop and r is not None and r.at >= max(self._xf_sent_at + 0.1, self._xf_ignore_before):
+                if self._xf_is_left(cur, r):
+                    if self._xf_old_after_send and self._xf_resends < 3:
+                        # 强制重发那次网易云还在放旧的那遍（被忽略了），现在才离开：再发一次
+                        self._xf_left = True
+                        log.info("♫ 单曲循环「%s」：网易云现在才放完这首，再发一次", cur.label)
+                        self._next_song(cur)
+                elif r.source == "gsmtc" and r.playing and self._np_match(r, self._xf_want, cur.cfg.id) is True:
+                    p = r.pos_now(r.at)
+                    if p is not None and p > (r.at - self._xf_sent_at) + 1.5:
+                        self._xf_old_after_send = True
+            return False
+        if self._xf_loop and not self._xf_resend2 and now >= self._xf_end + XF_LOOP_RESEND[1]:
+            self._xf_resend2 = True
+            from . import netease
+            netease.play(*cur.netease)       # 只靠时间：第二次重发（已经换好时网易云会忽略）
+        if now >= self._xf_first_sent + XF_TIME_CONFIRM:
+            self._xf_fade_in(now, "time")
+        return False
+
+    def _xf_maybe_begin(self, pb: Playback, now: float) -> bool:
+        if not (pb.cfg.phase and pb.song and pb.track_end and not pb.remote and not pb.stopping and not self.pending
+                and self._xf_handles(pb) and self.music.done):
+            return False
+        probe = self._xf_get_probe()
+        if probe and now >= pb.track_end - NETEASE_LOAD_SECS - XF_PROBE_LEAD:
+            key = (pb.song, pb.sent_at)
+            if self._xf_since_key != key:
+                self._xf_since_key, self._xf_since = key, now
+            probe.want(fast=False)
+        end, src = self._xf_end_est(pb, now, probe)
+        margin = XF_MARGIN_POS if src == "pos" else XF_MARGIN_EST
+        if now < end - XF_OUT_MS / 1000 - margin:
+            return False
+        self._xf_clear()
+        self._xf_state, self._xf_t0, self._xf_end, self._xf_src = "fading", now, end, src
+        self._xf_want, self._xf_loop = pb.song, bool(self._loops(pb))
+        left = end - margin - now
+        if left <= TICK:
+            self.xf.value = self.xf.target = 0.0          # 已经晚了（音频线程卡过 / 估计突然提前）：立刻静音
+            self._xf_dirty = True
+        else:
+            self.xf.set(0.0, min(XF_OUT_MS, left * 1000))
+        self._xf_note("begin", now, src=src, end=end, loop=self._xf_loop)
+        log.info("♫「%s」快放完了（按%s估计还剩 %.1f 秒）：网易云先静音再%s", pb.label,
+                 {"pos": "系统媒体控制的进度", "onset": "出声时刻", "time": "时间"}[src], max(0.0, end - now),
+                 "重发这首" if self._xf_loop else "换下一首")
+        return True
+
+    def _xf_note(self, what: str, now: float, **kw):
+        self.xf_log.append((what, now, kw))
+        del self.xf_log[:-50]
+
+    def _xf_send(self, pb: Playback, now: float) -> bool:
+        """静音了：换下一首（_next_song → _ext_play → _xf_on_send 进 confirm）。"""
+        self._next_song(pb)
+        if self._xf_state == "fading":
+            # 没发出去（这个场景没别的歌了）：淡回来
+            self._xf_fade_in(now, "nothing")
+        return self.current is not pb
+
+    def _xf_after_handoff(self, now: float, was: str):
+        """阶段变了、换了场景：新场景的歌发出去了（_start → _xf_on_send 已经进 confirm）就接着等确认；
+        music_fade 开着时新场景先排队（pending，淡出 0.4 秒后才 _start）：保持静音等它发；其余（本地 / 后台播放，_start 已经复位）不用管。"""
+        if self._xf_state != was:
+            return
+        if self.pending is not None:
+            self._xf_state, self._xf_want = "confirm", None
+            self._xf_sent_at = self._xf_first_sent = now
+            self._xf_loop = False
+            return
+        self._xf_fade_in(now, "handoff")
+
+    def _xf_is_left(self, pb: Playback, r) -> bool:
+        if r.source == "gsmtc" and r.playing is False:
+            return True
+        return self._np_match(r, self._xf_want, pb.cfg.id) is False
+
+    def _xf_wait_leave(self, pb: Playback, now: float, detect: bool, r) -> bool:
+        """单曲循环：这首没放完时网易云会忽略重放 → 等它离开这首（标题变了 / 不在放）再重发；
+        同一首、位置回到开头 = 网易云自己在单曲循环 → 直接确认，不重发。静音后 1.2 秒还没离开就强制重发。
+        读不到识别：按时间在估计结束后 0.3 秒重发（1.5 秒再补一次）。"""
+        if detect:
+            left = selfloop = False
+            if r is not None and r.at >= max(self._xf_t0, self._xf_ignore_before):
+                left = self._xf_is_left(pb, r)
+                if not left and r.source == "gsmtc" and r.playing and self._np_match(r, self._xf_want, pb.cfg.id) is True:
+                    p = r.pos_now(r.at)
+                    selfloop = p is not None and (p <= 1.0 or p < r.at - self._xf_t0 - 0.1)
+            if selfloop:
+                log.info("♫ 单曲循环「%s」：网易云自己从头放了，不用重发", pb.label)
+                self._xf_sent_at = self._xf_first_sent = now
+                pb.sent_at = max(pb.sent_at, r.at - 0.1)      # 之前那遍的读数不再拿来估计结束时间
+                self._xf_confirm(pb, r, now)
+                return False
+            force_at = self._xf_mute_at + XF_LEAVE_FORCE
+            if self._xf_src == "pos":
+                force_at = min(force_at, self._xf_end + XF_LEAVE_AFTER_POS)
+            if not left and now < force_at:
+                return False
+            self._xf_left = left
+            if not left:
+                log.info("♫ 单曲循环「%s」：静音 %.1f 秒还没看到网易云离开这首，强制重发", pb.label, now - self._xf_mute_at)
+        elif now < self._xf_end + XF_LOOP_RESEND[0]:
+            return False
+        if self.pending is not None:
+            self._xf_after_handoff(now, "wait_leave")
+            return False
+        if self._handoff(pb):
+            self._xf_after_handoff(now, "wait_leave")
+            return True
+        self._next_song(pb)
+        if self._xf_state == "wait_leave":
+            self._xf_fade_in(now, "nothing")
+        return self.current is not pb
+
+    def _xf_on_send(self, pb: Playback):
+        """_netease_play 刚把 pb 发给网易云：过渡中就改成确认这首（跳歌 / 换场景 / 下一首 / 重发），4 秒上限不延长。"""
+        if self._xf_state not in XF_STATES:
+            return
+        now = time.monotonic()
+        self._xf_retargeted = True
+        if self._xf_loop and pb.song == self._xf_want and self._xf_state in ("wait_leave", "confirm"):
+            self._xf_resends += 1
+            self._xf_old_after_send = False
+        else:
+            if self._xf_state != "fading" or pb.song != self._xf_want:
+                self._xf_loop = False
+            self._xf_want, self._xf_left, self._xf_resends, self._xf_resend2 = pb.song, False, 1, False
+            self._xf_old_after_send = False
+            self._xf_first_sent = 0.0
+        self._xf_sent_at = now
+        if not self._xf_first_sent:
+            self._xf_first_sent = now
+        self._xf_state = "confirm"
+        self._xf_note("send", now, sid=pb.song)
+
+    def _xf_confirms(self, pb: Playback, r) -> bool:
+        """读数 r 能不能确认网易云在放要的那首：比发送晚 0.1 秒以上、在放、歌对得上（只认 True）、位置合理
+        （不比发送以来的时间多出 1.5 秒以上 = 不是旧的那次的尾巴；单曲循环必须有位置，或者看到过它离开）。"""
+        if r.at < max(self._xf_sent_at + 0.1, self._xf_ignore_before):
+            return False
+        if r.source == "gsmtc" and r.playing is not True:
+            return False
+        if self._np_match(r, self._xf_want, pb.cfg.id) is not True:
+            return False
+        p = r.pos_now(r.at)
+        if p is not None:
+            return p <= (r.at - self._xf_sent_at) + 1.5
+        return not (self._xf_loop and not self._xf_left)
+
+    def _xf_confirm(self, pb: Playback, r, now: float):
+        if r is not None:
+            pb.sent_at = max(pb.sent_at, r.at - 0.1)          # 确认之前的读数（旧的那遍的尾巴）不再拿来估计结束时间
+        if r is not None and r.source == "gsmtc" and r.position is not None and r.pos_at is not None and r.playing \
+                and pb.song == self._xf_want:
+            # 用系统媒体控制的进度重新校准这首的结束时间（track_end = 真正结束 + 加载余量，和 _arm_track_end 一样的含义）
+            d = r.duration or 0.0
+            lib_d = float(self.library.dur(pb.song) or 0) if self.library is not None else 0.0
+            if not (d > 0 and (lib_d <= 0 or abs(d - lib_d) <= 3)):
+                d = lib_d
+            if d > 0:
+                pb.track_end = (r.pos_at - r.position) + d + NETEASE_LOAD_SECS
+                if not pb.cfg.phase and pb.cfg.duration <= 0:
+                    pb.end_at = pb.track_end + 0.5
+        log.info("♫ 认出网易云在放「%s」（%s）：恢复音量", pb.label, "系统媒体控制" if r is not None and r.source == "gsmtc" else "窗口标题")
+        self._xf_fade_in(now, "confirm")
+
+    def _xf_fade_in(self, now: float, why: str):
+        self._xf_state = "fade_in"
+        self._xf_unmute_at = now
+        self._xf_note("unmute", now, why=why, muted=(now - self._xf_mute_at) if self._xf_mute_at is not None else 0.0)
+        if self._xf_music and self._fade():
+            # 过渡中换了场景、music_fade 开着：xf 直接回 1，由 music 的淡入负责出声（不叠两层淡入）
+            self.music.value = 0.0
+            self.music.set(1.0, self.cfg.general["fade_out_ms"])
+            self.xf.value = self.xf.target = 1.0
+        else:
+            self.xf.set(1.0, XF_IN_MS)
+        self._xf_dirty = True
+
+    def _xf_finish(self, pb: Playback, now: float):
+        self._xf_clear()
+        self._xf_force = self._xf_release = True     # 增益回到基础值；基础增益 = 1（Windows 平时不碰播放器音量）时 ext_restore 放开
+        pb.guard_at = max(pb.guard_at, now + 3)
+
+    def _xf_abort(self):
+        """停止：退出过渡，保持现在的音量（静音中就一直静音），停下后 _stop_external 暂停、ext_restore_at 到点还原。"""
+        if self._xf_state != "idle":
+            log.info("♫ 过渡中停止播放：保持静音，暂停后再还原音量")
+        self._xf_clear()
+        self.xf.set(self.xf.value, 0)
+
+    def _xf_reset(self):
+        """新开始放（_start / _start_external）：过渡作废，xf 回 1，并强制设一次增益（基础增益 = 1 的 Windows 会放开音量）。"""
+        if self._xf_state != "idle" or self.xf.value < 1.0:
+            self._xf_clear()
+            self.xf.value = self.xf.target = 1.0
+            self._xf_force = self._xf_release = True
+
     # ---------- 每帧 ----------
     def _tick(self, dt: float, now: float):
         duck_changed = self.duck.tick(dt)
@@ -1147,6 +1600,7 @@ class AudioEngine(threading.Thread):
         if pb and not pb.stopping:
             # 2.4.1：外部播放器的峰值也喂给 backend（Windows：让「它在不在放」跟上用户自己在网易云里的暂停 / 继续，第六轮审查 3）
             observe = getattr(self.backend, "ext_observe", None) if pb.external else None
+            pre = bool(getattr(self.backend, "METERS_PRE_GAIN", False))
             for t, lv in self.backend.music_levels(pb.external, now):
                 self.tracker.feed(t, lv)
                 self.level = lv
@@ -1155,6 +1609,14 @@ class AudioEngine(threading.Thread):
                     self.levels_ok = True
                 if observe:
                     observe(lv, now)
+                if pb.onset_ok and pb.onset is None and pb.external:
+                    # PR D：这首开始出声的时刻（发送后先没声、再有声）。音量表读增益之后的值时，中途静音过就不可信
+                    if not pre and (self.xf.value < 1.0 or self._xf_state != "idle"):
+                        pb.onset_ok = False
+                    elif lv <= 0.003:
+                        pb.onset_quiet = True
+                    elif pb.onset_quiet and t - pb.sent_at >= 0.15:
+                        pb.onset = t
             self._check_silence(pb, now)
         if self.waiting:
             m, deadline, drop = self.waiting
@@ -1183,6 +1645,8 @@ class AudioEngine(threading.Thread):
             return
         if pb.loading and not pb.stopping:
             self._loaded(pb, now)
+        if self._xf_tick(pb, now, dt):
+            return                          # PR D：静音过渡里换了场景
         vol = float(self.cfg.general["music_volume"])
         if pb.external:
             # 关掉淡入淡出、播放器音量 100% 时，Windows 上完全不碰播放器音量（Mac 还需要它来接管声音做节拍分析）。
@@ -1200,9 +1664,21 @@ class AudioEngine(threading.Thread):
                 pass
             elif not pb.client and self._stream_only():
                 pass                        # 只后台播放：没让网易云客户端放，不碰它的音量（第八轮审查 6）
-            elif early or sfx_changed or ev != self._ext_vol_applied or ((music_changed or scan) and (
+            elif early or sfx_changed or ev != self._ext_vol_applied or self._xf_dirty or self._xf_force \
+                    or (self.xf.value < 1.0 and now >= self._xf_hold_at) or ((music_changed or scan) and (
                     self._fade() or mac or self.sfx_duck.value < 1.0 or ev < 1.0)):
-                self.backend.ext_set_gain(self.music.value * self.sfx_duck.value * ev)
+                # PR D：再乘静音过渡的 xf（淡到 0 / 静音中每 0.1 秒补设 / 淡回来）
+                base = self.music.value * self.sfx_duck.value * ev
+                untouched = sys.platform == "win32" and not (self._fade() or self.sfx_duck.value < 1.0 or ev < 1.0) \
+                    and self.music.value >= 1.0
+                if self._xf_release and untouched and self.xf.value >= 1.0 and self._xf_state == "idle":
+                    # 平时不碰播放器音量（基础增益 = 1）：过渡结束就放开（ext_restore：设回原音量、删备份）。
+                    # 不放开的话，用户之后在音量合成器里调低网易云，下次静音结束会按旧的原音量设回去 = 突然变大（PR B 硬规则）
+                    self.backend.ext_restore()
+                else:
+                    self._xf_gain_result(self.backend.ext_set_gain(base * self.xf.value))
+                self._xf_dirty = self._xf_force = self._xf_release = False
+                self._xf_hold_at = now + (EXT_COLD_EVERY_MAC if mac else XF_HOLD_EVERY)   # Mac 补设要找进程：慢一点
                 self._ext_vol_applied = ev
                 if early:                   # 刚开始放、播放器的会话可能还没出现：补设到会话出现为止（审查第二轮 9）
                     # 前 5 秒：音量 0 每轮都补（会话一出现就压到 0，第六轮审查 6），其余每 0.05 秒；
@@ -1244,7 +1720,9 @@ class AudioEngine(threading.Thread):
             return
 
         if pb.cfg.phase and pb.external and pb.song and pb.track_end and not pb.remote and not pb.stopping \
-                and not self.pending:
+                and not self.pending and not self._xf_handles(pb):
+            # PR D：网易云客户端放的单曲由上面的静音过渡（_xf_tick）接下一首 / 单曲循环；这里只剩 Spotify / Apple Music
+            # （提前 0.3 秒）和只后台播放时的网易云（不碰客户端）
             # 单曲循环（塔罗歌 / 单曲场景）：同一首再发一次给网易云，它在这首还没放完时会忽略，所以等它放完再发
             # （原来只有塔罗歌这样等：单曲场景提前 0.3 秒重发被忽略，网易云就自己跳到队列里别的歌，界面却还显示这一首）
             # 只有网易云会忽略重放；Spotify / Apple Music 照旧提前 0.3 秒。_loops 只在快放完时才算（它要复制场景曲目表）
