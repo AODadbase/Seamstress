@@ -19,7 +19,7 @@ for pkg in ("webview", "clr_loader", "pythonnet"):
         extra_datas += d; extra_bins += b; extra_hidden += h
     except Exception:
         pass
-# 2.4.1 系统媒体控制（seamstress/media_win.py）：pywinrt 每个投影命名空间旁边的 _table.pywinrt 是数据文件，
+# 2.4.2 系统媒体控制（seamstress/media_win.py）：pywinrt 每个投影命名空间旁边的 _table.pywinrt 是数据文件，
 # 导入时由运行库读取，PyInstaller 按导入图收不到它 → 打出来的包一导入就失败（只会退回音量表判断）。全部收进来；
 # CI 在打包后检查这些文件在不在（.github/workflows/build.yml）
 try:

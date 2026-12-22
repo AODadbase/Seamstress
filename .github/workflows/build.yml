@@ -37,7 +37,7 @@ jobs:
       - name: Build exe
         working-directory: source
         run: pyinstaller --noconfirm --clean --distpath ..\dist --workpath ..\build packaging\Seamstress_win.spec
-      # 2.4.1：系统媒体控制（seamstress/media_win.py）要 pywinrt 投影包旁边的 _table.pywinrt 数据文件，漏打进包不会报错、
+      # 2.4.2：系统媒体控制（seamstress/media_win.py）要 pywinrt 投影包旁边的 _table.pywinrt 数据文件，漏打进包不会报错、
       # 只会悄悄退回音量表判断 → 在这里检查。PyInstaller 6 的文件夹版把依赖放在 Seamstress\_internal\ 下
       - name: Check winrt data files
         shell: pwsh
