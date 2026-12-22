@@ -461,3 +461,37 @@ def test_preset_from_before_242_does_not_restore_4(tmp_path, monkeypatch):
     cfg.general["phase_cut_max_wait"] = 180
     store.apply(cfg, None, store.data["presets"][1]["id"])
     assert cfg.general["phase_cut_max_wait"] == 4
+
+
+def test_minor_event_never_cuts_minor_event_song(dj):
+    """PM 2026-12-22：事件歌之间也一样——一血歌在放时来了小龙，小龙排到一血歌放完再放。"""
+    d, eng, cfg, t = dj
+    _in_game(d, t)
+    eng.current_id = None
+    d.on_moment(Moment("first_blood", "ally", is_self=True, involved=True)); step(d, t, 0.2)
+    assert eng.current_id == "first_blood"
+    d.on_moment(Moment("dragon", "ally"))
+    for _ in range(15):
+        step(d, t, 2)                               # 远超 min_play_seconds 也不切
+    assert eng.current_id == "first_blood"
+    assert eng.song_ends(d).id == "dragon"
+
+
+def test_minor_event_never_cuts_result_song(dj):
+    d, eng, cfg, t = dj
+    _in_game(d, t)
+    d.on_moment(Moment("victory")); step(d, t, 0.2)
+    d.on_moment(Moment("dragon", "ally")); step(d, t, 30)
+    assert eng.current_id == "victory"
+
+
+def test_missing_setting_falls_back_to_180(dj):
+    """设置里没有 phase_cut_max_wait 这个键时按 180 秒，不是旧的 4 秒。"""
+    d, eng, cfg, t = dj
+    cfg.general.pop("phase_cut_max_wait")
+    step(d, t, 0, "Lobby")
+    step(d, t, 1, "Matchmaking")
+    step(d, t, 179)
+    assert eng.current_id == "lobby"
+    step(d, t, 1.5)
+    assert eng.played[-1] == "matchmaking"
