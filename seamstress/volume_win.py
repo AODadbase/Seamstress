@@ -733,13 +733,15 @@ class WinBackend:
         """我们现在把播放器音量压在原音量以下（退出关网易云前要不要等渐弱，第八轮审查 8）。"""
         return bool(self.ext_originals) and self._ext_touched and self._ext_gain_now < 1.0 - 1e-6
 
-    def ext_set_gain(self, gain: float):
-        """每个会话 = 它自己的原音量 × gain。第一次见到的会话先记原音量；要改成非 1 之前先把原音量写进备份。"""
+    def ext_set_gain(self, gain: float) -> bool:
+        """每个会话 = 它自己的原音量 × gain。第一次见到的会话先记原音量；要改成非 1 之前先把原音量写进备份。
+        返回 False = 要往下调、但音量备份写不成，这次没改音量（PR D：调用方这次切歌就不静音）；其余 True
+        （包括播放器现在没有会话——没在出声，不用压）。"""
         items = self._ext_items()
         self._ext_note(items)
         if not self.ext_originals:
-            return
-        self._ext_apply(items, gain)
+            return True
+        return self._ext_apply(items, gain) is not False
 
     def ext_restore(self):
         live = {k for _, k in self._ext_items_raw()} if self._ext_touched else set()

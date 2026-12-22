@@ -1,8 +1,10 @@
 """Windows 媒体控制（GlobalSystemMediaTransportControls，GSMTC）：读外部播放器（网易云等）在系统媒体控件里的状态。
 
-用处（2.4.1）：
+用处（2.4.2）：
 - PR B：播放器音量调得很小（< 5%）时，音量表读不出它在不在放 → 按暂停 / 继续前先问这里，不再临时把音量抬起来出声。
-- PR D：切歌时看它真正在放哪首、放到哪（比窗口标题准）。
+- PR D：切歌 / 单曲循环的静音过渡里看它真正在放哪首、放到哪（比窗口标题准；np_probe 在守护线程里读）。
+  position 是播放器上次报告时的位置：pos_at 是那一刻（由 timeline 的 last_updated_time 推算，time.monotonic），
+  在放时现在的位置 = position + (now - pos_at)。can_seek 只记日志（以后「跳回开头」方案的证据）。
 
 可选依赖 winrt-runtime / winrt-Windows.Media.Control / winrt-Windows.Foundation / winrt-Windows.Foundation.Collections
 （requirements.txt，只在 Windows 装）。没装、不是 Windows、系统里找不到这个播放器的会话、读超时 → 一律返回 None，调用方退回原来的办法。
@@ -33,6 +35,8 @@ class MediaState:
     position: float | None = None        # 秒（播放器上次报告时的位置）
     duration: float | None = None
     at: float = 0.0                      # time.monotonic()：读到这份状态的时间
+    pos_at: float | None = None          # time.monotonic()：position 对应的时刻（由 last_updated_time 推算；推不出 = at）
+    can_seek: bool | None = None         # 播放器是否允许改进度（只记日志）
 
 
 _warned = False
@@ -40,6 +44,8 @@ _lock = threading.Lock()
 _busy = False                            # 有一个读取线程还没结束（可能卡在 WinRT 里）：不再起新的
 _seen_aumids: set[str] = set()           # 日志里记过的会话 AUMID（每个只记一次：真机上核对网易云的 AUMID）
 _stuck_noted = False                     # 「读取卡住」已经记过一次（读成功一次后清掉，下次再卡住再记）
+_seek_noted: dict[str, bool | None] = {}  # 每个会话记过的 can_seek（变了再记）
+POS_MAX_AGE = 6 * 3600                   # last_updated_time 比现在早这么多以上（或在将来）：当它不可信，position 按读到的那一刻算
 STUCK_MSG = "媒体控制读取卡住，暂时按记的状态判断"
 
 
@@ -60,6 +66,30 @@ def _note_aumid(aumid: str) -> None:
     if aumid not in _seen_aumids:
         _seen_aumids.add(aumid)
         log.info("系统媒体控制里的会话：%s", aumid or "（空）")      # INFO：应用的日志文件只记 INFO 以上（真机上核对网易云的 AUMID）
+
+
+def _note_seek(aumid: str, can: bool | None) -> None:
+    if _seek_noted.get(aumid, "x") != can:
+        _seek_noted[aumid] = can
+        log.info("系统媒体控制：%s 能否改进度（can_seek）= %s", aumid or "（空）", can)
+
+
+def pos_at_from(at: float, last_updated, now_utc=None) -> float:
+    """timeline.last_updated_time（带时区的 datetime）→ position 对应的 time.monotonic() 时刻。
+    推不出（没有 / 不是 datetime / 在将来 / 太久以前）→ at（当成刚报告的）。"""
+    try:
+        import datetime as _dt
+        if not isinstance(last_updated, _dt.datetime):
+            return at
+        now = now_utc or _dt.datetime.now(_dt.timezone.utc)
+        if last_updated.tzinfo is None:
+            last_updated = last_updated.replace(tzinfo=_dt.timezone.utc)
+        age = (now - last_updated).total_seconds()
+    except Exception:
+        return at
+    if not (0 <= age <= POS_MAX_AGE):
+        return at
+    return at - age
 
 
 async def _read(player: str, props: bool = True) -> MediaState | None:
@@ -92,8 +122,17 @@ async def _read(player: str, props: bool = True) -> MediaState | None:
             tl = s.get_timeline_properties()
             st.position = tl.position.total_seconds() if hasattr(tl.position, "total_seconds") else None
             st.duration = tl.end_time.total_seconds() if hasattr(tl.end_time, "total_seconds") else None
+            st.pos_at = pos_at_from(time.monotonic(), getattr(tl, "last_updated_time", None))
         except Exception:
             pass
+        if st.position is not None and st.pos_at is None:
+            st.pos_at = st.at
+        try:
+            v = info.controls.is_playback_position_enabled
+            st.can_seek = None if v is None else bool(v)
+        except Exception:
+            st.can_seek = None
+        _note_seek(aumid, st.can_seek)
         return st
     return None
 
