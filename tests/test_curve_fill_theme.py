@@ -8,7 +8,8 @@ import io
 import os
 import sys
 
-import numpy as np
+import statistics
+
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -35,13 +36,28 @@ def shot(curve, theme, fills=None, monkeypatch=None):
         monkeypatch.setitem(C.CURVE_FILL_A, theme, fills)
     with C.use_theme(theme):
         png = C.render_curve(curve, "zh")
-    return png, np.asarray(Image.open(io.BytesIO(png)).convert("RGB")).astype(int)
+    return png, Px(Image.open(io.BytesIO(png)).convert("RGB"))
+
+
+class Px:
+    """不用 numpy（CI 没装）：px[y, x] → (r, g, b)。"""
+    def __init__(self, im):
+        self.w, self.h = im.size
+        self.d = list(im.getdata())
+
+    def __getitem__(self, yx):
+        y, x = yx
+        return self.d[y * self.w + x]
 
 
 def lum(c):
-    c = np.asarray(c, float) / 255
-    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    c = [v / 255 for v in c]
+    c = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def dist(a, b):
+    return max(abs(p - q) for p, q in zip(a, b))
 
 
 def ratio(a, b):
@@ -58,21 +74,19 @@ def masks(curve, theme, monkeypatch):
     monkeypatch.setitem(C.CURVE_FILL_A, theme, (a_us, a_them))
 
     def core(img):
-        m = np.abs(img - off).sum(2) > 0
-        k = m.copy()
-        for dy in (-2, -1, 1, 2):
-            k &= np.roll(m, dy, 0)
-        for dx in (-2, -1, 1, 2):
-            k &= np.roll(m, dx, 1)
-        return k
+        w, h = off.w, off.h
+        m = {(i // w, i % w) for i, (a, b) in enumerate(zip(img.d, off.d)) if a != b}
+        return {(y, x) for y, x in m
+                if all((y + d, x) in m and (y, x + d) in m for d in (-2, -1, 1, 2))}
     return core(us), core(them), off
 
 
 def test_ink_fills_rendered_contrast_at_least_2(curve, monkeypatch):
     m_us, m_them, _ = masks(curve, "ink", monkeypatch)
-    assert m_us.sum() > 500 and m_them.sum() > 500
+    assert len(m_us) > 500 and len(m_them) > 500
     _, img = shot(curve, "ink")
-    c_us, c_them = np.median(img[m_us], 0), np.median(img[m_them], 0)
+    med = lambda m: [statistics.median(img[p][k] for p in m) for k in range(3)]       # noqa: E731
+    c_us, c_them = med(m_us), med(m_them)
     r = ratio(c_us, c_them)
     assert r >= 2.0, (c_us, c_them, r)
     assert C.CURVE_FILL_A["ink"][1] >= GWEN_BEFORE[1]       # 敌方那块不能为了拉开对比度变得比原来更淡
@@ -93,18 +107,19 @@ def test_us_fill_keeps_zero_line_and_curve(curve, theme, monkeypatch):
     m_us, _, _ = masks(curve, theme, monkeypatch)
     _, img = shot(curve, theme)
     with C.use_theme(theme):
-        line_us, zero_c, face = (np.array(C._Cv(1, 1).c(k)[:3]) for k in ("team_us", "muted", "surface3"))
-    ys, xs = np.nonzero(m_us)
-    cols = np.unique(xs)[2:-2]
+        line_us, zero_c = (C._Cv(1, 1).c(k)[:3] for k in ("team_us", "muted"))
+    by_x: dict = {}
+    for y, x in m_us:
+        by_x.setdefault(x, []).append(y)
+    cols = sorted(by_x)[2:-2]
     assert len(cols) > 10
     zero_bad = curve_bad = 0
     for x in cols:
-        col = img[:, x]
         # 0 线：本队填充下沿往下 8 px 里最像 muted 的像素，要基本就是 muted（被填充盖住会混进本队色）
-        y1 = ys[xs == x].max()
-        zero_bad += int(np.abs(col[y1 + 1:y1 + 9] - zero_c).max(1).min() > 16)
+        y1 = max(by_x[x])
+        zero_bad += int(min(dist(img[y, x], zero_c) for y in range(y1 + 1, y1 + 9)) > 16)
         # 曲线：本队填充上沿往上 8 px 里最像本队色的像素，要基本就是本队色（填充画到线上面会变淡）
-        y0 = ys[xs == x].min()
-        curve_bad += int(np.abs(col[y0 - 8:y0] - line_us).max(1).min() > 16)
+        y0 = min(by_x[x])
+        curve_bad += int(min(dist(img[y, x], line_us) for y in range(y0 - 8, y0)) > 16)
     assert zero_bad <= len(cols) // 10, (zero_bad, len(cols))
     assert curve_bad <= len(cols) // 10, (curve_bad, len(cols))
