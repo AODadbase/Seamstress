@@ -19,7 +19,7 @@ const scName = id => (id && typeof sceneName === 'function' ? sceneName(id) : ''
 let D = null;            // 托盘 DOM
 
 function clean(s) {
-  return {id: String(s.id), name: String(s.name || s.id), artist: String(s.artist || ''), dur: Math.max(0, Math.round(+s.dur || +s.duration || 0))};
+  return {id: String(s.id), name: String(s.name || s.id), artist: String(s.artist || ''), dur: Math.max(0, +s.dur || +s.duration || 0)};
 }
 function has(id) { return S.items.some(x => x.id === String(id)); }
 function add(song) {
