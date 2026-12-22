@@ -840,11 +840,10 @@ function footer(game) {
     fame.forEach(([pid, id]) => { const l = h('div', 'ln'); l.append(h('b', 'name', pn(pid)), rib(id, mine.has(pid))); v.append(l); });
     duels.forEach(du => {
       const l = h('div', 'ln duel'); l.append(duelGlyph(), h('span', 'muted', tr('rc_duel_word')));
-      const inDuel = Object.keys(du.scores || {}).some(k => mine.has(k));
-      if (du.void) { l.append(rib(du.title, inDuel), h('span', 'muted', tr('rc_duel_void2'))); v.append(l); return; }
+      if (du.void) { l.append(rib(du.title, false), h('span', 'muted', tr('rc_duel_void2'))); v.append(l); return; }
       const loser = Object.keys(du.scores || {}).find(k => k !== du.winner);
       const wl = (du.lines || []).find(x => x.pid === du.winner);
-      l.append(rib(du.title, inDuel), h('b', 'name', pn(du.winner)), h('span', 'muted', tr('rc_duel_beat')), h('b', 'name', pn(loser)));
+      l.append(rib(du.title, mine.has(du.winner)), h('b', 'name', pn(du.winner)), h('span', 'muted', tr('rc_duel_beat')), h('b', 'name', pn(loser)));
       if (wl) l.append(coinAmt(wl.delta, wl.delta >= 0 ? 'pos' : 'neg'), h('small', null, tr('rc_fee', {n: wl.fee || 0})));
       v.append(l);
     });

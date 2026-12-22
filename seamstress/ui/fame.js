@@ -158,7 +158,7 @@ function ribbon(id, o = {}) {
   const w = h('span', 'fm-rb s-' + st + (o.mine ? ' mine' : '') + (o.chalk ? ' chalk' : '') + (o.sm ? ' sm' : ''));
   const r = W.RECAP ? RECAP.ribbon(name, {mine: !!o.mine && !o.chalk, rarity: o.chalk ? '' : c ? c.rarity : '', small: !!o.sm, id: o.chalk ? '' : id}) : h('span', 'rc-rib', name);
   w.append(r);
-  // 我的 + 生效中不再套 --gwen 平针框（George 2026-12-21：成员卡底部那圈虚线框审美怪、看着没对齐）；「我的」由左端蝴蝶结和卡上的「你」表明。
+  // 我的 + 生效中不再套 --gwen 平针框（George 2026-12-21：成员卡底部那圈虚线框审美怪、看着没对齐）；「我的」由缎带左端的竖线和卡上的「你」表明。
   // 争夺 / 挑战 / 未解锁的粉笔虚线框照旧（那是状态，不是装饰）
   const framed = o.chalk || st === 'contested' || st === 'challenging';
   if (framed) { const f = sv('svg', {class: 'fm-frame' + (o.chalk || st !== 'active' ? ' chalk' : ''), 'aria-hidden': 'true'}); w.append(f); if (RO) RO.observe(w); }
