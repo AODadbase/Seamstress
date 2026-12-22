@@ -1071,6 +1071,16 @@
    "c2pa": false,
    "notes": "subset of LXGW WenKai Medium v1.520 (Hall of Fame title names, in-game titles, tier names + ASCII; woven tag and my row's title capsule on report cards, arcane / stitch / hallowed / weave families) by tools/subset_font.py; renamed 'Seamstress Report Kai' (OFL Reserved Font Names: 霞鹜 / 霞鶩 / 落霞孤鹜 / 落霞孤鶩 / LXGW); copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
    "sha256": "aa451e499c9b76c5ce79eaf53eb337737aee9037a78b47748594170358a31b01"
+  },
+  {
+   "file": "seamstress/ui/assets/fonts/report-penta.ttf",
+   "source_url": "https://github.com/Omnibus-Type/Grenze-Gotisch",
+   "author": "The Grenze Gotisch Project Authors",
+   "license": "OFL-1.1",
+   "modified": true,
+   "c2pa": false,
+   "notes": "subset of Grenze Gotisch v1.002 (variable font instanced at wght 900; only the letters of PENTA KING, the English title wordmark of the Penta King grandmaster report skin) by tools/subset_font.py; renamed 'Seamstress Report Penta'; copyright notice and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
+   "sha256": "1f57b3f25b29d8bb19a730df7755886c7954150013fe87e6b69f9bce7e078215"
   }
  ]
 }
