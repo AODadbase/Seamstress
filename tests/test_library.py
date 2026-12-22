@@ -112,3 +112,51 @@ def test_library_stores_ms_duration_and_keeps_old_ints(lib, monkeypatch):
     assert lib.add_items([{"id": "25", "name": "T", "dur": 99.5}]) == ["25"] and lib.dur("25") == 99.5
     lib2 = library_mod.Library()                                 # 存盘再读回来：还是毫秒
     assert lib2.dur("21") == 215.893
+
+
+def test_int_second_durations_upgraded_once(lib, monkeypatch):
+    """第二轮复审 4：老数据里整数秒的网易云歌（单曲 / 自定义场景，不跟歌单同步）一次性重新查成毫秒；做过了就不再查。
+    断网（一首都没查到）下次启动再试，最多 DUR_MS_TRIES 次；只查到一部分也算做过（下架的歌不会每次都查）。"""
+    for p in lib.playlists.values():
+        p["synced_at"] = 9e12                                   # 不同步歌单，只看补全 / 升级
+    lib.add_song("31", "Single", "Me", 200)
+    lib.add_song("32", "Custom", "Me", 181.5)                   # 已经是毫秒：不查
+    lib.add_song("33", "Gone", "Me", 90)                        # 网易云查不到（下架）
+    lib.add_song("local:x", "Local", "", 10)
+    lib.dur_ms = 0
+    asked = []
+    calls = {"n": 0}
+
+    def offline(ids):
+        calls["n"] += 1
+        asked.append(list(ids))
+        return {}
+    monkeypatch.setattr(netease, "songs_info", offline)
+    lib.refresh_stale()
+    assert "31" in asked[-1] and "33" in asked[-1] and "32" not in asked[-1] and "local:x" not in asked[-1]
+    assert lib.dur_ms == 1 and lib.dur("31") == 200             # 断网：没改，下次再试
+    assert library_mod.Library().dur_ms == 1                    # 存盘了
+
+    def online(ids):
+        calls["n"] += 1
+        asked.append(list(ids))
+        return {"31": ("Single", "Me", 200.457)}
+    monkeypatch.setattr(netease, "songs_info", online)
+    lib.refresh_stale()
+    assert lib.dur("31") == 200.457 and lib.dur_ms == library_mod.DUR_MS_TRIES
+    lib.refresh_stale()
+    assert "33" not in asked[-1] and "31" not in asked[-1] if asked else True   # 做过了：不再查（「33」查不到也不会每次启动都查）
+    assert sum("33" in a for a in asked) == 2
+    assert library_mod.Library().dur_ms == library_mod.DUR_MS_TRIES
+
+
+def test_int_second_upgrade_gives_up_after_tries(lib, monkeypatch):
+    for p in lib.playlists.values():
+        p["synced_at"] = 9e12
+    lib.add_song("41", "Single", "Me", 200)
+    lib.dur_ms = 0
+    calls = []
+    monkeypatch.setattr(netease, "songs_info", lambda ids: calls.append(list(ids)) or {})
+    for _ in range(library_mod.DUR_MS_TRIES + 2):
+        lib.refresh_stale()
+    assert sum("41" in c for c in calls) == library_mod.DUR_MS_TRIES     # 有上限：断网时最多试这么多次

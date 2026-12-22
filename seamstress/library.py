@@ -44,6 +44,8 @@ def imported_dir() -> str:
 
 
 DEFAULTS_V = 2          # 2.0.3：大厅 / 五杀新默认（_migrate_defaults）
+DUR_MS_TRIES = 3        # PR D 第二轮复审 4：整数秒时长一次性改成毫秒，最多试这么多次启动（断网时）
+DUR_MS_MAX = 2000       # 一次最多查这么多首（20 个请求）
 
 
 def _dur(v) -> float | int:
@@ -85,6 +87,7 @@ class Library:
         self.scenes = data.get("scenes", {})
         self.tarot = data.get("tarot", {}) or {}
         self.defaults_v = int(data.get("defaults_v") or 0)
+        self.dur_ms = int(data.get("dur_ms") or 0)
         fresh = not data
         changed = self._ensure_presets() if self.player == "netease" else False
         if fresh and self.player == "netease":
@@ -102,7 +105,8 @@ class Library:
             tmp = path(self.player) + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"songs": self.songs, "playlists": self.playlists, "scenes": self.scenes,
-                           "tarot": self.tarot, "defaults_v": getattr(self, "defaults_v", 0)},
+                           "tarot": self.tarot, "defaults_v": getattr(self, "defaults_v", 0),
+                           "dur_ms": getattr(self, "dur_ms", 0)},
                           f, ensure_ascii=False, indent=1)
             os.replace(tmp, path(self.player))
 
@@ -369,14 +373,30 @@ class Library:
                 log.debug("同步歌单失败：%s", e)
         missing = [sid for sid, s in self.songs.items()
                    if sid.isdigit() and (not s.get("dur") or not s.get("artist") or not s.get("name"))]
-        if missing:
-            info = netease.songs_info(missing)
+        # PR D 第二轮复审 4：2.4.2 之前存的时长是整数秒（向下取整，最多早 1 秒）。单曲 / 自定义场景里的歌不跟歌单一起同步，
+        # 不会自己变成毫秒：一次性把整数秒的网易云歌重新查一遍（和上面补全一样批量查，每 100 首一个请求）。
+        # 查到了一部分就算做过（真正整秒长的歌、网易云下架的歌不会每次启动都再查）；一首都没查到（断网）下次启动再试，最多试 DUR_MS_TRIES 次
+        upgrade = []
+        if self.player == "netease" and getattr(self, "dur_ms", 0) < DUR_MS_TRIES:
+            upgrade = [sid for sid, s in self.songs.items()
+                       if sid.isdigit() and sid not in missing and s.get("dur") and float(s["dur"]) == int(float(s["dur"]))]
+            upgrade = upgrade[:DUR_MS_MAX]
+        if missing or upgrade:
+            info = netease.songs_info(missing + upgrade)
             with _lock:
                 for sid, (name, artist, dur) in info.items():
                     if sid in self.songs:
                         old = self.songs[sid]
                         old.update(name=name or old.get("name", ""), artist=artist or old.get("artist", ""),
                                    dur=_dur(dur or old.get("dur", 0)))
+                if self.player == "netease" and getattr(self, "dur_ms", 0) < DUR_MS_TRIES:
+                    got = sum(1 for sid in upgrade if sid in info)
+                    self.dur_ms = DUR_MS_TRIES if (got or not upgrade) else self.dur_ms + 1
+                    log.info("歌曲时长改成毫秒：整数秒的 %d 首查到 %d 首", len(upgrade), got)
+                self.save()
+        elif self.player == "netease" and getattr(self, "dur_ms", 0) < DUR_MS_TRIES:
+            with _lock:
+                self.dur_ms = DUR_MS_TRIES          # 没有要升级的：记下做过了
                 self.save()
 
     # ---------- 场景 ----------
