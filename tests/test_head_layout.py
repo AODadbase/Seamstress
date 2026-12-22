@@ -3,7 +3,7 @@
 - 不声明 / 声明空表 / 声明全是默认值：和不带皮肤的卡逐字节相同。
 - grow：页眉以下整体下移 grow，字标、信息条、页眉区一个像素不变；下移的那一段和原来逐像素相同。
 - 加高后超过高度上限：先撤掉加高重排（皮肤看得到 cv.no_grow）、记一行带原因的日志；撤完的卡 = 不加高的卡。
-- meta_by / meta_xr：只挪信息条，字标那一块不变。
+- meta_by / meta_xr：只挪信息条，字标那一块不变。mark_dx / mark_dy：字标整块平移，信息条默认跟着字标基线。
 - 写错的键 / 负的加高：这层皮肤不成立，按退路出图（不丢卡）、记日志。
 - 本机小窗（不画字标）不加高。
 """
@@ -77,7 +77,7 @@ def img(png):
 
 def test_undeclared_and_default_layout_are_byte_identical(rep):
     plain = card(rep)
-    for lay in (None, {}, dict(C.HEAD_LAYOUT), {"grow": 0}, {"meta_by": None, "meta_xr": None}):
+    for lay in (None, {}, dict(C.HEAD_LAYOUT), {"grow": 0}, {"meta_by": None, "meta_xr": None}, {"mark_dx": 0, "mark_dy": 0}):
         assert card(rep, Stub(lay)) == plain, lay
 
 
@@ -148,7 +148,26 @@ def test_meta_moves_only_the_meta_strip(rep):
     assert box[0] > 120 * k and box[3] <= C.S["wide"]["body_y"] * k, box
 
 
-@pytest.mark.parametrize("bad", [{"grwo": 20}, {"grow": -4}, {"grow": float("nan")}, {"grow": "x"}])
+def test_mark_moves_with_its_roast(rep):
+    a, h0, k, cva = canvas_of(rep, Stub({}))
+    b, h1, _, cvb = canvas_of(rep, Stub({"mark_dx": 6, "mark_dy": 12}))
+    assert h0 == h1
+    assert cvb.mark_span == (cva.mark_span[0] + 6, cva.mark_span[1] + 6)
+    body = round(C.S["wide"]["body_y"] * k)
+    # 字标整块平移 (6, 12)u：a 里字标那一块 = b 里平移后的那一块（信息条跟着字标基线下移 12u，在字标右边，不在这一块里）
+    x0, x1 = round(cva.mark_span[0] * k), round((cva.mark_span[1] + 4) * k)
+    dx, dy = round(6 * k), round(12 * k)
+    top = round(4 * k)
+    ra = a.crop((x0, top, x1, body - dy))
+    rb = b.crop((x0 + dx, top + dy, x1 + dx, body))
+    assert ImageChops.difference(ra, rb).getbbox() is None
+    assert cvb.meta_cy == cva.meta_cy + 12                    # 信息条默认跟着字标的基线
+    c, _, _, cvc = canvas_of(rep, Stub({"mark_dx": 6, "mark_dy": 12, "meta_by": cva.meta_cy}))
+    assert cvc.meta_cy == cva.meta_cy                          # meta_by 另给就不跟
+
+
+@pytest.mark.parametrize("bad", [{"grwo": 20}, {"grow": -4}, {"grow": float("nan")}, {"grow": "x"}, {"mark_dx": 80},
+                                 {"mark_dy": float("nan")}])
 def test_bad_layout_falls_back_and_keeps_the_card(rep, bad, caplog):
     plain = card(rep)
     with caplog.at_level(logging.WARNING, logger=C.log.name):
@@ -172,4 +191,5 @@ def test_layout_is_recorded_on_the_canvas(rep, monkeypatch):
     monkeypatch.setattr(C, "_card_wide", spy)
     card(rep, Stub({"grow": 12, "meta_by": 40}))
     cv = got["cv"]
-    assert cv.head_grow == 12 and cv.head_layout == {"grow": 12.0, "meta_by": 40, "meta_xr": None} and cv.meta_cy == 40
+    assert cv.head_grow == 12 and cv.meta_cy == 40
+    assert cv.head_layout == {"grow": 12.0, "meta_by": 40, "meta_xr": None, "mark_dx": 0.0, "mark_dy": 0.0}

@@ -958,8 +958,10 @@ def mark_layers(word: str, px: int, lose: bool, font: str | None = None) -> dict
     return {"img": img, "mask": m, "ink": box, "mu": mu}
 
 
-def _result_mark(cv: "_Cv", x: float, y: float, head: dict, lang: str, u: float) -> float:
-    """页眉的结果字标：胜 / 负 → mark_layers（左对齐 x、墨迹垂直中心 y）；其余 → 平涂展示字。返回宽度（u）。"""
+def _result_mark(cv: "_Cv", x: float, y: float, head: dict, lang: str, u: float, shift: tuple = (0.0, 0.0)) -> float:
+    """页眉的结果字标：胜 / 负 → mark_layers（左对齐 x、墨迹垂直中心 y）；其余 → 平涂展示字。返回宽度（u）。
+    shift = (dx, dy) u：在默认位置上整体平移（皮肤的页眉版式，HEAD_LAYOUT 的 mark_dx / mark_dy）。默认位置的字标图层上缘会被
+    钳在画布顶上（软光比页眉高），所以平移加在钳之后：挪多少就是多少，不会被钳吃掉一截。"""
     word = _result_word(head, lang)
     res = head.get("result")
     if res in ("win", "lose"):
@@ -971,10 +973,11 @@ def _result_mark(cv: "_Cv", x: float, y: float, head: dict, lang: str, u: float)
         if lay:
             l, t, r, b = lay["ink"]
             px, py = round(x * cv.k) - l, round(y * cv.k - (t + b) / 2)
-            cv.img.alpha_composite(lay["img"], (max(0, px), max(0, py)))
-            cv.mark = dict(lay, pos=(max(0, px), max(0, py)), lose=res == "lose")
+            pos = (max(0, px) + round(shift[0] * cv.k), max(0, py) + round(shift[1] * cv.k))
+            cv.img.alpha_composite(lay["img"], pos)
+            cv.mark = dict(lay, pos=pos, lose=res == "lose")
             return (r - l) / cv.k
-    cv.text(x, y, word, u, cv.c("text2" if res == "lose" else "text"), "display", ls=1)
+    cv.text(x + shift[0], y + shift[1], word, u, cv.c("text2" if res == "lose" else "text"), "display", ls=1)
     return cv.ty.width(word, u, "display", ls=1)
 
 
@@ -2913,7 +2916,9 @@ def _capsule(cv: _Cv, cap: dict, x: float, cys: list, lose: bool, clip: tuple | 
 #           只在带结果字标的横版整卡上生效（本机小窗 mark=False 不加高）。
 #   meta_by 信息条的基线中线 y（u；None = 和字标同基线）：宗师刊头把信息条挪到称号牌下面。
 #   meta_xr 信息条右对齐的 x（u；None = 右页边减去 cv.meta_reserve）。
-HEAD_LAYOUT = {"grow": 0.0, "meta_by": None, "meta_xr": None}
+#   mark_dx / mark_dy  结果字标（「胜利」）整体平移多少 u；全队一句话跟着字标走（同基线、紧跟字标右边），信息条默认也跟着
+#           字标的基线（meta_by 另给就不跟）。宗师刊头把字标挪进自己的黑底块里。
+HEAD_LAYOUT = {"grow": 0.0, "meta_by": None, "meta_xr": None, "mark_dx": 0.0, "mark_dy": 0.0}
 
 
 def _head_layout(cv, mark: bool) -> dict:
@@ -2927,6 +2932,11 @@ def _head_layout(cv, mark: bool) -> dict:
     g = float(lay["grow"] or 0)
     if g < 0 or g != g:
         raise ValueError(f"head_layout grow 不能是 {g}")
+    for k_ in ("mark_dx", "mark_dy"):
+        v = float(lay[k_] or 0)
+        if v != v or abs(v) > 60:                             # 挪出页眉以外不是版式，是写错了
+            raise ValueError(f"head_layout {k_} 不能是 {v}")
+        lay[k_] = v
     lay["grow"] = 0.0 if (getattr(cv, "no_grow", False) or not mark) else g
     cv.head_layout = lay
     cv.head_grow = lay["grow"]
@@ -2984,15 +2994,16 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
     xs, sm, lg = w["xs"], w["sm"], w["lg"]
     # 页眉：字标（展示字 30u）+ 右侧一行信息条，与字标同基线
     hy = w["head_y"]
+    xk = xl + lay["mark_dx"]                                           # 结果字标的左缘（皮肤可以挪字标，见 HEAD_LAYOUT）
     ink = REPORT_FONTS["ink"]
     if mark:
-        ww = _result_mark(cv, xl, hy, head, lang, lg)
-        by = hy + lg * ink["display"] - xs * ink["num"]                # 信息条 / 全队一句话：与字标同基线
+        ww = _result_mark(cv, xl, hy, head, lang, lg, (lay["mark_dx"], lay["mark_dy"]))
+        by = hy + lay["mark_dy"] + lg * ink["display"] - xs * ink["num"]   # 信息条 / 全队一句话：与字标同基线
         gap_ = 12
     else:                                                              # 本机小窗（第 2 个 PR）：头条已经写了胜负 → 图里不画字标，
         ww, by, gap_ = 0, w["nomark"]["by"], 0                         # 页眉只剩一行信息条（一句话靠左），整张上移
-    cv.mark_span = (xl, xl + ww)                                       # 皮肤的页眉接缝在字标下方断开
-    lim = xl + ww + (20 if mark else 0)
+    cv.mark_span = (xk, xk + ww)                                       # 皮肤的页眉接缝在字标下方断开
+    lim = xk + ww + (20 if mark else 0)
     # 名人堂皮肤：织唛缝在信息条右边（ground 量好它占的宽 + 间距记在 cv.meta_reserve），信息条整体左移让出来；默认卡 = 0
     xm = lay["meta_xr"] if lay["meta_xr"] is not None else xr - getattr(cv, "meta_reserve", 0)
     by_meta = lay["meta_by"] if lay["meta_by"] is not None else by
@@ -3003,14 +3014,14 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         # 全队一句话：紧跟在结果字标右边，一行、不截断（截了就不好笑了）。信息条给它让位：先去段位、再去队列名 / 斗魂的队数
         # 人数；让到只剩时长和人头比还放不下 → 这张卡不画这一句（面板和替代文字里仍然有）。
         wr = ty.width(roast, xs)
-        need = xl + ww + gap_ + wr + 16
+        need = xk + ww + gap_ + wr + 16
         keep = 1 if head.get("profile") == "arena" else 2
         ps = list(parts)
         while len(ps) > keep and xm - ty.width(" · ".join(ps), xs, "num") < need:
             ps.pop(1 if len(ps) > keep + 1 or head.get("profile") == "arena" else 0)
         if xm - ty.width(" · ".join(ps), xs, "num") >= need:
             parts = ps
-            cv.text(xl + ww + gap_, by, roast, xs, cv.c("text2"))
+            cv.text(xk + ww + gap_, by, roast, xs, cv.c("text2"))
             lim = need
             cv.roast = True
     meta = " · ".join(parts)
