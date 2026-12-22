@@ -1,8 +1,8 @@
 """名人堂 ③ 期加固（seamstress-design/hof-report-skins/phase3/hardening/HARDENING.md）：常驻的那一部分。
 
-- 随机逐字节对照（L5）：tests/tools/hof_fuzz.py 的 200 组随机数据，开关关着时的 PNG / 动图摘要和 main 上冻结的参照
-  （tests/fixtures/hof_fuzz_main.json）逐项相同。规则同 test_report_diamond 的字节比对：环境和参照不同就跳过，
-  SEAMSTRESS_REQUIRE_IDENTITY=1（CI 的 hof-identity job）照样比。
+- 随机逐字节对照（L5）：tests/tools/hof_fuzz.py 的 200 组随机数据，同一分支上「开关关着」和「report_diamond 整包不在」
+  出的 PNG / 动图 / info 逐项相同（PM 12-22 起的阻塞项）。和 main 上冻结的参照（tests/fixtures/hof_fuzz_main.json，CI 现场冻结）
+  的对比只出报告、不判红绿（tests.yml 的 hof-identity 贴进 job summary）。开关关着时钻石层的钩子不起作用：test_diamond_off_inert。
 - 随机暴力（L3）：另 100 组随机数据开关打开（手动触发 Tests 勾 full_brute 跑 200 组），过 tests/tools/hof_brute.check 的全部不变量（字不出画布、对比度、
   称号层离字 ≥ 1u、体积 ≤ IMG_MAX、尺寸、动图结构、档位不比关着差、不走退路）。
 - 量法自检：故意弄坏一处（字压在装饰上 / 字和底同色 / 字出画布 / 超体积），检查器必须报出来（变异检查）。
@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import json
 import os
 import subprocess
@@ -34,10 +33,6 @@ import hof_identity as H  # noqa: E402
 from seamstress import charts, postgame as P, report_diamond as RD  # noqa: E402
 from seamstress.report_diamond import core  # noqa: E402
 
-# main 的参照：CI 在同一台机器上用 main 的代码现场冻结一份（SEAMSTRESS_HOF_FUZZ_REF，见 tests.yml 的 hof-identity）；本机没有就用
-# 仓库里冻结的那份。随机名字里有子集字体没有的字（韩文、泰文、emoji…），这些字逐字符回退到**系统字体**，机器装的系统字体
-# 不同，出图就不同——Pillow / FreeType / zlib 版本全一样也一样（PR 120 CI：200 组里 45 组和本机冻结的参照不同）。
-FIXTURE = os.environ.get("SEAMSTRESS_HOF_FUZZ_REF") or os.path.join(HERE, "fixtures", "hof_fuzz_main.json")
 # PR 上跑 100 组（PM 12-21：CI 时间减半）；打开开关之前手动触发 Tests 工作流、勾 full_brute 跑完整 200 组
 # （SEAMSTRESS_HOF_BRUTE_N=200）。必须是 10 的倍数（分 10 段跑）。
 BRUTE_SEED0 = 910000
@@ -59,14 +54,7 @@ def _restore():
     core.KEEP.reset(keep)
 
 
-def _digest(seed: int) -> str:
-    png, info = F.render(F.build(seed))
-    mov = info.get("motion")
-    sha = lambda b: hashlib.sha256(b).hexdigest()[:24]          # noqa: E731
-    return (sha(png) if png else "-") + ("+" + sha(mov) if mov else "")
-
-
-# ---------------------------------------------------------------- L5：随机逐字节对照（关着 = main）
+# ---------------------------------------------------------------- L5：随机逐字节对照（关着 = 包不在）
 def test_fuzz_generator_is_deterministic_and_covers_the_matrix():
     """同一个种子两次生成同样的输入；200 组里五种版式、四种模式、钻石 / 铂金 / 黑铁 / 宗师 / 已下架 id、中英文都有。"""
     a, b = F.build(12345), F.build(12345)
@@ -88,26 +76,39 @@ def test_fuzz_generator_is_deterministic_and_covers_the_matrix():
     assert {"canvas", "T3", "T2", "T1", "T0", "retired", "none"} <= seen["fame"]
 
 
+def _selfdiff(n: int, seed0: int, tmp, extra_env=None) -> tuple:
+    """同一份代码，a = 开关关着、b = report_diamond 整包导不进来（tests/tools/hof_identity_fuzz.py run --block-b）。→ (退出码, 摘要)。"""
+    log = str(tmp / "selfdiff")
+    cmd = [sys.executable, os.path.join(HERE, "tools", "hof_identity_fuzz.py"), "run", "--a", os.path.join(HERE, ".."),
+           "--b", os.path.join(HERE, ".."), "--block-b", "--n", str(n), "--seed0", str(seed0), "--jobs", "2", "--log", log]
+    env = dict(os.environ, **(extra_env or {}))
+    p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=3600)
+    try:
+        with open(os.path.join(log, "summary.json"), encoding="utf-8") as f:
+            return p.returncode, json.load(f), p.stderr[-2000:]
+    except OSError:
+        return p.returncode, None, p.stderr[-2000:]
+
+
 @pytest.mark.slow
-def test_fuzz_switch_off_is_byte_identical_to_frozen_main():
-    """200 组随机数据（种子见参照表），开关关着：PNG + 动图摘要和 main 上冻结的参照逐项相同。"""
-    with open(FIXTURE, encoding="utf-8") as f:
-        ref = json.load(f)
-    assert ref["gen"] == F.GEN, "生成器改了：在 main 上重新冻结参照（tests/tools/hof_identity_fuzz.py freeze）"
-    import PIL as _PIL
-    from PIL import features
-    env = [sys.platform, _PIL.__version__, features.version("freetype2"), features.version("zlib")]
-    want = [ref["env"][0]] + ref["env"][2:]
-    require = os.environ.get("SEAMSTRESS_REQUIRE_IDENTITY") == "1"
-    if env != want and not require:
-        pytest.skip(f"参照是在 {want} 上生成的，现在是 {env}")
-    RD.ENABLED = False
-    bad = []
-    for s, sha in ref["sha"].items():
-        got = _digest(int(s))
-        if got != sha:
-            bad.append(int(s))
-    assert not bad, f"{len(bad)} / {len(ref['sha'])} 组和 main 不同（种子 {bad[:10]}；环境 {env}，参照 {want}）"
+def test_fuzz_switch_off_equals_package_absent(tmp_path):
+    """200 组随机数据，同一分支上「开关关着」和「report_diamond 整包不在」出的 PNG / 动图 / info 逐项相同（PM 12-22：这条是阻塞项；
+    以前比的是 main 上冻结的参照，任何有意的样式改动都会把它打红——PR 133、140 两次——现在和 main 的对比只出不阻塞的报告，
+    见 tests.yml 的 hof-identity）。同一台机器、同一份代码、两个子进程，所以系统字体回退之类的环境差异碰不到它。"""
+    code, summ, err = _selfdiff(200, 900000, tmp_path)
+    assert summ is not None, err
+    assert summ["env_a"]["switch"] == "off" and summ["env_b"]["switch"] == "absent", (summ["env_a"], summ["env_b"])
+    assert summ["errors"] == 0 and not any(summ["worker_exit"]), (summ["error_list"], err)
+    assert summ["different"] == 0, [b["seed"] for b in summ["bad"]]
+    assert code == 0
+
+
+@pytest.mark.slow
+def test_fuzz_selfdiff_catches_switch_left_on(tmp_path):
+    """量法的变异证明：a 那一边故意打开开关（HOF_FUZZ_MUTATE_REPO），对照必须报出不同。"""
+    code, summ, err = _selfdiff(20, 900000, tmp_path, {"HOF_FUZZ_MUTATE_REPO": os.path.abspath(os.path.join(HERE, ".."))})
+    assert summ is not None, err
+    assert summ["env_a"]["switch"] == "on(mutation)" and summ["different"] > 0 and code != 0, summ
 
 
 # ---------------------------------------------------------------- L3：随机暴力（开着）

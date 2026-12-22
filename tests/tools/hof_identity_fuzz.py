@@ -5,8 +5,17 @@
         --log /tmp/p3hard-logs/l5
 a = 分支（开关保持默认的关）、b = main。每组数据出线上那一种图（Discord 横版 / 竖版：PNG + GIF；本机小窗：PNG + webp），
 比 PNG、动图、info 三样。不同的：两边的图和一张差异图存到 <log>/diff/<种子>/，种子写进 summary.json。
-冻结参照（CI 用，见 tests/test_hof_fuzz.py）：
+冻结参照（本机和 CI 的不阻塞报告用）：
     python tests/tools/hof_identity_fuzz.py freeze --repo /tmp/p3main --n 200 --seed0 900000 --out tests/fixtures/hof_fuzz_main.json
+
+同一份代码上「开关关着」对「整个 report_diamond 包导不进来」（CI 的阻塞项，PM 12-22；--block-b：b 那一边的子进程把包屏蔽掉）：
+    python tests/tools/hof_identity_fuzz.py run --a . --b . --block-b --n 200 --seed0 900000 --log /tmp/hof-selfdiff
+和冻结参照比、只出报告不判红绿（CI 的 job summary）：
+    python tests/tools/hof_identity_fuzz.py report --repo . --ref /tmp/hof_fuzz_main.json >> "$GITHUB_STEP_SUMMARY"
+
+路径参数都可以写相对路径（按调用时的当前目录算）：子进程在 /tmp 里跑，传给它之前都换成绝对路径。子进程退出码不是 0 时，
+它的 stderr 存在 <out>.err，主进程把最后几行打出来再退出（12-22：相对路径的 --out 在子进程里找不到目录，以前只报一个空的
+AssertionError）。
 """
 from __future__ import annotations
 
@@ -22,6 +31,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MUTATE = os.environ.get("HOF_FUZZ_MUTATE_REPO")              # 变异检查：这一边的子进程打开开关
+BLOCK = "HOF_FUZZ_BLOCK_DIAMOND"                             # =1：这个子进程里 report_diamond 整包导不进来（= 这份代码上没有钻石层）
 
 
 def _sha(b) -> str | None:
@@ -82,6 +92,8 @@ def worker(a) -> None:
     sys.path.insert(0, HERE)
     import hof_fuzz as F
     F.setup_path(a.repo)
+    if os.environ.get(BLOCK) == "1":
+        sys.modules["seamstress.report_diamond"] = None       # type: ignore[assignment]  # 之后 import 它 → ImportError
     import seamstress
     assert os.path.dirname(os.path.abspath(seamstress.__file__)) == os.path.join(os.path.abspath(a.repo), "seamstress"), seamstress.__file__
     try:
@@ -106,13 +118,36 @@ def env() -> list:
     return [sys.platform, sys.version.split()[0], PIL.__version__, features.version("freetype2"), features.version("zlib")]
 
 
-def _spawn(repo: str, seeds: list, out: str, save: str | None = None, extra_env=None):
-    extra_env = dict(extra_env or {}, **({"HOF_FUZZ_FORCE_ON": "1"} if MUTATE and repo == MUTATE else {}))
+def _spawn(repo: str, seeds: list, out: str, save: str | None = None, extra_env=None, side: str = ""):
+    """起一个 worker 子进程（cwd = /tmp：不让当前目录里的同名模块混进来）。repo / out / save 先换成绝对路径；stderr 写进
+    <out>.err（_wait 在退出码不是 0 时把它的最后几行打出来）。MUTATE 只认 a 那一边（a、b 同一份代码时也只打开一边）。"""
+    repo, out = os.path.abspath(repo), os.path.abspath(out)
+    save = os.path.abspath(save) if save else None
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    mutate = bool(MUTATE) and os.path.abspath(MUTATE) == repo and side != "b"
+    extra_env = dict(extra_env or {}, **({"HOF_FUZZ_FORCE_ON": "1"} if mutate else {}))
     cmd = [sys.executable, os.path.abspath(__file__), "worker", "--repo", repo, "--out", out, "--seeds"] + [str(s) for s in seeds]
     if save:
         cmd += ["--save", save]
     e = dict(os.environ, PYTHONHASHSEED="0", **(extra_env or {}))
-    return subprocess.Popen(cmd, env=e, cwd="/tmp")
+    err = open(out + ".err", "w", encoding="utf-8")
+    p = subprocess.Popen(cmd, env=e, cwd="/tmp", stderr=err)
+    p.err_path, p.repo = out + ".err", repo                 # type: ignore[attr-defined]
+    err.close()
+    return p
+
+
+def _wait(p) -> int:
+    """等 worker 退出；退出码不是 0 → 把它 stderr 的最后 30 行打到 stderr（原因写在 traceback 里）。返回退出码。"""
+    code = p.wait()
+    if code:
+        try:
+            with open(p.err_path, encoding="utf-8", errors="replace") as f:
+                tail = f.read().splitlines()[-30:]
+        except OSError as e:
+            tail = [f"（读不到 {p.err_path}：{e}）"]
+        print(f"worker 退出码 {code}（{p.repo}，{p.err_path}）：", *tail, sep="\n  ", file=sys.stderr)
+    return code
 
 
 def _read(path: str) -> tuple:
@@ -137,12 +172,15 @@ def run(a) -> None:
     seeds = list(range(a.seed0, a.seed0 + a.n))
     t0 = time.time()
     procs, parts = [], {"a": [], "b": []}
+    env_b = {BLOCK: "1"} if a.block_b else {}
     for side, repo in (("a", a.a), ("b", a.b)):
         for j in range(a.jobs):
             out = os.path.join(a.log, f"{side}-{j}.jsonl")
             parts[side].append(out)
-            procs.append(_spawn(repo, seeds[j::a.jobs], out))
-    codes = [p.wait() for p in procs]
+            procs.append(_spawn(repo, seeds[j::a.jobs], out, extra_env=env_b if side == "b" else None, side=side))
+    codes = [_wait(p) for p in procs]
+    if any(codes):
+        sys.exit(f"有 worker 没跑完（退出码 {codes}），原因见上面")
     res = {}
     for side in "ab":
         got = {}
@@ -167,11 +205,10 @@ def run(a) -> None:
     # 不同的：两边各再出一遍并存图
     for b in bad[:40]:
         d = os.path.join(a.log, "diff", str(b["seed"]))
-        pa, pb = _spawn(a.a, [b["seed"]], os.path.join(d, "a.jsonl"), os.path.join(d, "a")), None
-        os.makedirs(d, exist_ok=True)
-        pa.wait()
-        pb = _spawn(a.b, [b["seed"]], os.path.join(d, "b.jsonl"), os.path.join(d, "b"))
-        pb.wait()
+        pa = _spawn(a.a, [b["seed"]], os.path.join(d, "a.jsonl"), os.path.join(d, "a"), side="a")
+        _wait(pa)
+        pb = _spawn(a.b, [b["seed"]], os.path.join(d, "b.jsonl"), os.path.join(d, "b"), extra_env=env_b, side="b")
+        _wait(pb)
         try:
             b["pixels"] = _diff_png(os.path.join(d, "a", str(b["seed"]), "card.png"), os.path.join(d, "b", str(b["seed"]), "card.png"),
                                     os.path.join(d, "diff.png"))
@@ -199,11 +236,14 @@ def run(a) -> None:
 
 def freeze(a) -> None:
     """在一份代码上（应当是 main）出 n 组的摘要，写成冻结参照表。"""
+    a.out = os.path.abspath(a.out)
     tmp = a.out + ".jsonl"
     p = _spawn(a.repo, list(range(a.seed0, a.seed0 + a.n)), tmp)
-    assert p.wait() == 0
+    if _wait(p):
+        sys.exit("冻结没做成：worker 没跑完，原因见上面")
     hdr, rows = _read(tmp)
     os.remove(tmp)
+    os.remove(tmp + ".err")
     bad = [s for s, r in rows.items() if "error" in r]
     assert not bad, bad
     import subprocess as sp
@@ -214,6 +254,32 @@ def freeze(a) -> None:
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump({"gen": F.GEN, "seed0": a.seed0, "n": a.n, "rev": rev, "env": hdr["env"], "sha": table}, f, indent=0)
     print(f"写好 {a.out}：{len(table)} 项（{rev}，{hdr['env']}）")
+
+
+def report(a) -> None:
+    """和冻结参照（应当是 main 上冻结的）比，打一段 Markdown（CI 贴进 job summary）。不判红绿：有意的样式改动会让它不同，
+    这里只让人看到哪些种子变了、是什么版式。退出码永远是 0（子进程没跑完除外）。"""
+    with open(a.ref, encoding="utf-8") as f:
+        ref = json.load(f)
+    seeds = sorted(int(s) for s in ref["sha"])
+    out = os.path.join(os.path.abspath(a.log), "report.jsonl")
+    p = _spawn(a.repo, seeds, out)
+    if _wait(p):
+        sys.exit("报告没做成：worker 没跑完，原因见上面")
+    hdr, rows = _read(out)
+    diff = []
+    for s in seeds:
+        r = rows.get(s, {})
+        got = "error" if "error" in r else (r.get("png") or "-") + ("+" + r["mov"] if r.get("mov") else "")
+        if got != ref["sha"][str(s)]:
+            diff.append((s, (r.get("desc") or {}).get("layout", "?"), (r.get("desc") or {}).get("mode", "?"), r.get("error", "")))
+    print(f"### 和 main（{ref.get('rev', '?')}）的随机逐字节对照（不阻塞）\n")
+    print(f"- {len(seeds)} 组里 **{len(diff)} 组不同**；本次环境 {hdr['env']}，参照环境 {ref.get('env')}")
+    print("- 有意改了样式的 PR 这里会有不同：在 PR 里说明哪些变化是预期的；阻塞项是「开关关着 = 包不在」那一条")
+    if diff:
+        print("\n| 种子 | 版式 | 模式 | 错误 |\n|---|---|---|---|")
+        for s, lay, mode, err in diff[:60]:
+            print(f"| {s} | {lay} | {mode} | {err[:80]} |")
 
 
 def main() -> None:
@@ -231,13 +297,20 @@ def main() -> None:
     r.add_argument("--seed0", type=int, default=0)
     r.add_argument("--jobs", type=int, default=2)
     r.add_argument("--log", default="/tmp/p3hard-logs/l5")
+    r.add_argument("--block-b", action="store_true", help="b 那一边把 report_diamond 整包屏蔽（a、b 同一份代码时用）")
+    q = sub.add_parser("report")
+    q.add_argument("--repo", required=True)
+    q.add_argument("--ref", required=True)
+    q.add_argument("--log", default="/tmp/hof-report")
     z = sub.add_parser("freeze")
     z.add_argument("--repo", required=True)
     z.add_argument("--n", type=int, default=200)
     z.add_argument("--seed0", type=int, default=900000)
     z.add_argument("--out", required=True)
     a = ap.parse_args()
-    {"worker": worker, "run": run, "freeze": freeze}[a.cmd](a)
+    if a.cmd == "run":
+        a.a, a.b, a.log = os.path.abspath(a.a), os.path.abspath(a.b), os.path.abspath(a.log)
+    {"worker": worker, "run": run, "freeze": freeze, "report": report}[a.cmd](a)
 
 
 if __name__ == "__main__":
