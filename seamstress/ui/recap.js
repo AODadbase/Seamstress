@@ -234,8 +234,9 @@ function ribbon(text, o = {}) {
   if (o.button) e.type = 'button';
   const f = h('span', 'f');
   f.append(h('span', 'tx', text));
-  if (o.mine) e.append(h('i', 'rc-mk'));          // 挂在 .rc-rib 上（和原来的蝴蝶结同一层），不放进 .f
+  if (o.mine) e.append(h('i', 'rc-mk'));          // 竖线挂在 .rc-rib 上（和原来的蝴蝶结同一层），不放进 .f
   e.append(f);
+  if (o.mine) e.append(h('span', 'sr-only', ' · ' + tr('rc_you')));   // 「我的」竖线只是视觉：读屏补一句「你」
   e.title = text;
   if (o.id && W.FAME && typeof FAME.ribDeco === 'function') FAME.ribDeco(e, o.id);
   return e;
@@ -1028,7 +1029,7 @@ function ensureCss() {
 .rc-fold .fh .t{font-size:var(--fs-lg);font-weight:var(--fw-semibold);flex:none}
 .rc-fold .fh .s{color:var(--muted);font-size:var(--fs-md);margin-left:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   text-decoration:underline transparent;text-underline-offset:3px;transition:text-decoration-color var(--d-fast) var(--ease-out)}
-.rc-fold .fh .tg{flex:none;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 6px 0 8px;border:1px solid var(--line-strong);border-radius:calc(var(--r-sm) - 3px);
+.rc-fold .fh .tg{flex:none;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 6px 0 8px;border:1px solid var(--line-strong);border-radius:var(--r-sm);
   font-size:var(--fs-xs);color:var(--text-2);transition:border-color var(--d-fast) var(--ease-out),color var(--d-fast) var(--ease-out)}
 :lang(en) .rc-fold .fh .tg,:lang(es) .rc-fold .fh .tg{text-transform:uppercase;letter-spacing:.06em}
 .rc-fold .fh .chev{display:block;transition:transform var(--d-fast) var(--ease-out)}
@@ -1131,7 +1132,6 @@ function ensureCss() {
 .rc-six .c.r2{background:none;box-shadow:inset 0 0 0 1px var(--silver);color:var(--text)}
 .rc-six .c.r8{background:color-mix(in srgb,var(--off) 40%,transparent);color:var(--text-2)}
 .rc-six .c.na{background:none;color:var(--muted)}
-/* 称号缎带（G.5）：阳面 --gwen-lo + --silver-lo 描边；折回的阴面 --bow 带燕尾剪口；≥ 20px 靠里一道 --mist 60% 缝线；我的左端蝴蝶结 */
 /* 名人堂称号 = 燕尾缎带（George 2026-12-21 改版：去蝴蝶结、去平针虚线、去蓝面；v4「不同称号不同设计」）。
    没有称号 id（夹具 / 粉笔）：面 = --gwen 20% 混进实底；档位描边：白银 --line-strong / 黄金 --gold / 棱彩 = 底边棱彩膜。
    有 id（FAME.ribDeco）：--tc = 这个称号自己的颜色（tone，和衣橱纹章同色、换主题重算）；左侧这个称号自己的字形；
@@ -1148,27 +1148,30 @@ function ensureCss() {
 .rc-rib .rc-gl{display:inline-block;vertical-align:middle;margin:-2px 4px 0 0;width:calc(var(--rh) - 9px);height:calc(var(--rh) - 9px);color:var(--tc,var(--gwen-hi))}
 .rc-rib.sm{--rh:16px;padding-right:8px}.rc-rib.sm::before{width:14px;clip-path:polygon(0 0,100% 0,calc(100% - 4px) 50%,100% 100%,0 100%)}
 .rc-rib.sm .f{padding:0 6px}.rc-rib.sm .rc-gl{width:10px;height:10px;margin-right:3px}
-.rc-rib.mine .f{padding-left:12px}.rc-rib.sm.mine .f{padding-left:10px}
+.rc-rib.mine .f{padding-left:12px}.rc-rib.sm.mine .f{padding-left:11px}
 .rc-rib .rc-mk{position:absolute;z-index:1;left:4px;top:3px;height:calc(var(--rh) - 9px);width:2px;background:var(--gwen-hi)}
 .rc-rib.sm .rc-mk{left:3px;top:2px;height:calc(var(--rh) - 7px)}
 .rc-bow .f{fill:var(--gwen-hi);stroke:var(--bow);stroke-width:.7}.rc-bow .b{fill:var(--gwen)}.rc-bow .b.o{stroke:var(--bow);stroke-width:.7}   /* 只剩名人堂入口图标在用 */
 .rc-rib.r-gold .f{border-color:color-mix(in srgb,var(--gold) 80%,transparent)}
+/* 按稀有度的描边 / 棱彩膜只给没有称号 id 的缎带（夹具、旧调用）；有 id 的由下面的档位规则决定 */
+.rc-rib[data-tone]:not(.t-T0) .f{background-image:none}
 .rc-rib.r-prism .f{background-image:linear-gradient(90deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5));
   background-size:100% 2px;background-position:0 100%;background-repeat:no-repeat}
 .rc-rib.sm.r-prism .f{background-size:100% 1px}
 /* 有称号 id：自己的颜色 + 档位剪裁（写在后面，压过上面按稀有度的描边） */
-.rc-rib[data-tone] .f{background:color-mix(in srgb,var(--tc) 24%,var(--surface-1-solid));border-color:color-mix(in srgb,var(--tc) 55%,transparent)}
+.rc-rib[data-tone] .f{background-color:color-mix(in srgb,var(--tc) 24%,var(--surface-1-solid));border-color:color-mix(in srgb,var(--tc) 55%,transparent)}
 .rc-rib[data-tone]::before{background:color-mix(in srgb,var(--tc) 45%,var(--bg-deep))}
-.rc-rib[data-tone].cool .f{background:color-mix(in srgb,color-mix(in srgb,var(--tc) 55%,var(--muted)) 12%,var(--surface-1-solid));border-color:color-mix(in srgb,var(--tc) 35%,transparent)}
+.rc-rib[data-tone].cool .f{background-color:color-mix(in srgb,color-mix(in srgb,var(--tc) 55%,var(--muted)) 12%,var(--surface-1-solid));border-color:color-mix(in srgb,var(--tc) 35%,transparent)}
 .rc-rib[data-tone].cool::before{background:color-mix(in srgb,var(--tc) 28%,var(--bg-deep))}
+.rc-rib[data-tone].t-T0::before{background:linear-gradient(180deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5))}   /* 宗师燕尾 = 棱彩膜，蓝色系也不压 */
 .rc-rib.t-T3{padding-right:0}.rc-rib.t-T3::before{display:none}
 .rc-rib.t-T3 .f{clip-path:polygon(0 0,calc(100% - 6px) 0,100% 6px,100% 100%,0 100%)}
 .rc-rib.sm.t-T3 .f{clip-path:polygon(0 0,calc(100% - 4px) 0,100% 4px,100% 100%,0 100%)}
 /* 内线画在 .rc-rib::after 上，不用 outline：.f 上的负 outline-offset 会让横幅播完的最后一帧在卡角差 4/255（test_last_frame_equals_static_all_titles） */
-.rc-rib.t-T1::after,.rc-rib.t-T0::after{content:"";position:absolute;z-index:1;left:3px;top:3px;right:13px;height:calc(var(--rh) - 9px);box-sizing:border-box;
+.rc-rib.t-T1::after,.rc-rib.t-T0::after{content:"";position:absolute;z-index:1;left:2px;top:2px;right:12px;height:calc(var(--rh) - 7px);box-sizing:border-box;
   border:1px solid color-mix(in srgb,var(--tc,var(--gwen)) 40%,transparent);pointer-events:none}
-.rc-rib.sm.t-T1::after,.rc-rib.sm.t-T0::after{left:2px;top:2px;right:10px;height:calc(var(--rh) - 7px)}
-.rc-rib.t-T0 .f{background-image:linear-gradient(90deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5));
+.rc-rib.sm.t-T1::after,.rc-rib.sm.t-T0::after{display:none}   /* 16px 放不下内线（会压字）：小缎带的档位只靠燕尾 / 剪角 */
+.rc-rib.t-T0 .f,.rc-rib[data-tone].t-T0 .f{background-image:linear-gradient(90deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5));
   background-size:100% 2px;background-position:0 100%;background-repeat:no-repeat}
 .rc-rib.t-T0::before{background:linear-gradient(180deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5))}
 button.rc-rib{cursor:pointer}

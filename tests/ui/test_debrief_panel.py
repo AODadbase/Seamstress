@@ -242,7 +242,7 @@ def test_title_shapes_no_bows(env, theme):
     P = open_page(env)
     if theme:
         P.js("(t) => { document.documentElement.dataset.theme = t; }", theme)
-    P.js("() => { RECAP.names.party = id => id === 'comeback' ? '大翻盘' : ''; }")   # 夹具没有组排称号目录
+    P.js("() => { RECAP.names.party = id => id === 'comeback' ? '大翻盘' : ''; }")   # 夹具没有组排称号目录；每个用例新开页面，不用还原
     show(P)
     P.js("() => document.querySelector('#db .db-all').click()"); P.adv(600, 40)
     got = P.js("""() => { const db = document.querySelector('#db');
@@ -254,7 +254,7 @@ def test_title_shapes_no_bows(env, theme):
     assert got["tagMk"] == 0 and got["bows"] == 0 and got["mkNotMine"] == 0, got
     # 平签不被截断、可读：字色与底色不同
     ok = P.js("""() => [...document.querySelectorAll('#db .rc-tag')].every(e => { const s = getComputedStyle(e);
-        return s.color !== s.backgroundColor && e.offsetHeight >= 15; })""")
+        const tx = e.querySelector('.tx'); return s.color !== s.backgroundColor && e.offsetHeight >= 15 && (!tx || tx.scrollWidth <= tx.clientWidth + 1); })""")
     assert ok
     P.close()
 
@@ -285,7 +285,7 @@ def test_fame_ribbon_per_title_v4(env, theme):
       const L = c => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
       const cr = (a, b) => { const [x, y] = [L(a), L(b)].sort((p, q) => p - q); return (y + .05) / (x + .05); };
       const sat = c => Math.max(...c) - Math.min(...c);          // 彩度（0–255）：原来的亮蓝缎带面 #3E5FAE = 112
-      const bad = []; let cool = 0;
+      const bad = []; let cool = 0, t0cool = 0;
       for (const id of ids) {
         const r = RECAP.ribbon(id, {id, mine: id === ids[0]}); box.append(r);
         const f = r.querySelector('.f'), cs = getComputedStyle(f), bg = rgb(cs.backgroundColor), fg = rgb(cs.color);
@@ -295,11 +295,20 @@ def test_fame_ribbon_per_title_v4(env, theme):
         if (cr(bg, fg) < 4.5) bad.push([id, 'contrast', cr(bg, fg).toFixed(2)]);
         if (r.classList.contains('cool')) { cool++; if (sat(bg) > 56) bad.push([id, 'cool-sat', Math.round(sat(bg))]); }
         if (r.querySelector('.rc-bow')) bad.push([id, 'bow']);
+        const film = /gradient/.test(cs.backgroundImage), tailFilm = /gradient/.test(getComputedStyle(r, '::before').backgroundImage);
+        if ((tier === 't-T0') !== film) bad.push([id, 'film', tier]);                       // 只有宗师有棱彩膜（蓝色系也不能被压掉）
+        if (tier === 't-T0' && !tailFilm) bad.push([id, 'tail-film']);
+        if (tier === 't-T0' && r.classList.contains('cool')) t0cool++;
         r.remove();
       }
       box.remove();
-      return {bad, cool, n: ids.length};
+      return {bad, cool, t0cool, n: ids.length};
     }""")
     assert got["n"] >= 100 and got["cool"] > 0, got
     assert not got["bad"], got["bad"][:8]
+    # 蓝色系的宗师（目录里没有时造一条）：棱彩膜不能被 .cool 压掉
+    t0 = P.js("""() => { const id = Object.keys(TFX_MAP.T).find(k => { const r = RECAP.ribbon(k, {id: k}); return r.classList.contains('cool'); });
+        const r = RECAP.ribbon(id, {id}); r.classList.remove('t-T1', 't-T2', 't-T3'); r.classList.add('t-T0'); document.body.append(r);
+        const out = [/gradient/.test(getComputedStyle(r.querySelector('.f')).backgroundImage), /gradient/.test(getComputedStyle(r, '::before').backgroundImage)]; r.remove(); return out; }""")
+    assert t0 == [True, True], t0
     P.close()

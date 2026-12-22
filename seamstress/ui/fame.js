@@ -792,6 +792,7 @@ function ribDeco(e, id) {
   const c = cat(id), m = W.TFX_MAP && TFX_MAP.T[id];
   const tier = c && TIER4.includes(c.tier) ? c.tier : RAR_TIER[(c && c.rarity) || (m && m[1])] || 'T3';
   e.classList.add('t-' + tier);
+  // 色相取 palette 原色（tone() 的 readable() 只往白 / 黑混，不改色相，两边不会分家）
   const hu = hueOf(m && m[2] && m[2][0]); if (hu >= 190 && hu <= 250) e.classList.add('cool');
   paint(e, id, false);
   const g = titleGlyph(id), f = e.querySelector('.f');
@@ -1378,7 +1379,8 @@ css.textContent = `
 .fm-frame rect{fill:none}
 .fm-frame.chalk rect{stroke:var(--chalk);stroke-width:1.3;stroke-dasharray:.1 3;stroke-linecap:round}
 .fm-tag{flex:none;font-size:var(--fs-xs);line-height:1;padding:3px 6px;border-radius:var(--r-sm);color:var(--muted);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--chalk) 70%,transparent);background:var(--surface-3)}
-.fm-rb.s-lost .rc-rib .f{opacity:.62}
+.fm-rb.s-lost .rc-rib .f,.fm-rb.s-lost .rc-rib .rc-mk,.fm-rb.s-lost .rc-rib::before,.fm-rb.s-lost .rc-rib::after{opacity:.62}
+.fm-rb.s-lost .rc-rib.t-T3 .fm-strike{right:6px}
 .fm-strike{position:absolute;left:6px;right:14px;top:calc((var(--rh) - 3px) / 2 - .5px);height:1.2px;background:var(--text-2);transform-origin:0 50%;z-index:2;pointer-events:none}
 .fm-rb.mine .fm-strike{left:10px}
 .fm-rb.chalk .rc-rib .f{background:transparent;border-color:transparent;color:var(--muted);background-image:none}
