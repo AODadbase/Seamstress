@@ -1,0 +1,175 @@
+"""页眉版式参数（charts.HEAD_LAYOUT / cv.head_layout，宗师刊头 PR A）。皮肤在 ground 里声明，不声明 = 默认卡逐字节不变。
+这里用测试里的假皮肤（只有 ground，在里面声明版式）驱动，不依赖任何一个称号的画法：
+- 不声明 / 声明空表 / 声明全是默认值：和不带皮肤的卡逐字节相同。
+- grow：页眉以下整体下移 grow，字标、信息条、页眉区一个像素不变；下移的那一段和原来逐像素相同。
+- 加高后超过高度上限：先撤掉加高重排（皮肤看得到 cv.no_grow）、记一行带原因的日志；撤完的卡 = 不加高的卡。
+- meta_by / meta_xr：只挪信息条，字标那一块不变。
+- 写错的键 / 负的加高：这层皮肤不成立，按退路出图（不丢卡）、记日志。
+- 本机小窗（不画字标）不加高。
+"""
+from __future__ import annotations
+
+import io
+import logging
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PIL = pytest.importorskip("PIL")
+from PIL import Image, ImageChops  # noqa: E402
+
+import test_report_dims as H  # noqa: E402
+from seamstress import charts as C  # noqa: E402
+
+K = C.SCALE                                                  # 导出 px / u
+
+
+def canvas_of(rep, skin, **kw):
+    """(画布 RGB, 卡高 u, k)：_card_wide 画完、出图之前的那张画布（出图要量化调色板：内容一变，整张图的颜色都会差一两级，
+    逐像素比只能比量化之前的画布）。"""
+    got = {}
+    real = C._card_wide
+
+    def spy(*a, **k):
+        out = real(*a, **k)
+        got["out"] = out
+        return out
+    mp = pytest.MonkeyPatch()
+    mp.setattr(C, "_card_wide", spy)
+    try:
+        card(rep, skin, **kw)
+    finally:
+        mp.undo()
+    cv, w, h, cut = got["out"]
+    return cv.img.convert("RGB").crop((0, 0, cv.img.width, round(h * cv.k))), h, cv.k, cv
+
+
+class Stub:
+    """假皮肤：ground 里声明 head_layout，记下每次调用时看到的 cv.no_grow。"""
+
+    def __init__(self, layout=None):
+        self.layout = layout
+        self.seen: list = []
+
+    def ground(self, cv, rows, head):
+        self.seen.append(bool(getattr(cv, "no_grow", False)))
+        if self.layout is not None:
+            cv.head_layout = dict(self.layout)
+
+
+@pytest.fixture(scope="module")
+def rep():
+    return H.rift(3, True)
+
+
+def card(rep, skin=None, comments=True, mark=True, info=None):
+    lang = "zh"
+    return C.render_card(H.rows_of(rep, lang), C.head_from_report(rep, lang), lang, H.curve_of(rep), "wide",
+                         info if info is not None else {}, comments=comments, skin=skin, mark=mark, **H.DIMS)
+
+
+def img(png):
+    return Image.open(io.BytesIO(png)).convert("RGB")
+
+
+def test_undeclared_and_default_layout_are_byte_identical(rep):
+    plain = card(rep)
+    for lay in (None, {}, dict(C.HEAD_LAYOUT), {"grow": 0}, {"meta_by": None, "meta_xr": None}):
+        assert card(rep, Stub(lay)) == plain, lay
+
+
+GLOW = 4.0                                                   # 字标「胜利」的软光垂到正文起点以下多少 u（实测 2.6u）
+
+
+@pytest.mark.parametrize("grow", [8, 20])
+def test_grow_moves_only_the_body(rep, grow):
+    a, h0, k, cva = canvas_of(rep, Stub({}))
+    b, h1, _, cvb = canvas_of(rep, Stub({"grow": grow}))
+    d = round(grow * k)
+    assert h1 == h0 + grow and b.height == a.height + d and cvb.head_grow == grow
+    w = a.width
+    body = round(C.S["wide"]["body_y"] * k)
+    # 页眉区（正文起点以上）：字标、信息条一个像素不变
+    assert ImageChops.difference(a.crop((0, 0, w, body)), b.crop((0, 0, w, body))).getbbox() is None
+    # 正文起点以下：整体下移 d，逐像素相同。唯一的例外是字标的软光：它垂到正文起点下面 ~2.6u，叠在第一行名字的上缘；
+    # 加高以后名字离开了这团光（光留在原地、名字下移），这一小块（字标宽 + 6u、正文起点往下 GLOW）两张图本来就该不同。
+    gx = round((cva.mark_span[1] + 6) * k)
+    gh = round(GLOW * k)
+    lo_a, lo_b = a.crop((0, body, w, a.height)), b.crop((0, body + d, w, b.height))
+    lo_a.paste((0, 0, 0), (0, 0, gx, gh))
+    lo_b.paste((0, 0, 0), (0, 0, gx, gh))
+    assert ImageChops.difference(lo_a, lo_b).getbbox() is None
+    # 那一小块以外，插进去的那一段只有卡底色（每一行都和正文起点上面那一行一样）
+    band = b.crop((gx, body + gh, w, body + d))
+    ref = a.crop((gx, body - 1, w, body)).resize((w - gx, d - gh))
+    assert ImageChops.difference(band, ref).getbbox() is None
+    # 字标的软光本身没动：b 里正文起点往下 GLOW 那一段（名字已经下移走了）和 a 里同一段只差名字的墨迹
+    ga, gb = a.crop((0, body, gx, body + gh)), b.crop((0, body, gx, body + gh))
+    diff = ImageChops.difference(ga, gb).convert("L").point(lambda v: 255 if v > 0 else 0)
+    assert diff.getbbox() is None or diff.getbbox()[0] >= round(30 * k)          # 第一行最左的墨迹（身份色条）在 35u, diff.getbbox()
+
+
+def test_grow_over_limit_backs_off_with_log(rep, caplog):
+    info0 = {}
+    plain = card(rep, Stub({}), info=info0)
+    lim = C.S["wide"]["dims"]["max_h"]
+    grow = lim - info0["h"] + 5                                # 加了就超过上限
+    st = Stub({"grow": grow})
+    info = {}
+    with caplog.at_level(logging.INFO, logger=C.log.name):
+        got = card(rep, st, info=info)
+    assert got == plain and info["h"] == info0["h"] <= lim
+    assert st.seen == [False, True]                            # 第一遍加高，第二遍皮肤看到 no_grow
+    msgs = [r.getMessage() for r in caplog.records if "刊头加高" in r.getMessage()]
+    assert len(msgs) == 1 and f"{grow:.1f}u" in msgs[0] and "上限 720" in msgs[0]
+    assert info["comment_rows"] == info0["comment_rows"]      # 撤加高就够了：短评没有因此被去掉
+
+
+def test_grow_that_fits_keeps_comments(rep):
+    info0 = {}
+    card(rep, Stub({}), info=info0)
+    room = C.S["wide"]["dims"]["max_h"] - info0["h"]
+    assert room >= 1
+    info = {}
+    card(rep, Stub({"grow": room}), info=info)
+    assert info["h"] == info0["h"] + room and info["comment_rows"] == info0["comment_rows"]
+
+
+def test_meta_moves_only_the_meta_strip(rep):
+    a, h0, k, _ = canvas_of(rep, Stub({}))
+    b, h1, _, cvb = canvas_of(rep, Stub({"meta_by": 38, "meta_xr": 520}))
+    assert h0 == h1 and cvb.meta_cy == 38
+    box = ImageChops.difference(a, b).getbbox()
+    assert box is not None
+    # 只有信息条那一块变了：在字标右边、正文起点以上（字标的墨迹 / 正文一个像素都没动）
+    assert box[0] > 120 * k and box[3] <= C.S["wide"]["body_y"] * k, box
+
+
+@pytest.mark.parametrize("bad", [{"grwo": 20}, {"grow": -4}, {"grow": float("nan")}, {"grow": "x"}])
+def test_bad_layout_falls_back_and_keeps_the_card(rep, bad, caplog):
+    plain = card(rep)
+    with caplog.at_level(logging.WARNING, logger=C.log.name):
+        got = card(rep, Stub(bad))
+    assert got == plain                                        # 假皮肤没有更低一级：按默认卡出图，不丢卡
+    assert any("页眉版式参数不对" in r.getMessage() for r in caplog.records)
+
+
+def test_no_mark_ignores_grow(rep):
+    assert card(rep, Stub({"grow": 20}), mark=False) == card(rep, Stub({}), mark=False)
+
+
+def test_layout_is_recorded_on_the_canvas(rep, monkeypatch):
+    got = {}
+    real = C._card_wide
+
+    def spy(*a, **k):
+        out = real(*a, **k)
+        got["cv"] = out[0]
+        return out
+    monkeypatch.setattr(C, "_card_wide", spy)
+    card(rep, Stub({"grow": 12, "meta_by": 40}))
+    cv = got["cv"]
+    assert cv.head_grow == 12 and cv.head_layout == {"grow": 12.0, "meta_by": 40, "meta_xr": None} and cv.meta_cy == 40

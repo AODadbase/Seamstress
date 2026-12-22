@@ -2906,10 +2906,39 @@ def _capsule(cv: _Cv, cap: dict, x: float, cys: list, lose: bool, clip: tuple | 
         return False
 
 
+# 页眉版式参数（皮肤在 ground 里声明 cv.head_layout = {...}，只填要改的键；不声明 = 默认卡，逐字节不变）。宗师刊头用，
+# 不写死任何一个称号的坐标：
+#   grow    刊头加高多少 u：页眉以下的全部内容（正文起点 body_y）整体下移；字标、信息条（除非 meta_by 另给）不动。
+#           卡高超过上限时 charts 先撤掉加高重排（cv.no_grow = True、记一行日志），皮肤要画得出不加高的那一版。
+#           只在带结果字标的横版整卡上生效（本机小窗 mark=False 不加高）。
+#   meta_by 信息条的基线中线 y（u；None = 和字标同基线）：宗师刊头把信息条挪到称号牌下面。
+#   meta_xr 信息条右对齐的 x（u；None = 右页边减去 cv.meta_reserve）。
+HEAD_LAYOUT = {"grow": 0.0, "meta_by": None, "meta_xr": None}
+
+
+def _head_layout(cv, mark: bool) -> dict:
+    """这张卡页眉的版式参数（HEAD_LAYOUT + 皮肤声明的 cv.head_layout）。不认识的键报错（写错了不能悄悄按默认画）；
+    no_grow / 不带字标 → grow = 0。结果记回 cv.head_layout（皮肤在 frame 里按实际用的值画），cv.head_grow = 实际加高。"""
+    got = getattr(cv, "head_layout", None) or {}
+    bad = set(got) - set(HEAD_LAYOUT)
+    if bad:
+        raise KeyError(f"head_layout 不认识的键：{sorted(bad)}")
+    lay = dict(HEAD_LAYOUT, **got)
+    g = float(lay["grow"] or 0)
+    if g < 0 or g != g:
+        raise ValueError(f"head_layout grow 不能是 {g}")
+    lay["grow"] = 0.0 if (getattr(cv, "no_grow", False) or not mark) else g
+    cv.head_layout = lay
+    cv.head_grow = lay["grow"]
+    return lay
+
+
 def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: bool = False, mark: bool = True,
-               compact: bool = False):
+               compact: bool = False, no_grow: bool = False):
     """横版整卡（v6 版式 B）：页眉横跨全宽 → 左栏排名（有短评的行三层）| 右栏领先曲线。无曲线（大乱斗 / 斗魂 / 没时间线）
-    → 排名占满全宽。卡底没有任何评价带。skin = 名人堂整卡皮肤（report_skin.Skin，None = 默认卡）；
+    → 排名占满全宽。卡底没有任何评价带。
+    皮肤可以在 ground 里声明页眉的版式参数 cv.head_layout（见 HEAD_LAYOUT；不声明 = 默认卡，逐字节不变）。
+    no_grow：这张卡加高刊头会超过高度上限 → 按不加高的刊头重排（皮肤读 cv.no_grow，画不加高的那一版）。skin = 名人堂整卡皮肤（report_skin.Skin，None = 默认卡）；
     行上带 "fame" 的画名人堂胶囊（和 skin 无关：每枚胶囊跟那名玩家自己的称号走）。
     dims（报告反馈 1218 方案乙，Discord 整卡）：每人总评分条下面两列维度条；右栏 = 定高的领先曲线 + 本队雷达叠图
     （没有曲线 → 雷达 + 「各维本队最高」）；斗魂 = 我方小队行带维度条、不画雷达。team = 曲线栏写「本队」（不出现第一人称）。"""
@@ -2925,10 +2954,18 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         c_.row_slots = []
         c_.team_rows = rows                                   # 钻石画布：行底构造 / 行装饰在画某一行时要知道全队（谁是第一名、谁是搭档）
         c_.compact = compact                                  # 钻石主角行不加高的版式（加高会让这张卡超过高度上限时用）
+        c_.no_grow = no_grow                                  # 刊头不加高（加高会让这张卡超过高度上限时用；皮肤据此画不加高的那一版）
         return c_
     cv = canvas()
     cv.skin_used = skin                                       # render_card：frame 用的就是这张卡实际铺底的那张皮肤
-    if not _skin_call("ground", cv, rows, head, skin=skin):   # 画了一半的底纹整张扔掉（此时画布上还没有别的）
+    ok = _skin_call("ground", cv, rows, head, skin=skin)
+    if ok:
+        try:
+            _head_layout(cv, mark)                            # 皮肤声明的页眉版式写错了 = 这层皮肤不成立，同 ground 出错
+        except (KeyError, ValueError, TypeError):
+            log.warning("皮肤的页眉版式参数不对（%s），按退路重画", getattr(skin, "tid", skin), exc_info=True)
+            ok = False
+    if not ok:                                                # 画了一半的底纹整张扔掉（此时画布上还没有别的）
         fb = _skin_fallback(skin)
         if fb is not None:                                    # 钻石画布出错 → 同一称号的铂金画法整卡重来（整张按开关关着画）
             from . import report_diamond
@@ -2936,6 +2973,7 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
                 return _card_wide(rows, head, lang, curve, skin=fb, dims=dims, team=team, mark=mark)
         cv = canvas()
         cv.skin_off = True                                    # 这张卡整张不带皮：render_card 不再调 frame
+    lay = _head_layout(cv, mark)
     cap = None
     if any(r.get("fame") for r in rows):
         from . import report_skin
@@ -2956,8 +2994,9 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
     cv.mark_span = (xl, xl + ww)                                       # 皮肤的页眉接缝在字标下方断开
     lim = xl + ww + (20 if mark else 0)
     # 名人堂皮肤：织唛缝在信息条右边（ground 量好它占的宽 + 间距记在 cv.meta_reserve），信息条整体左移让出来；默认卡 = 0
-    xm = xr - getattr(cv, "meta_reserve", 0)
-    cv.meta_cy = by
+    xm = lay["meta_xr"] if lay["meta_xr"] is not None else xr - getattr(cv, "meta_reserve", 0)
+    by_meta = lay["meta_by"] if lay["meta_by"] is not None else by
+    cv.meta_cy = by_meta
     parts = list(head.get("l1") or []) + list(head.get("l2") or [])
     roast = str(head.get("roast") or "")
     if roast:
@@ -2979,8 +3018,8 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         parts.pop(1)
         meta = " · ".join(parts)
     meta = ty.fit(meta, xs, xm - lim, "num", keep=6)
-    cv.text(xm, by, meta, xs, cv.c("muted"), "num", anchor="r")
-    y0 = w["body_y"] if mark else w["nomark"]["body_y"]
+    cv.text(xm, by_meta, meta, xs, cv.c("muted"), "num", anchor="r")
+    y0 = (w["body_y"] if mark else w["nomark"]["body_y"]) + lay["grow"]
     n_all = max((r.get("n_all") or 0) for r in rows) or 10
     c = curve_view(curve) if not arena else None
     extra = {"capsule": cap}
@@ -3039,9 +3078,13 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         ink_y = _rows_rift(cv, rows, y0, dict(_geo_wide(xl, xr, True), **extra), lang, n_all)
     h = math.ceil(ink_y + 12)
     lim_h = d["max_h"] if d else w["max_h"]
+    if h > lim_h and lay["grow"] and not no_grow:
+        # 皮肤的刊头加高把这张卡顶过了高度上限：先撤掉刊头加高重排（还超就再走下面主角行不加高的那一步）
+        log.info("刊头加高 %.1fu 撤掉：卡高 %d > 上限 %d（%s）", lay["grow"], h, lim_h, getattr(skin, "tid", skin))
+        return _card_wide(rows, head, lang, curve, skin=skin, dims=dims, team=team, mark=mark, compact=compact, no_grow=True)
     if h > lim_h and getattr(cv, "hero_grow", 0) and not compact:
         # 钻石主角行加高把这张卡顶过了高度上限：主角行改用不加高的版式重排（不能因为称号层丢短评 / 丢整张卡）
-        return _card_wide(rows, head, lang, curve, skin=skin, dims=dims, team=team, mark=mark, compact=True)
+        return _card_wide(rows, head, lang, curve, skin=skin, dims=dims, team=team, mark=mark, compact=True, no_grow=no_grow)
     foot = getattr(cv, "foot", 0)                             # 钻石画布要在卡底多留的一截（远古之怒的下摆）：放得下才留
     if foot:
         if h + foot <= lim_h:
