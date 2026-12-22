@@ -2175,18 +2175,53 @@ def _team_radar(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: float
     xs = S["wide"]["xs"]
     R = S["wide"]["dims"]["radar"]["R"]
     nd = tx["n_dims"].get(len(axes), str(len(axes)))
-    cv.text(x0, y, tx["radar_stack"].format(n=nd), xs, cv.c("muted"))
+    title = tx["radar_stack"].format(n=nd)
     cx = round((x0 + x1) / 2)
     cy = round(y + 16 + 9 + R + 6)
     ly = cy + R + 34
     geo = {"cx": cx, "cy": cy, "R": R, "lx": x0, "ly": ly, "lw": x1 - x0, "roles": ROLE_ABBR[lang]}
-    top = radar_top(rows)
-    radar_stack(cv, rows, axes, geo, {top: 1.0}, lang)
     # 动图重画的框：四周留够底色（≥ 4u），小画布按同样的 u 网格画再缩，框边上的像素和整卡逐像素一致
     box = (math.floor(x0 - 4), math.floor(y + 8), math.ceil(x1 + 4), math.ceil(ly + 40))
-    cv.radar = {"box": box, "rows": rows, "axes": axes, "geo": geo, "lang": lang, "top": top}
-    cv.text(x0, ly + 50, tx["gold_note"], xs, cv.c("muted"))
+    face0 = cv.face
+    under = _radar_under(cv, {"x0": x0, "x1": x1, "title": (y, title), "note": (ly + 50, tx["gold_note"]), "u": xs, "box": box})
+    if under.get("face") is not None:
+        cv.face = tuple(under["face"])
+    try:
+        with use_tint(under.get("tint")):
+            cv.text(x0, y, title, xs, cv.c("muted"))
+            top = radar_top(rows)
+            radar_stack(cv, rows, axes, geo, {top: 1.0}, lang)
+            cv.radar = {"box": box, "rows": rows, "axes": axes, "geo": geo, "lang": lang, "top": top}
+            if under.get("tint"):
+                cv.radar["tint"] = dict(under["tint"])
+            cv.text(x0, ly + 50, tx["gold_note"], xs, cv.c("muted"))
+    finally:
+        cv.face = face0
     return ly + 50 + xs / 2
+
+
+# 雷达块的垫底钩子（皮肤在 ground 里挂 cv.radar_under = fn；不挂 = 默认卡，逐字节不变）。宗师画布用：雷达块（标题 → 雷达 →
+# 图例 → 金色说明）整块垫在皮肤自己的一块面上，雷达里的半透明线 / 面按那块面的颜色预混。fn(cv, spec) 在画雷达之前调，
+# spec = {"x0", "x1", "title": (中线 y, 字), "note": (中线 y, 字), "u": 字号, "box": 动图重画的框}；先把面画在 cv 上，返回
+# {"face": 面色（之后这一块按它预混；None = 不换）, "tint": 这一块里临时换的几个色值（use_tint 的写法；None = 不换）}
+# 或 None。动图逐帧重画雷达时同一套 tint 照用（小画布的底由 cv.ground_patch 铺）。钩子出错 = 这张画布不成立
+# （cv.canvas_broken，render_card 退一级整卡重画），雷达照默认画完，不让整张卡出不来。
+def _radar_under(cv, spec: dict) -> dict:
+    fn = getattr(cv, "radar_under", None)
+    if fn is None:
+        return {}
+    try:
+        got = fn(cv, spec) or {}
+        face, tint = got.get("face"), got.get("tint")
+        if face is not None and (len(face) < 3 or not all(isinstance(v, int) and 0 <= v <= 255 for v in face[:3])):
+            raise ValueError(f"radar_under 的面色不对：{face!r}")
+        if tint is not None and not isinstance(tint, dict):
+            raise TypeError(f"radar_under 的 tint 要是 dict：{tint!r}")
+        return {"face": tuple(face[:3]) if face is not None else None, "tint": tint}
+    except Exception:
+        log.warning("皮肤的雷达垫底出错，这张画布按退路重画", exc_info=True)
+        cv.canvas_broken = True
+        return {}
 
 
 def _best_list(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: float, y: float) -> float:
@@ -2243,7 +2278,10 @@ def radar_cache_key(cv: _Cv, scale: int) -> tuple:
     geo = tuple(sorted((k, tuple(sorted(v.items())) if isinstance(v, dict) else v) for k, v in g.items()))
     rows = tuple((r.get("name"), r.get("champion"), r.get("role"), r.get("color"), r.get("rank"), bool(r.get("scored")),
                   tuple(_dim(r, ax) for ax in rd["axes"])) for r in rd["rows"])
-    return (scale, x1 - x0, y1 - y0, geo, tuple(rd["axes"]), rd["lang"], theme_name(), rows, getattr(cv, "ground_key", None))
+    key = (scale, x1 - x0, y1 - y0, geo, tuple(rd["axes"]), rd["lang"], theme_name(), rows, getattr(cv, "ground_key", None))
+    if rd.get("tint"):                                         # 皮肤换过色值的雷达不和默认的共用缓存
+        key += (tuple(sorted(rd["tint"].items())),)
+    return key
 
 
 def _radar_states(cv: _Cv, emphs: list, scale: int) -> dict:
@@ -2339,7 +2377,8 @@ def _radar_state(cv: _Cv, emph: dict, scale: int):
     if patch is not None:                                      # 钻石画布：小画布铺同一块底色（平涂；之后的线 / 面按它预混）
         patch(sub, x0, y0)
     g = _geo_in_box(rd["geo"], x0, y0)
-    radar_stack(sub, rd["rows"], rd["axes"], g, emph, rd["lang"])
+    with use_tint(rd.get("tint")):                             # 皮肤的雷达垫底换过色值（_radar_under）：逐帧照用
+        radar_stack(sub, rd["rows"], rd["axes"], g, emph, rd["lang"])
     return sub.img.convert("RGB").resize((round((x1 - x0) * scale), round((y1 - y0) * scale)), Image.LANCZOS)
 
 
@@ -2913,17 +2952,19 @@ def _capsule(cv: _Cv, cap: dict, x: float, cys: list, lose: bool, clip: tuple | 
 # 不写死任何一个称号的坐标：
 #   grow    刊头加高多少 u：页眉以下的全部内容（正文起点 body_y）整体下移；字标、信息条（除非 meta_by 另给）不动。
 #           卡高超过上限时 charts 先撤掉加高重排（cv.no_grow = True、记一行日志），皮肤要画得出不加高的那一版。
+#   grow_back 撤掉加高时退到多少 u（默认 0 = 整个撤掉；≤ grow）：宗师刊头本身就比默认高一截，撤掉的只是后加的那一段。
 #           只在带结果字标的横版整卡上生效（本机小窗 mark=False 不加高）。
 #   meta_by 信息条的基线中线 y（u；None = 和字标同基线）：宗师刊头把信息条挪到称号牌下面。
 #   meta_xr 信息条右对齐的 x（u；None = 右页边减去 cv.meta_reserve）。
 #   mark_dx / mark_dy  结果字标（「胜利」）整体平移多少 u；全队一句话跟着字标走（同基线、紧跟字标右边），信息条默认也跟着
 #           字标的基线（meta_by 另给就不跟）。宗师刊头把字标挪进自己的黑底块里。
-HEAD_LAYOUT = {"grow": 0.0, "meta_by": None, "meta_xr": None, "mark_dx": 0.0, "mark_dy": 0.0}
+HEAD_LAYOUT = {"grow": 0.0, "grow_back": 0.0, "meta_by": None, "meta_xr": None, "mark_dx": 0.0, "mark_dy": 0.0}
 
 
 def _head_layout(cv, mark: bool) -> dict:
     """这张卡页眉的版式参数（HEAD_LAYOUT + 皮肤声明的 cv.head_layout）。不认识的键报错（写错了不能悄悄按默认画）；
-    no_grow / 不带字标 → grow = 0。结果记回 cv.head_layout（皮肤在 frame 里按实际用的值画），cv.head_grow = 实际加高。"""
+    no_grow → grow = grow_back；不带字标 → grow = 0。结果记回 cv.head_layout（皮肤在 frame 里按实际用的值画），
+    cv.head_grow = 实际加高。"""
     got = getattr(cv, "head_layout", None) or {}
     bad = set(got) - set(HEAD_LAYOUT)
     if bad:
@@ -2932,12 +2973,17 @@ def _head_layout(cv, mark: bool) -> dict:
     g = float(lay["grow"] or 0)
     if g < 0 or g != g:
         raise ValueError(f"head_layout grow 不能是 {g}")
+    gb = float(lay["grow_back"] or 0)
+    if gb < 0 or gb != gb or gb > g:                          # 撤回比不撤还高 = 写反了
+        raise ValueError(f"head_layout grow_back 不能是 {gb}（grow = {g}）")
+    lay["grow_back"] = gb
     for k_ in ("mark_dx", "mark_dy"):
         v = float(lay[k_] or 0)
         if v != v or abs(v) > 60:                             # 挪出页眉以外不是版式，是写错了
             raise ValueError(f"head_layout {k_} 不能是 {v}")
         lay[k_] = v
-    lay["grow"] = 0.0 if (getattr(cv, "no_grow", False) or not mark) else g
+    lay["grow"] = 0.0 if not mark else (gb if getattr(cv, "no_grow", False) else g)
+    lay["grow_back"] = min(gb, lay["grow"])                   # 记回去的是实际用的值：同一张卡再读一遍结果不变
     cv.head_layout = lay
     cv.head_grow = lay["grow"]
     return lay
@@ -3089,9 +3135,9 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         ink_y = _rows_rift(cv, rows, y0, dict(_geo_wide(xl, xr, True), **extra), lang, n_all)
     h = math.ceil(ink_y + 12)
     lim_h = d["max_h"] if d else w["max_h"]
-    if h > lim_h and lay["grow"] and not no_grow:
+    if h > lim_h and lay["grow"] > lay["grow_back"] and not no_grow:
         # 皮肤的刊头加高把这张卡顶过了高度上限：先撤掉刊头加高重排（还超就再走下面主角行不加高的那一步）
-        log.info("刊头加高 %.1fu 撤掉：卡高 %d > 上限 %d（%s）", lay["grow"], h, lim_h, getattr(skin, "tid", skin))
+        log.info("刊头加高 %.1fu 撤到 %.1fu：卡高 %d > 上限 %d（%s）", lay["grow"], lay["grow_back"], h, lim_h, getattr(skin, "tid", skin))
         return _card_wide(rows, head, lang, curve, skin=skin, dims=dims, team=team, mark=mark, compact=compact, no_grow=True)
     if h > lim_h and getattr(cv, "hero_grow", 0) and not compact:
         # 钻石主角行加高把这张卡顶过了高度上限：主角行改用不加高的版式重排（不能因为称号层丢短评 / 丢整张卡）

@@ -6,6 +6,10 @@
 - meta_by / meta_xr：只挪信息条，字标那一块不变。mark_dx / mark_dy：字标整块平移，信息条默认跟着字标基线。
 - 写错的键 / 负的加高：这层皮肤不成立，按退路出图（不丢卡）、记日志。
 - 本机小窗（不画字标）不加高。
+- grow_back：撤回加高时退到这一档（宗师刊头本身就高一截），不是整个撤掉；写反（比 grow 大）= 写错。
+- 雷达垫底钩子（cv.radar_under）：不挂 / 挂了什么都不做 = 逐字节不变；挂了 → 雷达块垫在皮肤的面上，雷达里的半透明线
+  按面色预混、色值按 tint 换（动图逐帧重画同样换）；钩子出错 → 这张卡退一级（假皮肤没有下一级 = 默认卡），不丢卡。
+- 两条变异：撤回时忘了 grow_back、雷达垫底忘了换面色，上面的检查都抓得到。
 """
 from __future__ import annotations
 
@@ -77,7 +81,8 @@ def img(png):
 
 def test_undeclared_and_default_layout_are_byte_identical(rep):
     plain = card(rep)
-    for lay in (None, {}, dict(C.HEAD_LAYOUT), {"grow": 0}, {"meta_by": None, "meta_xr": None}, {"mark_dx": 0, "mark_dy": 0}):
+    for lay in (None, {}, dict(C.HEAD_LAYOUT), {"grow": 0}, {"meta_by": None, "meta_xr": None}, {"mark_dx": 0, "mark_dy": 0},
+                {"grow_back": 0}):
         assert card(rep, Stub(lay)) == plain, lay
 
 
@@ -167,7 +172,8 @@ def test_mark_moves_with_its_roast(rep):
 
 
 @pytest.mark.parametrize("bad", [{"grwo": 20}, {"grow": -4}, {"grow": float("nan")}, {"grow": "x"}, {"mark_dx": 80},
-                                 {"mark_dy": float("nan")}])
+                                 {"mark_dy": float("nan")}, {"grow": 10, "grow_back": 12}, {"grow": 10, "grow_back": -1},
+                                 {"grow": 10, "grow_back": float("nan")}])
 def test_bad_layout_falls_back_and_keeps_the_card(rep, bad, caplog):
     plain = card(rep)
     with caplog.at_level(logging.WARNING, logger=C.log.name):
@@ -192,4 +198,155 @@ def test_layout_is_recorded_on_the_canvas(rep, monkeypatch):
     card(rep, Stub({"grow": 12, "meta_by": 40}))
     cv = got["cv"]
     assert cv.head_grow == 12 and cv.meta_cy == 40
-    assert cv.head_layout == {"grow": 12.0, "meta_by": 40, "meta_xr": None, "mark_dx": 0.0, "mark_dy": 0.0}
+    assert cv.head_layout == {"grow": 12.0, "grow_back": 0.0, "meta_by": 40, "meta_xr": None, "mark_dx": 0.0, "mark_dy": 0.0}
+
+
+# ---------------------------------------------------------------- grow_back：撤回加高退到哪一档
+def _backoff(rep, grow, back):
+    """加了 grow 就超上限的卡，撤回到 back：(出图, info, 假皮肤)。"""
+    st = Stub({"grow": grow, "grow_back": back})
+    info = {}
+    return card(rep, st, info=info), info, st
+
+
+def test_grow_back_keeps_the_lower_step(rep, caplog):
+    info0 = {}
+    card(rep, Stub({}), info=info0)
+    lim = C.S["wide"]["dims"]["max_h"]
+    room = lim - info0["h"]
+    assert room >= 4
+    back = room - 2                                            # 撤回这一档放得下
+    grow = room + 10                                           # 加满了放不下
+    with caplog.at_level(logging.INFO, logger=C.log.name):
+        got, info, st = _backoff(rep, grow, back)
+    assert st.seen == [False, True]
+    assert info["h"] == info0["h"] + back <= lim
+    assert got == card(rep, Stub({"grow": back}))              # 撤回后的卡 = 直接按 back 加高的卡
+    msgs = [r.getMessage() for r in caplog.records if "刊头加高" in r.getMessage()]
+    assert len(msgs) == 1 and f"{grow:.1f}u 撤到 {back:.1f}u" in msgs[0]
+
+
+def test_grow_back_equal_to_grow_never_retries(rep):
+    info0 = {}
+    card(rep, Stub({}), info=info0)
+    st = Stub({"grow": 6, "grow_back": 6})
+    card(rep, st)
+    assert st.seen == [False]                                  # 放得下：不重排
+
+
+def test_mutation_forgetting_grow_back_is_caught(rep, monkeypatch):
+    """变异：撤回时把 grow_back 当 0（PR A 第一版的行为）。上面那条「撤回后的卡 = 按 back 加高的卡」必须失败。"""
+    info0 = {}
+    card(rep, Stub({}), info=info0)
+    room = C.S["wide"]["dims"]["max_h"] - info0["h"]
+    real = C._head_layout
+
+    def mutant(cv, mark):
+        lay = real(cv, mark)
+        if getattr(cv, "no_grow", False):
+            lay["grow"] = lay["grow_back"] = cv.head_grow = 0.0
+        return lay
+    monkeypatch.setattr(C, "_head_layout", mutant)
+    got, info, _ = _backoff(rep, room + 10, room - 2)
+    assert info["h"] != info0["h"] + room - 2
+    monkeypatch.setattr(C, "_head_layout", real)
+    assert got != card(rep, Stub({"grow": room - 2}))
+
+
+# ---------------------------------------------------------------- 雷达垫底钩子
+PANEL = (42, 32, 34)
+WARM = "#5E5658"
+
+
+class Under(Stub):
+    """假皮肤：ground 里挂 cv.radar_under。mode = "none"（返回 None）/ "noop"（{}）/ "panel"（画面、换面色和 faint）/
+    "boom"（出错）。"""
+
+    def __init__(self, mode):
+        super().__init__({})
+        self.mode = mode
+        self.specs: list = []
+
+    def ground(self, cv, rows, head):
+        super().ground(cv, rows, head)
+        cv.radar_under = self.under
+
+    def under(self, cv, spec):
+        self.specs.append(spec)
+        if self.mode == "none":
+            return None
+        if self.mode == "noop":
+            return {}
+        if self.mode == "boom":
+            raise RuntimeError("测试：垫底出错")
+        x0, y0, x1, y1 = spec["box"]
+        cv.rect(x0, spec["title"][0] - 10, x1, spec["note"][0] + 10, PANEL)
+        return {"face": PANEL, "tint": {"faint": WARM}}
+
+
+def test_radar_under_noop_is_byte_identical(rep):
+    plain = card(rep)
+    for mode in ("none", "noop"):
+        st = Under(mode)
+        assert card(rep, st) == plain, mode
+        assert len(st.specs) == 1 and set(st.specs[0]) == {"x0", "x1", "title", "note", "u", "box"}
+
+
+def _ring_colors(face):
+    return (C._mix(C._rgb(WARM), .55, face), C._mix(C._rgb(WARM), .8, face))
+
+
+def _count(im, col):
+    """im 里恰好是 col 的像素个数（逐通道比，不经过灰度换算）。"""
+    r, g, b = ImageChops.difference(im, Image.new("RGB", im.size, tuple(col))).split()
+    return ImageChops.lighter(ImageChops.lighter(r, g), b).histogram()[0]
+
+
+def test_radar_under_panel_face_and_tint(rep):
+    a, h0, k, cva = canvas_of(rep, Stub({}))
+    st = Under("panel")
+    b, h1, _, cvb = canvas_of(rep, st)
+    assert h0 == h1
+    x0, y0, x1, y1 = cvb.radar["box"]
+    region = b.crop((round(x0 * k), round(y0 * k), round(x1 * k), round(y1 * k)))
+    assert region.getpixel((1, 1)) == PANEL                    # 框角（雷达四周留的底）是皮肤的面
+    ring, outer = _ring_colors(PANEL)
+    assert _count(region, ring) > 200 and _count(region, outer) > 200      # 圈线换成暖灰、按面色预混
+    assert cvb.radar["tint"] == {"faint": WARM} and "tint" not in cva.radar
+    # 雷达以外（左栏、曲线）一个像素不变：钩子只管雷达这一块
+    left = (0, 0, round(C.S["wide"]["seam_x"] * k), a.height)
+    assert ImageChops.difference(a.crop(left), b.crop(left)).getbbox() is None
+    # 动图逐帧重画的雷达同样换色值（小画布的底这里是默认铺法，只看圈线的色相）
+    sub = C._radar_state(cvb, {cvb.radar["top"]: 1.0}, 2 * C.SCALE)
+    plain_sub = C._radar_state(cva, {cva.radar["top"]: 1.0}, 2 * C.SCALE)
+    assert ImageChops.difference(sub, plain_sub).getbbox() is not None
+    assert C.radar_cache_key(cvb, 3) != C.radar_cache_key(cva, 3)
+
+
+def test_radar_under_error_falls_back(rep, caplog):
+    plain = card(rep)
+    with caplog.at_level(logging.WARNING, logger=C.log.name):
+        got = card(rep, Under("boom"))
+    assert got == plain
+    assert any("雷达垫底出错" in r.getMessage() for r in caplog.records)
+
+
+def test_mutation_radar_under_without_face_is_caught(rep, monkeypatch):
+    """变异：钩子的面色不用来预混（雷达里的半透明线还按卡底色混）。上面那条圈线颜色的检查必须失败。"""
+    real = C._radar_under
+
+    def mutant(cv, spec):
+        got = real(cv, spec)
+        got.pop("face", None)
+        return got
+    monkeypatch.setattr(C, "_radar_under", mutant)
+    b, _h, k, cvb = canvas_of(rep, Under("panel"))
+    x0, y0, x1, y1 = cvb.radar["box"]
+    region = b.crop((round(x0 * k), round(y0 * k), round(x1 * k), round(y1 * k)))
+    ring, outer = _ring_colors(PANEL)
+    assert _count(region, ring) == 0 and _count(region, outer) == 0
+
+
+def test_no_mark_with_grow_back_is_fine(rep):
+    """本机小窗不加高：声明了 grow_back 也不算写错（实际加高 0，撤回那一档也跟着是 0）。"""
+    assert card(rep, Stub({"grow": 20, "grow_back": 10}), mark=False) == card(rep, Stub({}), mark=False)
