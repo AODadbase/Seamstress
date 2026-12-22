@@ -32,7 +32,9 @@ PIL = pytest.importorskip("PIL")
 from PIL import Image, ImageChops, ImageDraw, ImageFilter  # noqa: E402
 
 DEFAULT_SWITCH = RD.ENABLED                                # 模块刚导入时的值
-DIAMOND = tuple(RD.CANVAS)                                 # 称号从注册表里来：加一个称号不用改这个文件里的名单和个数
+DIAMOND = tuple(t for t in RD.CANVAS if t in V.DIAMOND)    # 称号从注册表里来：加一个称号不用改这个文件里的名单和个数
+# 宗师画布（整张卡自己画，契约不同：没有名牌 / 金属框 / 行模块 / 本 PR 不带动效）在 tests/test_hf_fleece.py 等各自的文件里测
+GRANDMASTER = tuple(t for t in RD.CANVAS if t in V.GRANDMASTER)
 PLAT = tuple(RD.PLATINUM)
 FIVE = PLAT + DIAMOND
 LONG = ["Thunderlord Malzahar", "xX Shadow Reaper Xx", "Bartholomew the 3rd", "Quintessential Mid", "NoFlashNoProblem77"]
@@ -219,17 +221,25 @@ def test_switch_is_off_by_default():
 
 def test_registries_are_one_place():
     """一处登记：钻石画布在 CANVAS（每个称号一个文件），铂金基座在 PLATINUM；title_visual.DIAMOND 的每一项这里都有画法。"""
-    assert set(RD.CANVAS) == set(V.DIAMOND) == set(DIAMOND) and RD.PILOT == tuple(RD.CANVAS)
+    assert set(RD.CANVAS) == set(V.DIAMOND) | set(V.GRANDMASTER) and RD.PILOT == tuple(RD.CANVAS)
+    assert set(DIAMOND) == set(V.DIAMOND) and set(GRANDMASTER) == set(V.GRANDMASTER) and not set(V.DIAMOND) & set(V.GRANDMASTER)
     assert set(RD.PLATINUM) == set(PLAT)
-    for tid, spec in RD.CANVAS.items():
+    for tid in GRANDMASTER:                                 # 宗师：T0，整张卡自己画（两个入口都在自己的文件里）
+        spec = RD.CANVAS[tid]
+        assert V.TITLES[tid].tier == "T0" and spec.tid == tid and RD.whole_card(tid)
+        assert spec.paint_ground.__module__.endswith(tid) and spec.paint_canvas.__module__.endswith(tid)
+        assert "full" in spec.states and set(spec.ground) == {"win", "lose"} and spec.own is None
+    assert not [t for t in DIAMOND if RD.whole_card(t)]
+    for tid in DIAMOND:
+        spec = RD.CANVAS[tid]
         assert V.TITLES[tid].tier == "T1" and spec.tid == tid
         assert spec.hero.__module__.endswith(tid) and spec.build.__module__.endswith(tid)
         for fn in (spec.hero, spec.under, spec.over, spec.header, spec.build, spec.row_under, spec.row_deco, spec.motif):
             assert callable(fn)
         assert spec.plaque in art.PLAQUE_ENDS and "full" in spec.states and set(spec.ground) == {"win", "lose"}
         assert V.DIAMOND[tid]["metal"] in core.METAL
-    n = len(RD.CANVAS)                                      # 每个称号自己的名牌收头和母题，没有两个撞的（不写死有几个称号）
-    assert n >= 1 and len({s.plaque for s in RD.CANVAS.values()}) == n and len({s.motif for s in RD.CANVAS.values()}) == n
+    n = len(DIAMOND)                                        # 每个称号自己的名牌收头和母题，没有两个撞的（不写死有几个称号）
+    assert n >= 1 and len({RD.CANVAS[t].plaque for t in DIAMOND}) == n and len({RD.CANVAS[t].motif for t in DIAMOND}) == n
     for tid, base in RD.PLATINUM.items():
         assert V.TITLES[tid].tier == "T2" and base.family == V.TITLES[tid].family and callable(base.punch) and callable(base.frame)
     assert len({b.family for b in RD.PLATINUM.values()}) == len(RD.PLATINUM)
@@ -307,12 +317,12 @@ def test_every_diamond_module_is_a_static_import():
     src = pathlib.Path(RD.__file__).read_text(encoding="utf-8")
     tree = ast.parse(src)
     static = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.level == 1 and not n.module for a in n.names}
-    missing = sorted(set(V.DIAMOND) - static)
-    assert not missing, f"这些钻石称号的画法模块没有写死的 import，打包后进不了包：{missing}"
+    missing = sorted((set(V.DIAMOND) | set(V.GRANDMASTER)) - static)
+    assert not missing, f"这些钻石 / 宗师称号的画法模块没有写死的 import，打包后进不了包：{missing}"
     dyn = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
            and getattr(n.func, "attr", getattr(n.func, "id", "")) in ("import_module", "__import__")]
     assert not dyn, "report_diamond/__init__.py 里不要按名字动态导入画法模块"
-    assert set(RD.CANVAS) == set(V.DIAMOND)
+    assert set(RD.CANVAS) == set(V.DIAMOND) | set(V.GRANDMASTER)
 
 
 # ---------------------------------------------------------------- 每个称号一个冒烟测试

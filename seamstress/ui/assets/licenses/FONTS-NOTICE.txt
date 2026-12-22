@@ -41,6 +41,16 @@ not sold by themselves. The original, complete fonts are available from the link
    report-kai.ttf is separate from wenkai-subset.ttf (LXGW WenKai Regular, the app's chalk font): different weight
    and character set.
 
+6. report-penta.ttf   (family name: Seamstress Report Penta)
+   Subset of Grenze Gotisch, variable font instanced at weight 900 (Black), version 1.002
+   Copyright 2020 The Grenze Gotisch Project Authors (https://github.com/Omnibus-Type/Grenze-Gotisch)
+   https://github.com/Omnibus-Type/Grenze-Gotisch
+   Source file used for the subset: GrenzeGotisch[wght].ttf, 193,492 bytes,
+   sha256 701b299d8dc002a2b4bea2ff0f1272c0e4081a2835914354804565c410d0c637
+   the unmodified OFL release file from Google Fonts:
+   https://raw.githubusercontent.com/google/fonts/main/ofl/grenzegotisch/GrenzeGotisch%5Bwght%5D.ttf
+   Holds only the letters of "PENTA KING" (the English title wordmark of one Hall of Fame report skin).
+
 These Font Software are licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 https://openfontlicense.org
