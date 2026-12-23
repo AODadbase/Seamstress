@@ -699,6 +699,8 @@ function paintOfficial(host, g) {
   host.replaceChildren();
   if (OFF.status === 'wait') {
     host.append(status('wait', OFF.code ? t('dcx_wait_cmd') : t(OFF.by === 'admin' ? 'dcx_wait_admin' : 'dcx_waiting')));
+    // 轮询连续 60 秒都是网络错误：说一声，不只是一直转圈（还在接着等，网络好了照样能连上）
+    if (OFF.netWarn) host.append(status('err', t('dcx_wait_net')));
     // 连接码明文摆出来（可选中）：剪贴板不可用时也能手动抄
     if (OFF.code) host.append(el('code', 'fx-code', OFF.code));
     const a = el('div', 'fx-acts');
@@ -845,9 +847,10 @@ async function resumeAdminWait() {
   if (p && !genG().discord_link_key) { OFF.t0 = p.t0; waitOfficial(p.verifier, 'admin', p.t0, p.code); }
   else if (p) OFF.paint && OFF.paint();
 }
+const NET_WARN_MS = 60e3;                                // 轮询连续这么久连不上中转 → 提示检查网络
 function waitOfficial(verifier, by, t0, code) {          // code：等 /连接软件 时的连接码（界面上显示）
   clearTimeout(OFF.timer);
-  Object.assign(OFF, {status: 'wait', verifier, by, t0: t0 || Date.now(), err: '', code: code || ''});
+  Object.assign(OFF, {status: 'wait', verifier, by, t0: t0 || Date.now(), err: '', code: code || '', netSince: 0, netWarn: false});
   OFF.paint && OFF.paint();
   const LIMIT = by === 'admin' ? 3600e3 : 600e3;
   let n = 0;
@@ -861,6 +864,10 @@ function waitOfficial(verifier, by, t0, code) {          // code：等 /连接�
     try { r = await api('discord_official_poll', {verifier}); } catch (e) { r = {pending: true}; }
     if (OFF.status !== 'wait' || OFF.verifier !== verifier) return;
     if (r && r.ok && r.key) { linkDone(r); return; }
+    const net = !!(r && r.ok === false && r.error === 'network');
+    if (!net) OFF.netSince = 0; else if (!OFF.netSince) OFF.netSince = Date.now();
+    const warn = net && Date.now() - OFF.netSince >= NET_WARN_MS;
+    if (warn !== !!OFF.netWarn) { OFF.netWarn = warn; OFF.paint && OFF.paint(); }
     // QA-2 N1：bad_verifier / official_not_enabled / no_relay 等再等也不会好 → 马上停，说人话（不再转圈到超时）
     if (r && r.ok === false && (r.fatal || POLL_FATAL.includes(String(r.error || '')))) {
       OFF.err = dcErr(r.error); stopOfficialWait('error', true); return;

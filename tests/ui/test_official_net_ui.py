@@ -165,3 +165,22 @@ def test_official_linked_voice_note_mentions_cloud_bot(env):
     t = P.js("() => document.querySelector('#setbody .fx-vnote').innerText")
     assert "自己的机器人" in t and "/绑定" in t and "语音频道" in t, t
     P.close()
+
+
+# ---------------- /连接软件 等待中连不上中转（2026-12-22） ----------------
+def test_connect_code_wait_warns_after_60s_of_network_errors(env):
+    """复制连接码后轮询一直是网络错误：前 60 秒只转圈、不报失败；满 60 秒提示检查网络，仍接着等；网络好了提示收起。"""
+    P = off_page(env, discord_official_poll={"ok": True, "data": {"ok": False, "error": "network", "detail": "ConnectTimeout"}})
+    P.p.click("#setbody .fx-offbox .btn:has-text('复制连接码')")
+    P.p.wait_for_selector("#setbody .fx-offbox .fx-st[data-k=wait]", timeout=4000)
+    P.p.wait_for_timeout(3500)                                               # 已经轮询过两次，都是网络错误
+    box = lambda: P.js("() => document.querySelector('#setbody .fx-offbox').innerText")
+    assert RELAY_NET not in box() and P.js("() => !document.querySelector('#setbody .fx-offbox .fx-st[data-k=err]')")
+    P.js("() => { const d = Date.now.bind(Date); Date.now = () => d() + 61000; }")   # 跳过 60 秒
+    P.p.wait_for_selector("#setbody .fx-offbox .fx-st[data-k=err]", timeout=5000)
+    assert RELAY_NET in box()
+    assert P.js("() => !!document.querySelector('#setbody .fx-offbox .fx-st[data-k=wait]')")   # 还在等
+    P.p.route("**/api/discord_official_poll", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps({"ok": True, "data": {"pending": True}})))
+    P.p.wait_for_function("() => !document.querySelector('#setbody .fx-offbox .fx-st[data-k=err]')", timeout=5000)
+    P.close()

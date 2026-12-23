@@ -969,6 +969,13 @@ class App:
             import webbrowser
             if not off_relay.startswith("https://"):
                 return {"ok": False, "error": "no_relay"}
+            if name == "discord_official_code":
+                # 2026-12-22（George：复制连接码有时报错）：连接码本机生成，/连接软件 走的是用户自己的 Discord 到中转，
+                # 本机先 ping 中转不说明什么，国内网络一抖反而直接失败。这里不再预先 ping：马上出码，界面轮询时再看中转
+                # （明确回"官方机器人没开"→ 轮询报错停下；一直连不上 → 界面 60 秒后提示检查网络）。
+                verifier, state = discord_bot.new_verifier()
+                self._off_pending_set(verifier, state)   # 连接码也记下：重启后还显示"等 /连接软件"
+                return {"ok": True, "verifier": verifier, "code": state}
             st = discord_bot.relay_official_status(off_relay)
             if st == "unreachable":          # 2026-12-19：连不上中转（网络）≠ 官方机器人没开
                 return {"ok": False, "error": "relay_unreachable"}
@@ -979,9 +986,6 @@ class App:
             if name == "discord_official_start":
                 webbrowser.open(url)
                 return {"ok": True, "verifier": verifier}
-            if name == "discord_official_code":  # 机器人已经在服务器里：自己在服务器里发 /连接软件 code:<state>，不用管理员
-                self._off_pending_set(verifier, state)   # 连接码也记下：重启后还显示"等 /连接软件"
-                return {"ok": True, "verifier": verifier, "code": state}
             self._off_pending_set(verifier)     # R2-S4：管理员可能一小时后才点：重启软件也接着等
             return {"ok": True, "verifier": verifier, "url": url}
         if name == "discord_official_pending":
