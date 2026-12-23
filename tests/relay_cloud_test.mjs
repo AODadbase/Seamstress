@@ -69,7 +69,11 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.startsWith("https://discord.com/api/v10/")) {
     const p = u.slice("https://discord.com/api/v10".length);
     if (p === "/oauth2/token") return J(api.token.status, api.token.body);
-    if (p === "/guilds/" + GUILD && method === "GET" && h.Authorization === "Bot " + OFF_TOKEN) return J(200, {id: GUILD, name: "测试服"});
+    if (p === "/guilds/" + GUILD && method === "GET" && h.Authorization === "Bot " + OFF_TOKEN) {
+      if (api.guildGate) await api.guildGate;      // 模拟 Discord /guilds 很慢（/连接软件 必须先回 type 5）
+      return J(200, {id: GUILD, name: "测试服"});
+    }
+    if (/^\/webhooks\/\d+\/[^/]+\/messages\/@original$/.test(p) && method === "PATCH") return J(api.patchStatus || 200, {});
     if (p === "/guilds/" + GUILD + "/channels" && method === "GET" && h.Authorization === "Bot " + OFF_TOKEN)
       return J(200, [{id: TXT, type: 0, name: "战报", position: 1}, {id: ANN, type: 0, name: "公告", position: 0}, {id: VC, type: 2, name: "语音"}]);
     if (p === "/users/@me" && h.Authorization === "Bearer user-at") return J(200, api.me);
@@ -103,12 +107,12 @@ globalThis.fetch = async (url, init = {}) => {
 const ENV = (extra = {}) => Object.assign({DISCORD: makeNs(), OFFICIAL_BOT_TOKEN: OFF_TOKEN, OFFICIAL_APP_ID: OFF_APP,
                                            OFFICIAL_CLIENT_SECRET: OFF_SECRET, RIOT_API_KEY: RIOT_KEY, CLOUD_SECRET: SECRET}, extra);
 const get = (env, p, headers = {}) => worker.fetch(new Request(ORIGIN + p, {headers}), env);
-async function interact(env, body, {pub = true} = {}) {
+async function interact(env, body, {pub = true, ctx} = {}) {
   const raw = JSON.stringify(body), ts = String(Math.floor(now / 1000));
   const sig = hex(await crypto.subtle.sign({name: "Ed25519"}, kp.privateKey, new TextEncoder().encode(ts + raw)));
   if (pub) env.DISCORD_PUBLIC_KEY = PUB;
   return worker.fetch(new Request(ORIGIN + "/discord/interactions", {method: "POST", body: raw,
-    headers: {"X-Signature-Ed25519": sig, "X-Signature-Timestamp": ts, "content-type": "application/json"}}), env);
+    headers: {"X-Signature-Ed25519": sig, "X-Signature-Timestamp": ts, "content-type": "application/json"}}), env, ctx);
 }
 const cmd = (name, opts = {}, user = USER, locale = "zh-CN") => ({type: 2, application_id: OFF_APP, guild_id: GUILD, locale,
   member: {user: {id: user}}, data: {name, options: Object.entries(opts).map(([n, v]) => ({name: n, type: 3, value: v}))}});
@@ -536,6 +540,17 @@ const ccmd = (name, opts, extra = {}) => {
   c.member.permissions = extra.perms === undefined ? SENDER : extra.perms;
   return c;
 };
+// /连接软件 先回 type 5（仅自己可见），waitUntil 里做完再 PATCH @original：这里等 waitUntil 收尾，返回 {type, data: {content}}
+// 同步校验失败仍是 type 4，原样返回
+const lastPatch = () => { const c = calls.filter(x => x.method === "PATCH" && x.url.includes("/messages/@original")).pop(); return c ? JSON.parse(c.body).content : null; };
+async function conn(env, body) {
+  const wait = [], ctx = {waitUntil: p => wait.push(p)};
+  const j = await (await interact(env, body, {ctx})).json();
+  if (j.type !== 5) return j;
+  ok((j.data.flags & 64) && wait.length === 1, "deferred ephemeral + one waitUntil: " + JSON.stringify(j));
+  await Promise.all(wait);
+  return {type: 5, data: {flags: j.data.flags, content: lastPatch()}};
+}
 const codeOf = async verifier => (await import("node:crypto")).createHash("sha256").update(verifier).digest("hex").slice(0, 32);
 
 await t("connect_command_issues_link_key_for_state", async () => {
@@ -543,8 +558,8 @@ await t("connect_command_issues_link_key_for_state", async () => {
   const verifier = "ab".repeat(32), state = await codeOf(verifier);
   let j = await (await get(env, "/discord/official/poll?verifier=" + verifier)).json();
   ok(j.pending === true, "pending before: " + JSON.stringify(j));
-  j = await (await interact(env, ccmd("连接软件", {code: state}))).json();
-  ok(j.type === 4 && (j.data.flags & 64) && j.data.content.includes("测试服"), JSON.stringify(j));
+  j = await conn(env, ccmd("连接软件", {code: state}));
+  ok(j.type === 5 && (j.data.flags & 64) && j.data.content.includes("测试服"), JSON.stringify(j));
   j = await (await get(env, "/discord/official/poll?verifier=" + verifier)).json();
   ok(j.ok && j.guild_id === GUILD && j.guild_name === "测试服", "poll: " + JSON.stringify(j));
   // 只给发命令的那个频道（公告频道不出现）
@@ -559,41 +574,78 @@ await t("connect_command_issues_link_key_for_state", async () => {
   const ch = await (await worker.fetch(new Request(ORIGIN + "/discord/official/channels", {method: "POST", body: JSON.stringify({key})}), env)).json();
   ok(ch.ok && ch.channels.length === 1 && ch.channels[0].id === TXT, JSON.stringify(ch));
   // 取走以后同一个码不能再用
-  j = await (await interact(env, ccmd("连接软件", {code: state}))).json();
+  j = await conn(env, ccmd("连接软件", {code: state}));
   ok(j.data.content.includes("用过"), j.data.content);
   // 码不对 / 英文命令 / 别人的应用
-  j = await (await interact(env, ccmd("connect", {code: "xyz"}, {locale: "en-US"}))).json();
+  j = await conn(env, ccmd("connect", {code: "xyz"}, {locale: "en-US"}));
   ok(j.data.content.includes("isn't valid"), j.data.content);
-  j = await (await interact(env, Object.assign(ccmd("connect", {code: "cd".repeat(16)}), {application_id: "500000000000000009"}))).json();
+  j = await conn(env, Object.assign(ccmd("connect", {code: "cd".repeat(16)}), {application_id: "500000000000000009"}));
   ok(j.data.content.includes("不能用来连接"), j.data.content);
   ok(!env.DISCORD.objs.get("st:" + "cd".repeat(16)), "other app's command stores nothing");
-  j = await (await interact(ENV({OFFICIAL_CLIENT_SECRET: ""}), ccmd("连接软件", {code: "ef".repeat(16)}))).json();
+  j = await conn(ENV({OFFICIAL_CLIENT_SECRET: ""}), ccmd("连接软件", {code: "ef".repeat(16)}));
   ok(j.data.content.includes("不能用来连接"), j.data.content);
 });
 
 await t("connect_command_needs_send_rights_in_a_text_channel", async () => {
   const env = ENV();
   const code = await codeOf("cd".repeat(32));
-  let j = await (await interact(env, ccmd("连接软件", {code}, {channel: ANN, perms: String(1n << 10n)}))).json();
+  let j = await conn(env, ccmd("连接软件", {code}, {channel: ANN, perms: String(1n << 10n)}));
   ok(j.data.content.includes("不能发言"), j.data.content);
-  j = await (await interact(env, ccmd("连接软件", {code}, {channel: VC, type: 2}))).json();
+  j = await conn(env, ccmd("连接软件", {code}, {channel: VC, type: 2}));
   ok(j.data.content.includes("文字频道"), j.data.content);
   ok(!env.DISCORD.objs.get("st:" + code) || ![...env.DISCORD.objs.get("st:" + code).state.data.keys()].length, "nothing stored");
-  j = await (await interact(env, ccmd("连接软件", {code}, {perms: "0"}))).json();
+  j = await conn(env, ccmd("连接软件", {code}, {perms: "0"}));
   ok(j.data.content.includes("不能发言"), j.data.content);
-  j = await (await interact(env, ccmd("连接软件", {code}, {perms: "8"}))).json();     // 管理员：放行
+  j = await conn(env, ccmd("连接软件", {code}, {perms: "8"}));     // 管理员：放行
   ok(j.data.content.includes("测试服"), j.data.content);
 });
 
 await t("connect_command_code_is_claimed_once", async () => {
   const env = ENV();
   const code = await codeOf("ef".repeat(32));
-  const res = await Promise.all([USER, USER2].map(u => interact(env, ccmd("连接软件", {code}, {user: u})).then(r => r.json())));
+  const res = await Promise.all([USER, USER2].map(u => conn(env, ccmd("连接软件", {code}, {user: u}))));
   const won = res.filter(j => j.data.content.includes("测试服"));
   ok(won.length === 1 && res.filter(j => j.data.content.includes("用过")).length === 1, JSON.stringify(res.map(j => j.data.content)));
   const links = [...env.DISCORD.objs.keys()].filter(k => k.startsWith("link:"))
     .filter(k => env.DISCORD.objs.get(k).state.data.get("link"));
   ok(links.length === 1, "one link key: " + links.length);
+});
+
+await t("connect_command_replies_before_slow_discord", async () => {
+  // Discord /guilds 卡住（模拟冷启动 / Discord 慢，> 3 秒）：fetch 也要立刻回 type 5，放行后 PATCH 出正确结果
+  const env = ENV(), verifier = "12".repeat(32), code = await codeOf(verifier);
+  let release; api.guildGate = new Promise(r => { release = r; });
+  const wait = [], ctx = {waitUntil: p => wait.push(p)};
+  const raced = await Promise.race([interact(env, ccmd("连接软件", {code}), {ctx}).then(r => r.json()),
+                                    new Promise(r => setTimeout(() => r("timeout"), 1000))]);
+  ok(raced !== "timeout" && raced.type === 5 && (raced.data.flags & 64), "immediate deferred: " + JSON.stringify(raced));
+  ok(lastPatch() === null, "no patch while /guilds is slow");
+  release(); await Promise.all(wait);
+  ok(String(lastPatch()).includes("测试服"), "patched: " + lastPatch());
+  const j = await (await get(env, "/discord/official/poll?verifier=" + verifier)).json();
+  ok(j.ok && j.guild_name === "测试服", JSON.stringify(j));
+});
+
+await t("connect_command_rate_limit_is_patched", async () => {
+  const env = ENV();
+  let j;
+  for (let i = 0; i < 11; i++) j = await conn(env, ccmd("连接软件", {code: await codeOf(String(i).padStart(2, "0").repeat(32))}));
+  ok(j.type === 5 && j.data.content.includes("太频繁"), JSON.stringify(j));
+});
+
+await t("connect_command_store_error_is_patched", async () => {
+  const env = ENV(), ns = env.DISCORD, get0 = ns.get.bind(ns);
+  ns.get = id => String(id).startsWith("st:") ? {fetch: async () => { throw new Error("do down"); }} : get0(id);
+  const errs = [], ce = console.error; console.error = m => errs.push(String(m));
+  try {
+    const j = await conn(env, ccmd("连接软件", {code: await codeOf("34".repeat(32))}));
+    ok(j.type === 5 && j.data.content.includes("连接没完成"), JSON.stringify(j));
+    ok(errs.some(e => e.includes("do down")), "logged: " + JSON.stringify(errs));
+    // PATCH 本身失败：记日志，不抛
+    api.patchStatus = 404; errs.length = 0;
+    await conn(env, ccmd("连接软件", {code: await codeOf("56".repeat(32))}));
+    ok(errs.some(e => e.includes("patch @original 404")), "patch failure logged: " + JSON.stringify(errs));
+  } finally { console.error = ce; }
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));

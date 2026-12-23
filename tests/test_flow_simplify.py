@@ -684,10 +684,24 @@ def test_official_start_says_network_when_the_relay_is_unreachable(appdir, offic
     """连不上中转 → relay_unreachable（界面："连不上 Seamstress 服务器"），不是 official_not_enabled。"""
     a = make_app(appdir)
     monkeypatch.setattr(D, "relay_official_status", lambda *x, **k: "unreachable")
-    for name in ("discord_official_start", "discord_official_link", "discord_official_code"):
+    for name in ("discord_official_start", "discord_official_link"):
         assert call(a, name)["data"] == {"ok": False, "error": "relay_unreachable"}
     monkeypatch.setattr(D, "relay_official_status", lambda *x, **k: "off")
     assert call(a, "discord_official_start")["data"]["error"] == "official_not_enabled"
+
+
+def test_official_code_does_not_ping_the_relay_first(appdir, official, monkeypatch):
+    """2026-12-22：连接码本机生成，不预先 ping 中转（国内网络一抖不再直接报错）；中转连不上时照样出码、记下待连接。"""
+    a = make_app(appdir)
+    monkeypatch.setattr(D, "relay_official_status", lambda *x, **k: pytest.fail("code must not ping the relay"))
+    r = call(a, "discord_official_code")["data"]
+    assert r["ok"] and len(r["verifier"]) == 64 and r["code"] == state_of(r["verifier"])
+    assert call(a, "discord_official_pending")["data"]["code"] == r["code"]
+    # 轮询遇到网络错误：不是 fatal（界面接着等，60 秒后提示检查网络）
+    monkeypatch.setattr(D, "official_poll", lambda *x, **k: {"ok": False, "error": "network", "detail": "ConnectTimeout"})
+    j = call(a, "discord_official_poll", {"verifier": r["verifier"]})["data"]
+    assert j["error"] == "network" and not j.get("fatal")
+    assert call(a, "discord_official_pending")["data"]["pending"]            # 待连接还在
 
 
 def test_relay_unreachable_has_plain_words_in_every_language():
@@ -696,6 +710,8 @@ def test_relay_unreachable_has_plain_words_in_every_language():
     assert "network: () => t('dcx_err_net')" in src             # Webhook 直连 Discord / 自建中转的 network 保持原文案
     i18n = open(os.path.join(ROOT, "seamstress", "ui", "i18n.js"), encoding="utf-8").read()
     assert i18n.count("dcx_err_relay_net:") == 5 and i18n.count("dcx_relay_connecting:") == 5
+    assert i18n.count("dcx_wait_net:") == 5
+    assert "if (OFF.netWarn) host.append(status('err', t('dcx_wait_net')))" in src and "NET_WARN_MS = 60e3" in src
 
 
 def test_official_channels_network_error_is_relay_unreachable(appdir, official, monkeypatch):

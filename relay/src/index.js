@@ -10,7 +10,7 @@
 const PROTO = 2;
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (url.pathname === "/" || url.pathname === "/ping") {
       return new Response(JSON.stringify({app: "seamstress-relay", ok: true, proto: PROTO, discord: !!env.DISCORD,
@@ -27,7 +27,7 @@ export default {
     if (url.pathname === "/update/latest" && req.method === "GET") return updateLatest(env);
     if (url.pathname.startsWith("/update/dl/") && req.method === "GET") return updateDownload(req, env, url);
     if (url.pathname === "/dl" && (req.method === "GET" || req.method === "HEAD")) return dlRoute(req, env, url);
-    if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);
+    if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url, ctx);
     // 离线称号（2026-12-21）：没开软件的人也在战报里显示装备的称号（见下面"离线称号"一段）
     if (url.pathname.startsWith("/titles/") || url.pathname.startsWith("/cloud/titles")) {
       if (!env.DISCORD || !env.TITLES) return jres({error: "titles_not_enabled"}, 501);
@@ -719,10 +719,10 @@ async function storeCall(env, name, path, body) {
   return r;
 }
 
-async function discordRoute(req, env, url) {
+async function discordRoute(req, env, url, ctx) {
   if (!env.DISCORD) return jres({error: "discord_not_enabled"}, 501);
   const p = url.pathname;
-  if (p === "/discord/interactions" && req.method === "POST") return interactions(req, env, url);
+  if (p === "/discord/interactions" && req.method === "POST") return interactions(req, env, url, ctx);
   if (p === "/discord/post" && req.method === "POST") return postReport(req, env, url);
   if (p === "/discord/edit" && req.method === "POST") return editReport(req, env, url);
   if (p === "/discord/players" && req.method === "POST") return latePlayers(req, env, url);
@@ -1766,7 +1766,7 @@ function textBox(text, buttons) {
   return out;
 }
 
-async function interactions(req, env, url) {
+async function interactions(req, env, url, ctx) {
   const raw = await req.text();
   const sig = req.headers.get("X-Signature-Ed25519") || "", ts = req.headers.get("X-Signature-Timestamp") || "";
   let d = null;
@@ -1782,7 +1782,7 @@ async function interactions(req, env, url) {
   if (!key || !(await verifyDiscord(key, sig, ts, raw))) return new Response("invalid request signature", {status: 401});
   if (!d || typeof d !== "object") return jres({error: "bad_json"}, 400);
   if (d.type === 1) return jres({type: 1});                                       // PING → PONG
-  if (d.type === 2) return slashCommand(d, env, url);                             // 云端机器人：/绑定 /link /解绑 /unlink
+  if (d.type === 2) return slashCommand(d, env, url, ctx);                             // 云端机器人：/绑定 /link /解绑 /unlink
   if (d.type !== 3) return jres({type: 4, data: {flags: F_EPHEMERAL, content: "—"}});
   const cid = String((d.data || {}).custom_id || "");
   if (cid.startsWith("lk|")) return linkButton(d, env);                           // 云端机器人：手动绑定的"是我，绑定"
@@ -2116,7 +2116,7 @@ const sayLimited = (d, lim, upd) => {
   return (upd || say)(d, `操作太频繁了，请 ${w[0]}后再试。`, `Too many attempts. Try again in ${w[1]}.`);
 };
 
-async function slashCommand(d, env, url) {
+async function slashCommand(d, env, url, ctx) {
   const name = String((d.data || {}).name || "");
   if (name === "download" || name === "下载") return downloadCommand(d, url);   // 不需要服务器 / 用户信息
   const guild = String(d.guild_id || ""), user = String((((d.member || {}).user) || {}).id || "");
@@ -2127,7 +2127,7 @@ async function slashCommand(d, env, url) {
     return had ? say(d, "已解绑。之后不会再为你自动发战报（云端机器人最多 1 分钟后生效）。", "Unlinked. No more automatic reports for you (takes effect within a minute).")
                : say(d, "你在这个服务器里还没有绑定。", "You are not linked in this server.");
   }
-  if (name === "connect" || name === "连接软件") return connectCommand(d, env, guild, user);
+  if (name === "connect" || name === "连接软件") return connectCommand(d, env, guild, user, ctx);
   if (name === "recent" || name === "最近对战") return recentCommand(d, env, guild, user);
   if (name !== "link" && name !== "绑定") return say(d, "—", "—");
   if (!linkOn(env)) return say(d, "这个中转没有开启 Riot 绑定。", "Riot linking is not enabled on this relay.");
@@ -2168,7 +2168,7 @@ async function slashCommand(d, env, url) {
 // /连接软件 code:<连接码>（机器人已经在服务器里，发命令的人不需要"管理服务器"权限）：
 // 连接码 = 软件里 sha256(verifier) 前 32 hex，和 OAuth 链接里的 state 一样；中转照 OAuth 回调发一把 Link key，软件照常 poll 取走。
 // 这把 key 只绑定发命令的那个频道，而且发命令的人自己在这个频道里要能看、能发言：普通成员不能借机器人往公告等频道发。
-async function connectCommand(d, env, guild, user) {
+async function connectCommand(d, env, guild, user, ctx) {
   if (!officialOn(env) || String(d.application_id || "") !== String(env.OFFICIAL_APP_ID || ""))
     return say(d, "这个机器人不能用来连接 Seamstress。", "This bot can't be used to connect Seamstress.");
   const code = optOf(d, "code").trim().toLowerCase();
@@ -2182,8 +2182,23 @@ async function connectCommand(d, env, guild, user) {
   if (!(mine & P_ADMIN) && ((mine & P_VIEW) !== P_VIEW || (mine & P_SEND) !== P_SEND))
     return say(d, "你在这个频道不能发言。换一个你能发言的频道再发这条命令。",
                "You can't send messages in this channel. Use a channel where you can.");
+  // 2026-12-22（George：「复制连接码」后机器人"掉了"）：下面限流、查服务器名、两次存储都要走网络，冷启动时会超过 Discord 交互的 3 秒，
+  // Discord 就显示「应用程序未响应」。上面只做同步校验；这里先回 type 5（仅自己可见的"正在思考"），其余放进 waitUntil，做完改写这条回复。
+  const work = connectFinish(d, env, guild, user, code, channel)
+    .catch(e => { console.error("connect: " + String((e && e.message) || e)); return ["连接没完成，请重试。", "Connecting didn't finish. Please try again."]; })
+    .then(t => patchOriginal(d, zhOf(d) ? t[0] : t[1]));
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(work);
+  else await work;                                    // 没有 ctx（本地 / 测试）：做完再回
+  return jres({type: 5, data: {flags: F_EPHEMERAL}});
+}
+
+// → [中文, 英文]：要改写到延迟回复里的那句话
+async function connectFinish(d, env, guild, user, code, channel) {
   const lim = await linkLimits(env, [["user", "rl:cnu:" + user, RL_LINK_START], ["guild", "rl:cng:" + guild, RL_LINK_GUILD, user]]);
-  if (lim) return sayLimited(d, lim);
+  if (lim) {
+    const w = waitText(lim.retry_after);
+    return [`操作太频繁了，请 ${w[0]}后再试。`, `Too many attempts. Try again in ${w[1]}.`];
+  }
   let gname = "";
   try {
     const r = await fetch(DISCORD_API + "/guilds/" + guild, {headers: {Authorization: "Bot " + env.OFFICIAL_BOT_TOKEN}});
@@ -2191,11 +2206,21 @@ async function connectCommand(d, env, guild, user) {
   } catch (e) { gname = ""; }
   const key = randHex(32);
   const claim = await storeCall(env, "st:" + code, "/state", {key, guild_id: guild, guild_name: gname, channel_id: channel});
-  if (!claim.ok) return say(d, "这个连接码已经用过了。需要的话回到 Seamstress 重新复制一个。",
-                            "This code was already used. Copy a new one in Seamstress if needed.");
+  if (!claim.ok) return ["这个连接码已经用过了。需要的话回到 Seamstress 重新复制一个。",
+                         "This code was already used. Copy a new one in Seamstress if needed."];
   await storeCall(env, "link:" + key, "/link", {guild_id: guild, guild_name: gname, channel_id: channel});
-  return say(d, `已把你的 Seamstress 连到 ${gname || "这个服务器"}，战报会发到这个频道。回到 Seamstress 看一眼就好。`,
-             `Your Seamstress is now connected to ${gname || "this server"}; reports will go to this channel. Check Seamstress to confirm.`);
+  return [`已把你的 Seamstress 连到 ${gname || "这个服务器"}，战报会发到这个频道。回到 Seamstress 看一眼就好。`,
+          `Your Seamstress is now connected to ${gname || "this server"}; reports will go to this channel. Check Seamstress to confirm.`];
+}
+
+// 改写延迟回复（交互 token 15 分钟有效，不需要机器人 token）。改不了只记日志：用户这边 15 分钟后 Discord 自己显示失败
+async function patchOriginal(d, content) {
+  try {
+    const r = await fetch(`${DISCORD_API}/webhooks/${d.application_id}/${d.token}/messages/@original`, {
+      method: "PATCH", headers: {"content-type": "application/json"},
+      body: JSON.stringify({content, allowed_mentions: {parse: []}})});
+    if (!r.ok) console.error("connect: patch @original " + r.status);
+  } catch (e) { console.error("connect: patch @original " + String((e && e.message) || e)); }
 }
 
 // =====================================================================================================

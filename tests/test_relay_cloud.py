@@ -25,7 +25,10 @@ EXPECTED = {"oauth_start_redirects_with_connections_scope", "oauth_callback_link
             # REVIEW-2：R1 老客户端也让路；R2 每人最多占服务器额度的 10 次；R3 限流原子
             "r1_old_client_without_guild_id_still_marks_its_guild", "r2_one_user_cannot_use_up_the_guild_link_budget",
             "r3_link_limits_are_atomic_under_concurrency", "connect_command_issues_link_key_for_state",
-            "connect_command_needs_send_rights_in_a_text_channel", "connect_command_code_is_claimed_once"}
+            "connect_command_needs_send_rights_in_a_text_channel", "connect_command_code_is_claimed_once",
+            # 2026-12-22：/连接软件 先回 type 5，waitUntil 里做完 PATCH（Discord 3 秒时限）
+            "connect_command_replies_before_slow_discord", "connect_command_rate_limit_is_patched",
+            "connect_command_store_error_is_patched"}
 
 
 @pytest.mark.skipif(not NODE, reason="no node")
