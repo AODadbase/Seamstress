@@ -487,7 +487,8 @@ function setPageAttrs(page) {
 const tabs = document.getElementById('hdr-tabs');
 function tabsTo(page) {
   if (!tabs) return;
-  tabs.querySelectorAll('.hdr-tab').forEach(b => { const on = b.dataset.to === page; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
+  const sw = tabs.classList.contains('sw');
+  tabs.querySelectorAll('.hdr-tab').forEach(b => { const on = b.dataset.to === page; b.classList.toggle('on', on); on && !sw ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   inkTo();
 }
 function inkSpan(b) {
@@ -512,6 +513,15 @@ function inkTo(instant) {
   if (ink.style.transition) { void ink.offsetWidth; ink.style.transition = ''; }
 }
 NAV.tabsInk = inkTo;
+// 基线 bug #5：针织成就整页盖住两屏时，页签都不算当前页（下划线收起、配乐 / 组排不再 aria-current），顶栏「针织成就」按钮算当前页；关掉再还回去
+function tabsSw(open) {
+  if (!tabs) return;
+  tabs.classList.toggle('sw', !!open);
+  tabs.querySelectorAll('.hdr-tab').forEach(b => { const on = !open && b.dataset.to === NAV.page; on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
+  const sw = document.getElementById('hdr-sw'); if (sw) open ? sw.setAttribute('aria-current', 'page') : sw.removeAttribute('aria-current');
+}
+NAV.tabsSw = tabsSw;
+document.addEventListener('sw:change', e => tabsSw(e.detail && e.detail.open));
 if (tabs) {
   tabs.addEventListener('click', e => { const b = e.target.closest('.hdr-tab'); if (b) NAV.go(b.dataset.to, e.detail === 0 ? 'key' : 'click', {y: e.clientY}); });
   document.addEventListener('i18n:applied', () => inkTo(true));

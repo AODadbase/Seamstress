@@ -452,6 +452,7 @@ def test_p6_offline_bet_does_not_debit(tmp_path):
     w = {"members": ["Ann", "Bob"]}
     a = Cli("http://127.0.0.1:9", "Ann", tmp_path, w, start=False)
     a.p.director.phase = "ChampSelect"
+    a.p.party_id, a.p.party_size = "lobby-1", 2           # 在组排房间里、却连不上中转，才是"离线"（没进房间 = solo，基线 bug #6）
     with pytest.raises(C.CoinError) as e:
         a.p.bet_place("dmg", 10)
     assert e.value.code == "offline" and a.coins.balance == 1200
@@ -1364,3 +1365,16 @@ def test_fingerprint_ignores_tarot():
     b = party.setup_fingerprint(cfg, TarotLib(["1", "2"], "2"), "netease")
     c = party.setup_fingerprint(cfg, TarotLib(["1", "3"], "1"), "netease")
     assert a == b and a != c
+
+
+def test_baseline6_not_in_party_is_not_offline(tmp_path):
+    """基线 bug #6：从没进组排房间（所以从没连过中转）时，押注原因是 solo，不是 offline（界面上的「重连中 · 连接已断开」）。"""
+    a = Cli("http://127.0.0.1:9", "Ann", tmp_path, {"members": []}, start=False)
+    assert a.p.party_id == "" and a.p.ws is None
+    assert a.p.window_reason() == "solo"
+    assert a.p.party_view()["bets"]["reason"] == "solo"
+    with pytest.raises(C.CoinError) as e:                 # 下注入口和 window_reason 一致：没进房间 = closed，不是 offline
+        a.p.bet_place("dmg", 10)
+    assert e.value.code == "closed"
+    a.p.party_id, a.p.party_size = "lobby-1", 2           # 进了房间却连不上：才是 offline
+    assert a.p.window_reason() == "offline"

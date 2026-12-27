@@ -793,6 +793,9 @@ class PartySync(threading.Thread):
         if not self.relay_enabled:
             return "no_relay"
         if self.ws is None:
+            # 基线 bug #6：只有在组排房间里（≥ 2 人）才连中转。没进房间 = 本来就不连，不是"断开 / 重连中"，按"只有你"算
+            if not (self.party_id and self.party_size >= 2):
+                return "solo"
             return "offline"
         if self.proto == 1:
             return "old_relay"
@@ -1052,7 +1055,7 @@ class PartySync(threading.Thread):
         if not self.relay_enabled:
             raise ApiError("closed")
         if self.ws is None:
-            raise ApiError("offline")
+            raise ApiError("offline" if self.party_id and self.party_size >= 2 else "closed")   # 和 window_reason 一致（基线 bug #6）
         if self.proto == 1:
             raise ApiError("old_relay")
         st, _ = self.bet_state()

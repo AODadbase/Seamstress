@@ -417,7 +417,7 @@ function build() {
   document.addEventListener('focusin', onFocusIn, true);
   const mo = new MutationObserver(onModalClass);
   document.querySelectorAll('.modal').forEach(m => mo.observe(m, {attributes: true, attributeFilter: ['class']}));
-  document.addEventListener('i18n:applied', () => { if (S.open) { labels(); renderHead(); if (S.mode === 'grid') { cells.forEach(c => (c._key = '')); vrender(); } } });
+  document.addEventListener('i18n:applied', () => { if (S.open) { labels(); renderHead(); renderBanner(); if (S.mode === 'grid') { cells.forEach(c => (c._key = '')); vrender(); if (S.kind !== 'titles') renderBar(); } } });   // 基线 bug #4：横幅、筛选栏也跟语言
   (document.getElementById('screens') || document.body).append(root);
 }
 
@@ -918,18 +918,19 @@ function loadHof() { return hofP || (hofP = loadHof1().finally(() => { hofP = nu
 async function loadHof1() {
   try { S.hof = await callApi('hall_of_fame'); } catch (e) { S.hof = null; }
   if (S.hof && W.setHof) W.setHof(S.hof);
-  renderHead();
-  if (S.hof && S.hof.ach) {
-    const k = S.hof.ach.kinds || [], found = k.reduce((a, x) => a + (x.found || 0), 0);
-    els.banner.hidden = found > 0; baseTop = null;
-    if (!found) {
-      els.banner.innerHTML = EMPTY_ART.replace('viewBox', 'width="48" height="48" viewBox');
-      const p = h('p', null, t('sw_empty_all')), b = h('button', 'sw-btn', t('sw_easiest')); b.type = 'button';
-      b.onclick = () => { S.kind = 'personal'; S.champ = null; S.sort = 'near'; S.cat = ''; S.tiers = []; S.status = 'all'; S.q = ''; placePatch(); refilter(true); };
-      els.banner.append(p, b);
-    }
-  }
+  renderHead(); renderBanner();
   if (S.kind !== 'titles' && S.mode === 'grid') renderBar();
+}
+// 全空横幅：每次打开 / 换语言都按当前语言重画（基线 bug #4：缓存了 S.hof 时只重画页头，横幅留着上一种语言）
+function renderBanner() {
+  if (!(S.hof && S.hof.ach)) return;
+  const k = S.hof.ach.kinds || [], found = k.reduce((a, x) => a + (x.found || 0), 0);
+  els.banner.hidden = found > 0; baseTop = null;
+  if (found) return;
+  els.banner.innerHTML = EMPTY_ART.replace('viewBox', 'width="48" height="48" viewBox');
+  const p = h('p', null, t('sw_empty_all')), b = h('button', 'sw-btn', t('sw_easiest')); b.type = 'button';
+  b.onclick = () => { S.kind = 'personal'; S.champ = null; S.sort = 'near'; S.cat = ''; S.tiers = []; S.status = 'all'; S.q = ''; placePatch(); refilter(true); };
+  els.banner.append(p, b);
 }
 
 // ---------------------------------------------------------------- 详情抽屉
@@ -1164,10 +1165,11 @@ async function open(opts = {}) {
   S.open = true; revealDone = false;
   if (!readHash()) { if (opts.kind) S.kind = opts.kind; }
   root.classList.add('on');
+  if (window.NAV && NAV.tabsSw) NAV.tabsSw(true);   // 顶栏当前页立刻换过来，不等数据（基线 bug #5）
   const tk = document.getElementById('track'); if (tk) tk.inert = true;
   if (root.parentElement) root.parentElement.classList.add('sw-open');
   labels(); placePatch(); enterAnim();
-  if (!S.hof) loadHof(); else renderHead();
+  if (!S.hof) loadHof(); else { renderHead(); renderBanner(); }
   await refilter();
   if (S.mode === 'grid') cardsIn();
   SW.tti = performance.now() - firstOpenAt;
