@@ -25,7 +25,7 @@ H1_GENERAL = ("fade_out_ms fade_in_ms music_volume music_fade min_play_seconds e
               "beat_sync mute_game_music netease_bg stream_only overlay overlay_clickthrough overlay_opacity "
               "discord_report discord_enemy discord_target party_sync bets_enabled discord_coins fame_announce "
               "motion_level discord_radar loan_confirm debrief_auto overlay_secs").split()   # gate P9 裁定 1：25 个；2.2.1 加赛后小窗秒数
-H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discord_webhook party_relay overlay_x overlay_y "
+H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discord_webhook party_relay overlay_x overlay_y overlay_w overlay_h "
               "auto_update debug_mode rules_v onboard_v nav_page share_balance nav_hint_v "     # N1：一次性提示布片的版本
               "show_solo_kill show_double_kill show_triple_kill show_quadra_kill fight_v "     # WS3：团战时刻显示开关
               "discord_mode discord_bot_token discord_app_id discord_public_key discord_channel_id "

@@ -106,6 +106,8 @@ DEFAULT_GENERAL = {
     "overlay_opacity": 0.85,      # 赛后小窗不透明度 0.4~1（2.2.4 起重新生效：整张卡一起透）
     "overlay_x": None,
     "overlay_y": None,
+    "overlay_w": None,            # 赛后小窗拖边缩放后记住的大小（逻辑 px；None = 设计稿 436×308）。本机的选择，不进预设
+    "overlay_h": None,
     "discord_enemy": True,        # 战报里也列出对面的数据
     # ---- 2.0.2 新键（A.4 末；全部在设置页可改） ----
     "bets_enabled": True,         # 组排压注（E.7）
@@ -217,6 +219,7 @@ NEW_GENERAL_KEYS_BG_WAVE = ("bg_form", "wave_style")
 BG_FORMS = ("auto", "flow", "ripple", "wrap")
 WAVE_STYLES = ("bars", "line", "cross", "matte")
 NEW_GENERAL_KEYS_2_4_1 = ("music_volume_ext",)   # 2.4.1 播放器音量滑条接外部播放器
+NEW_GENERAL_KEYS_OVERLAY_SIZE = ("overlay_w", "overlay_h")   # 赛后小窗四边四角拖动缩放（2026-12-27）
 UI_THEMES = ("", "ink", "blue-white")
 # R-007 PR A（PM 12-19）：2.4.0 起新装默认墨白；老用户保持 ""（格温深蓝），界面里给一次提示（theme_hint_v）。
 # 新装默认只写在这一处：George 不同意时把它改回 "" 即可（新装就和老用户一样是格温，提示也不会再对新装出现）。
@@ -285,7 +288,7 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
     + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1 \
     + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4 + NEW_GENERAL_KEYS_2_2 + NEW_GENERAL_KEYS_AI_COMMENTS \
     + NEW_GENERAL_KEYS_UI_THEME + NEW_GENERAL_KEYS_BETS_MINI + NEW_GENERAL_KEYS_FAME_CLOUD + NEW_GENERAL_KEYS_BG_WAVE \
-    + NEW_GENERAL_KEYS_2_4_1
+    + NEW_GENERAL_KEYS_2_4_1 + NEW_GENERAL_KEYS_OVERLAY_SIZE
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {
@@ -634,6 +637,8 @@ def _clean_general(k: str, v):
         return str(v or "").strip()[:300]
     if k == "bets_mini":
         return bool(v)
+    if k in ("overlay_w", "overlay_h"):                  # 大小：正整数或 None（手改坏了 → 当没记过；范围在 overlay.size_for 里夹）
+        return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and 0 < v < 1e5 else None
     if k in ("bets_mini_x", "bets_mini_y"):              # 位置：整数或 None（手改坏了 → 当没记过）
         return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e6 else None
     if k in ("voice_enabled", "report_ai_comments", "discord_official_voice_first"):

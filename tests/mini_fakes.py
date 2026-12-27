@@ -24,9 +24,12 @@ class FakeWin:
         self.destroyed = False
         self.js_delay = 0.0
         self.native = None
+        self.inner = None                  # (innerWidth, innerHeight)：设了就让「量可见区」的那句 evaluate_js 返回它（尺寸自检用）
+        self.resizes: list[tuple[int, int]] = []
+        self.on_resize = None              # resize 时的回调（模拟窗口变大后可见区跟着变）
         self._lk = threading.Lock()
         ev = types.SimpleNamespace()
-        for n in ("loaded", "moved", "closed"):
+        for n in ("loaded", "moved", "closed", "shown"):
             setattr(ev, n, _Ev())
         self.events = ev
 
@@ -35,6 +38,14 @@ class FakeWin:
             time.sleep(self.js_delay)
         with self._lk:
             self.js.append(s)
+        if "innerWidth" in s and self.inner is not None:
+            return list(self.inner)
+        return None
+
+    def resize(self, w, h, *a):
+        self.resizes.append((int(w), int(h)))
+        if self.on_resize:
+            self.on_resize(self, int(w), int(h))
 
     def destroy(self):
         self.destroyed = True
