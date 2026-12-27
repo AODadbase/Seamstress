@@ -295,6 +295,11 @@ def test_b8_hint_does_not_cover_controls_in_settings(page, lang, w, h, motion):
     }""")
     assert r["inView"], r
     assert r["over"] == [], r
+    # 它叫你去点的「添加频道」整个露在弹窗的滚动区里
+    full = P.js("""() => { const a = document.querySelector('#settings [data-dc-add]'); if (!a) return true; let p = a.parentElement;
+        while (p && !['auto', 'scroll'].includes(getComputedStyle(p).overflowY)) p = p.parentElement;
+        const r = a.getBoundingClientRect(), c = p ? p.getBoundingClientRect() : {top: 0, bottom: innerHeight}; return r.top >= c.top - 1 && r.bottom <= c.bottom + 1; }""")
+    assert full
     P = page(lang="zh", motion="off")
     for lang in ("zh", "en", "es", "ja", "ko"):
         s = P.js("l => { LANG = l; return t('dc_need_hook'); }", lang)

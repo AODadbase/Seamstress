@@ -3423,7 +3423,7 @@ function renderDc() {
 }
 let dcClick = null;
 function dcSingle() {
-  if (!dcReady()) { openSettings('report').then(() => toast(t('dc_need_hook'), 'hint')); return; }   // 提示不是成功：用提示图标（基线 bug #8）；等弹窗打开再提示，好避开「添加频道」
+  if (!dcReady()) { openSettings('report').then(() => { const a = document.querySelector('#settings [data-dc-add]'); if (a) a.scrollIntoView({block: 'nearest'}); toast(t('dc_need_hook'), 'hint'); }); return; }   // 提示不是成功：用提示图标（基线 bug #8）；等弹窗打开再提示，好避开「添加频道」
   api('discord_toggle', {on: !SET.general.discord_report}).then(j => { SET = j; renderDc(); toast(t(SET.general.discord_report ? 'dc_toggled_on' : 'dc_toggled_off')); });
 }
 function dcPicker() {
