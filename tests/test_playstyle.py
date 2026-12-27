@@ -622,7 +622,7 @@ def test_more_of_anything_never_costs_more_than_0_13_on_real_games():
 
 def test_golden_games_hold_within_0_3():
     """PM：金样本回归。25 个真实对局里的玩家（Riot 去名数据：PR 149 的 10 个典型局 + 各位置高 / 中 / 低各一），
-    显示分必须落在 ±0.3 内。谁动了系数这里就红：确认是有意的改动后，用 /home/user/work 下的脚本或手工更新
+    显示分必须落在 ±0.3 内。谁动了系数这里就红：确认是有意的改动后，用 tools/score_golden_update.py 重算
     tests/fixtures/score_v4_golden.json，并在 PR 里写清哪些人变了多少。"""
     import gzip
     import json
