@@ -323,7 +323,7 @@ def test_b14_stitchwork_toolbar_text_complete(env, hof, w, h, lang):
 
 # 品鉴师复验：1100 英文搜索框仍是短版「Search (/)」。工具栏能折行时（≤1100），搜索框至少放得下完整占位文字
 @pytest.mark.parametrize("lang", LANGS)
-@pytest.mark.parametrize("w,h", [(1000, 720), (1100, 760)])
+@pytest.mark.parametrize("w,h", [(1000, 720), (1100, 760), (1101, 760), (1180, 760), (1240, 800), (1280, 800), (1440, 900)])   # 二次复验：1101–1260 西语
 def test_b14_search_shows_full_placeholder_when_bar_wraps(env, hof, w, h, lang):
     b, port = env
     P = E.Page(b, port, hof, w=w, h=h, lang=lang, motion="off")
