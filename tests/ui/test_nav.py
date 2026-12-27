@@ -1304,14 +1304,21 @@ def test_hint_lite_is_opacity_only_and_translated(app, lang, txt):
     a = app(general={"nav_hint_v": 0}, motion="lite", lang=lang)
     a.adv(HINT_AT + 100)
     h = _hint(a)
-    if h is None and a.js("() => NAV.lastHintPlace") is None:       # 基线 #11（PM 裁定）：960×640 放不下两行西语提示时不出、不记看过
-        assert lang == "es" and a.S["general"]["nav_hint_v"] == 0 and not a.js("() => !!document.querySelector('.nav-hint')")
-        return
     assert h and h["tx"] and "{" not in h["tx"] and h["ok"] and h["right"] <= 960, h
     if txt:
         assert h["tx"] == txt
     a.adv(1400)
     assert a.js("() => NAV.lastHint") == {"level": "lite", "demo": False} and a.js("() => document.querySelectorAll('.mo-layer .nav-hint-demo').length") == 0
+
+
+# 基线 #11（PM：配乐屏五种语言、960 到 1440 都必须能出）。这个夹具用默认的每排 3 张卡（品鉴师三次复验：2 张一排的夹具抓不到 960 西语不出）
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+@pytest.mark.parametrize("w,h", [(960, 640), (960, 680), (1040, 700), (1100, 760), (1280, 800), (1440, 900)])
+def test_hint_always_shows_on_music_with_default_cards(app, lang, w, h):
+    a = app(general={"nav_hint_v": 0}, motion="lite", lang=lang, w=w, h=h)
+    a.adv(HINT_AT + 100)
+    assert a.js("() => NAV.lastHintPlace") is not None
+    assert a.S["general"]["nav_hint_v"] == 1
 
 
 # ---------------- N1 第 2 条：顶栏重排（960 / 1440 × 中 / 英，不溢出） ----------------

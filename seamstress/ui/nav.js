@@ -930,7 +930,7 @@ function placeHint(el) {
   let w, hh;
   const size = () => { w = inn.offsetWidth; hh = inn.offsetHeight + 6; };      // +6：下缘蕾丝
   const hd = handleOf(NAV.page), sb = screens.getBoundingClientRect(), xmin = Math.max(sb.left + 8, hd ? hd.getBoundingClientRect().right + 16 : sb.left + 56);
-  // 不能压、要留距离的框：卡片、可聚焦控件、标题（12px），每一段文字（6px）。屏里的元素按 #screens 裁剪（压在底栏下面的部分看不见，不算）
+  // 不能压、要留距离的框：卡片、可聚焦控件、标题（8px），每一段文字（6px）。屏里的元素按 #screens 裁剪（压在底栏下面的部分看不见，不算）
   const keep = [];
   const add = (r, p, clip) => {
     let t = r.top, b = r.bottom; if (clip) { t = Math.max(t, clip.top); b = Math.min(b, clip.bottom); }
@@ -959,10 +959,14 @@ function placeHint(el) {
       }
     return best && {host, box, x: best[0], y: best[1]};
   };
-  // 先在屏里找（原宽度 → 收窄成多行，常能放进卡片右边的空白）→ 底栏（两行 → 排成一行）→ 都没有就不显示
+  // 先在屏里找（见下）→ 底栏（两行 → 排成一行）→ 都没有就不显示
   let got = null;
-  for (const mw of ['', '300px', '240px']) { el.style.maxWidth = mw; size(); if ((got = spot(screens))) break; }
-  if (!got) el.style.maxWidth = '';
+  // 屏里依次试：原宽度 → 排成一行（矮，常能塞进标题标签右边那条带子；品鉴师三次复验：960 西语）→ 收窄成多行（窄，塞进卡片右边的空白）
+  for (const v of ['', 'one-line', '300px', '240px']) {
+    el.classList.toggle('one-line', v === 'one-line'); el.style.maxWidth = v.endsWith('px') ? v : ''; size();
+    if ((got = spot(screens))) break;
+  }
+  if (!got) { el.classList.remove('one-line'); el.style.maxWidth = ''; }
   if (!got && foot) { size(); got = spot(foot); }
   if (!got && foot) { el.classList.add('one-line'); size(); got = spot(foot); if (!got) el.classList.remove('one-line'); }
   NAV.lastHintPlace = got ? {x: got.x, y: got.y, w, h: hh, in: got.host.id || 'screens'} : null;
