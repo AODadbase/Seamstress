@@ -478,11 +478,12 @@ async function clothToast(msg, err, act) {
   if (ab) t.append(ab);
   if (window.toastDodge) toastDodge(t);                       // 提示别盖住它叫你去点的按钮（index.html）
   const B = 'translateX(-50%)';
-  t.animate([
+  const calm = hint && !!document.querySelector('.modal.on');   // 弹窗上的提示：位置是贴着弹窗内容算好的，进场不摆、不落，只淡入，免得扫过旁边的按钮和文字（品鉴师二次复验）
+  t.animate(calm ? [{transform: B, opacity: 0}, {transform: B, opacity: 1}] : [
     {transform: `${B} translateY(-40px) rotate(-3deg)`, opacity: 0, easing: EC.inOut},
     {transform: `${B} translateY(0) rotate(1deg) scaleY(.92) scaleX(1.03)`, opacity: 1, offset: .55, easing: EC.out},
     {transform: `${B} translateY(-3px) rotate(-.4deg) scaleY(1.02) scaleX(.99)`, offset: .78, easing: EC.out},
-    {transform: B, opacity: 1}], {duration: D.cloth, easing: 'linear', fill: 'forwards'});   // SKILL §4 #6：进 --d-cloth（缓动写在每段上，§2.2）
+    {transform: B, opacity: 1}], {duration: calm ? D.base : D.cloth, easing: calm ? EC.out : 'linear', fill: 'forwards'});   // SKILL §4 #6：进 --d-cloth（缓动写在每段上，§2.2）   // SKILL §4 #6：进 --d-cloth（缓动写在每段上，§2.2）
   sh.animate([{opacity: 0, transform: 'scaleX(.5)'}, {opacity: 1, transform: 'scaleX(1.05)', offset: .6}, {opacity: 1, transform: 'none'}], {duration: D.cloth, easing: EC.out, fill: 'forwards'});
   await wait(D.cloth); if (my !== toastGen) return;
   const W = t.offsetWidth, H = t.offsetHeight;
@@ -499,7 +500,7 @@ async function clothToast(msg, err, act) {
   await wait(ab ? left : act ? D.toastAct : D.toast); if (my !== toastGen) return;      // 停 --d-toast（带动作按钮：到按钮拆下为止）
   unpick(h, D.base);
   await wait(D.fold); if (my !== toastGen) return;
-  t.animate([{transform: B, opacity: 1}, {transform: `${B} translateY(-12px) rotate(1.5deg)`, opacity: 0}], {duration: D.base, easing: EC.exit, fill: 'forwards'});   // 出 --d-base
+  t.animate([{transform: B, opacity: 1}, {transform: calm ? B : `${B} translateY(-12px) rotate(1.5deg)`, opacity: 0}], {duration: D.base, easing: EC.exit, fill: 'forwards'});   // 出 --d-base（弹窗上的提示只淡出）
 }
 
 // ---------- 7 删除：剪断两头的线 ----------

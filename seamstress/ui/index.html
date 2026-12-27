@@ -1690,46 +1690,43 @@ function toast(msg, err, act) {
   toastDodge(t);
   clearTimeout(t._h); t._h = setTimeout(() => { t.className = 'toast'; t.querySelectorAll('.toast-act').forEach(b => b.remove()); }, ms);
 }
-// 品鉴师复验（#8 附带）：「要你先做一步」的提示落在弹窗上时，不能盖住弹窗里看得见的控件（960 宽「添加频道」被盖）。只对 toast-hint 生效。
-// 先试着把弹窗内容往上滚，让这些控件露在提示上方（提示留在老地方，盖住的是下面还没读到的部分）；滚不动或滚完还压着，再把提示整块抬到控件上方
+// 品鉴师复验（#8 附带）：「要你先做一步」的提示落在弹窗上时，不能盖住弹窗里看得见的控件和文字（960 宽「添加频道」、官方机器人方案的说明文字）。只对 toast-hint 生效。
+// 显示前一次算好最终位置，出来以后不再挪、也不滚弹窗内容（PM：先算好位置再显示）。候选位置按顺序：
+// 默认停靠处 → 弹窗下沿和窗口底边之间的空隙 → 弹窗上方 → 弹窗里离默认处最近的一块不压控件和文字的地方 → 都没有就留在默认处
 const TD_SEL = 'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
-function tdScroller(e, m) {
-  for (let p = e.parentElement; p && p !== m; p = p.parentElement) { const o = getComputedStyle(p).overflowY; if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p; }
-  return null;
+function tdClip(e, m, H) {               // 元素被滚动容器裁剪后看得见的上下沿
+  let top = 0, bottom = H;
+  for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY; if (o === 'auto' || o === 'scroll' || o === 'hidden') { const c = p.getBoundingClientRect(); top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); }
+    if (p === m) break;
+  }
+  return [top, bottom];
 }
-function toastDodge(t, again) {
-  if (!again) t.style.bottom = '';
+function toastDodge(t) {
+  t.style.bottom = '';
   if (!t.classList.contains('toast-hint')) return;
   const m = document.querySelector('.modal.on'); if (!m) return;
-  // 弹窗还在展开：停稳后按最终位置再躲。无限循环的动画（「等待中」转圈）永远不结束，不等；最多等一个 --d-cloth
-  const run = m.getAnimations({subtree: true}).filter(a => a.playState === 'running' && a.effect && a.effect.getComputedTiming().endTime !== Infinity);
-  if (run.length && !again) {
-    const cap = window.MO && MO.wait ? MO.wait(MO.D.cloth) : new Promise(r => setTimeout(r, 600));
-    Promise.race([Promise.all(run.map(a => a.finished.catch(() => {}))), cap]).then(() => t.classList.contains('toast-hint') && toastDodge(t, true));
-    return;
-  }
-  const H = innerHeight, W = innerWidth, th = t.offsetHeight, tw = t.offsetWidth, base = parseFloat(getComputedStyle(t).bottom) || 70;
-  const l = (W - tw) / 2, rr = l + tw;
-  const vis = () => [...m.querySelectorAll(TD_SEL)].map(e => {             // 被滚动容器裁掉的部分不算
-    const r = e.getBoundingClientRect(); if (!(r.width > 0 && r.height > 0)) return null;
-    const sc = tdScroller(e, m), c = sc ? sc.getBoundingClientRect() : {top: 0, bottom: H};
-    const top = Math.max(r.top, c.top), bottom = Math.min(r.bottom, c.bottom);
-    return bottom > top ? {left: r.left, right: r.right, top, bottom, sc} : null;
-  }).filter(Boolean);
-  const hitAt = (b, ctl) => { const top = H - b - th, bot = H - b; return ctl.filter(r => r.top < bot + 6 && r.bottom > top - 6 && r.left < rr && r.right > l); };
-  let ctl = vis(), hit = hitAt(base, ctl);
-  const sc = hit.length && hit[0].sc;
-  if (sc && hit.every(r => r.sc === sc)) {
-    const d = Math.ceil(Math.max(...hit.map(r => r.bottom)) - (H - base - th - 12));
-    if (d > 0 && sc.scrollHeight - sc.clientHeight - sc.scrollTop >= d) { sc.scrollTop += d; ctl = vis(); hit = hitAt(base, ctl); }
-  }
-  let b = base;
-  for (let i = 0; i < 6 && hit.length; i++) {
-    b = H - Math.min(...hit.map(r => r.top)) + 10;
-    if (H - b - th < 56) { b = base; break; }
-    hit = hitAt(b, ctl);
-  }
-  t.style.bottom = b !== base ? b + 'px' : '';
+  const H = innerHeight, W = innerWidth, th = t.offsetHeight, tw = t.offsetWidth, base = parseFloat(getComputedStyle(t).bottom) || 70, P = 6;
+  const l = (W - tw) / 2, rr = l + tw, ob = [];
+  const add = (r, e) => { if (!(r.width > 0 && r.height > 0)) return; const [ct, cb] = tdClip(e, m, H); const top = Math.max(r.top, ct), bottom = Math.min(r.bottom, cb); if (bottom > top) ob.push({left: r.left - P, right: r.right + P, top: top - P, bottom: bottom + P}); };
+  m.querySelectorAll(TD_SEL).forEach(e => add(e.getBoundingClientRect(), e));
+  const tw2 = document.createTreeWalker(m, NodeFilter.SHOW_TEXT, {acceptNode: n => (n.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT)}), rg = document.createRange();
+  for (let n; (n = tw2.nextNode());) { if (!n.parentElement.getClientRects().length) continue; rg.selectNodeContents(n); for (const r of rg.getClientRects()) add(r, n.parentElement); }
+  const clearAt = b => { const top = H - b - th, bot = H - b; return top >= 8 && bot <= H - 4 && !ob.some(r => r.top < bot && r.bottom > top && r.left < rr && r.right > l); };
+  const box = (m.querySelector(':scope > *') || m).getBoundingClientRect();      // 弹窗本体
+  const cand = [base];
+  if (H - box.bottom >= th + 8) cand.push(Math.round((H - box.bottom - th) / 2));
+  if (box.top >= th + 16) cand.push(Math.round(H - box.top + (box.top - th) / 2));
+  for (let d = 2; d < H; d += 2) cand.push(base + d, base - d);
+  const b = cand.find(clearAt);
+  t.style.bottom = b !== undefined && b !== base ? b + 'px' : '';
+}
+// 弹窗展开动画停稳（无限循环的不算；最多等一个 --d-cloth）
+function modalSettled(m) {
+  const run = m ? m.getAnimations({subtree: true}).filter(a => a.playState === 'running' && a.effect && a.effect.getComputedTiming().endTime !== Infinity) : [];
+  if (!run.length) return Promise.resolve();
+  const cap = window.MO && MO.wait ? MO.wait(MO.D.cloth) : new Promise(r => setTimeout(r, 600));
+  return Promise.race([Promise.all(run.map(a => a.finished.catch(() => {}))), cap]);
 }
 // WS2：250ms 一次的状态轮询只在文字真的变了时才写 DOM（原来每次都写 → 顶栏 MutationObserver → fitHeader 逐档强制布局，空闲 CPU 常驻）
 function setText(e, v) { if (e && e.textContent !== v) e.textContent = v; }
@@ -3428,7 +3425,11 @@ function renderDc() {
 }
 let dcClick = null;
 function dcSingle() {
-  if (!dcReady()) { openSettings('report').then(() => { const a = document.querySelector('#settings [data-dc-add]'); if (a) a.scrollIntoView({block: 'nearest'}); toast(t('dc_need_hook'), 'hint'); }); return; }   // 提示不是成功：用提示图标（基线 bug #8）；等弹窗打开再提示，好避开「添加频道」
+  if (!dcReady()) {           // 先把「添加频道」滚进视野、等弹窗停稳，再按最终布局一次放好提示（toastDodge）
+    openSettings('report').then(() => { const a = document.querySelector('#settings [data-dc-add]'); if (a) a.scrollIntoView({block: 'nearest'}); return modalSettled($('#settings')); })
+      .then(() => toast(t('dc_need_hook'), 'hint'));
+    return;
+  }   // 提示不是成功：用提示图标（基线 bug #8）；等弹窗打开再提示，好避开「添加频道」
   api('discord_toggle', {on: !SET.general.discord_report}).then(j => { SET = j; renderDc(); toast(t(SET.general.discord_report ? 'dc_toggled_on' : 'dc_toggled_off')); });
 }
 function dcPicker() {

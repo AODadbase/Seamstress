@@ -272,47 +272,59 @@ def test_b8_report_toggle_hint_icon_and_copy(page, motion):
         assert not s["d"].startswith("M3 8.5"), "提示用了成功的 ✓"
 
 
-# 品鉴师复验：960 宽时这条提示正好停在设置弹窗底部，盖住它叫你去点的「添加频道」
+# 品鉴师复验：960 宽时这条提示停在设置弹窗底部，盖住它叫你去点的「添加频道」；二次复验：先盖 200ms 再跳、官方机器人方案压着说明文字。
+# PM：一次就落在最终位置，不压按钮和说明文字。逐帧记录：提示看得见的每一帧都不压弹窗里看得见的控件和文字，出来以后不挪、内容不滚
+FRAMES = """() => new Promise(res => { const out = [], t0 = performance.now(), tst = document.querySelector('#toast');
+  const SEL = 'button, a[href], input, select, textarea';
+  const clip = (e, H) => { let a = 0, b = H; for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) { const o = getComputedStyle(p).overflowY;
+      if (o === 'auto' || o === 'scroll' || o === 'hidden') { const c = p.getBoundingClientRect(); a = Math.max(a, c.top); b = Math.min(b, c.bottom); } } return [a, b]; };
+  const step = () => { const m = document.querySelector('#settings.on'), op = +getComputedStyle(tst).opacity;
+    if (m && op > .05 && tst.textContent) { const T = tst.getBoundingClientRect(), H = innerHeight, hit = [];
+      const chk = (r, e, what) => { if (!(r.width > 0 && r.height > 0)) return; const [a, b] = clip(e, H); const top = Math.max(r.top, a), bot = Math.min(r.bottom, b);
+        if (bot > top && r.left < T.right && r.right > T.left && top < T.bottom && bot > T.top) hit.push(what); };
+      m.querySelectorAll(SEL).forEach(e => chk(e.getBoundingClientRect(), e, 'ctl:' + e.textContent.trim().slice(0, 16)));
+      const tw = document.createTreeWalker(m, NodeFilter.SHOW_TEXT), rg = document.createRange(); let n;
+      while ((n = tw.nextNode())) { if (!n.data.trim() || !n.parentElement.getClientRects().length) continue; rg.selectNodeContents(n); for (const r of rg.getClientRects()) chk(r, n.parentElement, 'txt:' + n.data.trim().slice(0, 16)); }
+      const sc = [...m.querySelectorAll('*')].filter(e => e.scrollTop > 0).map(e => e.scrollTop).join(',');
+      out.push({ms: Math.round(performance.now() - t0), hit, bottom: tst.style.bottom, sc}); }
+    if (performance.now() - t0 < 4500) requestAnimationFrame(step); else res(out); };
+  requestAnimationFrame(step); })"""
+
+
 @pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
 @pytest.mark.parametrize("w,h", [(960, 680), (1440, 900)])
+@pytest.mark.parametrize("mode", ["webhook", "official"])
 @pytest.mark.parametrize("motion", ["full", "off"])
-def test_b8_hint_does_not_cover_controls_in_settings(page, lang, w, h, motion):
+def test_b8_hint_lands_once_clear_of_controls_and_text(page, lang, w, h, mode, motion):
     P = page(lang=lang, motion=motion, w=w, h=h)
-    P.js("() => { SET.general.discord_hooks = []; SET.general.discord_channel = null; dcSingle(); }")
-    P.p.wait_for_function("() => document.querySelector('#settings.on') && document.querySelector('#toast').textContent.length > 0")
-    P.p.wait_for_timeout(900)                                   # 布片缝完、停稳
-    r = P.js("""() => {
-        const t = document.querySelector('#toast').getBoundingClientRect(), m = document.querySelector('#settings');
-        const vis = e => { const r = e.getBoundingClientRect(); if (!(r.width > 0 && r.height > 0)) return null;
-            const x = r.left + r.width / 2, y = r.top + r.height / 2; if (y < 0 || y > innerHeight) return null;
-            const hit = document.elementsFromPoint(x, y); return hit.includes(e) || hit.some(h => e.contains(h)) ? r : null; };
-        const ctl = [...m.querySelectorAll('button, a[href], input, select, textarea')].map(e => [e, vis(e)]).filter(x => x[1]);
-        const over = ctl.filter(([e, r]) => r.top < t.bottom && r.bottom > t.top && r.left < t.right && r.right > t.left)
-            .map(([e]) => (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 30));
-        return {over, t: [t.top, t.bottom], inView: t.top >= 0 && t.bottom <= innerHeight};
-    }""")
-    assert r["inView"], r
-    assert r["over"] == [], r
-    # 它叫你去点的「添加频道」整个露在弹窗的滚动区里
-    full = P.js("""() => { const a = document.querySelector('#settings [data-dc-add]'); if (!a) return false; let p = a.parentElement;
-        while (p && !['auto', 'scroll'].includes(getComputedStyle(p).overflowY)) p = p.parentElement;
-        const r = a.getBoundingClientRect(), c = p ? p.getBoundingClientRect() : {top: 0, bottom: innerHeight}; return r.top >= c.top - 1 && r.bottom <= c.bottom + 1; }""")
-    assert full
+    P.S["general"].update(discord_hooks=[], discord_mode=mode)
+    P.S["official_relay"] = "wss://relay.example" if mode == "official" else ""
+    P.js("() => { SET.general.discord_hooks = []; SET.general.discord_channel = null; window.__fr = null; }")
+    P.js("() => { dcSingle(); }")
+    fr = P.js(FRAMES)
+    assert fr, "提示没出来"
+    bad = [f for f in fr if f["hit"]]
+    assert not bad, bad[:3]
+    assert len({f["bottom"] for f in fr}) == 1, sorted({f["bottom"] for f in fr})     # 出来以后不挪
+    assert len({f["sc"] for f in fr}) == 1, sorted({f["sc"] for f in fr})             # 提示在的时候内容不滚
+    if mode == "webhook":                                       # 它叫你去点的「添加频道」整个露在弹窗的滚动区里
+        full = P.js("""() => { const a = document.querySelector('#settings [data-dc-add]'); if (!a) return false; let p = a.parentElement;
+            while (p && !['auto', 'scroll'].includes(getComputedStyle(p).overflowY)) p = p.parentElement;
+            const r = a.getBoundingClientRect(), c = p ? p.getBoundingClientRect() : {top: 0, bottom: innerHeight}; return r.top >= c.top - 1 && r.bottom <= c.bottom + 1; }""")
+        assert full
 
 
-# reviewer 复审：弹窗里有无限循环的动画（「等待中」转圈）时，躲避不能一直等它结束
+# reviewer 复审：弹窗里有无限循环的动画（「等待中」转圈）时，不能一直等它结束
 @pytest.mark.parametrize("lang", ["es", "ja"])
 def test_b8_hint_dodges_even_with_endless_animation_in_modal(page, lang):
     P = page(lang=lang, motion="full", w=960, h=680)
     P.js("""() => { const o = openSettings; window.openSettings = async (...a) => { await o(...a);
-        const s = document.createElement('i'); s.className = 'zz-spin'; document.querySelector('#settings .modal-box, #settings > *').append(s);
+        const s = document.createElement('i'); s.className = 'zz-spin'; document.querySelector('#settings > *').append(s);
         s.animate([{opacity: 1}, {opacity: .5}], {duration: 600, iterations: Infinity}); };
-        SET.general.discord_hooks = []; SET.general.discord_channel = null; dcSingle(); }""")
-    P.p.wait_for_function("() => document.querySelector('#settings.on') && document.querySelector('#toast').textContent.length > 0")
-    P.p.wait_for_timeout(1200)
-    r = P.js("""() => { const t = document.querySelector('#toast').getBoundingClientRect(), a = document.querySelector('#settings [data-dc-add]').getBoundingClientRect();
-        return !(a.top < t.bottom && a.bottom > t.top && a.left < t.right && a.right > t.left); }""")
-    assert r
+        SET.general.discord_hooks = []; SET.general.discord_channel = null; }""")
+    P.js("() => { dcSingle(); }")
+    fr = P.js(FRAMES)
+    assert fr and not [f for f in fr if f["hit"]], [f for f in fr if f["hit"]][:3]
 
 
 def test_b8_need_hook_copy_has_no_webhook_in_any_language(page):
