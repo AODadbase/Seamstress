@@ -794,6 +794,7 @@ html[data-motion=lite] .rail.playing .rail-idle{transition:opacity var(--d-exit-
 .fr .lb small{display:block;font-size:var(--fs-sm);color:var(--muted);margin-top:4px;line-height:1.55;overflow-wrap:anywhere}
 .fr .upd-ctl{display:flex;align-items:center;gap:8px;flex:none}
 .fr .upd-ctl .btn[hidden]{display:none}
+.toast.toast-nospot{opacity:0!important}
 /* 开关 */
 .fr label.sw{flex:none;width:42px}
 .sw{position:relative;flex:none;width:42px;height:24px;cursor:pointer;display:inline-block}
@@ -1703,7 +1704,7 @@ function tdClip(e, m, H) {               // 元素被滚动容器裁剪后看得
   return [top, bottom];
 }
 function toastDodge(t) {
-  t.style.bottom = '';
+  t.style.bottom = ''; const gen = t._dg = (t._dg || 0) + 1;
   if (!t.classList.contains('toast-hint')) return;
   const m = document.querySelector('.modal.on'); if (!m) return;
   const H = innerHeight, W = innerWidth, th = t.offsetHeight, tw = t.offsetWidth, base = parseFloat(getComputedStyle(t).bottom) || 70, P = 6;
@@ -1720,6 +1721,8 @@ function toastDodge(t) {
   for (let d = 2; d < H; d += 2) cand.push(base + d, base - d);
   const b = cand.find(clearAt);
   t.style.bottom = b !== undefined && b !== base ? b + 'px' : '';
+  t.classList.toggle('toast-nospot', b === undefined);      // 哪儿都会压东西（极小窗口）：提示改为只读给读屏，不画出来盖住控件
+  if (b !== undefined) addEventListener('resize', () => { if (t._dg === gen && t.classList.contains('toast-hint')) t.classList.add('toast-nospot'); }, {once: true});   // 出来以后改窗口尺寸：位置不再可靠，直接收起
 }
 // 弹窗展开动画停稳（无限循环的不算；最多等一个 --d-cloth）
 function modalSettled(m) {
