@@ -516,14 +516,14 @@ def rail_polys(floor: float, clear, x_from: float, x_to: float) -> list:
 
 
 def rails(F: Forge, floor: float, clear, win: bool) -> list:
-    """栏杆：剪影压黑 → 受光那一窄条 → 其余锻铁面（原型 ground_K5 的 R4b）。返回每根的高度。"""
+    """栏杆：剪影压黑 → 受光那一窄条 → 其余锻铁面（原型 ground_K5 的 R4b）。返回 (每根的高度, 每根杆的中心 x)。"""
     from PIL import ImageChops
     res = []
     rs = rail_polys(floor, clear, FRW["l"] + 24.0, W_U - FRW["r"] - 26.0)
     for bar, lit, hh, knob, foot in rs:
         res += [(bar, lit), (knob, [knob[j] for j in (6, 7, 8, 9, 10)]), (foot, foot[:1] * 3)]
     if not res:
-        return []
+        return [], []
     xs = [p[0] for r_ in res for p in r_[0]]
     y = floor - 3.2
     for xa, xb in ((min(xs), SEAMX - SPIKE_SKIP_SEAM), (SEAMX + SPIKE_SKIP_SEAM, max(xs))):
@@ -539,7 +539,7 @@ def rails(F: Forge, floor: float, clear, win: bool) -> list:
     F.paint(M, box, BLACK)
     F.paint(Lm, box, IRON_HI if win else LOSE_IRON)
     F.paint(ImageChops.subtract(M, Lm), box, IRON_F if win else DARK["lip"])
-    return [round(r_[2], 2) for r_ in rs]
+    return [round(r_[2], 2) for r_ in rs], [round((r_[0][0][0] + r_[0][1][0]) / 2, 3) for r_ in rs]
 
 
 def backdrop_pts(bx0: float) -> list:
@@ -636,7 +636,8 @@ def build_ground(geo: dict, k: float, banner: str = "lit", lift: float = 0.0):
     F.rect(FRW["l"], snap(floor - SLOT_H), W_U - FRW["r"], floor, SLOT if win else SLOT_LOSE)
     clear = geo.get("clear")
     if clear is not None:
-        info["rails"] = rails(F, floor, lambda a, b: clear(a, b, floor + band), win)
+        info["rails"], info["rail_x"] = rails(F, floor, lambda a, b: clear(a, b, floor + band), win)
+        info["rail_floor"] = floor + band                    # 卡上的最终坐标（切口以下整体下移了刊头带）
     corners_forged(F, h, win, skip=geo.get("corner_skip", ()))
     # ---- K7：p5 身份色离内沿 < 20.5u 的那一段内沿换回锻铁；炉口光、中缝左半、背光板左沿竖线、主角行上沿、骨白芯
     if win:
