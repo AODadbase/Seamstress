@@ -46,7 +46,7 @@ NO_STRENGTH = 50.0
 LOSE_KNEE = (14.0 - 3.0) / 0.13          # 显示 14.0 对应的内部分
 LOSE_K = 0.5
 TANK_NEEDS_SURVIVE = 50.0             # 旧 archetype(d) 路径用
-TANK_GATE = (30.0, 55.0)              # 存活维从 20 到 45：承伤算强项的比例从 0 渐变到 1（光挨打不算强项；送的人不标前排）
+TANK_GATE = (30.0, 55.0)              # 存活维从 30 到 55：承伤算强项的比例从 0 渐变到 1（光挨打不算强项；送的人不标前排）
 
 
 def tank_gate(surv) -> float:
@@ -111,12 +111,12 @@ SIG_GEO = frozenset({"frontline", "bruiser"})
 # (平均的倍数, 下限)。视野按 2 倍全场平均算「突出」；治疗护盾至少按 120/分算（Lulu 中位 276、Soraka 935、Thresh 66）
 SIG_REF = {"vis": (2.0, 0.0), "heal": (1.0, 120.0)}
 SOFT_T = 0.10              # 打法混合的温度：两种打法识别分差 0.1 → 权重比 e : 1（边界上分数连续，不跳）
-SOFT_MIN = 0.03
-LABEL_MIN = 0.2            # 混合里占比小于这个的打法不算（省事，也让「全场第一」只看像的打法）
+SOFT_MIN = 0.03            # 混合里占比小于这个的打法不算
+LABEL_MIN = 0.2            # 标签：占比最大的打法没有强项时，占比 ≥ 这个的打法也可以拿来当标签
 
 
 def signature(S, res: dict, i: int, pv=None) -> dict:
-    """{特征: 本人 ÷ 全场平均}。读不到的特征不给。挨打但存活差（< TANK_NEEDS_SURVIVE）→ 承伤最多按 1.0 算。"""
+    """{特征: 本人 ÷ 全场平均}。读不到的特征不给。承伤按存活打折（tank_gate）；视野 / 治疗护盾按 SIG_REF 算突出程度。"""
     out = {}
     for f, mids in SIG_SUBS.items():
         for mid in mids:
@@ -144,8 +144,9 @@ def mix(sig: dict) -> dict:
             sc[a] = math.sqrt(max(0.0, xs[0]) * max(0.0, xs[1])) if a in SIG_GEO else sum(xs) / len(xs)
     if "assassin" in sc:
         # 刺客 = 用不多的输出换击杀、自己不挨打；输出比击杀更突出（输出核心）或很能扛（战士 / 前排）都不算
-        kill, dmg, tank = sig.get("kill", 0.0), sig.get("dmg", 0.0), sig.get("tank", 0.0)
-        sc["assassin"] *= min(1.0, kill / (1.2 * dmg)) if dmg > 0 else 1.0
+        kill, dmg, tank = min(2.0, sig.get("kill", 0.0)), sig.get("dmg", 0.0), sig.get("tank", 0.0)
+        sc["assassin"] = (2 * kill + sig.get("ast", 0.0)) / 3       # 击杀封顶 2.0：高击杀的 ADC 不靠击杀数压过输出核心
+        sc["assassin"] *= min(1.0, kill / (1.5 * dmg)) if dmg > 0 else 1.0
         sc["assassin"] -= 0.5 * max(0.0, tank - 1.0)
     if not sc:
         return {"carry": 1.0}
@@ -207,7 +208,7 @@ def uncapped_dim(S, gv, res: dict, i: int, pv, dim: str, baselines) -> float | N
 
 
 def lobby_best(S, res: dict, i: int, arch: str, gate: float = 1.0) -> tuple[float, list]:
-    """(加分, [全场第一的小维度 id])。只看这种打法的核心维 + 击杀 / 输出。并列第一平分第一名的加分。"""
+    """(加分, [全场第一的小维度 id])。只看这种打法的核心维 + 击杀 / 输出。并列第一 = 第二名的加分，领先越多越接近满额（连续）；承伤按存活打折。"""
     dims = set(ARCH[arch][0]) | {"kda", "dmg"}
     b, firsts = 0.0, []
     for d in DIMS:
@@ -279,7 +280,7 @@ def index(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, dict]:
             pen += full * min(1.0, short / (span * max(deaths, 5.0))) * min(1.0, deaths / KDA_DEATHS_FULL)
             if "kda" not in why:
                 why.append("kda")
-    # 死得多但换得多（刺客 / 突进）减轻扣分。辅助的参团率天然就高，只看每条命的输出（George：辅助狂送但视野好 → 5–6 分）
+    # 死得多但换得多（刺客 / 突进）减轻扣分。辅助的参团率天然就高，只看每条命的输出（George 的「辅助狂送但视野好」，目标分数待他确认）
     offs = ("dmg_death",) if pv.role == "UTILITY" else ("dmg_death", "kp")
     prod = max([x for x in (res["norms"].get(m, [None] * (i + 1))[i] for m in offs) if x is not None] or [0.0])
     off = OFFSET_K * min(1.0, max(0.0, (prod - OFFSET_FROM) / OFFSET_SPAN))
@@ -290,6 +291,9 @@ def index(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, dict]:
         return any(k in eff for k in ARCH[a][0]) and max(eff[k] for k in ARCH[a][0] if k in eff) >= NO_STRENGTH
     # 标签：占比最大的打法有强项就用它；否则看混合里占比 ≥ LABEL_MIN 的其他打法；都没有 → 无明显强项
     shown = next((a for a in sorted(p, key=p.get, reverse=True) if (a == arch or p[a] >= LABEL_MIN) and strong(a)), None)
+    if shown is None:                         # 再退一步：混合里（像的打法）核心维最强的那种，只要它有强项
+        cand = max(p, key=lambda a: max([eff[k] for k in ARCH[a][0] if k in eff] or [0.0]))
+        shown = cand if strong(cand) else None
     weak = shown is None
     return t + peak + best - pen, {"arch": "none" if weak else shown, "w_arch": arch, "mix": p, "peak": peak, "best": best,
                                    "firsts": firsts, "pen": pen, "why": why}
