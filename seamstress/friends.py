@@ -279,11 +279,16 @@ class Friends:
         prof = {k: v for k, v in profile.items() if k not in ("type", "puuid", "debt", "discord", "path")}
         with self.lock:
             f = self.data["friends"][fpid]
+            strip = lambda d: {k: v for k, v in d.items() if k != "t"} if isinstance(d, dict) else d   # noqa: E731
+            keys = ("name", "ver", "tag", "tag_src")
+            before = (strip(copy.deepcopy(f.get("profile"))), {k: f.get(k) for k in keys})
             f["profile"], f["profile_t"] = prof, int(time.time() if t is None else t)
             for k in ("name", "ver"):
                 if prof.get(k):
                     f[k] = str(prof[k])
             _put_tag(f, prof.get("tag"), "profile")
+            if before == (strip(prof), {k: f.get(k) for k in keys}):
+                return False      # 内容没变（队友重连 / 重新进房又发了一遍）：不落盘（profile_t 只在内存里更新）
             self._save()
         return True
 
