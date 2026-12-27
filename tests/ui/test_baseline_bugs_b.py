@@ -260,7 +260,34 @@ def test_b14_stitchwork_toolbar_text_complete(env, hof, w, h, lang):
 
 def test_b12_punctuation_tail_kept_together(env):
     P = FU.open_page(env, w=1440, lang="zh", motion="off", manual=False)
-    got = P.js("""() => ['由「千人斩」解锁。', '好友', 'Lv.88 · 好友', 'abc def'].map(x => { const d = document.createElement('div'); d.textContent = x; noOrphan(d); noOrphan(d);
+    got = P.js("""() => ['由「千人斩」解锁。', '好友', 'Lv.88 · 好友', 'abc def', 'Unlocked by Supercalifragilisticexpialidocious', 'Unlocked by “Thousand Slain”.'].map(x => { const d = document.createElement('div'); d.textContent = x; noOrphan(d); noOrphan(d);
         const nb = d.querySelector('.nb'); return [d.textContent, nb ? nb.textContent : null]; })""")
-    assert got == [["由「千人斩」解锁。", "解锁。"], ["好友", None], ["Lv.88 · 好友", "好友"], ["abc def", None]], got
+    assert got == [["由「千人斩」解锁。", "解锁。"], ["好友", None], ["Lv.88 · 好友", "好友"], ["abc def", None],
+                   ["Unlocked by Supercalifragilisticexpialidocious", None], ["Unlocked by “Thousand Slain”.", None]], got   # 西文长词、标点结尾不粘
+    P.close()
+
+
+def test_b9_fallback_nested_layers_and_late_buttons(env):
+    """不支持 inert 的退路：两层先后挡住同一块（抽屉 + 塔罗都盖住 #groups）、层开着时新渲染的按钮，都保持不可 Tab，最后一层撤掉才放开。"""
+    P = M.open_page(env, w=1440, h=900, state=M.playing_state("lobby"), lang="zh", motion="off")
+    P.js("() => { delete HTMLElement.prototype.inert; }")
+    r = P.js("""() => { const g = document.querySelector('#groups'), b0 = g.querySelector('button');
+        LAYER.hide('a', [g]); LAYER.hide('b', [g]);
+        const nb = document.createElement('button'); nb.textContent = 'late'; g.append(nb);
+        return new Promise(res => setTimeout(() => { const s1 = [b0.getAttribute('tabindex'), nb.getAttribute('tabindex')];
+          LAYER.show('a', [g]); const s2 = [b0.getAttribute('tabindex'), nb.getAttribute('tabindex'), g.getAttribute('aria-hidden')];
+          LAYER.show('b', [g]); const s3 = [b0.getAttribute('tabindex'), nb.getAttribute('tabindex'), g.getAttribute('aria-hidden'), g.getAttribute('tabindex')];
+          nb.remove(); res([s1, s2, s3]); }, 0)); }""")
+    assert r == [["-1", "-1"], ["-1", "-1", "true"], [None, None, None, None]], r
+    P.close()
+
+
+def test_b11_place_hint_cost_with_many_cards(env):
+    """placeHint 是格点 × 文字框的搜索：配乐屏放 120 张卡（约 10 倍常见量）时，一次找位置 < 60ms。"""
+    P = M.open_page(env, w=1440, h=900, lang="zh", motion="off")
+    P.js("() => { const g = document.querySelector('#groups'), c = g.innerHTML; for (let i = 0; i < 20; i++) g.insertAdjacentHTML('beforeend', c); }")
+    P.js("() => { SET.general.nav_hint_v = 0; NAV.hintMaybe(); }")
+    P.p.wait_for_selector(".nav-hint", timeout=10000)
+    ms = P.js("() => { const n = document.querySelectorAll('#scr-music .card').length; const t0 = performance.now(); for (let i = 0; i < 5; i++) NAV._placeHint(); return [n, (performance.now() - t0) / 5]; }")
+    assert ms[0] >= 100 and ms[1] < 60, ms
     P.close()

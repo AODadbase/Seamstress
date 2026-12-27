@@ -944,6 +944,7 @@ function placeHint(el) {
   if (got.host !== screens) got.host.append(el);
   el.style.left = (got.x - got.box.left) + 'px'; el.style.top = (got.y - got.box.top) + 'px'; el.style.transform = 'none';
 }
+NAV._placeHint = () => hintEl && placeHint(hintEl);   // 测试量耗时用
 function hideHint() {
   const el = hintEl; if (!el) return;
   hintEl = null;

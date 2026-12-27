@@ -1912,19 +1912,25 @@ async function loadTarot() {
 // 同一个元素可能被几层同时挡住：按"谁挡的"计数，最后一层撤掉才恢复。
 // 不支持 inert 的旧 WebView（特性检测，不看 UA）：退回 aria-hidden + 层下所有可聚焦元素 tabindex=-1，撤层时原样还回去
 const hasInert = () => 'inert' in HTMLElement.prototype;      // 每次现查：测试可以拿掉原型上的 inert 来走退路
+// 每个控件按"被几层挡住"计数：嵌套的层先撤哪个都不会提前放开；层开着时新渲染出来的控件也补上（MutationObserver）
+function fbLock(x) { if (!x._fbN) x._fbTi = x.getAttribute('tabindex'); x._fbN = (x._fbN || 0) + 1; x.setAttribute('tabindex', '-1'); }
+function fbUnlock(x) { if (!x._fbN || --x._fbN) return; x._fbTi == null ? x.removeAttribute('tabindex') : x.setAttribute('tabindex', x._fbTi); }
 function inertFallback(e, on) {
   if (on) {
     if (e._fb) return;
-    // 记下原值，撤层时只还原自己改过的（嵌套的层各管各的，不会互相还原）
-    e._fb = {aria: e.getAttribute('aria-hidden'), attr: e.hasAttribute('inert'), ti: []};
+    // 记下原值，撤层时只还原自己改过的
+    const f = e._fb = {aria: e.getAttribute('aria-hidden'), attr: e.hasAttribute('inert'), ti: new Set()};
     e.setAttribute('aria-hidden', 'true'); e.setAttribute('inert', '');      // 属性照写：[inert] 选择器（跳转链接、层内循环 Tab）照常认
-    // 层本身也设：可滚动的容器（#groups）里的控件都不可聚焦后，Chromium 会让容器自己可 Tab（键盘可聚焦的滚动区）
-    [e, ...e.querySelectorAll(LAYER.FOCUSABLE)].forEach(x => { e._fb.ti.push([x, x.getAttribute('tabindex')]); x.setAttribute('tabindex', '-1'); });
+    // 层本身也锁：可滚动的容器（#groups）里的控件都不可聚焦后，Chromium 会让容器自己可 Tab（键盘可聚焦的滚动区）
+    const lock = x => { if (!f.ti.has(x)) { f.ti.add(x); fbLock(x); } };
+    [e, ...e.querySelectorAll(LAYER.FOCUSABLE)].forEach(lock);
+    f.mo = new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) [n, ...n.querySelectorAll(LAYER.FOCUSABLE)].forEach(x => { if (x === n && !x.matches(LAYER.FOCUSABLE)) return; lock(x); }); });
+    f.mo.observe(e, {childList: true, subtree: true});
   } else if (e._fb) {
-    const f = e._fb; e._fb = null;
+    const f = e._fb; e._fb = null; f.mo.disconnect();
     f.aria == null ? e.removeAttribute('aria-hidden') : e.setAttribute('aria-hidden', f.aria);
     if (!f.attr) e.removeAttribute('inert');
-    for (const [x, v] of f.ti) v == null ? x.removeAttribute('tabindex') : x.setAttribute('tabindex', v);
+    f.ti.forEach(fbUnlock);
   }
 }
 const LAYER = {
