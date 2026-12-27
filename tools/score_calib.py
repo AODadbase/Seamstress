@@ -202,9 +202,10 @@ def report(games: list) -> None:
 if __name__ == "__main__":
     games = load_riot(sys.argv[1]) if sys.argv[1].endswith(".gz") else load(sys.argv[1])
     if "--write" in sys.argv:
-        tab = fit(games)
+        tab = fit(games[0::2])                 # 偶数局拟合，奇数局留出给 --report
         path = os.path.join(os.path.dirname(playstyle.__file__), "playstyle_cal.py")
-        note = f"样本：OP.GG 公开对局 {len(games)} 局（2026-12-27，铁到钻石）；目标：显示均值 10.0、σ 2.5。视野打法相关为临时值。"
+        src = "Riot Match-V5 去名对局（calib-data 分支，NA，铁到王者）" if sys.argv[1].endswith(".gz") else "OP.GG 公开对局（铁到钻石）"
+        note = f"样本：{src} {len(games)} 局，偶数局 {len(games[0::2])} 局拟合（2026-12-27）；目标：显示均值 10.0、σ 2.5。"
         write(tab, path, note)
         import importlib
         from seamstress import playstyle_cal

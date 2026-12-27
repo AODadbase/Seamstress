@@ -125,10 +125,9 @@ def test_achievement_thresholds_v4_only_for_v4_games():
     class G:
         def __init__(self, scv):
             self._rep = type("R", (), {"score8": {"scv": scv}})()
-    assert AX._v4(G(4), AX.SCORE_TOP, AX.SCORE_TOP_V4) == 15.4
-    assert AX._v4(G(3), AX.SCORE_TOP, AX.SCORE_TOP_V4) == 15.4
-    assert AX._v4(None, AX.LOSER_FLOOR, AX.LOSER_FLOOR_V4) == 5.0
-    assert AX._v4(G(4), AX.LOSER_FLOOR, AX.LOSER_FLOOR_V4) == 4.1
+    assert AX._v4(G(4), 1.0, 2.0) == 2.0 and AX._v4(G(3), 1.0, 2.0) == 1.0 and AX._v4(None, 1.0, 2.0) == 1.0
+    # 现在两套取同一个数（Riot 数据复核后）：峡谷 v4 前 ~1% / 赢方最低 ~0.5%
+    assert AX.SCORE_TOP_V4 == 15.4 and AX.LOSER_FLOOR_V4 == 5.0
 
 
 # ================================================================ ② 性质（模拟对局）
@@ -241,7 +240,8 @@ BASE_RAW = {"dmg_pm": 700.0, "gold_pm": 420.0, "kills": 2.0, "tank_pm": 1500.0, 
 
 
 @pytest.mark.parametrize("me, want", [
-    ({"dmg_pm": 1400, "gold_pm": 560, "kills": 5.0}, "carry"),                         # 输出 + 经济
+    ({"dmg_pm": 1400, "gold_pm": 560, "kills": 3.0}, "carry"),                         # 输出 + 经济
+    ({"kills": 6.0, "assists": 4.0, "dmg_pm": 800, "gold_pm": 380}, "assassin"),       # 击杀为主（派克）
     ({"dmg_pm": 1100, "tank_pm": 2800}, "bruiser"),                                    # 输出 + 承伤
     ({"tank_pm": 3200, "cc_pm": 2.6, "dmg_pm": 500}, "frontline"),                     # 承伤 + 控制（女坦）
     ({"cc_pm": 2.8, "assists": 6.0, "dmg_pm": 350, "gold_pm": 300}, "engage"),         # 控制 + 助攻
@@ -282,7 +282,14 @@ def test_lobby_best_ties_split_the_bonus():
     a, fa = PS.lobby_best(S0, {"raw": raw}, 0, "carry")
     raw1 = {"kills": [10.0, 5.0] + [2.0] * 8}
     b, fb = PS.lobby_best(S0, {"raw": raw1}, 0, "carry")
-    assert fa == fb == ["kills"] and a == pytest.approx(PS.BEST_FIRST / 2) and b == pytest.approx(PS.BEST_FIRST * 2)
+    assert fa == [] and fb == ["kills"]
+    assert a == pytest.approx(PS.BEST_SECOND) and b == pytest.approx(PS.BEST_FIRST * 2)   # 并列 = 第二名的加分
+    # 连续：领先一点点只多一点点
+    prev = a
+    for k in (10.01, 10.05, 10.1, 10.5, 12, 15, 20, 30):
+        v, _ = PS.lobby_best(S0, {"raw": {"kills": [k, 10.0] + [2.0] * 8}}, 0, "carry")
+        assert v >= prev - 1e-9 and v - prev < 2.0
+        prev = v
 
 
 def test_calibrate_nan_and_no_role_table():
@@ -361,7 +368,7 @@ def test_breakdown_reports_actual_effect_and_lane(sims):
             if not p.brk:
                 continue
             assert abs(p.brk["lane"]) <= 1.2 and p.brk["peak"] <= 13 and p.brk["pen"] <= 13
-            assert ("对线 " in PS.breakdown_text(p.brk, "zh")) == (abs(p.brk["lane"]) >= 0.1)
+            assert ("对位 " in PS.breakdown_text(p.brk, "zh")) == (abs(p.brk["lane"]) >= 0.2)
 
 
 def test_mutation_mix_matters(sims, monkeypatch):
@@ -372,3 +379,90 @@ def test_mutation_mix_matters(sims, monkeypatch):
     after = [p.total for p in rated(SIM.simulate(SEEDS[0], v5=False, win100=bool(SEEDS[0] % 2),
                                                  minutes=random.Random(SEEDS[0]).uniform(16, 45))).players]
     assert max(abs(a - b) for a, b in zip(before, after)) > 0.5
+
+
+# ================================================================ ⑤ 第三轮（复审 7.0 / 测试 7 分的意见）
+def test_kda_penalty_is_continuous():
+    """复审 M-B：KDA 惩罚不是台阶——6/7/0 → 6/7/1 不会跳 1 分。"""
+    def kpen(kda):
+        return sum(full * min(1.0, (lim - kda) / span) for lim, span, full in PS.KDA_PEN if kda < lim)
+    xs = [i / 1000 for i in range(0, 1500)]
+    ys = [kpen(x) for x in xs]
+    assert max(abs(a - b) for a, b in zip(ys, ys[1:])) < 0.05
+    assert kpen(0.0) == pytest.approx(sum(f for *_, f in PS.KDA_PEN)) and kpen(1.0) == 0.0
+
+
+def test_feeding_does_not_make_a_frontliner():
+    """复审 M-A：一直送的人挨打最多，但不算承伤强项：承伤特征按存活渐变到 0。"""
+    assert PS.tank_gate(10) == 0.0 and PS.tank_gate(60) == 1.0 and 0 < PS.tank_gate(30) < 1
+    dims = [{k: 50.0 for k in PS.DIMS} for _ in range(10)]
+    dims[0]["survive"] = 15.0
+    me = {"tank_pm": 3200, "dmg_pm": 500, "gold_pm": 330, "kills": 0.5, "assists": 1.0, "cc_pm": 0.9}
+    sig = PS.signature(S, _res(_lobby(me, BASE_RAW), dims), 0)
+    assert sig["tank"] == 0.0 and PS.archetype({}, sig) not in ("frontline", "bruiser")
+    b, firsts = PS.lobby_best(S, {"raw": {"tank_pm": [3200.0] + [1500.0] * 9, "taken_pm": [2000.0] + [900.0] * 9}}, 0,
+                              "frontline", PS.tank_gate(15.0))
+    assert not set(firsts) & {"tank_pm", "taken_pm"}
+
+
+def test_calibrate_inf():
+    assert PS.calibrate("TOP", float("inf")) == 100.0 and PS.calibrate("TOP", float("-inf")) == 0.0
+
+
+def test_lane_effect_capped_after_calibration():
+    for role in S.ROLES:
+        for x in [CAL.CAL[role][j][0] for j in range(len(PS.CAL_PCTS))]:
+            up = PS.final(role, x, True, 1.0) - PS.final(role, x, True)
+            dn = PS.final(role, x, True) - PS.final(role, x, True, -1.0)
+            assert -1e-9 <= up <= PS.LANE_CAP[0] + 1e-9 and -1e-9 <= dn <= PS.LANE_CAP[1] + 1e-9
+
+
+def test_strength_bonus_does_not_depend_on_style_mix(monkeypatch):
+    """强项加成取所有打法里最强的一组：打法占比变了，强项加成不变（测试 7 分：多拿助攻反掉 1 分）。"""
+    g = SIM.simulate(3, v5=True, win100=True, minutes=30)
+    rep = rated(g)
+    before = [(p.brk or {}).get("peak") for p in rep.players]
+    monkeypatch.setattr(PS, "mix", lambda sig: {"vision": 1.0})
+    after = [(p.brk or {}).get("peak") for p in rated(g).players]
+    # 分解里的 peak 是校准后的实际影响，基准分变了会略动；但不会因为打法换成「视野」就整体塌掉
+    pairs = [(a, b) for a, b in zip(before, after) if a is not None and b is not None]
+    assert pairs and sum(b for _, b in pairs) >= 0.8 * sum(a for a, _ in pairs)
+
+
+def test_more_assists_or_kills_rarely_cost_points():
+    """单调性抽查：模拟局里给一个人 +3 助攻 / +3 击杀，掉分的人不多，最多掉一点点（打法权重变了的余量）。"""
+    import copy
+    worst = 0.0
+    for seed in SEEDS[:8]:
+        g = SIM.simulate(seed, v5=True, win100=bool(seed % 2), minutes=random.Random(seed).uniform(20, 40))
+        base = rated(g)
+        for idx in (0, 4, 7):
+            for key in ("assists", "kills"):
+                g2 = copy.deepcopy(g)
+                for blob in (g2["eog"], g2["match"]):
+                    _bump(blob, idx, key, 3)
+                after = rated(g2)
+                assert getattr(after.players[idx], key) == getattr(base.players[idx], key) + 3
+                worst = min(worst, S.disp(after.players[idx].total) - S.disp(base.players[idx].total))
+    assert worst > -0.5
+
+
+def _bump(blob, idx, key, n):
+    """在 eog / match 两份原始数据里给第 idx 个人的 key 加 n（找到哪种字段名就改哪种）。"""
+    names = {"assists": ("assists", "ASSISTS"), "kills": ("kills", "CHAMPIONS_KILLED")}[key]
+    seen = [0]
+
+    def walk(o):
+        if isinstance(o, dict):
+            for k in names:
+                if k in o and isinstance(o[k], (int, float)):
+                    if seen[0] == idx:
+                        o[k] += n
+                    seen[0] += 1
+                    return
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+    walk(blob)

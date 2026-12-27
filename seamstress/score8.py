@@ -868,7 +868,7 @@ METRICS: tuple = (
     M("taken_pm", "tank", .10, "hi", lambda pv, gv: _pm(fv(pv, "totalDamageTaken"), gv), "实际承伤 / 分", "Damage taken / min"),
     M("tank_death", "tank", .30, "hi", lambda pv, gv: None if TANK(pv) is None else TANK(pv) / max(1.0, _n(pv, "deaths")),
       "每死承伤", "Damage absorbed per death", also=(("survive", SECONDARY),)),
-    # R212（George 2026-12-27）：「每千经济承伤」加回来，但只加分不扣分（bonus）——穷人挨打多不该靠它被扣，
+    # R212（George 2026-12-27）：「每千经济承伤」加回来，只加分不扣分（bonus：不会拉低承伤维；别人的这一项高了仍可能经全场居中 / 对位间接影响一点）——穷人挨打多不该靠它被扣，
     # 也不会像 round 2 那样拿钱少反而占便宜：只有它高于这一维当前平均时才计入。基线临时按 承伤/分 ÷ 金币/分 推，等 Riot 数据复核。
     M("tank_gold", "tank", .10, "hi", lambda pv, gv: TANK(pv) / _n(pv, "goldEarned") if TANK(pv) is not None and _n(pv, "goldEarned") > 0 else None,
       "每千经济承伤", "Damage absorbed per 1k gold", "x", bonus=True),
@@ -1319,6 +1319,7 @@ def _blank(gv: GV | None, rep, why: str) -> dict:
         p.six = {d: 0 for d in DIMS}
         p.afx = {}
         p.subs, p.total, p.trank, p.grank = {}, 0.0, 0, 0
+        p.brk = {}                              # 评过分后又变成重开 / 出错：不留旧的 v4 分解
         p.role = getattr(p, "role", "") or ""
         p.gank_lanes = {}
         p.afk, p.place = False, 0

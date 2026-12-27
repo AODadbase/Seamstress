@@ -32,17 +32,26 @@ PEAK_AT, PEAK_K = 70.0, 0.35
 UNCAP = 160.0                # 不封顶分的上限
 BEST_FIRST, BEST_SECOND, BEST_CAP = 3.0, 1.2, 9.0
 FATAL_K, DEATH_SLOPE, DEATH_THR = 1.5, 15.0, 1.0
-KDA_PEN = ((1.0, 5.0), (0.6, 4.0))      # KDA 低于这个就扣这么多（累加）
+KDA_PEN = ((1.0, 0.4, 5.0), (0.6, 0.3, 4.0))   # (起点, 渐变宽度, 满额)：KDA 从起点往下渐变，到 起点 − 宽度 扣满（累加；不是台阶，多一个助攻不跳分）
 OFFSET_K, OFFSET_FROM, OFFSET_SPAN = 0.5, 55.0, 35.0
 NO_STRENGTH = 50.0
 LOSE_KNEE = (14.0 - 3.0) / 0.13          # 显示 14.0 对应的内部分
 LOSE_K = 0.5
-TANK_NEEDS_SURVIVE = 50.0
+TANK_NEEDS_SURVIVE = 50.0             # 旧 archetype(d) 路径用
+TANK_GATE = (20.0, 45.0)              # 存活维从 20 到 45：承伤算强项的比例从 0 渐变到 1（光挨打不算强项；送的人不标前排）
+
+
+def tank_gate(surv) -> float:
+    if surv is None:
+        return 1.0
+    lo, hi = TANK_GATE
+    return max(0.0, min(1.0, (surv - lo) / (hi - lo)))
 # 对线对比：逐维差（内部分）→ 表现指数 ±（在校准前加，两头照样被压缩、不会顶到 16.0）；
 # 中段约合显示 +0.8 / −0.6（分位表中段斜率约 0.7；压过对手给的比被压扣的略多）
 LANE_W = {"farm": .30, "kda": .30, "dmg": .25, "tank": .15}
 LANE_DEAD, LANE_FULL = 8.0, 40.0
 LANE_UP, LANE_DOWN = 0.8 / 0.13 / 0.7, 0.6 / 0.13 / 0.7
+LANE_CAP = (0.8 / 0.13, 0.6 / 0.13)
 
 
 def _w(**k) -> dict:
@@ -58,12 +67,13 @@ ARCH = {
     "engage":    (("cc", "support"),      _w(cc=.25, support=.22, kda=.13, tank=.12, map=.12, survive=.07, dmg=.05, farm=.04)),
     "enchanter": (("support", "survive"), _w(support=.30, map=.17, survive=.15, kda=.15, cc=.08, dmg=.07, tank=.04, farm=.04)),
     "vision":    (("map", "support"),     _w(map=.28, support=.22, kda=.15, survive=.11, cc=.10, dmg=.07, tank=.04, farm=.03)),
+    "assassin":  (("kda", "dmg"),         _w(kda=.28, dmg=.20, support=.14, survive=.12, map=.08, farm=.08, cc=.05, tank=.05)),
 }
 ARCH_NAMES = {
     "zh": {"carry": "输出核心", "bruiser": "战士", "frontline": "前排", "engage": "开团", "enchanter": "保排",
-           "vision": "视野游走", "none": "无明显强项"},
+           "vision": "视野游走", "assassin": "刺客", "none": "无明显强项"},
     "en": {"carry": "Carry", "bruiser": "Bruiser", "frontline": "Frontline", "engage": "Engage", "enchanter": "Enchanter",
-           "vision": "Vision & roam", "none": "No clear strength"},
+           "vision": "Vision & roam", "assassin": "Assassin", "none": "No clear strength"},
 }
 # 「全场最好」看的小维度（按维度）
 BEST_SUBS = {"kda": ("kills", "kda_ratio"), "dmg": ("dmg_pm", "dmg_share"), "farm": ("gold_pm", "cs_pm"),
@@ -83,9 +93,14 @@ TOP_SOFT = 2.5                           # 上尾压缩的放缓倍数（越大�
 # （分路归一化后人人都在 50 附近，辅助会被认成输出核心）。存活、KDA 是结果不是打法，不参与识别。
 SIG_SUBS = {"dmg": ("dmg_pm",), "gold": ("gold_pm",), "kill": ("kills",), "tank": ("tank_pm", "taken_pm"),
             "cc": ("cc_pm",), "heal": ("heal_shield",), "vis": ("vis_pm",), "ast": ("assists",)}
+# 特征重复写 = 加倍：保排 / 视野主要看治疗护盾 / 视野本身（光助攻多的 ADC 不会被认成视野游走）；刺客看击杀
 SIG = {"carry": ("dmg", "gold", "kill"), "bruiser": ("dmg", "tank"), "frontline": ("tank", "cc"),
-       "engage": ("cc", "ast"), "enchanter": ("heal", "ast"), "vision": ("vis", "ast")}
+       "engage": ("cc", "ast"), "enchanter": ("heal", "heal", "ast"), "vision": ("vis", "vis", "ast"),
+       "assassin": ("kill", "kill", "ast")}
 SIG_CAP = 3.0
+# 只有少数人有的特征，除以全场平均会把人人都放大（Riot 510 局：辅助的视野人人约 2.1 倍、Leona 的治疗护盾中位 17/分也有 1.8 倍）：
+# (平均的倍数, 下限)。视野按 2 倍全场平均算「突出」；治疗护盾至少按 120/分算（Lulu 中位 276、Soraka 935、Thresh 66）
+SIG_REF = {"vis": (2.0, 0.0), "heal": (1.0, 120.0)}
 SOFT_T = 0.10              # 打法混合的温度：两种打法识别分差 0.1 → 权重比 e : 1（边界上分数连续，不跳）
 SOFT_MIN = 0.03            # 混合里占比小于这个的打法不算（省事，也让「全场第一」只看像的打法）
 
@@ -101,11 +116,11 @@ def signature(S, res: dict, i: int, pv=None) -> dict:
             xs = [v for v in col if v is not None]
             mean = sum(xs) / len(xs) if xs else 0.0
             if len(xs) >= 4 and mean > 0:
-                out[f] = max(0.0, min(SIG_CAP, col[i] / mean))
+                ref = max(mean * SIG_REF.get(f, (1.0, 0.0))[0], SIG_REF.get(f, (1.0, 0.0))[1])
+                out[f] = max(0.0, min(SIG_CAP, col[i] / ref))
                 break
-    surv = res["dims"][i].get("survive")
-    if "tank" in out and surv is not None and surv < TANK_NEEDS_SURVIVE:
-        out["tank"] = min(out["tank"], 1.0)
+    if "tank" in out:
+        out["tank"] *= tank_gate(res["dims"][i].get("survive"))
     return out
 
 
@@ -114,7 +129,7 @@ def mix(sig: dict) -> dict:
     sc = {}
     for a, fs in SIG.items():
         xs = [sig[f] for f in fs if f in sig]
-        if len(xs) == len(fs) or (a == "carry" and len(xs) >= 2):
+        if len(xs) == len(fs) or (a == "carry" and len(set(f for f in fs if f in sig)) >= 2):
             sc[a] = sum(xs) / len(xs)
     if not sc:
         return {"carry": 1.0}
@@ -175,12 +190,14 @@ def uncapped_dim(S, gv, res: dict, i: int, pv, dim: str, baselines) -> float | N
     return num / den if den else None
 
 
-def lobby_best(S, res: dict, i: int, arch: str) -> tuple[float, list]:
+def lobby_best(S, res: dict, i: int, arch: str, gate: float = 1.0) -> tuple[float, list]:
     """(加分, [全场第一的小维度 id])。只看这种打法的核心维 + 击杀 / 输出。并列第一平分第一名的加分。"""
     dims = set(ARCH[arch][0]) | {"kda", "dmg"}
     b, firsts = 0.0, []
     for d in DIMS:
         if d not in dims:
+            continue
+        if d == "tank" and gate < 0.5:          # 送的人挨打最多不算「全场第一」
             continue
         for mid in BEST_SUBS.get(d, ()):
             col = res["raw"].get(mid)
@@ -192,10 +209,12 @@ def lobby_best(S, res: dict, i: int, arch: str) -> tuple[float, list]:
             if len(vals) < 4 or (sign > 0 and me <= 0):
                 continue
             if me >= vals[0]:
-                ties = sum(1 for v in vals if v >= me)
-                lead = 1.0 if ties > 1 else (min(2.0, me / vals[1]) if sign > 0 and vals[1] > 0 else 1.0)
-                b += BEST_FIRST * lead / ties
-                firsts.append(mid)
+                # 领先第二名的比例 lead：并列（lead = 1）= 第二名的加分，领先 10% 起拿满第一名的加分（× lead，最多 2）。连续，不跳
+                lead = min(2.0, me / vals[1]) if sign > 0 and vals[1] > 0 else (2.0 if me > vals[1] else 1.0)
+                ramp = min(1.0, (lead - 1.0) / 0.1)
+                b += BEST_SECOND + (BEST_FIRST * lead - BEST_SECOND) * ramp
+                if ramp > 0:
+                    firsts.append(mid)
             elif me >= vals[1]:
                 b += BEST_SECOND
     return min(BEST_CAP, b), firsts
@@ -210,15 +229,18 @@ def index(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, dict]:
     w = {k: (1 - MIX) * rw[k] + MIX * sum(q * ARCH[a][1][k] for a, q in p.items()) for k in d}
     tw = sum(w.values())
     t = sum(w[k] * d[k] for k in d) / tw if tw > 0 else 0.0
+    gate = tank_gate(d.get("survive"))
     unc = {k: (uncapped_dim(S, gv, res, i, pv, k, baselines) or d[k]) for k in d}
-    peak = best = 0.0
-    firsts: list = []
-    for a, q in p.items():
+    if "tank" in unc:
+        unc["tank"] *= gate
+    # 强项加成取所有打法里最强的那组（不按混合占比摊）：多做一件事改变了打法占比，也不会让强项加成变少
+    peak, best, firsts = 0.0, 0.0, []
+    for a in ARCH:
         top = sorted((unc[k] for k in ARCH[a][0] if k in unc), reverse=True)[:2]
-        peak += q * PEAK_K * max(0.0, (sum(top) / len(top) if top else 0.0) - PEAK_AT)
-        b, f = lobby_best(S, res, i, a)
-        best += q * b
-        firsts += [m for m in f if m not in firsts]
+        pk = PEAK_K * max(0.0, (sum(top) / len(top) if top else 0.0) - PEAK_AT)
+        b, f = lobby_best(S, res, i, a, gate)
+        if pk + b > peak + best:
+            peak, best, firsts = pk, b, f
     deaths = S._n(pv, "deaths")
     kda = (S._n(pv, "kills") + S._n(pv, "assists")) / max(1.0, deaths)
     dpm = deaths / gv.mins * 10
@@ -228,16 +250,17 @@ def index(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, dict]:
     pen = DEATH_SLOPE * over
     if over > 0:
         why.append("deaths")
-    for lim, p in KDA_PEN:
+    for lim, span, full in KDA_PEN:
         if kda < lim:
-            pen += p
+            pen += full * min(1.0, (lim - kda) / span)
             if "kda" not in why:
                 why.append("kda")
     prod = max([x for x in (res["norms"].get("dmg_death", [None] * (i + 1))[i], res["norms"].get("kp", [None] * (i + 1))[i]) if x is not None]
                or [0.0])
     off = OFFSET_K * min(1.0, max(0.0, (prod - OFFSET_FROM) / OFFSET_SPAN))
     pen *= FATAL_K * (1 - off)
-    weak = not any(k in d for k in ARCH[arch][0]) or max(d[k] for k in ARCH[arch][0] if k in d) < NO_STRENGTH
+    eff = {**d, **({"tank": d["tank"] * gate} if "tank" in d else {})}
+    weak = not any(k in eff for k in ARCH[arch][0]) or max(eff[k] for k in ARCH[arch][0] if k in eff) < NO_STRENGTH
     return t + peak + best - pen, {"arch": "none" if weak else arch, "w_arch": arch, "mix": p, "peak": peak, "best": best,
                                    "firsts": firsts, "pen": pen, "why": why}
 
@@ -245,8 +268,10 @@ def index(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, dict]:
 def calibrate(role: str, x: float) -> float:
     """表现指数 → 内部 0–100（分路分位表；最低一档以下指数压缩）。"""
     k = CAL.get(role) or CAL.get("")
-    if not math.isfinite(x):
+    if math.isnan(x):
         return 0.0
+    if math.isinf(x):
+        return 100.0 if x > 0 else 0.0
     if not k:
         return max(0.0, min(100.0, x))
     if x <= k[0][0]:
@@ -292,7 +317,10 @@ def lane_edge(gv, res: dict, i: int, pv) -> tuple[float, list]:
 
 
 def final(role: str, x: float, win: bool, edge: float = 0.0) -> float:
-    y = calibrate(role, x + (LANE_UP if edge > 0 else LANE_DOWN) * edge)
+    y = calibrate(role, x)
+    if edge:                                  # 对位：在校准前加（两头照样压缩），实际影响再夹到 +0.8 / −0.6 显示分以内
+        d = calibrate(role, x + (LANE_UP if edge > 0 else LANE_DOWN) * edge) - y
+        y = max(0.0, min(100.0, y + max(-LANE_CAP[1], min(LANE_CAP[0], d))))
     if not win and y > LOSE_KNEE:
         y = LOSE_KNEE + LOSE_K * (y - LOSE_KNEE)
     return y
@@ -328,13 +356,13 @@ def breakdown_text(brk: dict, lang: str) -> str:
         return ""
     zh = lang == "zh"
     parts = [("打法：" if zh else "Style: ") + ARCH_NAMES["zh" if zh else "en"].get(brk["arch"], brk["arch"])]
-    if brk.get("peak", 0) >= 0.1:
+    if brk.get("peak", 0) >= 0.3:                     # 太小的加分像噪音，不写
         parts.append(("强项 +" if zh else "Strengths +") + f"{brk['peak']:.1f}")
     if brk.get("pen", 0) >= 0.1:
         parts.append(("短板 −" if zh else "Weak spots −") + f"{brk['pen']:.1f}")
     ln = brk.get("lane", 0) or 0
-    if abs(ln) >= 0.1:
-        parts.append(("对线 " if zh else "Lane ") + ("+" if ln > 0 else "−") + f"{abs(ln):.1f}")
+    if abs(ln) >= 0.2:
+        parts.append(("对位 " if zh else "Matchup ") + ("+" if ln > 0 else "−") + f"{abs(ln):.1f}")
     return " · ".join(parts)
 
 

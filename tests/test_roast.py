@@ -206,7 +206,7 @@ def test_roast_title_replaces_the_broadcast_title_for_the_run_of_the_report():
 def test_title_angle_differs_from_the_comment_when_there_is_a_choice():
     pool = {o["id"]: o for o in R.load_titles()}
     diff = same = 0
-    for seed in range(1, 30):
+    for seed in range(1, 60):                 # 评分 v4 后模拟局里挨骂称号少了些：多看几局
         rep = rift(seed)
         P.assign_titles(rep)
         for p in rep.players:
