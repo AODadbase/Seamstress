@@ -940,3 +940,66 @@ def test_comment_tone_check_masks_player_names():
     assert AC.check("Sb2 carried the whole game.", "en", 80, "Sb2", own=own, team=[own])
     with pytest.raises(AC._Bad):
         AC.check("Sb2 played like a dick.", "en", 80, "Sb2", own=own, team=[own])
+
+
+# ---- 设置页：上一局结果 + 试写一次（AI 短评失败原因看得见）----
+
+def test_why_maps_every_failure_to_a_settings_reason():
+    for code, want in [("ok", ""), ("partial", ""), ("off", ""), ("skip", ""), ("no_key", "no_key"), ("cap", "cap"),
+                       ("fallback:text_http_401", "bad_key"), ("fallback:text_http_403", "bad_key"),
+                       ("fallback:text_http_429", "quota"), ("fallback:text_http_503", "net"), ("fallback:text_net", "net"),
+                       ("fallback:comments_error", "net"), ("fallback:comments_timeout", "timeout"),
+                       ("fallback:comments_bad_json", "bad_output"), ("fallback:bad_output", "bad_output"),
+                       ("fallback:text_http_400", "error"), ("fallback:error", "error")]:
+        assert AC.why(code) == want, code
+
+
+def test_last_reports_the_latest_result(ds, usage):
+    assert AC.last(None) == {}
+    rep = rift(3)
+    assert AC.last(rep) == {}
+    ds.status = 401
+    AC.apply(rep, gen(), usage)
+    a = AC.last(rep)
+    assert a["why"] == "bad_key" and a["n"] == 0 and a["of"] == len(C.eligible(rep))
+    rep = rift(3)
+    ds.status = 200
+    ds.reply = good_reply(rep)
+    AC.apply(rep, gen(), usage)
+    a = AC.last(rep)
+    assert a["code"] == "ok" and a["why"] == "" and a["n"] == a["of"] == len(C.eligible(rep))
+
+
+def test_try_once_writes_a_copy_and_leaves_the_game_alone(ds, usage):
+    rep = rift(3)
+    before = pool_of(rep)
+    ds.reply = good_reply(rep)
+    r = AC.test(rep, gen(report_ai_comments=False), usage)                         # 开关没开也能试
+    assert r["ok"] and r["code"] == "ok" and r["n"] == r["of"] == len(C.eligible(rep))
+    assert r["zh"] in ZH and r["en"] in EN
+    assert pool_of(rep) == before and AC.last(rep) == {}                           # 原来那一局一点没动
+    assert len(ds.calls) == 1
+
+
+def test_try_once_failures_are_short_codes(ds, usage):
+    assert AC.test(None, gen(), usage)["error"] == "no_game"
+    smp = P.sample_report()
+    assert AC.test(smp, gen(), usage)["error"] == "no_game"
+    rep = rift(3)
+    assert AC.test(rep, gen(ai_deepseek_key=""), usage)["error"] == "no_key"
+    ds.status = 401
+    r = AC.test(rep, gen(), usage)
+    assert not r["ok"] and r["error"] == "bad_key" and r["zh"] == ""
+    ds.status = 200
+    ds.reply = "not json"
+    assert AC.test(rep, gen(), usage)["error"] == "bad_output"
+
+
+def test_settings_api_names_are_wired():
+    from seamstress import app as A
+    assert set(A.AI_COMMENTS_APIS) == {"ai_comments_last", "ai_comments_test"}
+
+    class PG:
+        last = None
+    assert A.ai_comments_api(PG(), None, "ai_comments_last", {}) == {"ok": True}
+    assert A.ai_comments_api(PG(), None, "ai_comments_test", {"general": gen()})["error"] == "no_game"

@@ -208,6 +208,17 @@ def voice_api(vc, postgame, name: str, a: dict):
     if name == "voice_ai_test":
         return v.ai_test(rep)
     return v.test(rep)
+AI_COMMENTS_APIS = ("ai_comments_last", "ai_comments_test")
+
+
+def ai_comments_api(postgame, cfg, name: str, a: dict) -> dict:
+    """AI 短评的设置页接口。a["general"] = 设置页草稿（密钥还没保存也按它试）。"""
+    from . import ai_comments
+    rep = getattr(postgame, "last", None)
+    if name == "ai_comments_last":
+        return {"ok": True, **ai_comments.last(rep)}
+    g = {**(getattr(cfg, "general", None) or {}), **((a or {}).get("general") or {})}
+    return ai_comments.test(rep, g)
 DEBRIEF_APIS = ("debrief_list", "debrief", "debrief_chart")                    # A.4 #24 #25（P8，E.9b）；R210 评分图
 from .bets_mini import BETS_MINI_APIS, bets_mini_api                            # noqa: E402（R-007 PR D1 押注小窗）
 PARTY_APIS = ("party_view", "bet_place", "bet_preview", "coin_board",            # A.4 #2–#4 #23（P6）
@@ -1276,6 +1287,8 @@ class App:
                     "invite_voice": discord_bot.invite_url(str(a.get("app_id") or ""), VOICE_INVITE_PERMS),
                     "endpoint": discord_bot.endpoint_url(str(a.get("relay") or config_mod.relay_url(self.cfg.general))),
                     "perms": discord_bot.INVITE_PERMS}
+        if name in AI_COMMENTS_APIS:         # 设置 › Discord › 短评由 AI 来写：上一局结果 / 试写一次
+            return ai_comments_api(self.postgame, getattr(self, "cfg", None), name, a)
         if name in VOICE_APIS:               # R212：设置 › 战报 › 语音播报
             return voice_api(getattr(self, "voice", None), self.postgame, name, a)
         if name == "discord_bot_open":

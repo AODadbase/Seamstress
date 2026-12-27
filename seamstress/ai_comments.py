@@ -326,7 +326,63 @@ def apply(rep, g: dict, usage=None, timeout: float = TIMEOUT_S) -> str:
 def _note(rep, code: str, n: int) -> None:
     st = getattr(rep, "comments", None)
     if isinstance(st, dict):
-        st["ai"] = {"code": code, "n": n}
+        st["ai"] = {"code": code, "n": n, "of": len(C.eligible(rep) or [])}
+
+
+_WHY = ("no_key", "bad_key", "quota", "timeout", "net", "cap", "bad_output")
+
+
+def why(code: str) -> str:
+    """结果短码 → 设置页的原因（和 AI 语音同一套 `vc_ai_e_*`）：no_key / bad_key / quota / timeout / net / cap / bad_output / error。
+    成功（ok / partial）或不用写（off / skip）→ ""。"""
+    c = str(code or "")
+    if c in ("", "ok", "partial", "off", "skip"):
+        return ""
+    d = c.split(":", 1)[-1]
+    if d in _WHY:
+        return d
+    if re.search(r"http_40[13]$", d):
+        return "bad_key"
+    if d.endswith("http_429"):
+        return "quota"
+    if re.search(r"http_5\d\d$", d) or d.endswith(("_net", "comments_error")):
+        return "net"
+    if d.endswith("timeout"):
+        return "timeout"
+    if d.endswith(("bad_json", "bad_output")):
+        return "bad_output"
+    return "error"
+
+
+def last(rep) -> dict:
+    """设置页那一行：最近一局 AI 短评的结果 {"code", "n", "of"}；没有（还没打过 / 没开 / 这局不用写）→ {}。"""
+    st = getattr(rep, "comments", None) if rep is not None else None
+    a = st.get("ai") if isinstance(st, dict) else None
+    return {**a, "why": why(a["code"])} if isinstance(a, dict) and a.get("code") else {}
+
+
+def test(rep, g: dict, usage=None, timeout: float = TIMEOUT_S) -> dict:
+    """设置页「试写一次」：拿最近一局的副本让 AI 写一遍（不改那一局、不发 Discord），计入每日 AI 次数。
+    → {"ok", "code", "n", "of", "zh", "en", "error"}；zh / en = 写好的一句（优先自己那一行）。失败只给短代码。"""
+    import copy
+    fail = {"ok": False, "code": "", "n": 0, "of": 0, "zh": "", "en": ""}
+    if rep is None or getattr(rep, "sample", False):
+        return {**fail, "error": "no_game"}
+    r = copy.deepcopy(rep)
+    st = getattr(r, "comments", None)
+    if not isinstance(st, dict) or not C.eligible(r) or not (st.get("zh") and st.get("en")):
+        return {**fail, "error": "no_game"}
+    st.pop("ai", None)
+    r.game_id = 0                                   # 副本：不动「最近用过的句子」（forget 按局号找，0 = 不记）
+    code = apply(r, {**(g or {}), SETTING: True}, usage, timeout)
+    a = last(r)
+    if code not in ("ok", "partial"):
+        return {**fail, "code": code, "of": a.get("of", 0), "error": why(code) or "no_game"}
+    ps = sorted(C.eligible(r), key=lambda p: not getattr(p, "me", False))
+    done = [p for p in ps if p.key not in (st.get("ids") or {})] or ps
+    k = done[0].key
+    return {"ok": True, "code": code, "n": a.get("n", 0), "of": a.get("of", 0),
+            "zh": st["zh"].get(k, ""), "en": st["en"].get(k, ""), "error": ""}
 
 
 def _apply(rep, g: dict, usage, timeout: float) -> str:
