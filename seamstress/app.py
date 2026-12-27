@@ -1292,6 +1292,16 @@ class App:
             return True
         if name == "overlay_preview":
             return self.overlay.preview()
+        if name == "overlay_resize":         # 小窗四边四角拖动缩放：begin（edge + 页面可见区）/ move（dx, dy，屏幕 CSS px）/ end
+            ph = a.get("phase")
+            if ph == "begin":
+                return self.overlay.resize_begin(str(a.get("edge") or ""), a.get("vw"), a.get("vh"))
+            if ph == "move":
+                return self.overlay.resize_move(a.get("dx"), a.get("dy"))
+            return self.overlay.resize_end() is not None
+        if name == "overlay_edge":           # 指针进 / 出缩放热区（Mac：暂时关掉按住拖窗口）
+            self.overlay.edge_hover(bool(a.get("on")))
+            return True
         if name == "score_data_clear":       # R211：设置 › 战报 ›"清除积累数据"（本机评分校准数据 + OP.GG 缓存）
             adj = getattr(self.postgame, "adjuster", None)
             if adj is None:

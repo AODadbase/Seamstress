@@ -55,7 +55,7 @@ def _legacy_phase_wait(v) -> bool:
 INCLUDE = {"general": GENERAL, "moments": MOMENT, "scenes": ("type", "ref")}
 # 设置页能改、但不进预设的键（H.1 "不包含"列；理由见那张表）
 EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hooks", "discord_webhook", "party_relay",
-           "overlay_x", "overlay_y", "auto_update", "debug_mode", "rules_v", "onboard_v", "nav_page", "share_balance",
+           "overlay_x", "overlay_y", "overlay_w", "overlay_h", "auto_update", "debug_mode", "rules_v", "onboard_v", "nav_page", "share_balance",
            "nav_hint_v",
            # R210 round 2：Discord 战报的版式 / 一句话 / 成就开关（跟频道走，不跟预设走）
            "discord_comments", "discord_achievements", "discord_card_layout",

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import math
 import threading
 import time
 
@@ -29,9 +30,34 @@ HOLD_TTL = 3.0                 # 悬停要靠页面每秒的轮询续上；3 秒
 SKIP_MODES = ("PRACTICETOOL", "TUTORIAL")
 
 
-def size_for(*_a) -> tuple[int, int]:
-    """窗口大小（逻辑像素）：一格图 + 页头，和有几张图无关（切换都在同一格里）。"""
-    return PAD * 2 + IMG_W, HEAD + IMG_H + PAD
+BASE = (PAD * 2 + IMG_W, HEAD + IMG_H + PAD)       # 设计稿 436×308：页面按它等比缩放（overlay.html fit()）
+# 拖边缩放的范围（2026-12-27 George：四边四角都能拖）。下限 0.9 倍：图里最小的字在 1 倍时约 10 CSS px，0.9 倍 ≈ 9 px（PM：不低于 9px）；
+# 上限 2 倍（图是 3 倍导出，2 倍仍清晰），并且不超过所在屏。这两个数和 overlay.html 的 MIN_K / MAX_K 是同一组（测试核对）。
+MIN_SCALE, MAX_SCALE = 0.9, 2.0
+MIN_SIZE = (math.ceil(BASE[0] * MIN_SCALE), math.ceil(BASE[1] * MIN_SCALE))
+MAX_SIZE = (int(BASE[0] * MAX_SCALE), int(BASE[1] * MAX_SCALE))
+
+
+def size_for(g: dict | None = None, screens=None, at=None) -> tuple[int, int]:
+    """窗口大小（逻辑像素）：没拖过 = 设计稿 436×308（和有几张图无关，切换都在同一格里）；拖过 = 记住的 overlay_w / overlay_h，
+    坏值（不是数、≤ 0）当没记过；夹在 [MIN_SIZE, MAX_SIZE]，再夹进屏幕（at = 记住的左上角所在的屏，找不到用最大那块；换了小显示器也放得下）。
+    screens：[(x, y, w, h)]。"""
+    if not isinstance(g, dict):
+        return BASE
+    w, h = g.get("overlay_w"), g.get("overlay_h")
+    ok = all(isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and 0 < v < 1e6 for v in (w, h))
+    if not ok:
+        return BASE
+    w = max(MIN_SIZE[0], min(int(w), MAX_SIZE[0]))
+    h = max(MIN_SIZE[1], min(int(h), MAX_SIZE[1]))
+    scr = [s for s in (screens or []) if len(s) == 4 and s[2] > 0 and s[3] > 0]
+    if scr:
+        box = None
+        if at is not None:
+            box = next((s for s in scr if s[0] <= at[0] < s[0] + s[2] and s[1] <= at[1] < s[1] + s[3]), None)
+        box = box or max(scr, key=lambda s: s[2] * s[3])
+        w, h = min(w, int(box[2])), min(h, int(box[3]))
+    return int(w), int(h)
 
 
 def secs_setting(g: dict) -> int:
@@ -138,8 +164,8 @@ def _build_report(rep, lang: str = "zh", comments: bool = True) -> dict | None:
             "card_motion": _uri(moving, "image/webp") if card else None, "game_id": rep.game_id}
 
 
-def _sized(rp: dict | None) -> tuple[int, int]:
-    return size_for()
+def _sized(rp: dict | None, g: dict | None = None, screens=None, at=None) -> tuple[int, int]:
+    return size_for(g, screens, at)
 
 
 class Overlay(MiniWindow):
@@ -160,6 +186,9 @@ class Overlay(MiniWindow):
     MAC_GLOBAL_XY = False
     CLOSE_JS = "ovClose"
     LOG_NAME = "赛后小窗"
+    RESIZABLE = True
+    MIN_SIZE = MIN_SIZE
+    MAX_SIZE = MAX_SIZE
 
     def __init__(self, app):
         super().__init__(app)
@@ -232,8 +261,17 @@ class Overlay(MiniWindow):
         return self.show(rp, int(secs), preview=True)
 
     # ---- 窗口 ----
+    def _screen_list(self) -> list:
+        try:
+            if self.screens_fn is not None:
+                return [(s.x, s.y, s.w, s.h) for s in self.screens_fn() or []]
+            import webview
+            return [(s.x, s.y, s.width, s.height) for s in (webview.screens or [])]
+        except Exception:
+            return []
+
     def show(self, rp: dict | None, secs: int, preview: bool = False) -> bool:
-        size = _sized(rp)
+        size = _sized(rp, self.g, self._screen_list(), self.remembered())
         old = None
         with self.lock:
             if not preview and self.phase in CLOSE_PHASES:  # 画图期间已经进了下一次英雄选择
@@ -282,6 +320,13 @@ class Overlay(MiniWindow):
         except Exception:
             log.debug("读取屏幕大小失败", exc_info=True)
         return x, y
+
+    def resize_end(self):
+        size = super().resize_end()
+        if size is not None:
+            with self.lock:
+                self.size = size                        # 下一局同样大小 → 复用窗口，不关掉重开
+        return size
 
     def _reload(self) -> None:
         self._js("window.ovReload && window.ovReload()")

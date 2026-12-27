@@ -9,14 +9,17 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pywebview
-      - name: Probe
+          cache: pip
+      - run: pip install -r requirements.txt pywebview pytest
+      - name: Real window
         shell: bash
-        timeout-minutes: 3
-        run: python tools/probe_miniwin.py
+        env:
+          PYTHONUTF8: "1"
+          SEAMSTRESS_REAL_WINDOW: "1"
+        run: python -m pytest -q -p no:xdist -s tests/test_realwin_overlay.py

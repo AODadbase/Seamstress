@@ -15,6 +15,17 @@ body{font-family:var(--sans);color:var(--text)}
 /* 外框（R-007 PR D2）：直角面板 + 1px --line-strong 描边，底 --surface-1-solid（与押注小窗同一做法；V4 小窗稿 §2）。
    墨白下 --surface-1-solid 和墨白图的卡底同色，图和外框接成一块。透明度设置（0.4–1）照旧作用在整张卡上。 */
 .card{position:absolute;inset:0;opacity:0;background:var(--surface-1-solid);border:1px solid var(--line-strong);overflow:hidden}
+/* 跟着窗口走（2026-12-27）：设计稿 436×308，按 k = min(宽 / 436, 高 / 308) 等比缩放（k 夹在 0.9–2，和 overlay.py MIN_SCALE / MAX_SCALE 同一组数）。
+   卡片的排版尺寸 = 可见区 / k，多出来的宽、高都给图格（--ov-img-w / --ov-img-h 由 fit() 写在 html 上）：八维 / 走势居中放大，排名整卡按宽铺满、少滚。
+   可见区比 0.9 倍还小（不该出现：后端会补窗）→ 不再缩字，整页可滚动，内容一个像素都不裁。只动排版框架，样式不在这里改 */
+html[data-fit] .card{right:auto;bottom:auto;width:var(--ov-lw);height:var(--ov-lh);transform:scale(var(--ov-k));transform-origin:0 0}
+html[data-fit="over"],html[data-fit="over"] body{overflow:auto}
+/* 四边 6px、四角 12px 拖动缩放：指针停在热区上时整页换成对应的双向箭头（按钮 / 页签 / 滚动条槽不算热区，见 edgeAt） */
+html[data-rz],html[data-rz] *{cursor:inherit!important}
+html[data-rz="n"],html[data-rz="s"]{cursor:ns-resize!important}
+html[data-rz="e"],html[data-rz="w"]{cursor:ew-resize!important}
+html[data-rz="ne"],html[data-rz="sw"]{cursor:nesw-resize!important}
+html[data-rz="nw"],html[data-rz="se"]{cursor:nwse-resize!important}
 /* 蓝白：战报图还是格温深色版 → 整个小窗当「深蓝岛」（底 --bg-deep、字走 --bar-*，PM RULING-prD2 第 2 条）；战报线出浅色图后再改 */
 html[data-theme="blue-white"] .card{background:var(--bg-deep);border-color:var(--bar-line-strong);color:var(--bar-text)}
 /* 头条 = 信息条：主角是那一格图。左边距 15 + 描边 1 = 16；竖向同理，上描边的 1px 从头条高度里扣，图格下边距和两侧一样是 --ov-pad */
@@ -192,8 +203,29 @@ function head(s) {
   });
   fitMeta();
 }
+// ---- 跟着窗口走：按可见区等比缩放 + 把多出来的空间给图格（CSS 见 html[data-fit]）。窗口大小变了（拖边 / 后端补窗）同一帧里重排一次
+const BW = 436, BH = 308, MIN_K = 0.9, MAX_K = 2;        // 和 overlay.py 的 BASE / MIN_SCALE / MAX_SCALE 同一组数（测试核对）
+let fitAt = '', fitRaf = 0;
+function fit() {
+  fitRaf = 0;
+  const vw = innerWidth, vh = innerHeight;
+  if (!(vw > 0 && vh > 0)) return;
+  const pad = ms('--ov-pad') || 8, hd = ms('--ov-head') || 36;
+  const k = Math.min(MAX_K, Math.max(MIN_K, Math.min(vw / BW, vh / BH)));
+  const lw = Math.max(BW, vw / k), lh = Math.max(BH, vh / k);
+  const key = [k, lw, lh].map(v => v.toFixed(3)).join();
+  if (key === fitAt) { fitMeta(); return; }              // 尺寸没变（字体 / 样式变了才触发的 resize）：只重算页头
+  fitAt = key;
+  const st = H.style;
+  st.setProperty('--ov-k', k.toFixed(5)); st.setProperty('--ov-lw', lw.toFixed(3) + 'px'); st.setProperty('--ov-lh', lh.toFixed(3) + 'px');
+  st.setProperty('--ov-img-w', (lw - 2 * pad).toFixed(3) + 'px'); st.setProperty('--ov-img-h', (lh - hd - pad).toFixed(3) + 'px');
+  H.dataset.fit = (lw * k > vw + 0.5 || lh * k > vh + 0.5) ? 'over' : 'ok';
+  fitMeta();
+  inkTo(true);
+  document.querySelectorAll('.pane.scroll').forEach(more);
+}
+addEventListener('resize', () => { if (!fitRaf) fitRaf = requestAnimationFrame(fit); });
 // 先全部放出来，再按优先级从低到高一段一段藏，直到 meta 不溢出（同一帧里同步做完，不会闪）
-addEventListener('resize', fitMeta);
 if (document.fonts) document.fonts.ready.then(fitMeta);
 function fitMeta() {
   const meta = $('#meta'), segs = [...meta.querySelectorAll('.seg')];
@@ -368,6 +400,7 @@ function enter(items) {
 // 退场：到时间 / 点 × = 下沉淡出；进入英雄选择 = 只淡出、更快（不位移）。正在进入就从当前帧接着退（不重播）
 window.ovClose = why => {
   if (leaving) return; leaving = true;
+  rzEnd();
   clearInterval(poller);
   if (pull) pull.pause();
   card.getAnimations({subtree: true}).forEach(a => { if (a !== pull) a.finish(); });
@@ -405,6 +438,7 @@ async function boot() {
   const s = await api('overlay_report', {full: true}).catch(() => null);
   if (!s) { setTimeout(boot, 500); return; }
   S = s; gen = s.gen;
+  fit();                                                 // 先按此刻的可见区排版（窗口比设计稿大 / 小都对）
   L = T[String(s.lang || 'zh').slice(0, 2)] || T.en;
   document.documentElement.lang = s.lang || 'zh';
   motion(s.motion);
@@ -424,7 +458,7 @@ $('#x').onclick = () => { window.ovClose('user'); api('overlay_close').catch(() 
 // ---- 暂停 = 鼠标在小窗上 或 键盘焦点在小窗里（两者取「或」，只离开一个不恢复）。走同一个 overlay_hold，后端不用改。退场开始后不再响应。
 // 「键盘焦点」只认 :focus-visible：鼠标点页签 / 在排名图上按下（拖窗口）也会让元素拿到焦点，但那不是键盘焦点，
 // 鼠标移开就该恢复计时（否则每秒轮询一直带 hover:true，后端 HOLD_TTL 永远到不了期）。点过以后再按键，焦点变成可见 → 照样暂停。
-function held() { return hover || focused; }
+function held() { return hover || focused || !!rz; }
 function hold() {
   if (leaving) return;
   const h = held();
@@ -440,7 +474,86 @@ const kbFocus = el => !!el && card.contains(el) && el.matches(':focus-visible');
 card.addEventListener('focusin', e => { focused = kbFocus(e.target); hold(); });
 card.addEventListener('focusout', e => { if (!card.contains(e.relatedTarget)) { focused = false; hold(); } });
 card.addEventListener('keyup', () => { focused = kbFocus(document.activeElement); hold(); });   // 鼠标点出来的焦点上再按键：它变成可见焦点
-document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#x').click(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !rz) $('#x').click(); });
+// ---- 四边四角拖动缩放（2026-12-27 George）。页面算指针位移（屏幕 CSS px），后端按原生单位直接设窗口矩形（Windows SetWindowPos / Mac setFrame），
+// 对边 / 对角不动，大小夹在 0.9–2 倍和屏幕工作区里；松手后记住大小（overlay_w / overlay_h）。
+// 按钮、页签、能滚时的滚动条槽优先于热区（热区压在它们上面时照样点得到）；拖动中算「停着」（倒计时暂停）。
+// 卡住保护：松手、指针取消、失去指针捕获、窗口失焦、移动时发现没按着键，都当松手（不留半截拖动状态）。
+const EDGE = 6, CORNER = 12;
+let rz = null, rzHover = '';
+function edgeAt(x, y, t) {
+  if (leaving) return '';
+  if (t && t.closest && t.closest('button,[role="tab"]')) return '';
+  const w = innerWidth, h = innerHeight;
+  const n = y < EDGE, s = y >= h - EDGE, l = x < EDGE, r = x >= w - EDGE;
+  const nc = y < CORNER, sc = y >= h - CORNER, lc = x < CORNER, rc = x >= w - CORNER;
+  if (nc && lc && (n || l)) return 'nw';
+  if (nc && rc && (n || r)) return 'ne';
+  if (sc && lc && (s || l)) return 'sw';
+  if (sc && rc && (s || r)) return 'se';
+  if (n) return 'n';
+  if (s) return 's';
+  if (l) return 'w';
+  if (r) {                                               // 右边：排名页签能滚时，滚动条槽留给滚动
+    const p = t && t.closest && t.closest('.pane.scroll');
+    if (p && p.scrollHeight - p.clientHeight > 1) return '';
+    return 'e';
+  }
+  return '';
+}
+function rzShow(e) {
+  if (e === rzHover) return;
+  const was = rzHover; rzHover = e;
+  if (e) H.dataset.rz = e; else delete H.dataset.rz;
+  if (!!e !== !!was) api('overlay_edge', {on: !!e}).catch(() => {});
+}
+function rzSend() {
+  if (!rz || rz.busy || !rz.ok) return;
+  const {dx, dy} = rz;
+  if (dx === rz.sx && dy === rz.sy) return;
+  rz.busy = true; rz.sx = dx; rz.sy = dy;
+  api('overlay_resize', {phase: 'move', dx, dy}).catch(() => null).then(() => { if (rz) { rz.busy = false; rzSend(); } });
+}
+function rzEnd() {
+  if (!rz) return;
+  const z = rz; rz = null;
+  try { if (z.pid != null && H.hasPointerCapture && H.hasPointerCapture(z.pid)) H.releasePointerCapture(z.pid); } catch (e) { /* */ }
+  const done = () => api('overlay_resize', {phase: 'end'}).catch(() => {});
+  // 最后一帧要先到：还有一条 move 在路上就等它回来再 end
+  if (z.ok) (z.busy ? new Promise(r => { const t = setInterval(() => { if (!z.busy) { clearInterval(t); r(); } }, 16); setTimeout(() => { clearInterval(t); r(); }, 500); }) : Promise.resolve())
+    .then(() => (z.dx !== z.sx || z.dy !== z.sy) ? api('overlay_resize', {phase: 'move', dx: z.dx, dy: z.dy}).catch(() => {}) : null).then(done);
+  rzShow('');
+  hold();
+}
+window.addEventListener('pointermove', e => {
+  if (rz) {
+    if (!(e.buttons & 1)) { rzEnd(); return; }
+    rz.dx = e.screenX - rz.x0; rz.dy = e.screenY - rz.y0; rzSend(); return;
+  }
+  if (e.pointerType === 'mouse' || e.pointerType === 'pen') rzShow(edgeAt(e.clientX, e.clientY, e.target));
+}, true);
+window.addEventListener('pointerdown', e => {
+  if (rz || e.button !== 0) return;
+  const edge = edgeAt(e.clientX, e.clientY, e.target);
+  if (!edge) return;
+  e.preventDefault(); e.stopPropagation();
+  rz = {edge, x0: e.screenX, y0: e.screenY, dx: 0, dy: 0, sx: 0, sy: 0, busy: true, ok: false, pid: e.pointerId};
+  try { H.setPointerCapture(e.pointerId); } catch (err) { /* */ }
+  rzShow(edge);
+  hold();
+  const z = rz;
+  api('overlay_resize', {phase: 'begin', edge, vw: innerWidth, vh: innerHeight}).catch(() => false).then(ok => {
+    z.busy = false; z.ok = !!ok;
+    if (rz !== z) { if (ok) api('overlay_resize', {phase: 'end'}).catch(() => {}); return; }   // 后端回来之前已经松手了
+    if (!ok) { rzEnd(); return; }
+    rzSend();
+  });
+}, true);
+// pywebview 在 Windows 上把整窗 mousedown 当拖窗口（customize.js 的 window 冒泡监听）：热区里按下时在捕获阶段挡住，只缩放、不拖窗口
+window.addEventListener('mousedown', e => { if (rz || edgeAt(e.clientX, e.clientY, e.target)) { e.stopPropagation(); e.preventDefault(); } }, true);
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => window.addEventListener(n, () => rzEnd(), true));
+window.addEventListener('blur', () => rzEnd());
+document.documentElement.addEventListener('mouseleave', () => { if (!rz) rzShow(''); });
 boot();
 })();
 </script>
