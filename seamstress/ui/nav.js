@@ -922,7 +922,7 @@ function hintRe() { const my = ++hintGen; MO.wait(D.base).then(() => { if (my ==
 const HINT_CARD = '.card,.pt-card,.pt-mem,.pt-mkt,.pt-setup,.pt-banner,.fm-card,.hd-card';   // 明确列出，不按类名片段猜（reviewer：会把网格容器也当卡片）     // 卡片类（整张或大部分可点）：配乐卡、组排成员卡、押注卡、盘口……
 const HINT_KEEP = HINT_CARD + ',a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"]),[role=button],[role=slider],[role=switch]';
 const HINT_HEAD = 'h1,h2,h3,h4,h5';     // 标题按文字本身量（分组标题的盒子横贯整行，右边那条虚线上本来就是留给提示的空地）
-const HINT_GAP = 8, HINT_TXT = 6;         // 离卡片 / 控件 / 标题至少 8px（PM 裁定的下限），离普通文字 6px；量距离，不只是不相交（品鉴师二次复验）
+const HINT_GAP = 8, HINT_TXT = 6, HINT_LINE = 60;         // 离卡片 / 控件 / 标题至少 8px（PM 裁定的下限），离普通文字 6px；量距离，不只是不相交（品鉴师二次复验）
 function placeHint(el) {
   const root = scr[NAV.page], inn = el.querySelector('.in'), foot = document.getElementById('footer'); if (!root || !inn) return;
   if (el.parentElement !== screens) screens.append(el);
@@ -939,7 +939,10 @@ function placeHint(el) {
   for (const [scope, clip] of [[root, sb], [foot, null]]) {
     if (!scope) continue;
     scope.querySelectorAll(HINT_KEEP).forEach(e => { if (el.contains(e) || !e.getClientRects().length) return; add(e.getBoundingClientRect(), HINT_GAP, clip); });
-    scope.querySelectorAll(HINT_HEAD).forEach(e => { if (el.contains(e) || !e.getClientRects().length) return; const r = document.createRange(); r.selectNodeContents(e); for (const x of r.getClientRects()) add(x, HINT_GAP, clip); });
+    // 标题：标签本身（字 + 小图标）连同右边虚线最实的头 60px 一起避开，留 8px；虚线渐隐的后段算空地（PM 裁定：不能看起来像把标题切断）
+    scope.querySelectorAll(HINT_HEAD).forEach(e => { if (el.contains(e) || !e.getClientRects().length) return; const r = document.createRange(); r.selectNodeContents(e);
+      const g = r.getBoundingClientRect(), hb = e.getBoundingClientRect(); if (!g.width) return;
+      add({left: g.left, right: Math.min(hb.right, g.right + HINT_LINE), top: Math.min(g.top, hb.top), bottom: Math.max(g.bottom, hb.bottom), width: 1, height: 1}, HINT_GAP, clip); });
     const tw = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {acceptNode: n => (n.data.trim() && !el.contains(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT)});
     const rg = document.createRange();
     for (let n; (n = tw.nextNode());) { rg.selectNodeContents(n); for (const r of rg.getClientRects()) add(r, HINT_TXT, clip); }
