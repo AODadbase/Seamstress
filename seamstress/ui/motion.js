@@ -465,11 +465,12 @@ async function clothToast(msg, err, act) {
   const t = q('#toast'); const my = ++toastGen;
   clearTimeout(t._h);
   t.getAnimations().forEach(a => a.cancel());
-  t.className = 'toast mo' + (err ? ' err' : '');
+  const hint = err === 'hint'; if (hint) err = false;         // 提示（要先做一步）：「i」，不用成功的 ✓（基线 bug #8）
+  t.className = 'toast mo' + (err ? ' err' : hint ? ' toast-hint' : '');
   t.innerHTML = '';
   const col = err ? tok('--danger') : tok('--gwen-hi');
   const ic = sv('svg', {class: 'ic', viewBox: '0 0 16 16'});
-  ic.innerHTML = err ? `<path d="M8 3v6.2M8 12.2v.6" stroke="${col}" stroke-width="2" stroke-linecap="round"/>` : `<path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+  ic.innerHTML = err ? `<path d="M8 3v6.2M8 12.2v.6" stroke="${col}" stroke-width="2" stroke-linecap="round"/>` : hint ? `<path d="M8 7.2v5.2M8 3.8v.6" stroke="${col}" stroke-width="2" stroke-linecap="round"/>` : `<path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
   const sh = document.createElement('span'); sh.className = 'sh';
   const tx = document.createElement('span'); tx.textContent = msg;
   t.append(sh, ic, tx);

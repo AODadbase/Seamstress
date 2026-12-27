@@ -1108,6 +1108,7 @@ class App:
         gen["discord_webhook"] = ""
         gen["relay_mode"] = config_mod.relay_mode_of(g)  # 2.2 flow：没选过的也给生效值（official / custom）
         return {"general": gen,
+                "sys_lang": _sys_lang() if not g.get("language") else "",   # 基线 bug #2：新装时界面按系统语言选（WKWebView 的 navigator.languages 跟着 app 本地化走，不可靠）
                 "official_relay": config_mod.official_relay(),   # 2.2 flow：官方中转地址；"" = 没有（界面退回自部署 / 官方机器人"即将推出"）
                 "moments": {mid: {"enabled": m.enabled, "team": m.team, "game_volume": m.game_volume,
                                   "cooldown": m.cooldown, "phase": m.phase}
@@ -2440,6 +2441,32 @@ def _ui_lang() -> str:
             return lang
     except Exception:
         pass
+    return _sys_lang() or "en"
+
+
+_SYS_LANG = None
+
+
+def _sys_lang() -> str:
+    """系统界面语言的两字母代码（zh / en / es / ja / ko）；认不出 = ""。zh-TW、zh-HK 也归 zh。
+    进程内只读一次（settings_get 很频繁，macOS 分支要起 defaults 子进程）。"""
+    global _SYS_LANG
+    if _SYS_LANG is None:
+        _SYS_LANG = _sys_lang_read()
+    return _SYS_LANG
+
+
+def _mac_ui_lang() -> str:
+    """macOS 界面语言 = AppleLanguages 第一项（AppleLocale 是区域格式，不是界面语言）。"""
+    out = subprocess.run(["defaults", "read", "-g", "AppleLanguages"], capture_output=True, text=True, timeout=2).stdout
+    for tok in out.replace("(", " ").replace(")", " ").replace(",", " ").split():
+        tok = tok.strip().strip('"')
+        if tok:
+            return tok
+    return ""
+
+
+def _sys_lang_read() -> str:
     code = ""
     try:
         if sys.platform == "win32":
@@ -2448,14 +2475,13 @@ def _ui_lang() -> str:
             code = locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
         else:
             import locale
-            code = os.environ.get("LANG", "") or (locale.getlocale()[0] or "")
-            if sys.platform == "darwin" and not code:
-                code = subprocess.run(["defaults", "read", "-g", "AppleLocale"], capture_output=True,
-                                      text=True, timeout=2).stdout
+            if sys.platform == "darwin":
+                code = _mac_ui_lang()
+            code = code or os.environ.get("LANG", "") or (locale.getlocale()[0] or "")
     except Exception:
         pass
     code = code.strip().lower()[:2]
-    return code if code in STUCK_MSG else "en"
+    return code if code in STUCK_MSG else ""
 
 
 def _stuck_instance(waited: float):

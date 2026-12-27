@@ -138,7 +138,8 @@ function srcLine(c) {
 }
 // 名牌信息条（tframe.js）：档位 · 来源（+ 借用风格的那一条真数据）
 function plateInfo(c) {
-  const v = F.view, out = [t('rar_' + c.rarity), source(Object.assign({}, c, {owned: true})).text];
+  // 基线 bug #7：名牌原来读旧的三档稀有度 c.rarity（白银 / 黄金 / 棱彩），列表和当前称号卡读四档 tier（黑铁…宗师）→ 同一称号两个档名。统一读 tier4
+  const v = F.view, out = [tierName(tier4(c)), source(Object.assign({}, c, {owned: true})).text];
   const st = W.TFRAME ? TFRAME.styleOf(c.id) : 'base';
   if (st === 'cover' && v && v.counts) out.push(t('tf_collect', {a: fmt(v.counts.owned), b: fmt(v.counts.total)}));
   if (st === 'draft') { const r = (c.req || []).find(x => (num(x.need) || 1) > 1); if (r) out.push(reqName(r) + ' ' + big(Math.min(num(r.have) || 0, num(r.need))) + ' / ' + big(num(r.need))); }

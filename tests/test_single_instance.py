@@ -458,3 +458,23 @@ def test_window_appears_while_fallback_is_launching(monkeypatch):
     monkeypatch.setattr(app, "kill_fallback_browser", lambda p: killed.append(p) or 1)
     a.open_app_window()
     assert killed == [proc] and a.browser_mode is False
+
+
+def test_baseline2_mac_ui_language_reads_apple_languages_and_caches(monkeypatch):
+    """基线 bug #2：macOS 界面语言读 AppleLanguages 第一项（不是区域格式 AppleLocale）；进程内只读一次。"""
+    calls = []
+
+    class R:
+        stdout = '(\n    "zh-Hans-CN",\n    "en-CN"\n)\n'
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        return R()
+    monkeypatch.setattr(app.sys, "platform", "darwin")
+    monkeypatch.setattr(app.subprocess, "run", run)
+    monkeypatch.setattr(app, "_SYS_LANG", None)
+    assert app._sys_lang() == "zh" and app._sys_lang() == "zh"
+    assert len(calls) == 1 and calls[0][-1] == "AppleLanguages"
+    R.stdout = '(\n    "fr-FR"\n)\n'
+    monkeypatch.setattr(app, "_SYS_LANG", None)
+    assert app._sys_lang() == ""
