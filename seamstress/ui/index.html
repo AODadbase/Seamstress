@@ -3052,7 +3052,7 @@ function sysLang(list) {
   for (const l of list || []) { const k = String(l || '').toLowerCase().split(/[-_]/)[0]; if (k in LANGS) return k; }
   return 'en';
 }
-// 来源顺序：后端读的系统语言（Windows GetUserDefaultUILanguage / macOS AppleLocale）→ WebView 的 navigator.languages
+// 来源顺序：后端读的系统语言（Windows GetUserDefaultUILanguage / macOS AppleLanguages）→ WebView 的 navigator.languages
 const navLangs = () => [...(SET && SET.sys_lang ? [SET.sys_lang] : []), ...(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language])];
 function openWizard(replay) {
   wzG = {language: SET.general.language || sysLang(navLangs()), player: SET.general.player || 'netease'};
