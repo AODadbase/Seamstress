@@ -1304,6 +1304,9 @@ def test_hint_lite_is_opacity_only_and_translated(app, lang, txt):
     a = app(general={"nav_hint_v": 0}, motion="lite", lang=lang)
     a.adv(HINT_AT + 100)
     h = _hint(a)
+    if h is None and a.js("() => NAV.lastHintPlace") is None:       # 基线 #11（PM 裁定）：960×640 放不下两行西语提示时不出、不记看过
+        assert lang == "es" and a.S["general"]["nav_hint_v"] == 0 and not a.js("() => !!document.querySelector('.nav-hint')")
+        return
     assert h and h["tx"] and "{" not in h["tx"] and h["ok"] and h["right"] <= 960, h
     if txt:
         assert h["tx"] == txt
