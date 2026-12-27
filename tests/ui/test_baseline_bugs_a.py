@@ -289,17 +289,33 @@ def test_b8_hint_does_not_cover_controls_in_settings(page, lang, w, h, motion):
         const ctl = [...m.querySelectorAll('button, a[href], input, select, textarea')].map(e => [e, vis(e)]).filter(x => x[1]);
         const over = ctl.filter(([e, r]) => r.top < t.bottom && r.bottom > t.top && r.left < t.right && r.right > t.left)
             .map(([e]) => (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 30));
-        const add = [...m.querySelectorAll('button')].find(b => b.textContent.includes(t2('dc_hook_add')));
-        return {over, t: [t.top, t.bottom], add: !!add, inView: t.top >= 0 && t.bottom <= innerHeight};
-        function t2(k) { return t ? window.t(k) : ''; }
+        return {over, t: [t.top, t.bottom], inView: t.top >= 0 && t.bottom <= innerHeight};
     }""")
     assert r["inView"], r
     assert r["over"] == [], r
     # 它叫你去点的「添加频道」整个露在弹窗的滚动区里
-    full = P.js("""() => { const a = document.querySelector('#settings [data-dc-add]'); if (!a) return true; let p = a.parentElement;
+    full = P.js("""() => { const a = document.querySelector('#settings [data-dc-add]'); if (!a) return false; let p = a.parentElement;
         while (p && !['auto', 'scroll'].includes(getComputedStyle(p).overflowY)) p = p.parentElement;
         const r = a.getBoundingClientRect(), c = p ? p.getBoundingClientRect() : {top: 0, bottom: innerHeight}; return r.top >= c.top - 1 && r.bottom <= c.bottom + 1; }""")
     assert full
+
+
+# reviewer 复审：弹窗里有无限循环的动画（「等待中」转圈）时，躲避不能一直等它结束
+@pytest.mark.parametrize("lang", ["es", "ja"])
+def test_b8_hint_dodges_even_with_endless_animation_in_modal(page, lang):
+    P = page(lang=lang, motion="full", w=960, h=680)
+    P.js("""() => { const o = openSettings; window.openSettings = async (...a) => { await o(...a);
+        const s = document.createElement('i'); s.className = 'zz-spin'; document.querySelector('#settings .modal-box, #settings > *').append(s);
+        s.animate([{opacity: 1}, {opacity: .5}], {duration: 600, iterations: Infinity}); };
+        SET.general.discord_hooks = []; SET.general.discord_channel = null; dcSingle(); }""")
+    P.p.wait_for_function("() => document.querySelector('#settings.on') && document.querySelector('#toast').textContent.length > 0")
+    P.p.wait_for_timeout(1200)
+    r = P.js("""() => { const t = document.querySelector('#toast').getBoundingClientRect(), a = document.querySelector('#settings [data-dc-add]').getBoundingClientRect();
+        return !(a.top < t.bottom && a.bottom > t.top && a.left < t.right && a.right > t.left); }""")
+    assert r
+
+
+def test_b8_need_hook_copy_has_no_webhook_in_any_language(page):
     P = page(lang="zh", motion="off")
     for lang in ("zh", "en", "es", "ja", "ko"):
         s = P.js("l => { LANG = l; return t('dc_need_hook'); }", lang)
