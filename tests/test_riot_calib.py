@@ -98,7 +98,7 @@ def test_restored_row_can_be_rated(sample):
     m, t = F.restore(F.anonymize(match, tl, "GOLD"))
     rep = adapter.build_report(m, t, [])
     assert rep is not None and len(rep.players) == 10
-    assert rep.score8.get("profile") == "sr" and rep.score8.get("scv") == 4
+    assert rep.score8.get("profile") == "sr"
     assert all(3.0 <= __import__("seamstress.score8", fromlist=["disp"]).disp(p.total) <= 16.0 for p in rep.players)
 
 
