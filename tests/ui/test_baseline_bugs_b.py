@@ -19,6 +19,7 @@ import test_refresh_music as M  # noqa: E402
 
 LANGS = ["zh", "en", "es", "ja", "ko"]
 SIZES = [(1440, 900), (960, 680)]
+HINT_SIZES = SIZES + [(1100, 760), (1280, 800)]
 
 
 @pytest.fixture(scope="module")
@@ -169,7 +170,7 @@ def hint_open(env, page, w, h, lang):
 
 # 品鉴师复验：卡片整张可点，也算不能压的；五种语言都要验；找不到空地就不显示（也不记「看过」）
 @pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
-@pytest.mark.parametrize("w,h", SIZES)
+@pytest.mark.parametrize("w,h", HINT_SIZES)
 @pytest.mark.parametrize("page", ["music", "party"])
 def test_b11_nav_hint_covers_no_control_or_text(env, w, h, lang, page):
     P = hint_open(env, page, w, h, lang)
@@ -186,6 +187,25 @@ def test_b11_nav_hint_covers_no_control_or_text(env, w, h, lang, page):
         P.p.wait_for_timeout(600)                      # 停下 --d-base 后才重找
         got = P.js(HINT_CHECK)
         assert got is None or got == [], (ww, got)
+    P.close()
+
+
+# 哪儿都放不下（很小的窗口）：不出、不记看过；之后改大窗口时正好开着弹窗，也要等弹窗关掉再出（reviewer 复审）
+@pytest.mark.parametrize("page", ["music", "party"])
+def test_b11_no_room_waits_then_shows_after_modal_closes(env, page):
+    P = hint_open(env, page, 640, 420, "es")
+    assert P.js("() => NAV.lastHintPlace") is None
+    assert not P.js("() => !!document.querySelector('.nav-hint')")
+    assert P.js("() => SET.general.nav_hint_v") == 0
+    P.js("() => document.querySelector('#settings').classList.add('on')")
+    P.p.set_viewport_size({"width": 1440, "height": 900})
+    P.p.wait_for_timeout(700)
+    assert not P.js("() => !!document.querySelector('.nav-hint')")       # 弹窗开着：先不出
+    P.js("() => document.querySelector('#settings').classList.remove('on')")
+    P.p.wait_for_selector(".nav-hint", timeout=10000)
+    P.p.wait_for_timeout(200)
+    assert P.js(HINT_CHECK) == []
+    assert P.js("() => SET.general.nav_hint_v") == 1
     P.close()
 
 
@@ -311,10 +331,23 @@ def test_b14_search_shows_full_placeholder_when_bar_wraps(env, hof, w, h, lang):
     P.close()
 
 
+# reviewer 复审：开着针织成就换语言，搜索框已经变宽，占位文字却还按旧宽度判断成短版
+def test_b14_search_placeholder_after_language_switch(env, hof):
+    b, port = env
+    P = E.Page(b, port, hof, w=1000, h=720, lang="zh", motion="off")
+    P.js("() => SW.open()")
+    P.p.wait_for_function("() => SW.isOpen() && document.querySelectorAll('#sw .sw-card').length > 0")
+    P.js("() => setLang('es')")
+    P.p.wait_for_timeout(300)
+    r = P.js("() => { const q = document.querySelector('#sw .sw-q input'); return [q.placeholder, q.getAttribute('aria-label')]; }")
+    assert r[0] == r[1], r
+    P.close()
+
+
 def test_b12_punctuation_tail_kept_together(env):
     P = FU.open_page(env, w=1440, lang="zh", motion="off", manual=False)
     got = P.js("""() => ['由「千人斩」解锁。', '好友', 'Lv.88 · 好友', 'abc def', 'Unlocked by Supercalifragilisticexpialidocious', 'Unlocked by “Thousand Slain”.', 'Lv.88 · フレンド', 'Lv.88 · アイウエオカキクケコ'].map(x => { const d = document.createElement('div'); d.textContent = x; noOrphan(d); noOrphan(d);
-        const nb = d.querySelector('.nb'); return [d.textContent, nb ? nb.textContent : null]; })""")
+        const nb = d.querySelector('.no-orphan-tail'); return [d.textContent, nb ? nb.textContent : null]; })""")
     assert got == [["由「千人斩」解锁。", "解锁。"], ["好友", None], ["Lv.88 · 好友", "好友"], ["abc def", None],
                    ["Unlocked by Supercalifragilisticexpialidocious", None], ["Unlocked by “Thousand Slain”.", None],
                    ["Lv.88 · フレンド", "フレンド"], ["Lv.88 · アイウエオカキクケコ", "ケコ"]], got   # 西文长词、标点结尾不粘；片假名词整个粘（太长只粘末两个）

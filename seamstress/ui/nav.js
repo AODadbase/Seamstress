@@ -897,7 +897,7 @@ function showHint() {
   document.addEventListener('nav:change', hideHint);
   if (!placeHint(el)) {                   // 品鉴师复验：哪儿都放不下就先不出（不记「看过」），等窗口改尺寸再试
     el.remove(); hintEl = null; document.removeEventListener('nav:change', hideHint);
-    const retry = () => { removeEventListener('resize', retry); MO.wait(D.base).then(() => { if (!hintBlocked()) showHint(); }); };
+    const retry = () => { removeEventListener('resize', retry); MO.wait(D.base).then(() => (hintBlocked() ? hintWhenClear() : showHint())); };   // 正好有弹窗 / 整页开着：等它们关掉再试，不就此放弃
     addEventListener('resize', retry);
     return;
   }
@@ -914,7 +914,8 @@ function showHint() {
 // 基线 bug #11：布片原来固定在左缘把手旁、垂直居中，正好压在第一列卡片的「试听」和卡片标题上。
 // 现在在当前屏里找一块不压卡片、任何可聚焦控件、也不压任何文字的空地（通常是分组标题右边那条虚线上），越靠近把手、越靠近垂直中线越好；
 // 窗口改尺寸 / 屏内滚动时重找。卡片整张可点（点空白处开选歌），所以永远不压卡片（品鉴师复验）；
-// 屏里和底栏都找不到空地：第一次就不出，已经出来的先藏起来，等改尺寸找到空地再露出。
+// 屏里和底栏都找不到空地：第一次就不出（不记看过），已经出来的先藏起来，等改尺寸找到空地再露出
+// （已经露过面、算看过了；之后不再改尺寸就不会再出——它是一次性提示，接受这一点）。
 // 改尺寸 / 滚动：停下 --d-base 后再找一次（滚动中不每帧重算、提示也不跟着跳）；挂共享时钟，__moAdv 可推进
 let hintGen = 0;
 function hintRe() { const my = ++hintGen; MO.wait(D.base).then(() => { if (my === hintGen && hintEl) placeHint(hintEl); }); }
@@ -928,12 +929,12 @@ function placeHint(el) {
   // 在 host 的框里找：keep = 不能压的框（卡片、可聚焦控件、标题、每一段文字）
   const spot = (host, scope) => {
     const box = host.getBoundingClientRect(), keep = [];
-    const add = r => { if (r.width && r.height && r.bottom > box.top && r.top < box.bottom) keep.push(r); };
-    scope.querySelectorAll(HINT_KEEP).forEach(e => { if (el.contains(e) || !e.getClientRects().length) return; add(e.getBoundingClientRect()); });
+    const add = (r, p = pad) => { if (r.width && r.height && r.bottom > box.top && r.top < box.bottom) keep.push({left: r.left - p, right: r.right + p, top: r.top - p, bottom: r.bottom + p}); };
+    scope.querySelectorAll(HINT_KEEP).forEach(e => { if (el.contains(e) || !e.getClientRects().length) return; add(e.getBoundingClientRect(), e.matches('.card') ? 12 : pad); });   // 离卡片至少 12px，不贴着
     const tw = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {acceptNode: n => (n.data.trim() && !el.contains(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT)});
     const rg = document.createRange();
     for (let n; (n = tw.nextNode());) { rg.selectNodeContents(n); for (const r of rg.getClientRects()) add(r); }
-    const cy = sb.top + sb.height / 2, clear = (x, y) => !keep.some(r => x < r.right + pad && x + w > r.left - pad && y < r.bottom + pad && y + hh > r.top - pad);
+    const cy = sb.top + sb.height / 2, clear = (x, y) => !keep.some(r => x < r.right && x + w > r.left && y < r.bottom && y + hh > r.top);
     let best = null;
     const m = host === screens ? 4 : 0;          // 底栏只有约 50px 高：贴边放
     for (let y = box.top + m; y + hh <= box.bottom - m; y += 2)
