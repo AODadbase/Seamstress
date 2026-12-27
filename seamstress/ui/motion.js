@@ -476,6 +476,7 @@ async function clothToast(msg, err, act) {
   t.append(sh, ic, tx);
   const ab = act && window.toastActBtn ? toastActBtn(act, t, D.toastAct) : null;   // 按钮到点自己拆掉（index.html，发布阻塞 B1）
   if (ab) t.append(ab);
+  if (window.toastDodge) toastDodge(t);                       // 提示别盖住它叫你去点的按钮（index.html）
   const B = 'translateX(-50%)';
   t.animate([
     {transform: `${B} translateY(-40px) rotate(-3deg)`, opacity: 0, easing: EC.inOut},

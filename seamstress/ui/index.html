@@ -1687,7 +1687,29 @@ function toast(msg, err, act) {
   const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (err === 'hint' ? ' toast-hint' : err ? ' err' : '');   // 不叫 .hint：全局 .hint 会把字变灰、行高变大
   const ms = act ? toastActMs() : 2200;
   if (act) t.append(' ', toastActBtn(act, t, ms));
+  toastDodge(t);
   clearTimeout(t._h); t._h = setTimeout(() => { t.className = 'toast'; t.querySelectorAll('.toast-act').forEach(b => b.remove()); }, ms);
+}
+// 品鉴师复验（#8 附带）：「要你先做一步」的提示落在设置弹窗上时，不能盖住它叫你去点的按钮（960 宽「添加频道」被盖）。
+// 只对 toast-hint 生效：提示在底部的停靠位置如果压到弹窗里看得见的控件，就整块抬到这些控件上方；抬不上去（太靠上）就留在原处
+function toastDodge(t, again) {
+  if (!again) t.style.bottom = '';
+  if (!t.classList.contains('toast-hint')) return;
+  const m = document.querySelector('.modal.on'); if (!m) return;
+  const run = m.getAnimations({subtree: true}).filter(a => a.playState === 'running');     // 弹窗还在展开：停稳后按最终位置再躲一次
+  if (run.length && !again) Promise.all(run.map(a => a.finished.catch(() => {}))).then(() => t.classList.contains('toast-hint') && toastDodge(t, true));
+  const H = innerHeight, W = innerWidth, th = t.offsetHeight, tw = t.offsetWidth, base = parseFloat(getComputedStyle(t).bottom) || 70;
+  const ctl = [...m.querySelectorAll('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].map(e => e.getBoundingClientRect())
+    .filter(r => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < H);
+  let b = base;
+  for (let i = 0; i < 6; i++) {
+    const top = H - b - th, bot = H - b, l = (W - tw) / 2, rr = l + tw;
+    const hit = ctl.filter(r => r.top < bot + 6 && r.bottom > top - 6 && r.left < rr && r.right > l);
+    if (!hit.length) break;
+    b = H - Math.min(...hit.map(r => r.top)) + 10;
+    if (H - b - th < 56) { b = base; break; }
+  }
+  t.style.bottom = b !== base ? b + 'px' : '';
 }
 // WS2：250ms 一次的状态轮询只在文字真的变了时才写 DOM（原来每次都写 → 顶栏 MutationObserver → fitHeader 逐档强制布局，空闲 CPU 常驻）
 function setText(e, v) { if (e && e.textContent !== v) e.textContent = v; }
@@ -3386,7 +3408,7 @@ function renderDc() {
 }
 let dcClick = null;
 function dcSingle() {
-  if (!dcReady()) { openSettings('report'); toast(t('dc_need_hook'), 'hint'); return; }   // 提示不是成功：用提示图标（基线 bug #8）
+  if (!dcReady()) { openSettings('report').then(() => toast(t('dc_need_hook'), 'hint')); return; }   // 提示不是成功：用提示图标（基线 bug #8）；等弹窗打开再提示，好避开「添加频道」
   api('discord_toggle', {on: !SET.general.discord_report}).then(j => { SET = j; renderDc(); toast(t(SET.general.discord_report ? 'dc_toggled_on' : 'dc_toggled_off')); });
 }
 function dcPicker() {

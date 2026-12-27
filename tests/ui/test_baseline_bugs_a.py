@@ -272,7 +272,29 @@ def test_b8_report_toggle_hint_icon_and_copy(page, motion):
         assert not s["d"].startswith("M3 8.5"), "提示用了成功的 ✓"
 
 
-def test_b8_need_hook_copy_has_no_webhook_in_any_language(page):
+# 品鉴师复验：960 宽时这条提示正好停在设置弹窗底部，盖住它叫你去点的「添加频道」
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+@pytest.mark.parametrize("w,h", [(960, 680), (1440, 900)])
+@pytest.mark.parametrize("motion", ["full", "off"])
+def test_b8_hint_does_not_cover_controls_in_settings(page, lang, w, h, motion):
+    P = page(lang=lang, motion=motion, w=w, h=h)
+    P.js("() => { SET.general.discord_hooks = []; SET.general.discord_channel = null; dcSingle(); }")
+    P.p.wait_for_function("() => document.querySelector('#settings.on') && document.querySelector('#toast').textContent.length > 0")
+    P.p.wait_for_timeout(900)                                   # 布片缝完、停稳
+    r = P.js("""() => {
+        const t = document.querySelector('#toast').getBoundingClientRect(), m = document.querySelector('#settings');
+        const vis = e => { const r = e.getBoundingClientRect(); if (!(r.width > 0 && r.height > 0)) return null;
+            const x = r.left + r.width / 2, y = r.top + r.height / 2; if (y < 0 || y > innerHeight) return null;
+            const hit = document.elementsFromPoint(x, y); return hit.includes(e) || hit.some(h => e.contains(h)) ? r : null; };
+        const ctl = [...m.querySelectorAll('button, a[href], input, select, textarea')].map(e => [e, vis(e)]).filter(x => x[1]);
+        const over = ctl.filter(([e, r]) => r.top < t.bottom && r.bottom > t.top && r.left < t.right && r.right > t.left)
+            .map(([e]) => (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 30));
+        const add = [...m.querySelectorAll('button')].find(b => b.textContent.includes(t2('dc_hook_add')));
+        return {over, t: [t.top, t.bottom], add: !!add, inView: t.top >= 0 && t.bottom <= innerHeight};
+        function t2(k) { return t ? window.t(k) : ''; }
+    }""")
+    assert r["inView"], r
+    assert r["over"] == [], r
     P = page(lang="zh", motion="off")
     for lang in ("zh", "en", "es", "ja", "ko"):
         s = P.js("l => { LANG = l; return t('dc_need_hook'); }", lang)
