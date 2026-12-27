@@ -377,13 +377,13 @@ def test(rep, g: dict, usage=None, timeout: float = TIMEOUT_S) -> dict:
     if not isinstance(st, dict) or not C.eligible(r) or not (st.get("zh") and st.get("en")):
         return {**fail, "error": "no_game"}
     st.pop("ai", None)
-    pool = {k for k in (st.get("ids") or {})}
+    before = {k: (st["zh"].get(k), st["en"].get(k)) for k in st["zh"]}
     code = apply(r, {**(g or {}), SETTING: True}, usage, timeout, history=False)   # 副本：不动「最近用过的句子」
     a = last(r)
     if code not in ("ok", "partial"):
         return {**fail, "code": code, "of": a.get("of", 0), "error": why(code) or "no_game"}
     ps = sorted(C.eligible(r), key=lambda p: not getattr(p, "me", False))
-    done = [p for p in ps if p.key not in (st.get("ids") or {}) and (p.key in pool or not pool)] if a.get("n") else []
+    done = [p for p in ps if (st["zh"].get(p.key), st["en"].get(p.key)) != before.get(p.key)] if a.get("n") else []
     if done:
         zh, en = st["zh"].get(done[0].key, ""), st["en"].get(done[0].key, "")
     else:                                           # 只有全队那一句是 AI 写的

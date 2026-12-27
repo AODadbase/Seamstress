@@ -1015,6 +1015,8 @@ def test_try_once_leaves_the_history_file_alone(ds, usage, tmp_path):
     assert AC.test(rep, gen(), usage)["ok"]
     after = open(hp, encoding="utf-8").read() if os.path.exists(hp) else ""
     assert after == before
+    AC.apply(rep, gen(), usage)                                                     # 真的那一局写了 → 历史会变（上面不是碰巧没变）
+    assert (open(hp, encoding="utf-8").read() if os.path.exists(hp) else "") != before
 
 
 def test_try_once_example_is_never_a_pool_line(ds, usage):
@@ -1024,6 +1026,5 @@ def test_try_once_example_is_never_a_pool_line(ds, usage):
     bad["team"] = {"zh": "全队集体梦游了", "en": "Whole team sleepwalked."}
     ds.reply = bad
     r = AC.test(rep, gen(), usage)
-    if r["ok"]:
-        assert r["n"] == 0 and r["zh"] in ("全队集体梦游了", "")
-        assert r["zh"] not in pool["zh"].values()
+    assert r["ok"] and r["code"] == "partial" and r["n"] == 0
+    assert r["zh"] == "全队集体梦游了" and r["zh"] not in pool["zh"].values()
