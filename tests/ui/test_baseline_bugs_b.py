@@ -140,36 +140,60 @@ def test_b10_invisible_row_buttons_take_no_pointer(env):
 
 
 # ---------------------------------------------------------------- #11 一次性滑动提示
-HINT_CHECK = """() => { const h = document.querySelector('.nav-hint .in').getBoundingClientRect(), bad = [];
+HINT_CHECK = """() => { const el = document.querySelector('.nav-hint'); if (!el || getComputedStyle(el).visibility === 'hidden') return null;
+  const h = el.querySelector('.in').getBoundingClientRect(), bad = [];
   const H = {l: h.left, r: h.right + 0, t: h.top, b: h.bottom + 5};
   const sb = document.querySelector('#screens').getBoundingClientRect();
   let clip = null;                                     // 屏里被 #screens 裁掉的部分（压在底栏下面、看不见）不算
   for (const root of [document.querySelector('#scr-' + NAV.page), document.querySelector('#footer')]) {
   clip = root.id === 'footer' ? null : sb;
   const ov = r => { let t = r.top, b = r.bottom; if (clip) { t = Math.max(t, clip.top); b = Math.min(b, clip.bottom); if (b <= t) return false; } return r.width && r.height && r.left < H.r && r.right > H.l && t < H.b && b > H.t; };
-  root.querySelectorAll('a[href],button,input,select,[tabindex]:not([tabindex="-1"]),[role=button],h1,h2,h3,h4,h5').forEach(e => { if (!e.closest('.nav-hint') && e.getClientRects().length && ov(e.getBoundingClientRect())) bad.push(e.tagName + '.' + e.className); });
+  root.querySelectorAll('.card,a[href],button,input,select,[tabindex]:not([tabindex="-1"]),[role=button],h1,h2,h3,h4,h5').forEach(e => { if (!e.closest('.nav-hint') && e.getClientRects().length && ov(e.getBoundingClientRect())) bad.push(e.tagName + '.' + e.className); });
   const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const rg = document.createRange(); let n;
   while ((n = tw.nextNode())) { if (!n.data.trim() || n.parentElement.closest('.nav-hint')) continue; rg.selectNodeContents(n); for (const r of rg.getClientRects()) if (ov(r)) { bad.push('text:' + n.data.trim().slice(0, 12)); break; } }
   }
   return bad; }"""
 
 
-@pytest.mark.parametrize("lang", ["zh", "en"])
-@pytest.mark.parametrize("w,h", SIZES)
-@pytest.mark.parametrize("page", ["music", "party"])
-def test_b11_nav_hint_covers_no_control_or_text(env, w, h, lang, page):
+def hint_open(env, page, w, h, lang):
     if page == "music":
         P = M.open_page(env, w=w, h=h, lang=lang, motion="off")
     else:
         P = FU.open_page(env, w=w, lang=lang, motion="off", manual=False)
         P.p.set_viewport_size({"width": w, "height": h})
-    P.js("() => { SET.general.nav_hint_v = 0; NAV.hintMaybe(); }")
-    P.p.wait_for_selector(".nav-hint", timeout=10000)
+    P.js("() => { SET.general.nav_hint_v = 0; NAV.lastHintPlace = undefined; NAV.hintMaybe(); }")
+    P.p.wait_for_function("() => NAV.lastHintPlace !== undefined", timeout=10000)
     P.p.wait_for_timeout(150)
-    assert P.js(HINT_CHECK) == []
-    # 改窗口尺寸后重新找位置，仍然不压
-    P.p.set_viewport_size({"width": w + 120, "height": h})
-    P.p.wait_for_timeout(600)                          # 停下 --d-base 后才重找
+    return P
+
+
+# 品鉴师复验：卡片整张可点，也算不能压的；五种语言都要验；找不到空地就不显示（也不记「看过」）
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+@pytest.mark.parametrize("w,h", SIZES)
+@pytest.mark.parametrize("page", ["music", "party"])
+def test_b11_nav_hint_covers_no_control_or_text(env, w, h, lang, page):
+    P = hint_open(env, page, w, h, lang)
+    got = P.js(HINT_CHECK)
+    if got is None:                                    # 放不下：不出，也不算看过（下次再试）
+        assert P.js("() => SET.general.nav_hint_v") == 0
+        assert not P.js("() => !!document.querySelector('.nav-hint')")
+    else:
+        assert got == [], got
+        assert P.js("() => SET.general.nav_hint_v") == 1
+    # 改窗口尺寸后重新找位置，仍然不压（放不下就藏起来）
+    for ww in (w + 120, w):
+        P.p.set_viewport_size({"width": ww, "height": h})
+        P.p.wait_for_timeout(600)                      # 停下 --d-base 后才重找
+        got = P.js(HINT_CHECK)
+        assert got is None or got == [], (ww, got)
+    P.close()
+
+
+# 宽窗口里一定能出（防止「全都不出」也算通过）
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+@pytest.mark.parametrize("page", ["music", "party"])
+def test_b11_nav_hint_still_shows_on_wide_window(env, lang, page):
+    P = hint_open(env, page, 1440, 900, lang)
     assert P.js(HINT_CHECK) == []
     P.close()
 
@@ -209,6 +233,20 @@ def test_b12_current_title_source_has_no_orphan(env, lang, no_pretty):
     P.p.wait_for_selector(".fm-dw .fm-cur .fm-srcb .tx")
     bad = P.js(SWEEP, [".fm-dw .fm-cur .fm-srcb .tx", ".fm-cur", "(" + LINES + ")", 200, 420])
     assert not bad, bad[:4]
+    P.close()
+
+
+# 品鉴师复验：当前称号卡的文字列按名字宽度收缩到约 106px，来源行「起步称号 · 无 / 需条件」断在词中间、右边空着 200 多像素
+@pytest.mark.parametrize("lang", LANGS)
+def test_b12_current_title_text_column_fills_card(env, lang):
+    P = FU.open_page(env, w=1440, lang=lang, motion="off", manual=False)
+    P.js("() => FAME.openDrawer('owned')")
+    P.p.wait_for_selector(".fm-dw .fm-cur .fm-curt")
+    r = P.js("""() => { const t = document.querySelector('.fm-dw .fm-cur .fm-curt'), m = t.parentElement, c = t.closest('.fm-cur');
+        const sib = [...m.children].filter(x => x !== t && x.getClientRects().length && x.getBoundingClientRect().left >= t.getBoundingClientRect().right - 1);
+        const right = sib.length ? Math.min(...sib.map(x => x.getBoundingClientRect().left)) : m.getBoundingClientRect().right;
+        return {tw: t.getBoundingClientRect().width, gap: right - t.getBoundingClientRect().right, card: c.getBoundingClientRect().width}; }""")
+    assert r["gap"] <= 16, r                        # 文字列伸到右边（只留 gap），不再按名字宽缩着
     P.close()
 
 
@@ -258,12 +296,28 @@ def test_b14_stitchwork_toolbar_text_complete(env, hof, w, h, lang):
     P.close()
 
 
+# 品鉴师复验：1100 英文搜索框仍是短版「Search (/)」。工具栏能折行时（≤1100），搜索框至少放得下完整占位文字
+@pytest.mark.parametrize("lang", LANGS)
+@pytest.mark.parametrize("w,h", [(1000, 720), (1100, 760)])
+def test_b14_search_shows_full_placeholder_when_bar_wraps(env, hof, w, h, lang):
+    b, port = env
+    P = E.Page(b, port, hof, w=w, h=h, lang=lang, motion="off")
+    P.js("() => SW.open()")
+    P.p.wait_for_function("() => SW.isOpen() && document.querySelectorAll('#sw .sw-card').length > 0")
+    P.p.wait_for_timeout(100)
+    r = P.js("""() => { const q = document.querySelector('#sw .sw-q input'), bar = document.querySelector('#sw .sw-bar');
+        return {ph: q.placeholder, full: q.getAttribute('aria-label'), over: bar.scrollWidth > bar.clientWidth + 1}; }""")
+    assert r["ph"] == r["full"] and not r["over"], r
+    P.close()
+
+
 def test_b12_punctuation_tail_kept_together(env):
     P = FU.open_page(env, w=1440, lang="zh", motion="off", manual=False)
-    got = P.js("""() => ['由「千人斩」解锁。', '好友', 'Lv.88 · 好友', 'abc def', 'Unlocked by Supercalifragilisticexpialidocious', 'Unlocked by “Thousand Slain”.'].map(x => { const d = document.createElement('div'); d.textContent = x; noOrphan(d); noOrphan(d);
+    got = P.js("""() => ['由「千人斩」解锁。', '好友', 'Lv.88 · 好友', 'abc def', 'Unlocked by Supercalifragilisticexpialidocious', 'Unlocked by “Thousand Slain”.', 'Lv.88 · フレンド', 'Lv.88 · アイウエオカキクケコ'].map(x => { const d = document.createElement('div'); d.textContent = x; noOrphan(d); noOrphan(d);
         const nb = d.querySelector('.nb'); return [d.textContent, nb ? nb.textContent : null]; })""")
     assert got == [["由「千人斩」解锁。", "解锁。"], ["好友", None], ["Lv.88 · 好友", "好友"], ["abc def", None],
-                   ["Unlocked by Supercalifragilisticexpialidocious", None], ["Unlocked by “Thousand Slain”.", None]], got   # 西文长词、标点结尾不粘
+                   ["Unlocked by Supercalifragilisticexpialidocious", None], ["Unlocked by “Thousand Slain”.", None],
+                   ["Lv.88 · フレンド", "フレンド"], ["Lv.88 · アイウエオカキクケコ", "ケコ"]], got   # 西文长词、标点结尾不粘；片假名词整个粘（太长只粘末两个）
     P.close()
 
 

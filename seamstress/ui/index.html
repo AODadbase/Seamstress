@@ -1118,6 +1118,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
   radial-gradient(circle at 3.5px 0,var(--lace) 0 1.4px,transparent 1.6px) 0 0/7px 5px repeat-x,
   radial-gradient(circle at 3.5px 0,transparent 0 2.4px,color-mix(in srgb,var(--lace) 55%,transparent) 2.6px 2.9px,transparent 3.1px) 0 0/7px 5px repeat-x}
 .nav-hint .tx{font-size:var(--fs-md);line-height:1.5;color:var(--text)}
+.nav-hint.one-line{max-width:none}.nav-hint.one-line .tx{white-space:nowrap}   /* 基线 #11：两行放不进底栏时排成一行 */
 :lang(zh) .nav-hint .tx{letter-spacing:.04em}
 .nav-hint .ok{flex:none;padding:4px 10px;font-size:var(--fs-sm);line-height:1.3;color:var(--gwen-hi);border-radius:var(--r-sm);white-space:nowrap;transition:background-color var(--d-fast) var(--ease-out)}
 .nav-hint .ok:hover{background:rgba(255,255,255,.06)}
@@ -1744,7 +1745,9 @@ function noOrphan(e) {
   if (e.querySelector(':scope > .nb')) return e;
   const n = [...e.childNodes].reverse().find(x => x.nodeType === 3 && x.data.trim()); if (!n) return e;
   const s = n.data.replace(/\s+$/, ''), cut = [...s];
-  const k = /[、。，．！？：；」』）】〉》…!?.,:;)\]]$/.test(s) ? 3 : 2;     // 结尾是标点：「解锁。」三个一起，不剩「锁。」挂一行
+  let k = /[、。，．！？：；」』）】〉》…!?.,:;)\]]$/.test(s) ? 3 : 2;     // 结尾是标点：「解锁。」三个一起，不剩「锁。」挂一行
+  const kt = s.match(/[\u30a1-\u30fa\u30fc]+$/);                    // 结尾是片假名词：整个词一起（品鉴师复验「フ / レンド」），太长（> 8）就只粘末两个
+  if (kt && kt[0].length > k && kt[0].length <= 8) k = kt[0].length;
   if (cut.length <= k) return e;
   const tail = cut.slice(-k).join('');
   if (!/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(tail)) return e;     // 只管中日韩：西文按整词换行，本来就不会剩半个词
