@@ -65,6 +65,7 @@ jobs:
       # 预算覆盖全部新增步骤（D1 CHECK-1 第 8 项；D2 起 4 分钟）：第一步记下起点；恢复缓存 ≤ 1 分钟；装 Playwright、下浏览器（缓存没命中时）、跑测试
       # 在同一步里按「起点 + 240 秒」的剩余时间逐条限时，超了就失败；缓存没命中时最后存一次缓存，单独限 1 分钟（只有第一次 / 换版本时发生）。
       # 约定：这几步无原因（重跑即过、和改动无关）连续失败两次，就把这几步整段删掉，不改成 continue-on-error、不加重试。
+      # 2026-12-27 小窗跟着窗口大小走 + 拖边缩放：tests/ui/test_overlay_fit.py 并进同一步（CI 子集：尺寸矩阵 DPR 1.25 × zh / en + 热区类，本地约 20 秒），预算不加。
       # R-007 D2（RULING-prD2 第 8 条）：战报小窗页面 tests/ui/test_overlay_page.py 的排版类用例并进同一步（同一个子集变量、时序类同样 skip），
       # 预算 3 → 4 分钟（每个平台多出的时间 ≤ 1 分钟；本地子集约 23 秒）。两次无故失败就撤的约定同样适用于这个文件。
       # 2026-12-27（George：Windows 上赛后小窗不够大、底部被盖住，以后不能再犯）：真 pywebview 建赛后小窗，量页面可见区 = 请求的大小
@@ -101,7 +102,7 @@ jobs:
           steps = ([sys.executable, "-m", "pip", "install", "-q", "playwright==1.66.0"],
                    [sys.executable, "-m", "playwright", "install", "chromium"],
                    [sys.executable, "-m", "pytest", "-q", "-p", "no:xdist", "tests/ui/test_bets_mini_page.py",
-                    "tests/ui/test_overlay_page.py"])
+                    "tests/ui/test_overlay_page.py", "tests/ui/test_overlay_fit.py"])
           for cmd in steps:
               left = end - time.time()
               if left <= 0:
