@@ -459,7 +459,7 @@ footer.open .log{height:180px;padding-bottom:10px}
 .toast.show{opacity:1;transform:translateX(-50%)}
 .toast.err{border-color:#FF4D5E}
 .toast-act{pointer-events:auto;background:none;border:0;padding:2px 4px;margin-left:6px;font:var(--fw-semibold) var(--fs-md)/1.2 var(--sans);color:var(--gwen-hi);cursor:pointer;border-radius:var(--r-sm)}
-.no-orphan{text-wrap:pretty}.no-orphan .nb{white-space:nowrap}   /* 基线 bug #12：见 noOrphan() */
+.no-orphan{text-wrap:pretty}.no-orphan .no-orphan-tail{white-space:nowrap}   /* 基线 bug #12：见 noOrphan() */
 .toast-act:hover{text-decoration:underline}.toast-act:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 
 /* ================= 裁缝主题动画（原创） ================= */
@@ -1742,7 +1742,7 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 function noOrphan(e) {
   if (!e) return e;
   e.classList.add('no-orphan');
-  if (e.querySelector(':scope > .nb')) return e;
+  if (e.querySelector(':scope > .no-orphan-tail')) return e;
   const n = [...e.childNodes].reverse().find(x => x.nodeType === 3 && x.data.trim()); if (!n) return e;
   const s = n.data.replace(/\s+$/, ''), cut = [...s];
   let k = /[、。，．！？：；」』）】〉》…!?.,:;)\]]$/.test(s) ? 3 : 2;     // 结尾是标点：「解锁。」三个一起，不剩「锁。」挂一行
@@ -1753,7 +1753,7 @@ function noOrphan(e) {
   if (!/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(tail)) return e;     // 只管中日韩：西文按整词换行，本来就不会剩半个词
   if (/\s/.test(tail)) return e;                       // 最后已是一个完整的西文词：浏览器本来就整词换行
   n.data = cut.slice(0, -k).join('') + n.data.slice(s.length);
-  const sp = document.createElement('span'); sp.className = 'nb'; sp.textContent = tail; n.after(sp);
+  const sp = document.createElement('span'); sp.className = 'no-orphan-tail'; sp.textContent = tail; n.after(sp);   // 不叫 .nb：针形图标 SVG 里有同名类
   return e;
 }
 window.noOrphan = noOrphan;

@@ -453,9 +453,8 @@ function fitPh() {
   if (need === undefined) { phCtx.font = font; need = Math.ceil(phCtx.measureText(full).width); phMemo.set(nk, need); }
   // 品鉴师复验：工具栏能折行（≤1100）时，搜索框至少放得下完整占位文字，其余控件折到第二行。
   // 框外多出来的 = 盒宽 − 可用宽（边框、内边距、搜索框自带的清除按钮位）；还没排版（宽 0）时不写，等下一次量
-  const room = q.clientWidth - side;
-  if (q.offsetWidth > 0) q.parentElement.style.setProperty('--q-need', Math.ceil(need + q.offsetWidth - room) + 'px');
-  const over = room > 0 && need > room;
+  if (q.offsetWidth > 0) q.parentElement.style.setProperty('--q-need', Math.ceil(need + q.offsetWidth - (q.clientWidth - side)) + 'px');
+  const room = q.clientWidth - side, over = room > 0 && need > room;     // 写完 --q-need 再量：框可能刚变宽（reviewer 复审：换语言后仍是短版）
   q.placeholder = over ? t(ci ? 'sw_champ_search_s' : 'sw_search_ph_s') : full;
   q.title = full;
 }
