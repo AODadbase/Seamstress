@@ -460,3 +460,55 @@ def test_early_speak_still_respects_another_bots_voice_claim(monkeypatch):
     assert claims == [(str(TM.VC), "5300000001")]
     assert [e[0] for e in lib.log if e[0] == "play"] == []               # 没念
     assert posted == [str(TM.VC)]                                        # 文字照常去发（中转会按频道去重）
+
+
+# ---------------------------------------------------------------- George 2026-12-27：念不了就发文字
+def _texting(bot, monkeypatch, claim=True):
+    from seamstress import discord_bot as DB
+    sent = []
+
+    async def send(text):
+        sent.append(text)
+    ch = types.SimpleNamespace(members=[types.SimpleNamespace(id=1, bot=False)], send=send)
+    bot.client.get_guild = lambda gid: types.SimpleNamespace(get_channel=lambda cid: ch)
+    monkeypatch.setattr(DB, "voice_claim", lambda *a, **k: claim)
+    return sent
+
+
+def test_no_azure_posts_the_script_as_text(monkeypatch, tmp_path):
+    bot, rep, played, _u, _s = _speak_bot(monkeypatch, tmp_path)
+    sent = _texting(bot, monkeypatch)
+    assert asyncio.run(bot.speak(rep, TM.G, TM.VC)) == "no_voice" and played == []
+    assert len(sent) == 1 and "语音没配好" in sent[0] and len(sent[0].splitlines()[1]) > 5
+
+
+def test_azure_failure_posts_the_same_script_as_text(monkeypatch, tmp_path):
+    bot, rep, played, _u, script = _speak_bot(monkeypatch, tmp_path, **AZ)
+    sent = _texting(bot, monkeypatch)
+    monkeypatch.setattr(AI, "ai_clip", lambda *a, **k: (_ for _ in ()).throw(AI.AIError("timeout", "tts")))
+    assert asyncio.run(bot.speak(rep, TM.G, TM.VC)) == "no_voice"
+    assert sent and sent[0].endswith(script["text"])
+
+
+def test_text_fallback_respects_claim_and_switch(monkeypatch, tmp_path):
+    bot, rep, _p, _u, _s = _speak_bot(monkeypatch, tmp_path)
+    sent = _texting(bot, monkeypatch, claim=False)                 # 别人已经在这个频道播过
+    asyncio.run(bot.speak(rep, TM.G, TM.VC))
+    assert sent == []
+    bot2, rep2, _p2, _u2, _s2 = _speak_bot(monkeypatch, tmp_path, VOICE_TEXT="0")
+    sent2 = _texting(bot2, monkeypatch)
+    asyncio.run(bot2.speak(rep2, TM.G, TM.VC))
+    assert sent2 == [] and TM.cfg().voice_text is True and TM.cfg(VOICE_TEXT="0").voice_text is False
+
+
+def test_text_fallback_send_error_is_only_logged(monkeypatch, tmp_path, caplog):
+    bot, rep, _p, _u, _s = _speak_bot(monkeypatch, tmp_path)
+    _texting(bot, monkeypatch)
+    ch = bot.client.get_guild(1).get_channel(1)
+
+    async def boom(text):
+        raise RuntimeError("https://discord.com/api/secret")
+    ch.send = boom
+    with caplog.at_level(logging.INFO, logger="cloudbot"):
+        assert asyncio.run(bot.speak(rep, TM.G, TM.VC)) == "no_voice"
+    assert "RuntimeError" in caplog.text and "secret" not in caplog.text

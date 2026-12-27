@@ -75,6 +75,7 @@ class Config:
     match_delays: tuple = ()          # 空 = presence.MATCH_DELAYS
     voice_fresh_s: float = 0.0        # 0 = main.VOICE_FRESH_S（45 分钟兜底）
     voice_clear_only: bool = True     # 只用听得懂的声音：espeak-ng → Azure，没有就不念（VOICE_CLEAR_ONLY=0 退回）
+    voice_text: bool = True           # 念不了（没配 Azure / 这次失败）→ 把播报稿发成语音频道里的文字（VOICE_TEXT=0 关）
     azure_daily_chars: int = 15000    # 经典台词改 Azure 念：每天的字数上限（0 = 不限）
     # /最近对战：Riot 额度（次, 秒）。不设 RECENT_BUDGET = RIOT_RATE 最长窗口的一半（个人密钥 → 50 次 / 120 秒）；
     # 换生产密钥时改 RIOT_RATE（或直接设 RECENT_BUDGET）就能提速。RECENT_MAX = 场次上限（命令选项的 max_value 要一起改）。
@@ -190,4 +191,4 @@ def load(env=None) -> Config:
                   voice_ai=_flag(env.get("VOICE_AI"), True), voice_relay_queues=_queues(env.get("VOICE_RELAY_QUEUES")),
                   voice_fast=_flag(env.get("VOICE_FAST"), True), match_delays=_delays(env.get("MATCH_DELAYS")),
                   voice_fresh_s=_fresh(env.get("VOICE_FRESH_S")),
-                  voice_clear_only=_flag(env.get("VOICE_CLEAR_ONLY"), True), azure_daily_chars=_chars(env.get("AZURE_DAILY_CHARS")))
+                  voice_clear_only=_flag(env.get("VOICE_CLEAR_ONLY"), True), voice_text=_flag(env.get("VOICE_TEXT"), True), azure_daily_chars=_chars(env.get("AZURE_DAILY_CHARS")))

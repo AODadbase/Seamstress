@@ -631,6 +631,39 @@ class CloudBot:
             return "next_game"
         return ""
 
+    async def text_instead(self, rep, guild_id, ch, channel_id, g=None, script=None) -> bool:
+        """念不了（没配 Azure / 这次 Azure 失败）→ 把播报稿发成这个语音频道里的文字（George 2026-12-27「AI 说不出话」）。
+        稿子：已经写好的（script）或经典版句子池台词（不调 DeepSeek，不占每日局数）。和语音同一个认领（中转按 频道 + 对局 去重），
+        别人已经在这个频道播过 / 发过 → 不发。VOICE_TEXT=0 关掉。任何错误只记日志。→ 发出去了没有。"""
+        if not getattr(self.cfg, "voice_text", True) or not hasattr(ch, "send"):
+            return False
+        from seamstress import discord_bot, voice_script as VS
+        loop = asyncio.get_running_loop()
+        try:
+            text = str((script or {}).get("text") or "").strip()
+            lang = "zh"
+            if not text:
+                gg = g or {}
+                lang = "en" if str(gg.get("voice_lang") or gg.get("language") or "zh").startswith("en") else "zh"
+                text = str((await loop.run_in_executor(self.work_pool, VS.build, rep, lang)).get("text") or "").strip()
+            elif not any("\u4e00" <= c <= "\u9fff" for c in text):
+                lang = "en"
+            if not text:
+                return False
+            mid = adapter.match_id(rep)
+            ok = await loop.run_in_executor(self.work_pool, lambda: discord_bot.voice_claim(
+                self.cfg.relay_url, self.cfg.discord_token, str(channel_id), mid, guild_id=str(guild_id)))
+            if ok is False:
+                log.info("对局 %s 这个频道已经有人播过，不再发文字版", rep.game_id)
+                return False
+            head = "-# 🔇 语音没配好，改发文字" if lang == "zh" else "-# 🔇 Voice isn't set up, so here it is as text"
+            await ch.send(head + "\n" + text[:1900])
+            log.info("对局 %s 念不了，播报稿已改发文字", rep.game_id)
+            return True
+        except Exception as e:
+            log.info("对局 %s 文字版播报没发出去（%s）", rep.game_id, e.__class__.__name__)
+            return False
+
     async def speak(self, rep, guild_id, channel_id, users=None, end_ms=None, classic=False, skip_if=None) -> str:
         """语音播报：用这条常驻网关连接进频道念完离开（voice.play_in）。同一服务器同一时间只播一个。
         env 里填了 DeepSeek / Azure 密钥 → AI 版（voice.cloud_clip；出错这一局退回经典版），否则经典版（espeak-ng）。
@@ -660,6 +693,7 @@ class CloudBot:
             if getattr(self.cfg, "silent", False):
                 # 只用听得懂的声音而没配 Azure：怎么合成都念不出来 → 合成前就不念（不白让 DeepSeek 写词、不占 AI 每日局数）
                 log.info("对局 %s 不念：没配 Azure，只用听得懂的声音（VOICE_CLEAR_ONLY）", rep.game_id)
+                await self.text_instead(rep, guild_id, ch, channel_id, g=self.cfg.report_settings(channel_id))
                 return "no_voice"
             g = self.cfg.report_settings(channel_id)
             try:
@@ -679,6 +713,7 @@ class CloudBot:
                 if clip is None:
                     await loop.run_in_executor(self.work_pool, settle, "skip")
                     log.info("对局 %s 不念：没有能听懂的声音（只有 espeak-ng，Azure 没配或这次没念成）", rep.game_id)
+                    await self.text_instead(rep, guild_id, ch, channel_id, script=script)
                     return "no_voice"
             if clip is None:
                 await loop.run_in_executor(self.work_pool, settle, "skip")
