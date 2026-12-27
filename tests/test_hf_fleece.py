@@ -39,12 +39,15 @@ TID = "hf_fleece"
 K = 6                                                     # 画布 px / u
 # 规格 SPEC-R5f.md 1.2.3：默认中文夹具（胜负相同）的 15 根栏杆高度，5.3 是让字裁短的
 RAILS = [5.2, 7.2, 5.6, 5.3, 7.2, 5.6, 6.8, 5.3, 5.6, 6.8, 8.0, 5.2, 7.2, 5.6, 6.8]
+RAIL_TOP_Y0, RAIL_TOP_Y1 = 694, 705                       # 栏杆顶端所在的那一溜（u）；最矮的一根 5.2u，顶在 704.8u
 # 冻结参照的三块区域（u）和亮度阈值
 # rails 在卡底（R5f 加高后：横杠 706.8–708u，规格里的 686.8 是插入 20u 刊头带之前的坐标）；seam = 中缝一段（两栏之间，
 # 字不会到）；sides = 左右外框（字离边 ≥ 12u）
-ZONES = {"throne": (150, 0, 280, 92), "corners": None, "rails": (80, 694, 510, 712), "seam": (309, 160, 316, 640),
+# rails 只冻结和字无关的下半截（横杠、脚、杆身最矮那一截以下）。上半截的高度按字让开（字的栅格化各平台差一两个像素，
+# CI 的 macOS 上 IoU 掉到 0.87），改由 test_rail_tops_follow_the_frozen_profile 按列比顶端高度，给 0.5u 容差
+ZONES = {"throne": (150, 0, 280, 92), "corners": None, "rails": (80, RAIL_TOP_Y1, 510, 712), "seam": (309, 160, 316, 640),
          "sides": None}
-IOU_MIN = {"rails": .97}                                  # 栏杆高度按字让开（字的栅格化各平台差一两个像素），放宽一点
+IOU_MIN: dict = {}
 LEVELS = (18, 60, 150)                                  # 暗铁 / 铁 / 受光：三档亮度各比一次
 
 
@@ -126,6 +129,33 @@ def test_title_name_and_radar_plate_are_painted(rep):
 # ---------------------------------------------------------------- 形状（冻结的 1-bit 参照）
 def _golden(name, rep, t):
     return os.path.join(GOLD, f"{name}-{rep}-{t}.png")
+
+
+def _top_profile(img, t=60):
+    """栏杆顶端那一溜，每一列最上面一个亮度 > t 的像素行（没有 = -1）。"""
+    band = _region(img, (80, RAIL_TOP_Y0, 510, RAIL_TOP_Y1)).convert("L")
+    w, h = band.size
+    px = band.load()
+    return [next((y for y in range(h) if px[x, y] > t), -1) for x in range(w)]
+
+
+@pytest.mark.parametrize("rep", ["win", "lose"])
+def test_rail_tops_follow_the_frozen_profile(rep):
+    """栏杆顶端按列比：有没有杆的列要对上（允许 2% 的列在杆边上差一列），顶端高度差 ≤ 0.5u（3 px）。"""
+    got = _top_profile(TD.canvas_rgb(card(rep)))
+    path = os.path.join(GOLD, f"rail-tops-{rep}.json")
+    if os.environ.get("SEAMSTRESS_FREEZE_FLEECE"):
+        with open(path, "w") as f:
+            json.dump(got, f)
+    with open(path) as f:
+        ref = json.load(f)
+    assert len(ref) == len(got)
+    both = [(a, b) for a, b in zip(got, ref) if a >= 0 and b >= 0]
+    one = sum((a >= 0) != (b >= 0) for a, b in zip(got, ref))
+    assert one <= .02 * len(ref), one
+    assert len(both) >= .9 * sum(b >= 0 for b in ref)
+    far = [abs(a - b) for a, b in both if abs(a - b) > .5 * K]
+    assert not far, far[:10]
 
 
 @pytest.mark.parametrize("rep", ["win", "lose"])
