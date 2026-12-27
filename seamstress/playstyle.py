@@ -111,6 +111,7 @@ SIG_GEO = frozenset({"frontline", "bruiser"})
 # (平均的倍数, 下限)。视野按 2 倍全场平均算「突出」；治疗护盾至少按 120/分算（Lulu 中位 276、Soraka 935、Thresh 66）
 SIG_REF = {"vis": (2.0, 0.0), "heal": (1.0, 120.0)}
 SOFT_T = 0.10              # 打法混合的温度：两种打法识别分差 0.1 → 权重比 e : 1（边界上分数连续，不跳）
+FIT_K = 1.0                # 打法占比里「按这种打法算的分」的分量（见 mix）
 SOFT_MIN = 0.03            # 混合里占比小于这个的打法不算
 LABEL_MIN = 0.2            # 标签：占比最大的打法没有强项时，占比 ≥ 这个的打法也可以拿来当标签
 
@@ -134,7 +135,7 @@ def signature(S, res: dict, i: int, pv=None) -> dict:
     return out
 
 
-def mix(sig: dict) -> dict:
+def mix(sig: dict, fit: dict | None = None) -> dict:
     """{打法: 占比}（和为 1）。缺特征的打法不参加；一个特征都没有 → 全给 carry。"""
     sc = {}
     for a, fs in SIG.items():
@@ -150,6 +151,8 @@ def mix(sig: dict) -> dict:
         sc["assassin"] -= 0.5 * max(0.0, tank - 1.0)
     if not sc:
         return {"carry": 1.0}
+    if fit:                                    # 打法占比也看「按这种打法算这人的分」（÷ 100 × FIT_K）：多做一件事把占比推向
+        sc = {a: v + FIT_K * fit.get(a, 0.0) / 100.0 for a, v in sc.items()}   # 自己更弱的打法时会被拉住，不掉分
     top = max(sc.values())
     e = {a: math.exp((v - top) / SOFT_T) for a, v in sc.items()}
     z = sum(e.values())
@@ -243,27 +246,8 @@ def lobby_best(S, res: dict, i: int, arch: str, gate: float = 1.0) -> tuple[floa
     return min(BEST_CAP, b), firsts
 
 
-def index(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, dict]:
-    """(表现指数, 分解)。分解：arch / weak（核心维都不到 NO_STRENGTH）/ peak / best / firsts / pen / why。"""
-    d = {k: v for k, v in res["dims"][i].items() if v is not None}
-    p = mix(signature(S, res, i, pv))
-    arch = max(p, key=p.get)
-    rw = S.ROLE_W.get(pv.role, S.ROLE_W[""])
-    w = {k: (1 - MIX) * rw[k] + MIX * sum(q * ARCH[a][1][k] for a, q in p.items()) for k in d}
-    tw = sum(w.values())
-    t = sum(w[k] * d[k] for k in d) / tw if tw > 0 else 0.0
-    gate = tank_gate(d.get("survive"))
-    unc = {k: (uncapped_dim(S, gv, res, i, pv, k, baselines) or d[k]) for k in d}
-    if "tank" in unc:
-        unc["tank"] *= gate
-    # 强项加成取所有打法里最强的那组（不按混合占比摊）：多做一件事改变了打法占比，也不会让强项加成变少
-    peak, best, firsts = 0.0, 0.0, []
-    for a in ARCH:
-        top = sorted((unc[k] for k in ARCH[a][0] if k in unc), reverse=True)[:2]
-        pk = PEAK_K * max(0.0, (sum(top) / len(top) if top else 0.0) - PEAK_AT)
-        b, f = lobby_best(S, res, i, a, gate)
-        if pk + b > peak + best:
-            peak, best, firsts = pk, b, f
+def fatal(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, list]:
+    """致命短板（内部分，已乘 FATAL_K）与原因 ["deaths", "kda"]。单独拿出来便于测试（PM：「死得多但换得多」要有测试）。"""
     deaths = S._n(pv, "deaths")
     kda = (S._n(pv, "kills") + S._n(pv, "assists")) / max(1.0, deaths)
     dpm = deaths / gv.mins * 10
@@ -285,6 +269,37 @@ def index(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, dict]:
     prod = max([x for x in (res["norms"].get(m, [None] * (i + 1))[i] for m in offs) if x is not None] or [0.0])
     off = OFFSET_K * min(1.0, max(0.0, (prod - OFFSET_FROM) / OFFSET_SPAN))
     pen *= FATAL_K * (1 - off)
+    return pen, why
+
+
+def index(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, dict]:
+    """(表现指数, 分解)。分解：arch / weak（核心维都不到 NO_STRENGTH）/ peak / best / firsts / pen / why。"""
+    d = {k: v for k, v in res["dims"][i].items() if v is not None}
+    rw0 = S.ROLE_W.get(pv.role, S.ROLE_W[""])
+
+    def t_of(aw):
+        ww = {k: (1 - MIX) * rw0[k] + MIX * aw[k] for k in d}
+        z = sum(ww.values())
+        return sum(ww[k] * d[k] for k in d) / z if z > 0 else 0.0
+    p = mix(signature(S, res, i, pv), {a: t_of(ARCH[a][1]) for a in ARCH})
+    arch = max(p, key=p.get)
+    rw = S.ROLE_W.get(pv.role, S.ROLE_W[""])
+    w = {k: (1 - MIX) * rw[k] + MIX * sum(q * ARCH[a][1][k] for a, q in p.items()) for k in d}
+    tw = sum(w.values())
+    t = sum(w[k] * d[k] for k in d) / tw if tw > 0 else 0.0
+    gate = tank_gate(d.get("survive"))
+    unc = {k: (uncapped_dim(S, gv, res, i, pv, k, baselines) or d[k]) for k in d}
+    if "tank" in unc:
+        unc["tank"] *= gate
+    # 强项加成取所有打法里最强的那组（不按混合占比摊）：多做一件事改变了打法占比，也不会让强项加成变少
+    peak, best, firsts = 0.0, 0.0, []
+    for a in ARCH:
+        top = sorted((unc[k] for k in ARCH[a][0] if k in unc), reverse=True)[:2]
+        pk = PEAK_K * max(0.0, (sum(top) / len(top) if top else 0.0) - PEAK_AT)
+        b, f = lobby_best(S, res, i, a, gate)
+        if pk + b > peak + best:
+            peak, best, firsts = pk, b, f
+    pen, why = fatal(S, gv, res, i, pv, baselines)
     eff = {**d, **({"tank": d["tank"] * gate} if "tank" in d else {})}
 
     def strong(a):

@@ -89,10 +89,11 @@ class Profile:
 
 PROFILES = {
     "sr": Profile("sr", DIMS, ARENA_ONLY, False, True),
-    "aram": Profile("aram", ("kda", "dmg", "tank", "farm", "support", "cc", "survive"), LANE_METRICS | ARENA_ONLY, True, False),
+    # 每千经济承伤（R212 加回）只用于峡谷：PM 定这次斗魂 / 大乱斗 / 其他模式不动
+    "aram": Profile("aram", ("kda", "dmg", "tank", "farm", "support", "cc", "survive"), LANE_METRICS | ARENA_ONLY | {"tank_gold"}, True, False),
     "arena": Profile("arena", ("kda", "dmg", "tank", "support", "cc", "survive"),
                      LANE_METRICS | {"dmg_gold", "tank_gold", "alive", "life_avg", "contrib", "dmg_share"}, True, False),
-    "generic": Profile("generic", DIMS, LANE_METRICS | ARENA_ONLY, True, False),
+    "generic": Profile("generic", DIMS, LANE_METRICS | ARENA_ONLY | {"tank_gold"}, True, False),
 }
 
 

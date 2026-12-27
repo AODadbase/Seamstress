@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import random
+import types
 
 import pytest
 
@@ -190,6 +191,11 @@ def test_other_modes_untouched(seed, mode):
     S.rate(rep)
     assert rep.score8.get("scv", 3) == 3
     assert all(not p.brk for p in rep.players)
+    # PM：斗魂 / 大乱斗 / 其他模式这次不动——总分和 main（0a33dfc）逐个一致（夹具由 main 上同一段代码生成）
+    import json
+    import os
+    ref = json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "score_v4_other_modes_main.json")))
+    assert [round(p.total, 4) for p in rep.players] == ref[f"{mode}:{seed}"]
 
 
 def test_snapshots_keep_v3(sims):
@@ -443,7 +449,7 @@ def test_strength_bonus_does_not_depend_on_style_mix(monkeypatch):
     g = SIM.simulate(3, v5=True, win100=True, minutes=30)
     rep = rated(g)
     before = [(p.brk or {}).get("peak") for p in rep.players]
-    monkeypatch.setattr(PS, "mix", lambda sig: {"vision": 1.0})
+    monkeypatch.setattr(PS, "mix", lambda sig, fit=None: {"vision": 1.0})
     after = [(p.brk or {}).get("peak") for p in rated(g).players]
     # 分解里的 peak 是校准后的实际影响，基准分变了会略动；但不会因为打法换成「视野」就整体塌掉
     pairs = [(a, b) for a, b in zip(before, after) if a is not None and b is not None]
@@ -533,3 +539,113 @@ def _scale(blob, idx, names, fn):
             for v in o:
                 walk(v)
     walk(blob)
+
+
+# ================================================================ ⑥ PM 复审 PR 149
+class _FS:
+    """fatal() 只用到 S._n：从 pv.stats 里取数。"""
+    @staticmethod
+    def _n(pv, key):
+        return float(pv.stats.get(key, 0))
+
+
+class _FB:
+    @staticmethod
+    def get(mid, role):
+        return (1.9, 1.0)
+
+
+def _fat(role, k, d, a, dmg_death=50.0, kp=50.0, mins=30.0):
+    pv = types.SimpleNamespace(role=role, stats={"kills": k, "deaths": d, "assists": a})
+    res = {"norms": {"dmg_death": [dmg_death], "kp": [kp]}}
+    return PS.fatal(_FS, types.SimpleNamespace(mins=mins), res, 0, pv, _FB)[0]
+
+
+def test_dying_a_lot_but_trading_well_is_punished_less():
+    """PM 要求的机制：同样死 10 次，每条命打出很多输出（刺客）比没产出的人扣得轻；辅助只看每条命输出，参团率不算。"""
+    low = _fat("MIDDLE", 3, 10, 2, dmg_death=40, kp=40)
+    trade = _fat("MIDDLE", 12, 10, 4, dmg_death=95, kp=60)
+    assert 0 < trade < low * 0.75
+    assert _fat("MIDDLE", 3, 10, 2, dmg_death=40, kp=95) < low                  # 非辅助：参团率高也减轻
+    assert _fat("UTILITY", 3, 10, 2, dmg_death=40, kp=95) == pytest.approx(_fat("UTILITY", 3, 10, 2, dmg_death=40, kp=40))
+    assert _fat("UTILITY", 3, 10, 2, dmg_death=95, kp=40) < _fat("UTILITY", 3, 10, 2, dmg_death=40, kp=40)
+    assert _fat("MIDDLE", 5, 2, 5) == 0.0                                       # 没死多少：不扣
+
+
+def test_offset_switch_matters(monkeypatch):
+    """变异：OFFSET_K = 0（取消减轻）必须被测试抓到。"""
+    a = _fat("MIDDLE", 12, 10, 4, dmg_death=95, kp=60)
+    monkeypatch.setattr(PS, "OFFSET_K", 0.0)
+    assert _fat("MIDDLE", 12, 10, 4, dmg_death=95, kp=60) > a * 1.3
+
+
+def _golden():
+    import gzip
+    import json
+    import os
+    import sys
+    here = os.path.dirname(__file__)
+    sys.path.insert(0, os.path.join(here, "..", "tools"))
+    import riot_calib_fetch as F
+    with gzip.open(os.path.join(here, "fixtures", "score_v4_golden.jsonl.gz"), "rt", encoding="utf-8") as f:
+        games = [F.restore(json.loads(line)) for line in f]
+    return games, json.load(open(os.path.join(here, "fixtures", "score_v4_golden.json"), encoding="utf-8"))
+
+
+def _rate_riot(m, tl):
+    from cloudbot import adapter
+    rep = adapter.build_report(m, tl, [])
+    S.rate(rep, rep.match, rep.timeline)
+    return rep
+
+
+def test_more_of_anything_never_costs_more_than_0_13_on_real_games():
+    """PM：单项正向增加（击杀 / 助攻 +10%（至少 +1）、输出 / 控制 / 视野 +10%）本人回落 ≤ 0.13 显示分。
+    这里用仓库里的 25 个金样本玩家；全部 510 局的扫描在 PR 描述里（工具同法）。"""
+    import copy
+    fields = {"kills": "kills", "assists": "assists", "dmg": "totalDamageDealtToChampions", "cc": "timeCCingOthers",
+              "vision": "visionScore"}
+    games, want = _golden()
+    worst = []
+    for w in want:
+        m, tl = games[w["game"]]
+        base = S.disp(_rate_riot(m, tl).players[w["idx"]].total)
+        for k, f in fields.items():
+            m2 = copy.deepcopy(m)
+            pp = m2["info"]["participants"][w["idx"]]
+            v = pp.get(f) or 0
+            pp[f] = v + max(1, round(v * 0.1)) if k in ("kills", "assists") else int(round(v * 1.1 + (1 if v == 0 else 0)))
+            got = S.disp(_rate_riot(m2, tl).players[w["idx"]].total)
+            worst.append((round(got - base, 2), w["champion"], k))
+    assert min(worst)[0] >= -0.13 - 1e-9, sorted(worst)[:5]
+
+
+def test_golden_games_hold_within_0_3():
+    """PM：金样本回归。25 个真实对局里的玩家（Riot 去名数据：PR 149 的 10 个典型局 + 各位置高 / 中 / 低各一），
+    显示分必须落在 ±0.3 内。谁动了系数这里就红：确认是有意的改动后，用 /home/user/work 下的脚本或手工更新
+    tests/fixtures/score_v4_golden.json，并在 PR 里写清哪些人变了多少。"""
+    import gzip
+    import json
+    import os
+    import sys
+    here = os.path.dirname(__file__)
+    sys.path.insert(0, os.path.join(here, "..", "tools"))
+    import riot_calib_fetch as F
+    from cloudbot import adapter
+    with gzip.open(os.path.join(here, "fixtures", "score_v4_golden.jsonl.gz"), "rt", encoding="utf-8") as f:
+        games = [F.restore(json.loads(line)) for line in f]
+    want = json.load(open(os.path.join(here, "fixtures", "score_v4_golden.json"), encoding="utf-8"))
+    reps = {}
+    bad = []
+    for w in want:
+        if w["game"] not in reps:
+            m, tl = games[w["game"]]
+            rep = adapter.build_report(m, tl, [])
+            S.rate(rep, rep.match, rep.timeline)            # 和 postgame 同一条路（带对局详情 + 时间线）
+            reps[w["game"]] = rep
+        p = reps[w["game"]].players[w["idx"]]
+        got = S.disp(p.total)
+        assert p.champion == w["champion"] or str(w["champion"]) in str(p.champion), w
+        if abs(got - w["v4"]) > 0.3 + 1e-9:
+            bad.append((w["champion"], w["kda"], w["v4"], got))
+    assert not bad, bad
