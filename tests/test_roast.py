@@ -179,7 +179,7 @@ def test_roast_title_replaces_the_broadcast_title_for_the_run_of_the_report():
     avg = C.lobby_avg(rep)
     pool = {o["id"]: o for o in R.load_titles()}
     for p in hit:
-        assert p in sq and bands[p.key] == "bottom" and p.total < avg and p.total <= R.ROAST_MAX
+        assert p in sq and bands[p.key] == "bottom" and p.total < avg and p.total <= C._th(R.ROAST_MAX, C._profile(rep))
         c = C.player_context(p, rep)
         assert pool[p.btitle]["trigger"] in c["triggers"] and "decent_but_last" not in c["triggers"]    # 同一份判定
         assert B.text(p.btitle, "zh") == pool[p.btitle]["zh"] and B.text(p.btitle, "en") == pool[p.btitle]["en"]

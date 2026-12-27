@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 import bisect
+import sys
 import logging
 import math
 from collections import Counter
@@ -1233,7 +1234,13 @@ def score(gv: GV, baselines: Baselines = DEFAULT_BASELINES, rank: dict | None = 
     norms.update(_norms(gv, raw2, baselines, rank))
     dims = _dims(gv, norms, baselines)
     tots, ws = _totals(gv, dims, norms, baselines)
-    return {"raw": raw, "norms": norms, "dims": dims, "totals": tots, "weights": ws}
+    out = {"raw": raw, "norms": norms, "dims": dims, "totals": tots, "weights": ws, "brk": [{} for _ in gv.pvs], "scv": 3}
+    if gv.profile_id == "sr" and not gv.snapshot:
+        from . import playstyle                   # 评分 v4：峡谷整局总分按打法 / 强项 / 短板 / 分位校准
+        out["v3"] = tots
+        out["totals"], out["brk"] = playstyle.apply(sys.modules[__name__], gv, out, baselines)
+        out["scv"] = 4
+    return out
 
 
 def _rank(vals: list) -> list:
@@ -1364,6 +1371,7 @@ def rate(rep, match=None, timeline=None, rank=None, baselines: Baselines = DEFAU
             subs[m.dim].append((mid, round(res["raw"][mid][i], 3), round(s / 100.0, 3)))
         p.subs = {d: rows for d, rows in subs.items() if d not in na}
         p.total = round(res["totals"][i], 1)
+        p.brk = dict(res["brk"][i]) if res.get("brk") and res["brk"][i] else {}
         p.role = pv.role
         p.gank_lanes = dict(pv.tf.get("gank_lanes") or {})
         p.afk = pv.afk
@@ -1377,7 +1385,7 @@ def rate(rep, match=None, timeline=None, rank=None, baselines: Baselines = DEFAU
             "src": {"match": bool(_match_index(used)), "timeline": gv.tl is not None},
             "lane_end": None if gv.lane_end is None else round(gv.lane_end), "lane_src": gv.lane_src,
             "fights": len(gv.fights), "role_based": gv.role_based, "profile": gv.profile_id, "remake": False, "unrated": "",
-            "weights": res["weights"], "curve": None, "events": []}
+            "weights": res["weights"], "curve": None, "events": [], "scv": res.get("scv", 3)}
     if baselines.adjusted and res.get("plain") is not None:
         meta["adj"] = baselines.adj                # 这一局用的修正表：只存在本机的对局记录里，不给别人看
         meta["plain"] = [round(x, 1) for x in res["plain"]]

@@ -194,6 +194,16 @@ def _median(xs: list) -> float:
     return 0.0 if not n else (xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2.0)
 
 
+def _th(t3: float, profile: str) -> float:
+    from . import playstyle
+    return playstyle.th(t3, profile)
+
+
+def _gap(g3: float, profile: str) -> float:
+    from . import playstyle
+    return playstyle.gap(g3, profile)
+
+
 def _profile(rep) -> str:
     return str((rep.score8 or {}).get("profile") or ("arena" if rep.mode == "CHERRY" else "sr"))
 
@@ -270,7 +280,7 @@ def player_context(p, rep) -> dict:
     c["dmg_rank"] = 1 + sum(1 for q in team if q.damage > p.damage)
     c["taken_rank"] = 1 + sum(1 for q in team if q.taken + q.mitigated > p.taken + p.mitigated)
     facts = set()
-    if mates and max(float(q.total or 0) for q in mates) >= c["lobby_avg"] + CARRY_GAP:
+    if mates and max(float(q.total or 0) for q in mates) >= c["lobby_avg"] + _gap(CARRY_GAP, profile):
         facts.add("has_carry")
     if profile == "sr" and c["role"]:
         if c["role"] == "JUNGLE":
@@ -303,6 +313,7 @@ def _values(c: dict) -> dict:
 
 
 # ---------------------------------------------------------------- 触发词：按真实数据
+# 下面的总分门槛都是 v3 总分口径；峡谷（v4 总分，playstyle.py）经 _th / _gap 按同百分位换算，其他模式原样。
 HI = 58.0                    # 内部分：明显高于平均（MVP 夸奖的绝对门槛）
 LANERS = ("TOP", "MIDDLE", "BOTTOM", "UTILITY")       # 有"对线"可言的位置（打野没有）
 NEAR = 1.0                   # 和全场平均差不到这么多（显示上约 0.1）= 就在平均上，不算"低于平均"
@@ -322,14 +333,14 @@ def _top_triggers(c: dict) -> list:
     out = []
     if arena and c["place"] == 1:
         out.append((1.0, "arena_first"))
-    if total < avg - NEAR:
+    if total < avg - _gap(NEAR, prof):
         return out + [(0.3, "mediocre")]
     if arena and c["place"] and 1 < c["place"] <= max(1, c["teams"] // 2):
         out.append((0.6, "arena_top_half"))
     first = c["pos"] == 0 and n >= 2
-    if first and c["win"] and total >= HI and c["kda"] >= 2.0:
-        out.append((0.9 + (0.08 if total >= 68 else 0.0), "mvp"))
-    if first and not c["win"] and total >= max(52.0, avg):
+    if first and c["win"] and total >= _th(HI, prof) and c["kda"] >= 2.0:
+        out.append((0.9 + (0.08 if total >= _th(68.0, prof) else 0.0), "mvp"))
+    if first and not c["win"] and total >= max(_th(52.0, prof), avg):
         out.append((0.9, "lost_but_best"))
     thr = min(0.65, 1.5 / n)
     if n >= 2 and c["share"] >= thr and dims.get("dmg", 0) >= 60:
@@ -364,10 +375,10 @@ def _bottom_triggers(c: dict) -> list:
     prof, n, total, avg = c["profile"], max(1, c["n"]), c["total"], c["lobby_avg"]
     sr, arena = prof == "sr", prof == "arena"
     dims, mins, role = c["dims"], c["mins"], c["role"]
-    if total >= min(avg - NEAR, DECENT):
+    if total >= min(avg - _gap(NEAR, prof), _th(DECENT, prof)):
         return [(0.9, "decent_but_last")]
     out = []
-    if total <= 12 or (mins >= 10 and c["kp"] <= 0.12 and c["share"] <= 0.06 and not arena):
+    if total <= _th(12.0, prof) or (mins >= 10 and c["kp"] <= 0.12 and c["share"] <= 0.06 and not arena):
         out.append((0.95, "afk_like"))
     med = max(1.0, c["med_deaths"])
     if (c["d"] >= FEED_FLOOR.get(prof, 8) and c["d"] >= 1.35 * med and c["kda"] < 1.6
@@ -390,7 +401,7 @@ def _bottom_triggers(c: dict) -> list:
         out.append((0.6 + min(0.2, ((0.33 if sr else 0.45) - c["kp"])), "absent"))
     # "肉"：既扛得多、自身减免也高（刺客 / 战士挨打多但减免低，不算）；峡谷里还得是上 / 野 / 辅
     tanky = n >= 2 and c["tshare"] >= 1.3 / n and c["mshare"] >= 1.5 / n and (not sr or role in ("TOP", "JUNGLE", "UTILITY"))
-    if tanky and total <= 45 and (c["d"] > med or dims.get("tank", 100) <= 45):
+    if tanky and total <= _th(45.0, prof) and (c["d"] > med or dims.get("tank", 100) <= 45):
         out.append((0.55, "useless_tank"))
     if arena and c["place"]:
         half = max(1, c["teams"] // 2)
@@ -399,10 +410,10 @@ def _bottom_triggers(c: dict) -> list:
         elif n >= 2 and c["share"] <= 0.75 / n:
             out.append((0.65, "arena_passenger"))
     if c["win"]:
-        out.append((0.6 if total <= 40 else 0.45, "carried"))
-    elif total <= 42:
+        out.append((0.6 if total <= _th(40.0, prof) else 0.45, "carried"))
+    elif total <= _th(42.0, prof):
         out.append((0.5, "dragged_down"))
-    out.append((0.4 if total <= 42 else 0.35, "invisible"))
+    out.append((0.4 if total <= _th(42.0, prof) else 0.35, "invisible"))
     if prof == "aram" and n >= 3:
         drop = set()
         if c.get("dmg_rank", n) <= 2 or c["share"] >= ARAM_DMG_SHARE:

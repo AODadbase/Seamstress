@@ -491,6 +491,7 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=3, arena=Fals
         return g
     g["sv"] = v
     if v >= 3:
+        g["scv"] = 4 if mode == "CLASSIC" else 3          # 评分 v4（playstyle.py）只用于峡谷
         g["axes"] = list(axes)
         g["s8"] = {"na": list(na), "rank": None if no_vision else {"tier": "EMERALD", "division": "IV", "n": 9},
                    "src": {"match": timeline, "timeline": timeline}, "lane_end": 812 if timeline and not no_vision else None,
