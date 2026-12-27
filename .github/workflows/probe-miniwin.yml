@@ -1,0 +1,22 @@
+name: Probe mini window (temporary)
+on:
+  push:
+    branches: [fix/overlay-fit-resize]
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pywebview
+      - name: Probe
+        shell: bash
+        timeout-minutes: 3
+        run: python tools/probe_miniwin.py
