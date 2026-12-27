@@ -310,7 +310,7 @@ function renderMembers(v) {
     const sub = [m.level ? t('pt_lv', {n: m.level}) : '', m.me && m.version ? m.version : '', m.friend ? t('pb_friend') : '',
       kind === 'old' ? t('pb_ver_old', {v: m.version || '—'}) : '', kind === 'none' && !m.me ? (relay ? t('pt_no_app') : t('pb_after_relay')) : ''].filter(Boolean);
     // QA L1：卡片在 1100–1599 宽时变窄（右栏 396）：副标题最多两行、只在"·"之后换行（不换在版本号中间），版本号不被省略号吃掉
-    const ms = h('div', 'pt-msub', sub.join('\u00a0· ')); ms.title = sub.join(' · '); tx.append(nm, ms);
+    const ms = h('div', 'pt-msub', sub.join('\u00a0· ')); ms.title = sub.join(' · '); if (W.noOrphan) noOrphan(ms); tx.append(nm, ms);   // 基线 bug #12
     row.append(av, tx);
     const right = h('div', 'pt-mright');
     const rb = h('div', 'pt-rb'); rb.dataset.pid = m.pid || ''; right.append(rb);      // U6：称号缎带插在这里（只缎带，不整卡平铺，BL 2-1）

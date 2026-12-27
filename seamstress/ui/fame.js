@@ -979,12 +979,14 @@ function mineRow(c, v) {
   // 已拥有的不试穿（George 2026-12-21）：徽记 = 打开这个称号的详情（解锁路线 + 预览）
   const em = h('button', 'fm-em pv'); em.type = 'button'; em.title = t('hd_open_own', {t: nameOf(c.id)}); em.setAttribute('aria-label', em.title);
   em.onclick = () => showDetail(c.id); em.append(emblem(c.id, 32));
-  const tx = h('div', 'fm-mtx'); tx.append(h('span', 'fm-mnm', nameOf(c.id)), srcLine(c));
+  // 基线 bug #1：「新」织唛原来绝对定位在行左上角，压住称号名首字；改成跟在名字后面的行内标（名字过长先截名字，标不缩）
+  const nr = h('div', 'fm-mnr'); nr.append(h('span', 'fm-mnm', nameOf(c.id)));
+  const tx = h('div', 'fm-mtx'); tx.append(nr, srcLine(c));
   const b = h('button', 'btn fm-eqb' + (eq ? ' on' : ' fill'), eq ? t('fm_equipped') : t('fm_owned_equip')); b.type = 'button';
   b.setAttribute('aria-label', nameOf(c.id) + '，' + tierName(k) + '，' + (eq ? t('fm_equipped') + '，' + t('fm_unequip_tip') : t('fm_owned_equip')));
   if (eq) { b.setAttribute('aria-pressed', 'true'); b.title = t('fm_unequip_tip'); b.onclick = () => equip('', b); } else b.onclick = () => equip(c.id, b);
   li.append(em, tx, b);
-  if (showsNew(c)) { F.sess.add(newKey(c)); li.dataset.new = newKey(c); li.append(knot()); b.setAttribute('aria-label', b.getAttribute('aria-label') + '，' + t('fm_new')); }
+  if (showsNew(c)) { F.sess.add(newKey(c)); li.dataset.new = newKey(c); const k = knot(); k.classList.add('fm-segk'); nr.append(k); b.setAttribute('aria-label', b.getAttribute('aria-label') + '，' + t('fm_new')); }
   return li;
 }
 
@@ -1000,7 +1002,8 @@ function renderStage(v) {
     const rb = h('div', 'fm-mb on fm-curb'); rb.dataset.id = eq.id; rb.append(ribbon(eq.id, {mine: true, state}));
     const meta = h('div', 'fm-curm'), tx = h('div', 'fm-curt');
     const tl = h('p', 'fm-ctier'); tl.append(tierBadge(k, eq.id), h('span', null, tierName(k)));
-    tx.append(tl, h('h5', 'fm-curn', nameOf(eq.id)), srcLine(Object.assign({}, eq, {owned: true})));
+    const sl = srcLine(Object.assign({}, eq, {owned: true})); if (W.noOrphan) noOrphan(sl.querySelector('.tx'));   // 基线 bug #12：当前称号卡窄列里的来源行
+    tx.append(tl, h('h5', 'fm-curn', nameOf(eq.id)), sl);
     meta.append(emblem(eq.id, 64), tx);
     const acts = h('div', 'fm-acts');
     // 已穿上的不再有「试穿」（George 2026-12-21：试穿是给没买的称号用的）
@@ -1528,7 +1531,9 @@ button.fm-sgh[aria-expanded=false]::after{transform:rotate(-45deg)}
 .fm-mtx .fm-srcb{min-height:20px;padding:0 4px}
 .fm-eqb{padding:5px 12px;font-size:var(--fs-sm);position:relative;z-index:1}
 .fm-eqb.on{box-shadow:inset 0 0 0 1px var(--gwen)}
-.fm-mli > .fm-new{right:auto;left:30px;top:2px}
+.fm-mnr{display:flex;align-items:center;gap:6px;min-width:0}
+.fm-mnr .fm-mnm{min-width:0}
+.fm-mnr .fm-new{flex:none}
 /* 右栏 */
 .fm-main{flex:1;min-height:0;overflow:auto;padding:0 24px 32px 32px;display:flex;flex-direction:column;gap:16px;overscroll-behavior:contain}
 .fm-bar{position:sticky;top:0;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:16px 0 12px;background:var(--bg)}

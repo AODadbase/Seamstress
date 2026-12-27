@@ -86,8 +86,9 @@ html:not([data-motion=full]) .sw-tabs .patch{transition:none}
 .sw-q input{width:100%;height:32px;border-radius:var(--r-md);border:1px solid var(--line-strong);background:var(--surface-1);color:var(--text);
   padding:0 12px;font:inherit;font-size:var(--fs-md);user-select:text;transition:border-color var(--d-fast) var(--ease-out)}
 .sw-q input:focus{border-color:var(--gwen-hi);outline:none}
-.sw-bar select{height:32px;border-radius:var(--r-md);border:1px solid var(--line-strong);background:var(--surface-1);color:var(--text);font:inherit;font-size:var(--fs-md);padding:0 8px;max-width:180px}
-@media (max-width:1100px){.sw-q{flex:1 1 140px;min-width:120px}.sw-bar select{max-width:136px;min-width:0}}
+.sw-bar select{height:32px;border-radius:var(--r-md);border:1px solid var(--line-strong);background:var(--surface-1);color:var(--text);font:inherit;font-size:var(--fs-md);padding:0 8px;max-width:240px}
+/* 基线 bug #14：≤ 1100 原来把下拉压到 136px（英文「Closest to unloc」被截）、搜索框压到 120px。改成下拉按内容宽、放不下就换成两行 */
+@media (max-width:1100px){.sw-bar{flex-wrap:wrap;height:auto;min-height:44px;row-gap:6px;padding-top:6px;padding-bottom:6px}.sw-q{flex:1 1 200px;min-width:180px}.sw-bar select{max-width:none}}
 .sw-tb{display:flex;gap:4px}
 .sw-tb button{height:32px;padding:0 10px;border-radius:var(--r-md);border:1px solid var(--line);font-size:var(--fs-sm);color:var(--muted);display:flex;align-items:center;gap:6px;
   transition:color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
