@@ -56,6 +56,45 @@ BAL_SECS = 60.0                 # bal 每 60 秒（余额变了才发，E.7b）
 STALE_ESCROW_SECS = 24 * 3600   # 没拿到 eog 的旧 escrow 超过 24 小时 → 退还（E.7 掉线表）
 LOCKED_KEEP = 4                 # 本机保留的锁定快照数
 RECV_BATCH = 64                 # _pump 一轮最多读几条中转消息
+FULL_DRAIN_ROUNDS = 3           # 连续这么多轮都读满 RECV_BATCH 条也算"读空过"（不让 M5 一直挂起）
+
+
+class _Out(str):
+    """发送队列里的一条消息：本身就是 JSON 字符串（测试 / 旧代码照常 json.loads），另外带上类型和盘口，
+    _pump 发出时不用再解析字符串。"""
+    kind = ""
+    market = ""
+
+
+def _out(s: str, obj: dict) -> "_Out":
+    o = _Out(s)
+    o.kind = str(obj.get("type") or "")
+    o.market = str(obj.get("market") or "") if o.kind == "bet" else ""
+    return o
+
+
+def load_key(path: str | None) -> str:
+    """本机的组排密钥（hello.sk，32 位十六进制）：存在 path（建的时候就是 0600），软件重启后不变，中转凭 pid + sk
+    认出"同一台电脑上的同一个账号又连上来了"，踢掉崩溃 / 重启前留下的幽灵连接。只发给中转，不进日志、不上界面。
+    path 为 None 或读写失败：只在内存里随机一把（等于以前的行为：重启后要等幽灵超时）。"""
+    import os
+    if path:
+        try:
+            with open(path, encoding="ascii") as f:
+                k = f.read().strip()
+            if re.fullmatch(r"[0-9a-f]{32}", k):
+                return k
+        except (OSError, ValueError):
+            pass
+    k = uuid.uuid4().hex
+    if path:
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as f:
+                f.write(k)
+        except OSError:
+            log.info("组排：密钥文件写不了，本次只用内存里的")
+    return k
 
 
 def room_code(party_id: str) -> str:
@@ -78,9 +117,12 @@ def relay_ws_url(relay: str, code: str) -> str:
 def setup_fingerprint(cfg, lib, player: str) -> str:
     """把“会影响放什么歌”的设置压成一个短指纹：播放器、各场景开关、各场景能放的歌。"""
     data = {"player": player, "scenes": {}}
+    # 不看今天抽到的塔罗（base_*）：塔罗是每个人自己随机抽的，算进来两个人歌单一样也永远"设置不同"
+    tracks_of = getattr(lib, "base_tracks", None) or getattr(lib, "scene_tracks", None)
+    fb_of = getattr(lib, "base_fallback", None) or getattr(lib, "scene_fallback", None)
     for mid, m in sorted(cfg.moments.items()):
-        tracks = sorted(lib.scene_tracks(mid)) if lib is not None else []
-        fb = list(lib.scene_fallback(mid) or ()) if lib is not None else []
+        tracks = sorted(tracks_of(mid)) if lib is not None else []
+        fb = list(fb_of(mid) or ()) if lib is not None else []
         data["scenes"][mid] = [bool(m.enabled), tracks, fb]
     return hashlib.sha1(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
 
@@ -129,7 +171,7 @@ class PartySync(threading.Thread):
     `live_ok()` = Live Client 可用；`on_debrief(msg)` 收到队友的组队战报消息（P8 用）。"""
 
     def __init__(self, cfg, lib, engine, director, lcu_factory, version: str, connect=None,
-                 coins=None, friends=None, hof=None, clock=time.time):
+                 coins=None, friends=None, hof=None, clock=time.time, key_path: str | None = None):
         super().__init__(daemon=True, name="party")
         self.cfg = cfg
         self.lib = lib
@@ -149,7 +191,8 @@ class PartySync(threading.Thread):
         self.on_debrief = None
         self.poll_secs = POLL_SECS
         self.me = uuid.uuid4().hex[:12]
-        self._sk = uuid.uuid4().hex           # hello.sk：本进程的随机密钥，中转凭它认出"同一个进程重连"（不进日志、不对外显示）
+        self._sk = load_key(key_path)         # hello.sk：本机密钥（重启不变），中转凭 pid + sk 认出断线 / 重启前的幽灵连接
+        self._full_rounds = 0
         self.name = ""
         self.tag = ""
         self.level = 0
@@ -323,7 +366,7 @@ class PartySync(threading.Thread):
         if js_len(s) > MSG_MAX:
             log.warning("组排：消息 %s 超过 %d 字符，没有发送", obj.get("type"), MSG_MAX)
             return False
-        self.out.put(s)
+        self.out.put(_out(s, obj))
         return True
 
     @staticmethod
@@ -582,8 +625,8 @@ class PartySync(threading.Thread):
             except queue.Empty:
                 break
             ws.send(msg)
-            if msg.startswith('{"type":"bet"'):
-                self._bet_sent(msg)
+            if getattr(msg, "kind", "") == "bet":
+                self._bet_sent(msg.market)
         if now - self._last_ping > PING_SECS:
             self._last_ping = now
             ws.send(json.dumps({"type": "ping"}))
@@ -601,6 +644,7 @@ class PartySync(threading.Thread):
                 except Exception as e:
                     if type(e).__name__ in ("WebSocketTimeoutException", "TimeoutError", "timeout"):
                         self._drained_t = self.clock()   # 读空了：这一刻之前到的回显都已经处理过
+                        self._full_rounds = 0
                         break
                     raise
                 if not data:
@@ -609,6 +653,11 @@ class PartySync(threading.Thread):
                     self._on_msg(json.loads(data))
                 except (ValueError, TypeError):
                     pass
+            else:                                        # 这一轮读满了还没读空（消息很多）：连续几轮读满也算读空过
+                self._full_rounds += 1
+                if self._full_rounds >= FULL_DRAIN_ROUNDS:
+                    self._drained_t = self.clock()
+                    self._full_rounds = 0
         finally:
             if self.ws is ws:
                 try:
@@ -845,12 +894,8 @@ class PartySync(threading.Thread):
             self._lock_sent = r
             self._send({"type": "lock", "round": r})
 
-    def _bet_sent(self, msg: str):
+    def _bet_sent(self, m: str):
         """M5 的 2 秒从这条注真正发出去算（不是从排队算）：party 线程被慢的客户端卡住时，注可能在队列里等了好几秒。"""
-        try:
-            m = str(json.loads(msg).get("market") or "")
-        except (ValueError, AttributeError):
-            return
         if m in self._unsynced:
             want, _t = self._unsynced[m]
             self._unsynced[m] = (want, self.clock())

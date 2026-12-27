@@ -422,15 +422,16 @@ export class Room {
     const now = Date.now();
     if (d.type === "hello") {
       const pid = PID_RE.test(String(d.pid || "")) ? String(d.pid) : "";
-      // 同一个软件进程（同 pid、同随机 id、同密钥 sk）重连：旧连接是断线后还没被回收的"幽灵"，踢掉旧的、收下新的。
-      // 以前一律拒绝新的（dup_pid），断一次网就要等幽灵超时，期间自己看不到队友、队友那边还挂着一个失联的自己。
-      // sk 不出中转（peers 里去掉了），房间里别人拿得到 pid / id 也冒充不了、踢不掉别人。
-      const sid = s64(d.id), sk = SK_RE.test(String(d.sk || "")) ? String(d.sk) : "";
-      if (pid && sid && sk) {
+      // 同一台电脑上的同一个账号（同 pid、同密钥 sk）又连上来了：旧连接是断线 / 崩溃 / 重启前留下、还没被回收的"幽灵"，
+      // 踢掉旧的、收下新的。以前一律拒绝新的（dup_pid），要等幽灵超时，期间自己看不到队友、队友那边挂着一个失联的自己。
+      // sk 存在那台电脑上、不出中转（peers 里去掉了）：房间里别人拿得到 pid 也冒充不了、踢不掉人；
+      // 同一个账号在另一台电脑上 sk 不同，照旧 dup_pid（m10）。不带 sk 的旧客户端行为不变。
+      const sk = SK_RE.test(String(d.sk || "")) ? String(d.sk) : "";
+      if (pid && sk) {
         for (const w of this.state.getWebSockets()) {
           if (w === ws) continue;
           const a = w.deserializeAttachment();
-          if (a && a.pid === pid && a.id === sid && a.sk === sk) {
+          if (a && a.pid === pid && a.sk === sk) {
             try { w.serializeAttachment({}); } catch (e) {}
             try { w.close(4010, "replaced"); } catch (e) {}
           }

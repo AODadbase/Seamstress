@@ -789,3 +789,24 @@ def test_clip_path_outlines_drawn_inside_the_shape(env):
     assert got["on"] == ["none", "none", True, True]
     assert got["tsp"] == ["none", True, True]
     P.close()
+
+
+def test_ribbon_follows_member_when_not_party_owner(env):
+    """2026-12-27 George：我不是房主（大厅第 3 位）时，我的称号挂到了别人那一行。组排页把"我"排第一列，
+    缎带必须按同一顺序对行：每条缎带挂在它主人那一行。"""
+    pv = party([{"id": "hf_shears", "state": "active"}, {"id": "hf_couture", "state": "active"},
+                {"id": "hf_crowned", "state": "active"}, {"id": "hf_velvet", "state": "active"}, None])
+    ms = pv["data"]["members"]
+    me = ms.pop(0)                                    # 我挪到大厅第 3 位（房主是别人）
+    ms.insert(2, me)
+    want = {m["pid"]: (m["fame"] or {}).get("id") for m in ms if m["pid"]}
+    P = open_page(env, stubs(pv))
+    settle(P)
+    got = P.js("""() => [...document.querySelectorAll('#pt .pt-mem[data-key]')].map(r => {
+        const rb = r.querySelector('.rc-rib[data-tone]'); return [r.dataset.key, rb ? rb.dataset.tone : null]; })""")
+    assert got[0][0] == me["pid"]                     # 我仍然第一列
+    for key, tone in got:
+        if key in want:
+            assert tone == want[key], (key, tone, want[key])
+    assert not P.errs
+    P.close()

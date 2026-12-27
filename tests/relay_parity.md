@@ -35,7 +35,7 @@ F.1 / M14 要求的对照清单。每一格写的是**中转**对该消息的行
 | 规则 | 行为 | 脚本 |
 |---|---|---|
 | hello（proto 2） | 附件存 `id name setup player version pid tag level proto hof wh`（字符串字段截到 64 字符；level 整数夹到 0–1e6；pid 16 hex / wh 12 hex / hof 合法才存，否则 `""`），广播 `peers{proto:2}`；有 cur → 单独发当前快照；再按 day 发 `hof_sync{from:""}` | FH、OC |
-| hello 重复 pid | 同 pid、同 id 且同 `sk`（hello 里每个进程的 32 位随机密钥，不出中转、`peers` 里去掉）＝同一进程重连：先关掉旧连接（4010 replaced）再收下新的；同 pid 不同 id：只回该连接 `hello_err{reason:"dup_pid"}` 并关闭（4009），其他人收到的 `peers` 不变 | FH |
+| hello 重复 pid | 同 pid 且同 `sk`（hello 里那台电脑的 32 位随机密钥，存在本机 `party_key`、重启不变；不出中转、`peers` 里去掉）＝同一台电脑重连 / 重启：先关掉旧连接（4010 replaced）再收下新的；同 pid 不同 id：只回该连接 `hello_err{reason:"dup_pid"}` 并关闭（4009），其他人收到的 `peers` 不变 | FH |
 | hello 无 pid（2.0.1 客户端） | 进房、出现在 `peers`（客户端按无 pid / 无 proto 不计入人数），所有 proto 2 消息被忽略 | OC |
 | 重复 hello（同连接） | 覆盖附件，重新广播 `peers` | OC |
 | 关闭 | 广播 `peers`（不含离开者）；领队离开 → 清领队；房间空 → `deleteAll()`（rounds、holds 一并清，下一个人进房什么都收不到） | FH |
