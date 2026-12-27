@@ -2994,7 +2994,9 @@ def _capsule(cv: _Cv, cap: dict, x: float, cys: list, lose: bool, clip: tuple | 
 #   meta_xr 信息条右对齐的 x（u；None = 右页边减去 cv.meta_reserve）。
 #   mark_dx / mark_dy  结果字标（「胜利」）整体平移多少 u；全队一句话跟着字标走（同基线、紧跟字标右边），信息条默认也跟着
 #           字标的基线（meta_by 另给就不跟）。宗师刊头把字标挪进自己的黑底块里。
-HEAD_LAYOUT = {"grow": 0.0, "grow_back": 0.0, "meta_by": None, "meta_xr": None, "mark_dx": 0.0, "mark_dy": 0.0}
+#   roast_xr 全队一句话的右边最远到哪（u；None = 不限）：超出就这张卡不画这一句（面板和替代文字里仍然有，同信息条让不出位置
+#           时的规则）。宗师刊头的王座占着字标右边那一段，一句话不能压上去（审查 12-27 B2）。
+HEAD_LAYOUT = {"grow": 0.0, "grow_back": 0.0, "meta_by": None, "meta_xr": None, "mark_dx": 0.0, "mark_dy": 0.0, "roast_xr": None}
 
 
 def _head_layout(cv, mark: bool) -> dict:
@@ -3018,6 +3020,12 @@ def _head_layout(cv, mark: bool) -> dict:
         if v != v or abs(v) > 60:                             # 挪出页眉以外不是版式，是写错了
             raise ValueError(f"head_layout {k_} 不能是 {v}")
         lay[k_] = v
+    rx = lay["roast_xr"]
+    if rx is not None:
+        rx = float(rx)
+        if rx != rx or not 0 < rx <= WIDE_W:
+            raise ValueError(f"head_layout roast_xr 不能是 {rx}")
+        lay["roast_xr"] = rx
     lay["grow"] = 0.0 if not mark else (gb if getattr(cv, "no_grow", False) else g)
     lay["grow_back"] = min(gb, lay["grow"])                   # 记回去的是实际用的值：同一张卡再读一遍结果不变
     cv.head_layout = lay
@@ -3092,6 +3100,9 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
     cv.meta_cy = by_meta
     parts = list(head.get("l1") or []) + list(head.get("l2") or [])
     roast = str(head.get("roast") or "")
+    if roast and lay["roast_xr"] is not None and xk + ww + gap_ + ty.width(roast, xs) > lay["roast_xr"]:
+        log.info("全队一句话超出皮肤给它留的位置（到 %.1fu），这张卡不画这一句（面板和替代文字里仍然有）", lay["roast_xr"])
+        roast = ""
     if roast:
         # 全队一句话：紧跟在结果字标右边，一行、不截断（截了就不好笑了）。信息条给它让位：先去段位、再去队列名 / 斗魂的队数
         # 人数；让到只剩时长和人头比还放不下 → 这张卡不画这一句（面板和替代文字里仍然有）。
