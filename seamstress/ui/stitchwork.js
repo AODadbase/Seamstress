@@ -81,14 +81,14 @@ html:not([data-motion=full]) .sw-tabs .patch{transition:none}
   background:radial-gradient(circle at 4px 0,var(--lace) 0 1.4px,transparent 1.6px) 0 0/8px 8px repeat-x,
              radial-gradient(circle at 4px 0,transparent 0 3px,color-mix(in srgb,var(--lace) 30%,transparent) 3.2px 3.8px,transparent 4px) 0 0/8px 8px repeat-x;
   border-top:1px solid color-mix(in srgb,var(--lace) 35%,transparent)}
-.sw-bar{display:flex;align-items:center;gap:8px;height:44px;padding:0 24px;flex:none}
-.sw-q{position:relative;flex:0 1 280px;min-width:160px}
+.sw-bar{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 24px;flex:none;flex-wrap:wrap;row-gap:6px}   /* 一行放不下就折行（任何宽度；品鉴师二次复验：1101–1260 西语溢出、搜索框被挤成短版） */
+.sw-q{position:relative;flex:0 1 280px;min-width:max(160px,min(var(--q-need,160px),100%))}   /* 至少放得下完整占位文字（fitPh 写 --q-need） */
 .sw-q input{width:100%;height:32px;border-radius:var(--r-md);border:1px solid var(--line-strong);background:var(--surface-1);color:var(--text);
   padding:0 12px;font:inherit;font-size:var(--fs-md);user-select:text;transition:border-color var(--d-fast) var(--ease-out)}
 .sw-q input:focus{border-color:var(--gwen-hi);outline:none}
 .sw-bar select{height:32px;border-radius:var(--r-md);border:1px solid var(--line-strong);background:var(--surface-1);color:var(--text);font:inherit;font-size:var(--fs-md);padding:0 8px;max-width:240px}
 /* 基线 bug #14：≤ 1100 原来把下拉压到 136px（英文「Closest to unloc」被截）、搜索框压到 120px。改成下拉按内容宽、放不下就换成两行 */
-@media (max-width:1100px){.sw-bar{flex-wrap:wrap;height:auto;min-height:44px;row-gap:6px;padding-top:6px;padding-bottom:6px}.sw-q{flex:1 1 200px;min-width:max(180px,min(var(--q-need,180px),100%))}.sw-bar select{max-width:none}}
+@media (max-width:1100px){.sw-q{flex:1 1 200px;min-width:max(180px,min(var(--q-need,180px),100%))}.sw-bar select{max-width:none}}
 .sw-tb{display:flex;gap:4px}
 .sw-tb button{height:32px;padding:0 10px;border-radius:var(--r-md);border:1px solid var(--line);font-size:var(--fs-sm);color:var(--muted);display:flex;align-items:center;gap:6px;
   transition:color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
@@ -451,7 +451,7 @@ function fitPh() {
   phCtx = phCtx || document.createElement('canvas').getContext('2d');
   const nk = full + '|' + font; let need = phMemo.get(nk);
   if (need === undefined) { phCtx.font = font; need = Math.ceil(phCtx.measureText(full).width); phMemo.set(nk, need); }
-  // 品鉴师复验：工具栏能折行（≤1100）时，搜索框至少放得下完整占位文字，其余控件折到第二行。
+  // 品鉴师复验：工具栏一行放不下就折行，搜索框至少放得下完整占位文字，其余控件折到第二行。
   // 框外多出来的 = 盒宽 − 可用宽（边框、内边距、搜索框自带的清除按钮位）；还没排版（宽 0）时不写，等下一次量
   if (q.offsetWidth > 0) q.parentElement.style.setProperty('--q-need', Math.ceil(need + q.offsetWidth - (q.clientWidth - side)) + 'px');
   const room = q.clientWidth - side, over = room > 0 && need > room;     // 写完 --q-need 再量：框可能刚变宽（reviewer 复审：换语言后仍是短版）
