@@ -1507,7 +1507,7 @@ css.textContent = `
 .fm-curb{display:flex;min-width:0}
 .fm-curb .fm-rb{max-width:100%}
 .fm-curm{display:flex;align-items:center;gap:14px;min-width:0}
-.fm-curt{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fm-curt{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 auto}   /* 品鉴师复验：原来按名字宽收缩到约 106px，来源行断在词中间、右边空着 */
 .fm-ctier{display:flex;align-items:center;gap:6px;margin:0;font-size:var(--fs-sm);color:var(--text-2)}
 .fm-cur .fm-srcb .tx{white-space:normal}
 .fm-curn{font-size:18px;line-height:1.3;font-weight:var(--fw-semibold);color:var(--text);margin:0;overflow-wrap:anywhere}

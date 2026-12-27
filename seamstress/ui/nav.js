@@ -888,8 +888,6 @@ function hintText() {
 }
 function showHint() {
   if (hintEl || SET.general.nav_hint_v !== 0) return;
-  SET.general.nav_hint_v = 1;
-  if (typeof api === 'function') api('settings_save', {general: {nav_hint_v: 1}}).catch(() => {});
   const el = hintEl = document.createElement('div');
   el.className = 'nav-hint'; el.dataset.noswipe = '';
   el.innerHTML = '<div class="in"><span class="tx" role="status"></span><button type="button" class="ok"></button></div>';
@@ -897,7 +895,15 @@ function showHint() {
   hintText();                             // 先挂上空的 live region 再写字，读屏才会念
   el.querySelector('.ok').addEventListener('click', hideHint);
   document.addEventListener('nav:change', hideHint);
-  placeHint(el); addEventListener('resize', hintRe); scr[NAV.page].addEventListener('scroll', hintRe, {capture: true, passive: true});
+  if (!placeHint(el)) {                   // 品鉴师复验：哪儿都放不下就先不出（不记「看过」），等窗口改尺寸再试
+    el.remove(); hintEl = null; document.removeEventListener('nav:change', hideHint);
+    const retry = () => { removeEventListener('resize', retry); MO.wait(D.base).then(() => { if (!hintBlocked()) showHint(); }); };
+    addEventListener('resize', retry);
+    return;
+  }
+  SET.general.nav_hint_v = 1;             // 真的放出来了才算看过
+  if (typeof api === 'function') api('settings_save', {general: {nav_hint_v: 1}}).catch(() => {});
+  addEventListener('resize', hintRe); scr[NAV.page].addEventListener('scroll', hintRe, {capture: true, passive: true});
   const lv = lvl(), inn = el.querySelector('.in');
   NAV.lastHint = {level: lv, demo: false};
   if (lv === 'off') return;
@@ -907,7 +913,8 @@ function showHint() {
 }
 // 基线 bug #11：布片原来固定在左缘把手旁、垂直居中，正好压在第一列卡片的「试听」和卡片标题上。
 // 现在在当前屏里找一块不压卡片、任何可聚焦控件、也不压任何文字的空地（通常是分组标题右边那条虚线上），越靠近把手、越靠近垂直中线越好；
-// 窗口改尺寸 / 屏内滚动时重找（一帧一次）。找不到才退回原来的位置。
+// 窗口改尺寸 / 屏内滚动时重找。卡片整张可点（点空白处开选歌），所以永远不压卡片（品鉴师复验）；
+// 屏里和底栏都找不到空地：第一次就不出，已经出来的先藏起来，等改尺寸找到空地再露出。
 // 改尺寸 / 滚动：停下 --d-base 后再找一次（滚动中不每帧重算、提示也不跟着跳）；挂共享时钟，__moAdv 可推进
 let hintGen = 0;
 function hintRe() { const my = ++hintGen; MO.wait(D.base).then(() => { if (my === hintGen && hintEl) placeHint(hintEl); }); }
@@ -915,14 +922,14 @@ const HINT_KEEP = '.card,a[href],button,input,select,textarea,[tabindex]:not([ta
 function placeHint(el) {
   const root = scr[NAV.page], inn = el.querySelector('.in'), foot = document.getElementById('footer'); if (!root || !inn) return;
   if (el.parentElement !== screens) screens.append(el);
-  el.style.left = el.style.top = el.style.transform = '';
-  const w = inn.offsetWidth, hh = inn.offsetHeight + 6, pad = 6;      // +6：下缘蕾丝
+  el.style.left = el.style.top = el.style.transform = ''; el.classList.remove('one-line');
+  let w = inn.offsetWidth, hh = inn.offsetHeight + 6; const pad = 6;      // +6：下缘蕾丝
   const hd = handleOf(NAV.page), sb = screens.getBoundingClientRect(), xmin = Math.max(sb.left + 8, hd ? hd.getBoundingClientRect().right + 16 : sb.left + 56);
-  // 在 host 的框里找：keep = 不能压的框（可聚焦控件、标题、每一段文字；cards = 也不压卡片）
-  const spot = (host, scope, cards) => {
+  // 在 host 的框里找：keep = 不能压的框（卡片、可聚焦控件、标题、每一段文字）
+  const spot = (host, scope) => {
     const box = host.getBoundingClientRect(), keep = [];
     const add = r => { if (r.width && r.height && r.bottom > box.top && r.top < box.bottom) keep.push(r); };
-    scope.querySelectorAll(HINT_KEEP).forEach(e => { if (el.contains(e) || !e.getClientRects().length || (!cards && e.matches('.card'))) return; add(e.getBoundingClientRect()); });
+    scope.querySelectorAll(HINT_KEEP).forEach(e => { if (el.contains(e) || !e.getClientRects().length) return; add(e.getBoundingClientRect()); });
     const tw = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {acceptNode: n => (n.data.trim() && !el.contains(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT)});
     const rg = document.createRange();
     for (let n; (n = tw.nextNode());) { rg.selectNodeContents(n); for (const r of rg.getClientRects()) add(r); }
@@ -937,12 +944,19 @@ function placeHint(el) {
       }
     return best && {host, box, x: best[0], y: best[1]};
   };
-  // 先找屏里不压卡片的空地 → 卡片排满时可以压卡片的空白处 → 还没有就挂到底栏的空处（组排页、窄窗口常见）
-  const got = spot(screens, root, true) || spot(screens, root, false) || (foot && spot(foot, foot, false));
+  // 先找屏里的空地 → 没有就挂到底栏的空处（组排页、窄窗口常见）→ 两行放不进底栏就排成一行再试 → 还没有就不显示
+  let got = spot(screens, root) || (foot && spot(foot, foot));
+  if (!got && foot) {
+    el.classList.add('one-line'); w = inn.offsetWidth; hh = inn.offsetHeight + 6;
+    got = spot(foot, foot);
+    if (!got) el.classList.remove('one-line');
+  }
   NAV.lastHintPlace = got ? {x: got.x, y: got.y, w, h: hh, in: got.host.id || 'screens'} : null;
-  if (!got) return;
+  el.style.visibility = got ? '' : 'hidden';
+  if (!got) return false;
   if (got.host !== screens) got.host.append(el);
   el.style.left = (got.x - got.box.left) + 'px'; el.style.top = (got.y - got.box.top) + 'px'; el.style.transform = 'none';
+  return true;
 }
 NAV._placeHint = () => hintEl && placeHint(hintEl);   // 测试量耗时用
 function hideHint() {

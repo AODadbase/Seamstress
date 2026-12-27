@@ -88,7 +88,7 @@ html:not([data-motion=full]) .sw-tabs .patch{transition:none}
 .sw-q input:focus{border-color:var(--gwen-hi);outline:none}
 .sw-bar select{height:32px;border-radius:var(--r-md);border:1px solid var(--line-strong);background:var(--surface-1);color:var(--text);font:inherit;font-size:var(--fs-md);padding:0 8px;max-width:240px}
 /* 基线 bug #14：≤ 1100 原来把下拉压到 136px（英文「Closest to unloc」被截）、搜索框压到 120px。改成下拉按内容宽、放不下就换成两行 */
-@media (max-width:1100px){.sw-bar{flex-wrap:wrap;height:auto;min-height:44px;row-gap:6px;padding-top:6px;padding-bottom:6px}.sw-q{flex:1 1 200px;min-width:180px}.sw-bar select{max-width:none}}
+@media (max-width:1100px){.sw-bar{flex-wrap:wrap;height:auto;min-height:44px;row-gap:6px;padding-top:6px;padding-bottom:6px}.sw-q{flex:1 1 200px;min-width:max(180px,min(var(--q-need,180px),100%))}.sw-bar select{max-width:none}}
 .sw-tb{display:flex;gap:4px}
 .sw-tb button{height:32px;padding:0 10px;border-radius:var(--r-md);border:1px solid var(--line);font-size:var(--fs-sm);color:var(--muted);display:flex;align-items:center;gap:6px;
   transition:color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
@@ -444,16 +444,18 @@ function labels() {
 // ---------------------------------------------------------------- 页头计数（hall_of_fame 的 ach 摘要；不读旧字段）
 // 占位文字放不下就换短版（gate U4 复审非阻塞：英文 "Search champions (name or English nai"）；完整说明留在 aria-label / title
 let phCtx = null, phRaf = 0;
-const phMemo = new Map();                       // "文字 | 字体 | 宽度" → 是否放得下：切页签不再每次设 canvas 字体、量字（gate U4 r2：3–5ms）
+const phMemo = new Map();                       // "文字 | 字体" → 文字宽度：切页签不再每次设 canvas 字体、量字（gate U4 r2：3–5ms）
 function fitPh() {
   const q = els.qin, full = q.getAttribute('aria-label') || '', ci = S.kind === 'champion' && !S.champ;
-  const cs = getComputedStyle(q), room = q.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 4;
-  const font = `${cs.fontSize} ${cs.fontFamily}`, key = full + '|' + font + '|' + room;
-  let over = phMemo.get(key);
-  if (over === undefined) {
-    phCtx = phCtx || document.createElement('canvas').getContext('2d'); phCtx.font = font;
-    over = room > 0 && phCtx.measureText(full).width > room; phMemo.set(key, over);
-  }
+  const cs = getComputedStyle(q), font = `${cs.fontSize} ${cs.fontFamily}`, side = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 4;
+  phCtx = phCtx || document.createElement('canvas').getContext('2d');
+  const nk = full + '|' + font; let need = phMemo.get(nk);
+  if (need === undefined) { phCtx.font = font; need = Math.ceil(phCtx.measureText(full).width); phMemo.set(nk, need); }
+  // 品鉴师复验：工具栏能折行（≤1100）时，搜索框至少放得下完整占位文字，其余控件折到第二行。
+  // 框外多出来的 = 盒宽 − 可用宽（边框、内边距、搜索框自带的清除按钮位）；还没排版（宽 0）时不写，等下一次量
+  const room = q.clientWidth - side;
+  if (q.offsetWidth > 0) q.parentElement.style.setProperty('--q-need', Math.ceil(need + q.offsetWidth - room) + 'px');
+  const over = room > 0 && need > room;
   q.placeholder = over ? t(ci ? 'sw_champ_search_s' : 'sw_search_ph_s') : full;
   q.title = full;
 }
