@@ -1923,7 +1923,7 @@ function inertFallback(e, on) {
     e.setAttribute('aria-hidden', 'true'); e.setAttribute('inert', '');      // 属性照写：[inert] 选择器（跳转链接、层内循环 Tab）照常认
     // 层本身也锁：可滚动的容器（#groups）里的控件都不可聚焦后，Chromium 会让容器自己可 Tab（键盘可聚焦的滚动区）
     const lock = x => { if (!f.ti.has(x)) { f.ti.add(x); fbLock(x); } };
-    [e, ...e.querySelectorAll(LAYER.FOCUSABLE)].forEach(lock);
+    [e, ...e.querySelectorAll(LAYER.FOCUSABLE), ...[...e.querySelectorAll('[tabindex="-1"]')].filter(x => x._fbN)].forEach(lock);   // 已被别的层锁住的也计一层
     f.mo = new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) [n, ...n.querySelectorAll(LAYER.FOCUSABLE)].forEach(x => { if (x === n && !x.matches(LAYER.FOCUSABLE)) return; lock(x); }); });
     f.mo.observe(e, {childList: true, subtree: true});
   } else if (e._fb) {
