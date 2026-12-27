@@ -29,13 +29,13 @@ RANKED_QUEUES = {420: "solo", 440: "flex"}
 DIMS = ("kda", "dmg", "tank", "farm", "support", "cc", "map", "survive")     # = score8.DIMS
 HI = 90                      # 八维内部分 90 = 显示 14.7（score8.disp）
 LOSER_FLOOR = 5.0            # 「躺着也赢」：显示量纲（3.0–16.0）的总分低于这个（v3 总分 / 非峡谷）
-LOSER_FLOOR_V4 = 4.3         # 峡谷 v4 总分（playstyle.py）：按赢方前 0.5% 定，2026-12-27 PM 定；Riot 数据复核
+LOSER_FLOOR_V4 = 4.1         # 峡谷 v4 总分（playstyle.py）：按赢方前 0.5% 定，2026-12-27 PM 定；Riot 数据复核
 # 下面都是显示量纲（玩家在战报上看到的数）；规格的内部分：15 → 1.95、20 → 2.6、25 → 3.25、95 → 15.35，取到说明里写的一位小数
 LANE_GAP = 2.0               # 对线赢家 / 全面压制：比对位高（规格 15 分）
 RK_BACK = 2.6                # 排位翻盘：领先曲线最低落后（规格 20 分）
 ABYSS = 3.3                  # 绝境回响：领先曲线最低落后（规格 25 分）
 SCORE_TOP = 15.4             # 九五至尊：总分（规格 95 分；v3 总分 / 非峡谷）
-SCORE_TOP_V4 = 15.9          # 峡谷 v4 总分：按前 0.5% 定（v3 的 15.4 在 4,269 人样本里 0 次），2026-12-27 PM 定；Riot 数据复核
+SCORE_TOP_V4 = 15.4          # 峡谷 v4 总分：按前 0.5% 定（OP.GG 4,779 人样本，上尾压缩后最高 15.7），2026-12-27；Riot 数据复核
 
 # 八维专精：(维, 中文族名, English)。名字平实，跟维度走
 DIM_NAMES = (
@@ -134,9 +134,9 @@ ROWS = [
      "我方经济领先 10,000 以上达 3 分钟却输了", "Lose a Rift game after your team held a 10,000+ gold lead for 3 minutes",
      "rs_throw_3", 1),
     ("rs_lucky_win", "rs_lucky_win", "a_fun", GLD, True, "躺着也赢", "Along for the Ride",
-     "总评分不到 5.0，队友把这局赢了", "Your team wins while your overall rating is under 5.0", "rs_lucky_win", 1),
+     "总评分不到 4.1（其他模式 5.0），队友把这局赢了", "Your team wins while your overall rating is under 4.1 (5.0 outside Summoner's Rift)", "rs_lucky_win", 1),
     ("rs_lucky_win_10", "rs_lucky_win", "a_fun", PRM, True, "躺着也赢 ×10", "Along for the Ride ×10",
-     "10 局总评分不到 5.0 但赢了", "Your team wins 10 games while your overall rating is under 5.0", "rs_lucky_win", 10),
+     "10 局总评分不到 4.1（其他模式 5.0）但赢了", "Your team wins 10 games while your overall rating is under 4.1 (5.0 outside Summoner's Rift)", "rs_lucky_win", 10),
     ("rs_lane_bully", "rs_lane_bully", "a_fun", GLD, True, "对线噩梦", "Lane Nightmare",
      "对线期（以战报里的对线期为准）被对位单杀 2 次以上", "Get solo-killed by your lane opponent 2+ times during laning (as shown in the post-game report)",
      "rs_lane_bully", 1),

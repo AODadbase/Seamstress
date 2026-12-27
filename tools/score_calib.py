@@ -126,12 +126,14 @@ def fit(games: list) -> dict:
         for pv, x in zip(gv.pvs, xs):
             if x is not None:
                 by[pv.role].append(x)
+                by[""].append(x)                 # 无分路（自定义 / 分路缺失）用全体合并的表
     tab = {}
     for role, xs in sorted(by.items()):
         xs.sort()
         n = len(xs)
         tab[role] = [(round(xs[min(n - 1, max(0, round(p / 100 * (n - 1))))], 3),
-                      round(playstyle.CAL_MU + playstyle.CAL_SD * NormalDist().inv_cdf(p / 100), 3)) for p in playstyle.CAL_PCTS]
+                      round(playstyle.CAL_TARGET.get(p, playstyle.CAL_MU + playstyle.CAL_SD * NormalDist().inv_cdf(p / 100)), 3))
+                     for p in playstyle.CAL_PCTS]
         tab[role + "#n"] = n
     return tab
 
@@ -144,10 +146,10 @@ def rescale_table(games: list) -> tuple[list, float]:
         if gv.profile_id != "sr":
             continue
         res, xs = indices(gv)
-        for pv, o, x in zip(gv.pvs, res.get("v3", res["totals"]), xs):
-            if x is not None:
+        for o, y, x in zip(res.get("v3", res["totals"]), res["totals"], xs):
+            if x is not None:                      # res["totals"] 就是 playstyle.apply 的最终分（含对线对比）
                 old.append(o)
-                new.append(playstyle.final(pv.role, x, pv.p.win))
+                new.append(y)
     old.sort()
     new.sort()
     n = len(old)
@@ -163,7 +165,7 @@ def rescale_table(games: list) -> tuple[list, float]:
 
 def write(tab: dict, path: str, note: str, resc=None) -> None:
     lines = ['"""评分 v4 分位表（tools/score_calib.py 生成，不要手改）。', note, '"""', "", "CAL: dict = {"]
-    for role in ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"):
+    for role in ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY", ""):
         if role in tab:
             lines.append(f"    {role!r}: (  # n = {tab[role + '#n']}")
             lines.extend(f"        ({x}, {y})," for x, y in tab[role])
@@ -186,7 +188,7 @@ def report(games: list) -> None:
             continue
         res, xs = indices(gv)
         old = res.get("v3", res["totals"])
-        new = [0.0 if x is None else playstyle.final(pv.role, x, pv.p.win) for pv, x in zip(gv.pvs, xs)]
+        new = [0.0 if x is None else y for y, x in zip(res["totals"], xs)]
         for pv, o, n, x in zip(gv.pvs, old, new, xs):
             if x is not None:
                 rows[g.get("id") or id(g)].append((S.disp(o), S.disp(n), pv.p.win))

@@ -196,14 +196,19 @@
           51
          ],
          [
-          "tank_late",
-          1260.0,
+          "tank_gold",
+          4.31,
           44
          ],
          [
-          "tank_tf",
-          0.214,
+          "tank_late",
+          1155.0,
           37
+         ],
+         [
+          "tank_tf",
+          0.2,
+          30
          ]
         ],
         "support": [
@@ -460,14 +465,19 @@
           76
          ],
          [
-          "tank_late",
-          1635.0,
+          "tank_gold",
+          5.935,
           69
          ],
          [
-          "tank_tf",
-          0.264,
+          "tank_late",
+          1530.0,
           62
+         ],
+         [
+          "tank_tf",
+          0.25,
+          55
          ]
         ],
         "support": [
@@ -733,14 +743,19 @@
           69
          ],
          [
-          "tank_late",
-          1530.0,
+          "tank_gold",
+          5.48,
           62
          ],
          [
-          "tank_tf",
-          0.25,
+          "tank_late",
+          1425.0,
           55
+         ],
+         [
+          "tank_tf",
+          0.236,
+          48
          ]
         ],
         "support": [
@@ -993,14 +1008,19 @@
           60
          ],
          [
-          "tank_late",
-          1395.0,
+          "tank_gold",
+          4.895,
           53
          ],
          [
-          "tank_tf",
-          0.232,
+          "tank_late",
+          1290.0,
           46
+         ],
+         [
+          "tank_tf",
+          0.218,
+          39
          ]
         ],
         "support": [
@@ -1262,14 +1282,19 @@
           27
          ],
          [
-          "tank_late",
-          900.0,
+          "tank_gold",
+          2.75,
           20
          ],
          [
-          "tank_tf",
-          0.166,
+          "tank_late",
+          795.0,
           13
+         ],
+         [
+          "tank_tf",
+          0.152,
+          6
          ]
         ],
         "support": [
@@ -1522,14 +1547,19 @@
           27
          ],
          [
-          "tank_late",
-          900.0,
+          "tank_gold",
+          2.75,
           20
          ],
          [
-          "tank_tf",
-          0.166,
+          "tank_late",
+          795.0,
           13
+         ],
+         [
+          "tank_tf",
+          0.152,
+          6
          ]
         ],
         "support": [
@@ -1791,14 +1821,19 @@
           27
          ],
          [
-          "tank_late",
-          900.0,
+          "tank_gold",
+          2.75,
           20
          ],
          [
-          "tank_tf",
-          0.166,
+          "tank_late",
+          795.0,
           13
+         ],
+         [
+          "tank_tf",
+          0.152,
+          6
          ]
         ],
         "support": [
@@ -2051,14 +2086,19 @@
           27
          ],
          [
-          "tank_late",
-          900.0,
+          "tank_gold",
+          2.75,
           20
          ],
          [
-          "tank_tf",
-          0.166,
+          "tank_late",
+          795.0,
           13
+         ],
+         [
+          "tank_tf",
+          0.152,
+          6
          ]
         ],
         "support": [
@@ -2320,14 +2360,19 @@
           27
          ],
          [
-          "tank_late",
-          900.0,
+          "tank_gold",
+          2.75,
           20
          ],
          [
-          "tank_tf",
-          0.166,
+          "tank_late",
+          795.0,
           13
+         ],
+         [
+          "tank_tf",
+          0.152,
+          6
          ]
         ],
         "support": [
@@ -2580,14 +2625,19 @@
           27
          ],
          [
-          "tank_late",
-          900.0,
+          "tank_gold",
+          2.75,
           20
          ],
          [
-          "tank_tf",
-          0.166,
+          "tank_late",
+          795.0,
           13
+         ],
+         [
+          "tank_tf",
+          0.152,
+          6
          ]
         ],
         "support": [
@@ -2849,14 +2899,19 @@
           27
          ],
          [
-          "tank_late",
-          900.0,
+          "tank_gold",
+          2.75,
           20
          ],
          [
-          "tank_tf",
-          0.166,
+          "tank_late",
+          795.0,
           13
+         ],
+         [
+          "tank_tf",
+          0.152,
+          6
          ]
         ],
         "support": [
@@ -3109,14 +3164,19 @@
           27
          ],
          [
-          "tank_late",
-          900.0,
+          "tank_gold",
+          2.75,
           20
          ],
          [
-          "tank_tf",
-          0.166,
+          "tank_late",
+          795.0,
           13
+         ],
+         [
+          "tank_tf",
+          0.152,
+          6
          ]
         ],
         "support": [
@@ -3378,14 +3438,19 @@
           27
          ],
          [
-          "tank_late",
-          900.0,
+          "tank_gold",
+          2.75,
           20
          ],
          [
-          "tank_tf",
-          0.166,
+          "tank_late",
+          795.0,
           13
+         ],
+         [
+          "tank_tf",
+          0.152,
+          6
          ]
         ],
         "support": [
@@ -3638,14 +3703,19 @@
           27
          ],
          [
-          "tank_late",
-          900.0,
+          "tank_gold",
+          2.75,
           20
          ],
          [
-          "tank_tf",
-          0.166,
+          "tank_late",
+          795.0,
           13
+         ],
+         [
+          "tank_tf",
+          0.152,
+          6
          ]
         ],
         "support": [
@@ -3907,14 +3977,19 @@
           27
          ],
          [
-          "tank_late",
-          900.0,
+          "tank_gold",
+          2.75,
           20
          ],
          [
-          "tank_tf",
-          0.166,
+          "tank_late",
+          795.0,
           13
+         ],
+         [
+          "tank_tf",
+          0.152,
+          6
          ]
         ],
         "support": [
@@ -4167,14 +4242,19 @@
           27
          ],
          [
-          "tank_late",
-          900.0,
+          "tank_gold",
+          2.75,
           20
          ],
          [
-          "tank_tf",
-          0.166,
+          "tank_late",
+          795.0,
           13
+         ],
+         [
+          "tank_tf",
+          0.152,
+          6
          ]
         ],
         "support": [
@@ -6708,16 +6788,22 @@
          "raw_text": "11,180"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 8.7,
+         "raw_text": "4,310"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 8.7,
-         "raw_text": "1,260"
+         "score_display": 7.8,
+         "raw_text": "1,155"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 7.8,
-         "raw_text": "21%"
+         "score_display": 6.9,
+         "raw_text": "20%"
         }
        ]
       },
@@ -6932,16 +7018,22 @@
          "raw_text": "20,680"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 12.0,
+         "raw_text": "5,935"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 12.0,
-         "raw_text": "1,635"
+         "score_display": 11.1,
+         "raw_text": "1,530"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 11.1,
-         "raw_text": "26%"
+         "score_display": 10.2,
+         "raw_text": "25%"
         }
        ]
       },
@@ -7156,16 +7248,22 @@
          "raw_text": "18,020"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 11.1,
+         "raw_text": "5,480"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 11.1,
-         "raw_text": "1,530"
+         "score_display": 10.2,
+         "raw_text": "1,425"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 10.2,
-         "raw_text": "25%"
+         "score_display": 9.2,
+         "raw_text": "24%"
         }
        ]
       },
@@ -7380,16 +7478,22 @@
          "raw_text": "14,600"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 9.9,
+         "raw_text": "4,895"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 9.9,
-         "raw_text": "1,395"
+         "score_display": 9.0,
+         "raw_text": "1,290"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 9.0,
-         "raw_text": "23%"
+         "score_display": 8.1,
+         "raw_text": "22%"
         }
        ]
       },
@@ -7604,16 +7708,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -7828,16 +7938,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -8052,16 +8168,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -8276,16 +8398,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -8500,16 +8628,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -8724,16 +8858,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -8948,16 +9088,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -9172,16 +9318,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -9396,16 +9548,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -9620,16 +9778,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -9844,16 +10008,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -10068,16 +10238,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "每千金币承伤",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "对线期后每分钟承伤",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "团战承伤占比",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -10294,16 +10470,22 @@
          "raw_text": "11,180"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 8.7,
+         "raw_text": "4,310"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 8.7,
-         "raw_text": "1,260"
+         "score_display": 7.8,
+         "raw_text": "1,155"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 7.8,
-         "raw_text": "21%"
+         "score_display": 6.9,
+         "raw_text": "20%"
         }
        ]
       },
@@ -10518,16 +10700,22 @@
          "raw_text": "20,680"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 12.0,
+         "raw_text": "5,935"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 12.0,
-         "raw_text": "1,635"
+         "score_display": 11.1,
+         "raw_text": "1,530"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 11.1,
-         "raw_text": "26%"
+         "score_display": 10.2,
+         "raw_text": "25%"
         }
        ]
       },
@@ -10742,16 +10930,22 @@
          "raw_text": "18,020"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 11.1,
+         "raw_text": "5,480"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 11.1,
-         "raw_text": "1,530"
+         "score_display": 10.2,
+         "raw_text": "1,425"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 10.2,
-         "raw_text": "25%"
+         "score_display": 9.2,
+         "raw_text": "24%"
         }
        ]
       },
@@ -10966,16 +11160,22 @@
          "raw_text": "14,600"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 9.9,
+         "raw_text": "4,895"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 9.9,
-         "raw_text": "1,395"
+         "score_display": 9.0,
+         "raw_text": "1,290"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 9.0,
-         "raw_text": "23%"
+         "score_display": 8.1,
+         "raw_text": "22%"
         }
        ]
       },
@@ -11190,16 +11390,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -11414,16 +11620,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -11638,16 +11850,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -11862,16 +12080,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -12086,16 +12310,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -12310,16 +12540,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -12534,16 +12770,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -12758,16 +13000,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -12982,16 +13230,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -13206,16 +13460,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -13430,16 +13690,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -13654,16 +13920,22 @@
          "raw_text": "2,060"
         },
         {
+         "key": "tank_gold",
+         "name": "Taken per 1k gold",
+         "score_display": 5.6,
+         "raw_text": "2,750"
+        },
+        {
          "key": "tank_late",
          "name": "Late taken/min",
-         "score_display": 5.6,
-         "raw_text": "900"
+         "score_display": 4.7,
+         "raw_text": "795"
         },
         {
          "key": "tank_tf",
          "name": "Fight taken share",
-         "score_display": 4.7,
-         "raw_text": "17%"
+         "score_display": 3.8,
+         "raw_text": "15%"
         }
        ]
       },
@@ -13894,14 +14166,19 @@
        51
       ],
       [
-       "tank_late",
-       "1,260",
+       "tank_gold",
+       "4,310",
        44
       ],
       [
-       "tank_tf",
-       "21%",
+       "tank_late",
+       "1,155",
        37
+      ],
+      [
+       "tank_tf",
+       "20%",
+       30
       ]
      ],
      "support": [
@@ -14048,14 +14325,19 @@
        76
       ],
       [
-       "tank_late",
-       "1,635",
+       "tank_gold",
+       "5,935",
        69
       ],
       [
-       "tank_tf",
-       "26%",
+       "tank_late",
+       "1,530",
        62
+      ],
+      [
+       "tank_tf",
+       "25%",
+       55
       ]
      ],
      "support": [
@@ -14202,14 +14484,19 @@
        69
       ],
       [
-       "tank_late",
-       "1,530",
+       "tank_gold",
+       "5,480",
        62
       ],
       [
-       "tank_tf",
-       "25%",
+       "tank_late",
+       "1,425",
        55
+      ],
+      [
+       "tank_tf",
+       "24%",
+       48
       ]
      ],
      "support": [
@@ -14356,14 +14643,19 @@
        60
       ],
       [
-       "tank_late",
-       "1,395",
+       "tank_gold",
+       "4,895",
        53
       ],
       [
-       "tank_tf",
-       "23%",
+       "tank_late",
+       "1,290",
        46
+      ],
+      [
+       "tank_tf",
+       "22%",
+       39
       ]
      ],
      "support": [
@@ -14510,14 +14802,19 @@
        27
       ],
       [
-       "tank_late",
-       "900",
+       "tank_gold",
+       "2,750",
        20
       ],
       [
-       "tank_tf",
-       "17%",
+       "tank_late",
+       "795",
        13
+      ],
+      [
+       "tank_tf",
+       "15%",
+       6
       ]
      ],
      "support": [
@@ -14664,14 +14961,19 @@
        27
       ],
       [
-       "tank_late",
-       "900",
+       "tank_gold",
+       "2,750",
        20
       ],
       [
-       "tank_tf",
-       "17%",
+       "tank_late",
+       "795",
        13
+      ],
+      [
+       "tank_tf",
+       "15%",
+       6
       ]
      ],
      "support": [
@@ -14818,14 +15120,19 @@
        27
       ],
       [
-       "tank_late",
-       "900",
+       "tank_gold",
+       "2,750",
        20
       ],
       [
-       "tank_tf",
-       "17%",
+       "tank_late",
+       "795",
        13
+      ],
+      [
+       "tank_tf",
+       "15%",
+       6
       ]
      ],
      "support": [
@@ -14972,14 +15279,19 @@
        27
       ],
       [
-       "tank_late",
-       "900",
+       "tank_gold",
+       "2,750",
        20
       ],
       [
-       "tank_tf",
-       "17%",
+       "tank_late",
+       "795",
        13
+      ],
+      [
+       "tank_tf",
+       "15%",
+       6
       ]
      ],
      "support": [
@@ -15126,14 +15438,19 @@
        27
       ],
       [
-       "tank_late",
-       "900",
+       "tank_gold",
+       "2,750",
        20
       ],
       [
-       "tank_tf",
-       "17%",
+       "tank_late",
+       "795",
        13
+      ],
+      [
+       "tank_tf",
+       "15%",
+       6
       ]
      ],
      "support": [
@@ -15280,14 +15597,19 @@
        27
       ],
       [
-       "tank_late",
-       "900",
+       "tank_gold",
+       "2,750",
        20
       ],
       [
-       "tank_tf",
-       "17%",
+       "tank_late",
+       "795",
        13
+      ],
+      [
+       "tank_tf",
+       "15%",
+       6
       ]
      ],
      "support": [
@@ -15434,14 +15756,19 @@
        27
       ],
       [
-       "tank_late",
-       "900",
+       "tank_gold",
+       "2,750",
        20
       ],
       [
-       "tank_tf",
-       "17%",
+       "tank_late",
+       "795",
        13
+      ],
+      [
+       "tank_tf",
+       "15%",
+       6
       ]
      ],
      "support": [
@@ -15588,14 +15915,19 @@
        27
       ],
       [
-       "tank_late",
-       "900",
+       "tank_gold",
+       "2,750",
        20
       ],
       [
-       "tank_tf",
-       "17%",
+       "tank_late",
+       "795",
        13
+      ],
+      [
+       "tank_tf",
+       "15%",
+       6
       ]
      ],
      "support": [
@@ -15742,14 +16074,19 @@
        27
       ],
       [
-       "tank_late",
-       "900",
+       "tank_gold",
+       "2,750",
        20
       ],
       [
-       "tank_tf",
-       "17%",
+       "tank_late",
+       "795",
        13
+      ],
+      [
+       "tank_tf",
+       "15%",
+       6
       ]
      ],
      "support": [
@@ -15896,14 +16233,19 @@
        27
       ],
       [
-       "tank_late",
-       "900",
+       "tank_gold",
+       "2,750",
        20
       ],
       [
-       "tank_tf",
-       "17%",
+       "tank_late",
+       "795",
        13
+      ],
+      [
+       "tank_tf",
+       "15%",
+       6
       ]
      ],
      "support": [
@@ -16050,14 +16392,19 @@
        27
       ],
       [
-       "tank_late",
-       "900",
+       "tank_gold",
+       "2,750",
        20
       ],
       [
-       "tank_tf",
-       "17%",
+       "tank_late",
+       "795",
        13
+      ],
+      [
+       "tank_tf",
+       "15%",
+       6
       ]
      ],
      "support": [
@@ -16204,14 +16551,19 @@
        27
       ],
       [
-       "tank_late",
-       "900",
+       "tank_gold",
+       "2,750",
        20
       ],
       [
-       "tank_tf",
-       "17%",
+       "tank_late",
+       "795",
        13
+      ],
+      [
+       "tank_tf",
+       "15%",
+       6
       ]
      ],
      "support": [
@@ -16322,6 +16674,7 @@
      "dmg_death": "平均每次死亡前伤害",
      "tank_pm": "每分钟承伤（含减免）",
      "tank_death": "平均每次死亡前承伤",
+     "tank_gold": "每千金币承伤",
      "tank_late": "对线期后每分钟承伤",
      "tank_tf": "团战承伤占比",
      "cs_pm": "每分钟补刀",
@@ -16388,6 +16741,7 @@
      "dmg_death": "Damage per death",
      "tank_pm": "Taken + blocked/min",
      "tank_death": "Taken per death",
+     "tank_gold": "Taken per 1k gold",
      "tank_late": "Late taken/min",
      "tank_tf": "Fight taken share",
      "cs_pm": "CS/min",

@@ -1313,7 +1313,7 @@ def test_rope_runs_into_the_bar_in_one_piece():
     g, k = cv.rope, im.width / cv.w
     face = tuple(cv.hero["face"])
     x0, y0 = 6.0, cv.hero_slot["y"] + 10.0                  # 垫板里面：不含外框、垫板的边和页眉
-    crop = im.crop((round(x0 * k), round(y0 * k), round(240 * k), round((g["by"] + 6) * k)))
+    crop = im.crop((round(x0 * k), round(y0 * k), round(max(240, g["xe"] + 6) * k), round((g["by"] + 6) * k)))   # 绳头随评分走
     mask = Image.eval(ImageChops.difference(crop, Image.new("RGB", crop.size, face)).convert("L"), lambda v: 255 if v > 30 else 0)
     mask = mask.filter(ImageFilter.MaxFilter(5))            # 一节节之间的深色勾线（1/3u）算绳；≥ 2/3u 的空当才算断
     lane = (round((g["lx"] - x0) * k), round((cv.hero_slot["y"] + 30 - y0) * k))
@@ -1717,11 +1717,11 @@ def test_small_fixes_are_on_the_card():
     cv, im = s["cv"], canvas_rgb(s)
     k = cv.k
     a, xe, b, by = cv.hero_slot["bar"]
-    assert b - xe > 20
+    assert b - xe > 10          # 评分 v4 后这张图的主角分更高（槽更短）；只要有一段没上色的槽
     face = hf_twin_souls.PANEL[False]
     tc = hf_twin_souls._track_cols(hf_twin_souls._cols(cv, False), False)
     for t in (.25, .5, .75):                               # 槽上每一处都有绳股（两股的颜色都在）、都压得很暗（不抢评分那一截）
-        x = xe + (b - xe) * t
+        x = xe + 5 + (b - xe - 10) * t                    # 离绳头 / 满分位置各留 5u：v4 后槽可能只有十几 u
         got = {c for _n, c in im.crop((round((x - 3) * k), round((by - 1) * k), round((x + 3) * k), round((by + 1) * k))).getcolors(9999)}
         assert tc["a"] in got and tc["b"] in got
         assert all(contrast(c, face) < 3.0 for c in got)

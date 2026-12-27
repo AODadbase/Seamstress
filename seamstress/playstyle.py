@@ -5,16 +5,18 @@
 
 四层，都在内部 0–100 上做（显示 3.0–16.0 的换算仍只在 `score8.disp`）：
 
-1. **打法**：不按位置死套权重，看这名玩家本局八维里哪种打法的核心维（取其中最好的两维）平均最高，
-   归到 6 种打法之一；总权重 = (1 − MIX) × 分路权重 + MIX × 打法权重。光挨打不算强项：存活不到 50 分时
-   承伤不参与归类。所有核心维都低于 `NO_STRENGTH` 的人只给「无明显强项」，权重同样按归到的打法算。
+1. **打法**：不按位置死套权重，看这名玩家**本局在全场做了什么**：输出、经济、击杀、承伤、控制、治疗护盾、视野、助攻
+   各自 ÷ 全场平均（`signature`），每种打法取它几项特征的平均，softmax 混合成占比（`mix`，边界上分数连续不跳）；
+   总权重 = (1 − MIX) × 分路权重 + MIX × 按占比混合的打法权重。存活、KDA 是结果不是打法，不参与识别；光挨打不算强项
+   （存活不到 50 分时承伤特征最多按全场平均算）。占比最大的打法核心维都低于 `NO_STRENGTH` → 标「无明显强项」。
 2. **强项加成**：打法核心维里最好两维的**不封顶**分（43 杀和 15 杀在封顶分里都是 100）超过 `PEAK_AT` 的部分
    × `PEAK_K`；再加「小维度全场第一 / 第二」（打法核心维 + 击杀 / 输出，第一每项 +3、领先第二名越多越高，
    第二每项 +1.2，合计封顶 `BEST_CAP`）。
 3. **致命短板**（不被平均掉）：每 10 分钟死亡超过同分路中位数的部分 × `DEATH_SLOPE`，KDA < 1 再扣、< 0.6 再扣，
    整体 × `FATAL_K`；每条命输出分或参团率分高时最多减半（`OFFSET_K`，刺客 / 突进位死得多但换得多）。
+3½. **对线对比**（`lane_edge`）：和同分路对手逐维比发育 / KDA / 输出 / 承伤，压过对手加、被压扣（中段约 +0.8 / −0.6）。
 4. **分布校准**：表现指数按分路各一张分位表（`CAL`）映射到目标分布（显示均值 10.0、σ 2.5）；
-   最低一档以下指数压缩到 0（不会一堆人并列 3.0）；输的人超过 14.0 的部分减半。
+   最低一档以下指数压缩到 0、最高一档以上压缩到 100（两头都不会并列 3.0 / 16.0）；输的人超过 14.0 的部分减半。
 
 系数和分位表来自 OP.GG 公开对局（2026-12-27，铁到钻石，每个分路 ≥ 800 人；脚本与报告在网络盘
 `score-rework/`）。OP.GG 没有视野得分、减伤、治疗护盾和时间线，**视野打法的权重与分位表是临时值**，
@@ -32,10 +34,15 @@ BEST_FIRST, BEST_SECOND, BEST_CAP = 3.0, 1.2, 9.0
 FATAL_K, DEATH_SLOPE, DEATH_THR = 1.5, 15.0, 1.0
 KDA_PEN = ((1.0, 5.0), (0.6, 4.0))      # KDA 低于这个就扣这么多（累加）
 OFFSET_K, OFFSET_FROM, OFFSET_SPAN = 0.5, 55.0, 35.0
-NO_STRENGTH = 55.0
+NO_STRENGTH = 50.0
 LOSE_KNEE = (14.0 - 3.0) / 0.13          # 显示 14.0 对应的内部分
 LOSE_K = 0.5
 TANK_NEEDS_SURVIVE = 50.0
+# 对线对比：逐维差（内部分）→ 表现指数 ±（在校准前加，两头照样被压缩、不会顶到 16.0）；
+# 中段约合显示 +0.8 / −0.6（分位表中段斜率约 0.7；压过对手给的比被压扣的略多）
+LANE_W = {"farm": .30, "kda": .30, "dmg": .25, "tank": .15}
+LANE_DEAD, LANE_FULL = 8.0, 40.0
+LANE_UP, LANE_DOWN = 0.8 / 0.13 / 0.7, 0.6 / 0.13 / 0.7
 
 
 def _w(**k) -> dict:
@@ -67,10 +74,63 @@ BEST_SUBS = {"kda": ("kills", "kda_ratio"), "dmg": ("dmg_pm", "dmg_share"), "far
 from .playstyle_cal import CAL, GAP_K, RESCALE  # noqa: E402  由 tools/score_calib.py 生成
 CAL_PCTS = (1, 2, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 98, 99)
 CAL_MU, CAL_SD = 53.8, 19.2              # 目标：显示均值 10.0、σ 2.5
+# 上尾目标单独定（正态的 p99 = 显示 15.8，最高 1% 会挤在 15.8–16.0 并列）：p95 14.1、p98 14.8、p99 15.2，再往上压缩到 16.0
+CAL_TARGET = {95: 85.0, 98: 90.5, 99: 93.5}
+TOP_SOFT = 2.5                           # 上尾压缩的放缓倍数（越大越不容易挤到 16.0）
 
 
-def archetype(d: dict) -> str:
-    """{维: 分} → 打法 id。"""
+# 打法识别看「这局在全场做了什么」：每项 = 本人原始值 ÷ 全场平均（1.0 = 平均），不看分路基线
+# （分路归一化后人人都在 50 附近，辅助会被认成输出核心）。存活、KDA 是结果不是打法，不参与识别。
+SIG_SUBS = {"dmg": ("dmg_pm",), "gold": ("gold_pm",), "kill": ("kills",), "tank": ("tank_pm", "taken_pm"),
+            "cc": ("cc_pm",), "heal": ("heal_shield",), "vis": ("vis_pm",), "ast": ("assists",)}
+SIG = {"carry": ("dmg", "gold", "kill"), "bruiser": ("dmg", "tank"), "frontline": ("tank", "cc"),
+       "engage": ("cc", "ast"), "enchanter": ("heal", "ast"), "vision": ("vis", "ast")}
+SIG_CAP = 3.0
+SOFT_T = 0.10              # 打法混合的温度：两种打法识别分差 0.1 → 权重比 e : 1（边界上分数连续，不跳）
+SOFT_MIN = 0.03            # 混合里占比小于这个的打法不算（省事，也让「全场第一」只看像的打法）
+
+
+def signature(S, res: dict, i: int, pv=None) -> dict:
+    """{特征: 本人 ÷ 全场平均}。读不到的特征不给。挨打但存活差（< TANK_NEEDS_SURVIVE）→ 承伤最多按 1.0 算。"""
+    out = {}
+    for f, mids in SIG_SUBS.items():
+        for mid in mids:
+            col = res["raw"].get(mid)
+            if not col or col[i] is None:
+                continue
+            xs = [v for v in col if v is not None]
+            mean = sum(xs) / len(xs) if xs else 0.0
+            if len(xs) >= 4 and mean > 0:
+                out[f] = max(0.0, min(SIG_CAP, col[i] / mean))
+                break
+    surv = res["dims"][i].get("survive")
+    if "tank" in out and surv is not None and surv < TANK_NEEDS_SURVIVE:
+        out["tank"] = min(out["tank"], 1.0)
+    return out
+
+
+def mix(sig: dict) -> dict:
+    """{打法: 占比}（和为 1）。缺特征的打法不参加；一个特征都没有 → 全给 carry。"""
+    sc = {}
+    for a, fs in SIG.items():
+        xs = [sig[f] for f in fs if f in sig]
+        if len(xs) == len(fs) or (a == "carry" and len(xs) >= 2):
+            sc[a] = sum(xs) / len(xs)
+    if not sc:
+        return {"carry": 1.0}
+    top = max(sc.values())
+    e = {a: math.exp((v - top) / SOFT_T) for a, v in sc.items()}
+    z = sum(e.values())
+    p = {a: v / z for a, v in e.items() if v / z >= SOFT_MIN}
+    z = sum(p.values())
+    return {a: v / z for a, v in p.items()}
+
+
+def archetype(d: dict, sig: dict | None = None) -> str:
+    """打法 id。有 signature → 混合里占比最大的；只有 {维: 分}（旧调用 / 没有原始值）→ 按维度分。"""
+    if sig:
+        p = mix(sig)
+        return max(p, key=p.get)
     d = dict(d)
     if d.get("tank") is not None and (d.get("survive") or 0.0) < TANK_NEEDS_SURVIVE:
         d["tank"] = 0.0                     # 归类时不算这一维（权重里照常参与）
@@ -116,7 +176,7 @@ def uncapped_dim(S, gv, res: dict, i: int, pv, dim: str, baselines) -> float | N
 
 
 def lobby_best(S, res: dict, i: int, arch: str) -> tuple[float, list]:
-    """(加分, [全场第一的小维度 id])。只看这种打法的核心维 + 击杀 / 输出。"""
+    """(加分, [全场第一的小维度 id])。只看这种打法的核心维 + 击杀 / 输出。并列第一平分第一名的加分。"""
     dims = set(ARCH[arch][0]) | {"kda", "dmg"}
     b, firsts = 0.0, []
     for d in DIMS:
@@ -132,8 +192,9 @@ def lobby_best(S, res: dict, i: int, arch: str) -> tuple[float, list]:
             if len(vals) < 4 or (sign > 0 and me <= 0):
                 continue
             if me >= vals[0]:
-                lead = min(2.0, me / vals[1]) if sign > 0 and vals[1] > 0 else 1.0
-                b += BEST_FIRST * lead
+                ties = sum(1 for v in vals if v >= me)
+                lead = 1.0 if ties > 1 else (min(2.0, me / vals[1]) if sign > 0 and vals[1] > 0 else 1.0)
+                b += BEST_FIRST * lead / ties
                 firsts.append(mid)
             elif me >= vals[1]:
                 b += BEST_SECOND
@@ -143,16 +204,21 @@ def lobby_best(S, res: dict, i: int, arch: str) -> tuple[float, list]:
 def index(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, dict]:
     """(表现指数, 分解)。分解：arch / weak（核心维都不到 NO_STRENGTH）/ peak / best / firsts / pen / why。"""
     d = {k: v for k, v in res["dims"][i].items() if v is not None}
-    arch = archetype(d)
+    p = mix(signature(S, res, i, pv))
+    arch = max(p, key=p.get)
     rw = S.ROLE_W.get(pv.role, S.ROLE_W[""])
-    aw = ARCH[arch][1]
-    w = {k: (1 - MIX) * rw[k] + MIX * aw[k] for k in d}
+    w = {k: (1 - MIX) * rw[k] + MIX * sum(q * ARCH[a][1][k] for a, q in p.items()) for k in d}
     tw = sum(w.values())
     t = sum(w[k] * d[k] for k in d) / tw if tw > 0 else 0.0
-    core = [(uncapped_dim(S, gv, res, i, pv, k, baselines) or d[k]) for k in ARCH[arch][0] if k in d]
-    top = sorted(core, reverse=True)[:2]
-    peak = PEAK_K * max(0.0, (sum(top) / len(top) if top else 0.0) - PEAK_AT)
-    best, firsts = lobby_best(S, res, i, arch)
+    unc = {k: (uncapped_dim(S, gv, res, i, pv, k, baselines) or d[k]) for k in d}
+    peak = best = 0.0
+    firsts: list = []
+    for a, q in p.items():
+        top = sorted((unc[k] for k in ARCH[a][0] if k in unc), reverse=True)[:2]
+        peak += q * PEAK_K * max(0.0, (sum(top) / len(top) if top else 0.0) - PEAK_AT)
+        b, f = lobby_best(S, res, i, a)
+        best += q * b
+        firsts += [m for m in f if m not in firsts]
     deaths = S._n(pv, "deaths")
     kda = (S._n(pv, "kills") + S._n(pv, "assists")) / max(1.0, deaths)
     dpm = deaths / gv.mins * 10
@@ -171,22 +237,27 @@ def index(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, dict]:
                or [0.0])
     off = OFFSET_K * min(1.0, max(0.0, (prod - OFFSET_FROM) / OFFSET_SPAN))
     pen *= FATAL_K * (1 - off)
-    weak = not core or max(d[k] for k in ARCH[arch][0] if k in d) < NO_STRENGTH
-    return t + peak + best - pen, {"arch": "none" if weak else arch, "w_arch": arch, "peak": peak, "best": best,
+    weak = not any(k in d for k in ARCH[arch][0]) or max(d[k] for k in ARCH[arch][0] if k in d) < NO_STRENGTH
+    return t + peak + best - pen, {"arch": "none" if weak else arch, "w_arch": arch, "mix": p, "peak": peak, "best": best,
                                    "firsts": firsts, "pen": pen, "why": why}
 
 
 def calibrate(role: str, x: float) -> float:
     """表现指数 → 内部 0–100（分路分位表；最低一档以下指数压缩）。"""
     k = CAL.get(role) or CAL.get("")
+    if not math.isfinite(x):
+        return 0.0
     if not k:
         return max(0.0, min(100.0, x))
     if x <= k[0][0]:
         x0, y0 = k[0]
         s = max(1e-6, k[2][0] - k[0][0]) * 1.5
         return max(0.0, y0 * math.exp(-(x0 - x) / s))
-    if x >= k[-1][0]:
+    if x >= k[-1][0]:                         # 最高一档以上同样压缩（斜率连续，逼近 100 但不并列封顶）
         (x0, y0), (x1, y1) = k[-2], k[-1]
+        slope = (y1 - y0) / (x1 - x0) if x1 > x0 else 1.0
+        room = max(0.0, 100.0 - y1)
+        return y1 + room * (1 - math.exp(-(x - x1) * slope / (TOP_SOFT * room))) if room > 0 and slope > 0 else min(100.0, y1)
     else:
         j = next(j for j in range(1, len(k)) if x <= k[j][0])
         (x0, y0), (x1, y1) = k[j - 1], k[j]
@@ -194,8 +265,34 @@ def calibrate(role: str, x: float) -> float:
     return max(0.0, min(100.0, y))
 
 
-def final(role: str, x: float, win: bool) -> float:
-    y = calibrate(role, x)
+def lane_edge(gv, res: dict, i: int, pv) -> tuple[float, list]:
+    """对线对比（George 2026-12-27）：和同分路对手逐维比（发育 / KDA / 输出 / 承伤），−1…1，以及明显胜出 / 落后的维度。
+    差不到 LANE_DEAD 分不算；差 LANE_FULL 分算满。没有对手（无分路、对手挂机）→ (0, [])。"""
+    opp = getattr(pv, "opp", None)
+    if opp is None or getattr(opp, "afk", False):
+        return 0.0, []
+    try:
+        j = next(j for j, q in enumerate(gv.pvs) if q is opp)
+    except StopIteration:
+        return 0.0, []
+    me, op = res["dims"][i], res["dims"][j]
+    num = den = 0.0
+    dims = []
+    for k, w in LANE_W.items():
+        a, b = me.get(k), op.get(k)
+        if a is None or b is None:
+            continue
+        g = a - b
+        s = 0.0 if abs(g) < LANE_DEAD else math.copysign(min(1.0, (abs(g) - LANE_DEAD) / (LANE_FULL - LANE_DEAD)), g)
+        if s:
+            dims.append((k, round(s, 2)))
+        num += w * s
+        den += w
+    return (num / den if den else 0.0), dims
+
+
+def final(role: str, x: float, win: bool, edge: float = 0.0) -> float:
+    y = calibrate(role, x + (LANE_UP if edge > 0 else LANE_DOWN) * edge)
     if not win and y > LOSE_KNEE:
         y = LOSE_KNEE + LOSE_K * (y - LOSE_KNEE)
     return y
@@ -212,10 +309,16 @@ def apply(S, gv, res: dict, baselines) -> tuple[list, list]:
         x, b = index(S, gv, res, i, pv, baselines)
         x += baselines.bonus(pv, gv, S._lane_score(res["norms"], i, pv.role))     # R211 对位加分照旧
         win = bool(getattr(pv.p, "win", False))
-        tots.append(final(pv.role, x, win))
+        edge, ldims = lane_edge(gv, res, i, pv)
+        y = final(pv.role, x, win, edge)
+        tots.append(y)
+        # 分解按校准后的实际影响写（拿掉这一项后最终分差多少），不是校准前的加减量
         k = S.DISP_K
-        brks.append({"arch": b["arch"], "peak": round((b["peak"] + b["best"]) * k, 1), "pen": round(b["pen"] * k, 1),
-                     "firsts": b["firsts"], "why": b["why"]})
+        up = y - final(pv.role, x - b["peak"] - b["best"], win, edge)
+        down = final(pv.role, x + b["pen"], win, edge) - y
+        lane = y - final(pv.role, x, win, 0.0)
+        brks.append({"arch": b["arch"], "peak": round(max(0.0, up) * k, 1), "pen": round(max(0.0, down) * k, 1),
+                     "lane": round(lane * k, 1), "lane_dims": ldims, "firsts": b["firsts"], "why": b["why"]})
     return tots, brks
 
 
@@ -229,6 +332,9 @@ def breakdown_text(brk: dict, lang: str) -> str:
         parts.append(("强项 +" if zh else "Strengths +") + f"{brk['peak']:.1f}")
     if brk.get("pen", 0) >= 0.1:
         parts.append(("短板 −" if zh else "Weak spots −") + f"{brk['pen']:.1f}")
+    ln = brk.get("lane", 0) or 0
+    if abs(ln) >= 0.1:
+        parts.append(("对线 " if zh else "Lane ") + ("+" if ln > 0 else "−") + f"{abs(ln):.1f}")
     return " · ".join(parts)
 
 

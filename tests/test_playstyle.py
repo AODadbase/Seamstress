@@ -86,9 +86,9 @@ def test_calibrate_monotone_bounded_and_compressed_below():
 
 
 def test_losers_above_14_are_halved():
-    hi = 100.0
     x = CAL.CAL["MIDDLE"][-1][0] + 50
-    assert PS.final("MIDDLE", x, True) == pytest.approx(hi)
+    hi = PS.final("MIDDLE", x, True)
+    assert PS.LOSE_KNEE < hi < 100.0                                    # 上尾压缩：不顶到 16.0
     lose = PS.final("MIDDLE", x, False)
     assert lose == pytest.approx(PS.LOSE_KNEE + 0.5 * (hi - PS.LOSE_KNEE))
     mid = CAL.CAL["MIDDLE"][7][0]
@@ -125,10 +125,10 @@ def test_achievement_thresholds_v4_only_for_v4_games():
     class G:
         def __init__(self, scv):
             self._rep = type("R", (), {"score8": {"scv": scv}})()
-    assert AX._v4(G(4), AX.SCORE_TOP, AX.SCORE_TOP_V4) == 15.9
+    assert AX._v4(G(4), AX.SCORE_TOP, AX.SCORE_TOP_V4) == 15.4
     assert AX._v4(G(3), AX.SCORE_TOP, AX.SCORE_TOP_V4) == 15.4
     assert AX._v4(None, AX.LOSER_FLOOR, AX.LOSER_FLOOR_V4) == 5.0
-    assert AX._v4(G(4), AX.LOSER_FLOOR, AX.LOSER_FLOOR_V4) == 4.3
+    assert AX._v4(G(4), AX.LOSER_FLOOR, AX.LOSER_FLOOR_V4) == 4.1
 
 
 # ================================================================ ② 性质（模拟对局）
@@ -223,3 +223,152 @@ def test_commentary_thresholds_follow_rescale():
     assert any(t == "mvp" for _s, t in C._top_triggers(c))
     c["total"] = PS.th(C.HI, "sr") - 0.5
     assert not any(t == "mvp" for _s, t in C._top_triggers(c))
+
+
+# ================================================================ ④ 复审后补（R212）
+def _res(raw: dict, dims=None, n=10):
+    """最小的 score8 结果：raw = {小维度: [10 人的原始值]}。"""
+    dims = dims or [{k: 50.0 for k in PS.DIMS} for _ in range(n)]
+    return {"raw": raw, "dims": dims, "norms": {}}
+
+
+def _lobby(me: dict, others: dict):
+    return {mid: [me.get(mid, others[mid])] + [others[mid]] * 9 for mid in others}
+
+
+BASE_RAW = {"dmg_pm": 700.0, "gold_pm": 420.0, "kills": 2.0, "tank_pm": 1500.0, "cc_pm": 1.0,
+            "heal_shield": 100.0, "vis_pm": 1.0, "assists": 2.5}
+
+
+@pytest.mark.parametrize("me, want", [
+    ({"dmg_pm": 1400, "gold_pm": 560, "kills": 5.0}, "carry"),                         # 输出 + 经济
+    ({"dmg_pm": 1100, "tank_pm": 2800}, "bruiser"),                                    # 输出 + 承伤
+    ({"tank_pm": 3200, "cc_pm": 2.6, "dmg_pm": 500}, "frontline"),                     # 承伤 + 控制（女坦）
+    ({"cc_pm": 2.8, "assists": 6.0, "dmg_pm": 350, "gold_pm": 300}, "engage"),         # 控制 + 助攻
+    ({"heal_shield": 450, "assists": 6.0, "dmg_pm": 300, "gold_pm": 290}, "enchanter"),  # 治疗护盾（露露）
+])
+def test_archetype_reads_what_was_done_in_this_lobby(me, want):
+    sig = PS.signature(S, _res(_lobby(me, BASE_RAW)), 0)
+    assert PS.archetype({}, sig) == want
+
+
+def test_low_economy_support_is_not_a_carry():
+    """复审 M2：辅助按分路归一化后各维都在 50 附近，旧算法 59% 被认成输出核心。现在看全场占比。"""
+    me = {"dmg_pm": 330, "gold_pm": 280, "kills": 0.7, "assists": 5.5, "cc_pm": 1.6}
+    p = PS.mix(PS.signature(S, _res(_lobby(me, BASE_RAW)), 0))
+    assert max(p, key=p.get) != "carry" and p.get("carry", 0) < 0.1
+
+
+def test_tank_without_surviving_does_not_count_as_tank_signature():
+    dims = [{k: 50.0 for k in PS.DIMS} for _ in range(10)]
+    dims[0]["survive"] = 20.0
+    sig = PS.signature(S, _res(_lobby({"tank_pm": 3500}, BASE_RAW), dims), 0)
+    assert sig["tank"] <= 1.0
+
+
+def test_mix_is_a_distribution_and_continuous():
+    """边界上不跳分：特征微调，混合比例只微动。"""
+    sig = {"dmg": 1.3, "gold": 1.2, "kill": 1.25, "tank": 1.28, "cc": 1.0, "ast": 1.0}
+    p = PS.mix(sig)
+    assert abs(sum(p.values()) - 1) < 1e-9 and all(v >= PS.SOFT_MIN - 1e-9 for v in p.values())
+    q = PS.mix({**sig, "tank": 1.29})
+    assert all(abs(p.get(a, 0) - q.get(a, 0)) < 0.1 for a in set(p) | set(q))
+    assert PS.mix({}) == {"carry": 1.0}
+
+
+def test_lobby_best_ties_split_the_bonus():
+    S0 = S
+    raw = {"kills": [10.0, 10.0] + [2.0] * 8}
+    a, fa = PS.lobby_best(S0, {"raw": raw}, 0, "carry")
+    raw1 = {"kills": [10.0, 5.0] + [2.0] * 8}
+    b, fb = PS.lobby_best(S0, {"raw": raw1}, 0, "carry")
+    assert fa == fb == ["kills"] and a == pytest.approx(PS.BEST_FIRST / 2) and b == pytest.approx(PS.BEST_FIRST * 2)
+
+
+def test_calibrate_nan_and_no_role_table():
+    assert PS.calibrate("MIDDLE", float("nan")) == 0.0
+    assert "" in CAL.CAL and len(CAL.CAL[""]) == len(PS.CAL_PCTS)
+    mid = CAL.CAL[""][7][0]
+    assert PS.calibrate("", mid) == pytest.approx(PS.CAL_MU)          # 无分路的人不会堆在 3.0
+    assert PS.calibrate("SOMETHING_ELSE", mid) == pytest.approx(PS.CAL_MU)
+
+
+def test_upper_tail_compressed_not_tied_at_16():
+    for role in S.ROLES:
+        top = CAL.CAL[role][-1][0]
+        ys = [PS.calibrate(role, top + d) for d in (0, 10, 20, 40, 80)]
+        assert ys == sorted(ys) and len(set(round(y, 3) for y in ys)) == len(ys) and ys[-1] < 100.0
+
+
+class _PV:
+    def __init__(self, opp=None, afk=False):
+        self.opp, self.afk = opp, afk
+
+
+class _GV:
+    def __init__(self, pvs):
+        self.pvs = pvs
+
+
+def test_lane_edge_rewards_crushing_and_punishes_being_crushed():
+    a, b = _PV(), _PV()
+    a.opp, b.opp = b, a
+    gv = _GV([a, b])
+    me = {"farm": 85, "kda": 80, "dmg": 80, "tank": 50}
+    op = {"farm": 40, "kda": 35, "dmg": 45, "tank": 50}
+    res = {"dims": [me, op]}
+    ea, da = PS.lane_edge(gv, res, 0, a)
+    eb, _ = PS.lane_edge(gv, res, 1, b)
+    assert 0.5 < ea <= 1.0 and eb == pytest.approx(-ea) and {k for k, _ in da} == {"farm", "kda", "dmg"}
+    # 差距很小不算
+    assert PS.lane_edge(gv, {"dims": [{"farm": 52, "kda": 50}, {"farm": 48, "kda": 51}]}, 0, a) == (0.0, [])
+    # 没有对手 / 对手挂机 → 0
+    assert PS.lane_edge(gv, res, 0, _PV()) == (0.0, [])
+    b.afk = True
+    assert PS.lane_edge(gv, res, 0, a) == (0.0, [])
+    # 影响有界：中段约 +0.8 / −0.6 显示分
+    mid = CAL.CAL["MIDDLE"][7][0]
+    up = (PS.final("MIDDLE", mid, True, 1.0) - PS.final("MIDDLE", mid, True)) * S.DISP_K
+    dn = (PS.final("MIDDLE", mid, True) - PS.final("MIDDLE", mid, True, -1.0)) * S.DISP_K
+    assert 0.5 < up < 1.1 and 0.35 < dn < 0.85 and up > dn
+
+
+def test_tank_per_gold_is_back_and_bonus_only():
+    m = S.BY_ID["tank_gold"]
+    assert m.dim == "tank" and m.bonus and m.weight("TOP") <= 0.10 + 1e-9
+    assert "tank_gold" not in S.RETIRED and S.SUB_NAMES["tank_gold"][0] == "每千金币承伤"
+    assert S.fmt("tank_gold", 4.71) == "4,710"
+
+
+def test_tank_per_gold_never_lowers_a_rating(monkeypatch):
+    """只加分：基线抬到够不着（这一项分数最低）时，承伤维和没有这一项一样；正常基线下只会更高。"""
+    def sims_tank():
+        out = []
+        for seed in SEEDS[:10]:
+            g = SIM.simulate(seed, v5=True, win100=bool(seed % 2), minutes=random.Random(seed).uniform(16, 45))
+            out.append([p.six.get("tank") for p in rated(g).players])
+        return out
+    normal = sims_tank()
+    monkeypatch.setitem(S.BASE, "tank_gold", {r: (1e9, 2e9) for r in S.BASE["tank_pm"]})
+    floor = sims_tank()
+    pairs = [(a, b) for ra, rb in zip(normal, floor) for a, b in zip(ra, rb) if a is not None and b is not None]
+    assert pairs and all(a >= b - 1e-9 for a, b in pairs) and any(a > b + 1e-6 for a, b in pairs)
+
+
+def test_breakdown_reports_actual_effect_and_lane(sims):
+    for rep in sims:
+        for p in rep.players:
+            if not p.brk:
+                continue
+            assert abs(p.brk["lane"]) <= 1.2 and p.brk["peak"] <= 13 and p.brk["pen"] <= 13
+            assert ("对线 " in PS.breakdown_text(p.brk, "zh")) == (abs(p.brk["lane"]) >= 0.1)
+
+
+def test_mutation_mix_matters(sims, monkeypatch):
+    """变异：打法权重关掉（MIX = 0），至少有人分数变化——说明打法确实在起作用。"""
+    rep = sims[0]
+    before = [p.total for p in rep.players]
+    monkeypatch.setattr(PS, "MIX", 0.0)
+    after = [p.total for p in rated(SIM.simulate(SEEDS[0], v5=False, win100=bool(SEEDS[0] % 2),
+                                                 minutes=random.Random(SEEDS[0]).uniform(16, 45))).players]
+    assert max(abs(a - b) for a, b in zip(before, after)) > 0.5
