@@ -268,7 +268,7 @@ def test_tank_without_surviving_does_not_count_as_tank_signature():
 
 def test_mix_is_a_distribution_and_continuous():
     """边界上不跳分：特征微调，混合比例只微动。"""
-    sig = {"dmg": 1.3, "gold": 1.2, "kill": 1.25, "tank": 1.28, "cc": 1.0, "ast": 1.0}
+    sig = {"dmg": 1.3, "gold": 1.2, "kill": 1.25, "tank": 1.28, "cc": 1.0, "ast": 1.0, "heal": 0.2, "vis": 0.5}
     p = PS.mix(sig)
     assert abs(sum(p.values()) - 1) < 1e-9 and all(v >= PS.SOFT_MIN - 1e-9 for v in p.values())
     q = PS.mix({**sig, "tank": 1.29})
@@ -382,27 +382,48 @@ def test_mutation_mix_matters(sims, monkeypatch):
 
 
 # ================================================================ ⑤ 第三轮（复审 7.0 / 测试 7 分的意见）
-def test_kda_penalty_is_continuous():
-    """复审 M-B：KDA 惩罚不是台阶——6/7/0 → 6/7/1 不会跳 1 分。"""
-    def kpen(kda):
-        return sum(full * min(1.0, (lim - kda) / span) for lim, span, full in PS.KDA_PEN if kda < lim)
-    xs = [i / 1000 for i in range(0, 1500)]
-    ys = [kpen(x) for x in xs]
-    assert max(abs(a - b) for a, b in zip(ys, ys[1:])) < 0.05
-    assert kpen(0.0) == pytest.approx(sum(f for *_, f in PS.KDA_PEN)) and kpen(1.0) == 0.0
+def _kda_pen(k, d, a):
+    """index() 里 KDA 那部分（未乘 FATAL_K / 抵消）。"""
+    class PV:
+        role = "MIDDLE"
+    pen = 0.0
+    for lim, span, full in PS.KDA_PEN:
+        short = lim * max(1.0, d) - (k + a)
+        if short > 0:
+            pen += full * min(1.0, short / (span * max(d, 5.0))) * min(1.0, d / PS.KDA_DEATHS_FULL)
+    return pen
+
+
+@pytest.mark.parametrize("deaths", [1, 2, 3, 4, 7, 12])
+def test_kda_penalty_moves_little_per_assist(deaths):
+    """复审 M-B（第三轮）：按「每加一个助攻」测——死得少时多一个助攻也不会跳分（以前 0/2/1 → 0/2/2 跳 1.3）。"""
+    steps = [_kda_pen(0, deaths, a) - _kda_pen(0, deaths, a + 1) for a in range(0, 20)]
+    assert all(st >= -1e-9 for st in steps)                       # 多助攻不会多扣
+    assert max(steps) * PS.FATAL_K * S.DISP_K < 0.5                # 校准前 < 0.5，校准中段斜率约 0.7 → 一个助攻最多约 0.35 显示分
+    assert _kda_pen(0, deaths, 20) == 0.0
 
 
 def test_feeding_does_not_make_a_frontliner():
     """复审 M-A：一直送的人挨打最多，但不算承伤强项：承伤特征按存活渐变到 0。"""
-    assert PS.tank_gate(10) == 0.0 and PS.tank_gate(60) == 1.0 and 0 < PS.tank_gate(30) < 1
+    assert PS.tank_gate(10) == 0.0 and PS.tank_gate(60) == 1.0 and 0 < PS.tank_gate(42) < 1
     dims = [{k: 50.0 for k in PS.DIMS} for _ in range(10)]
     dims[0]["survive"] = 15.0
     me = {"tank_pm": 3200, "dmg_pm": 500, "gold_pm": 330, "kills": 0.5, "assists": 1.0, "cc_pm": 0.9}
     sig = PS.signature(S, _res(_lobby(me, BASE_RAW), dims), 0)
     assert sig["tank"] == 0.0 and PS.archetype({}, sig) not in ("frontline", "bruiser")
-    b, firsts = PS.lobby_best(S, {"raw": {"tank_pm": [3200.0] + [1500.0] * 9, "taken_pm": [2000.0] + [900.0] * 9}}, 0,
-                              "frontline", PS.tank_gate(15.0))
-    assert not set(firsts) & {"tank_pm", "taken_pm"}
+    raw = {"tank_pm": [3200.0] + [1500.0] * 9, "taken_pm": [2000.0] + [900.0] * 9}
+    b, firsts = PS.lobby_best(S, {"raw": raw}, 0, "frontline", PS.tank_gate(15.0))
+    assert b == 0.0 and not set(firsts) & {"tank_pm", "taken_pm"}
+    # 存活越过门槛附近时承伤的「全场第一」按比例给，不一刀切
+    vals = [PS.lobby_best(S, {"raw": raw}, 0, "frontline", PS.tank_gate(sv))[0] for sv in range(25, 61)]
+    assert vals == sorted(vals) and max(b - a for a, b in zip(vals, vals[1:])) < 1.0
+
+
+def test_lobby_best_needs_more_than_the_role_norm():
+    """辅助的插眼 / 助攻在全场本来就最多：小维度分不到 60 不算「全场第一」。"""
+    raw = {"wards_pm": [1.5] + [0.4] * 9}
+    assert PS.lobby_best(S, {"raw": raw, "norms": {"wards_pm": [55.0] + [50.0] * 9}}, 0, "vision")[0] == 0.0
+    assert PS.lobby_best(S, {"raw": raw, "norms": {"wards_pm": [85.0] + [50.0] * 9}}, 0, "vision")[0] > 0
 
 
 def test_calibrate_inf():
@@ -426,7 +447,7 @@ def test_strength_bonus_does_not_depend_on_style_mix(monkeypatch):
     after = [(p.brk or {}).get("peak") for p in rated(g).players]
     # 分解里的 peak 是校准后的实际影响，基准分变了会略动；但不会因为打法换成「视野」就整体塌掉
     pairs = [(a, b) for a, b in zip(before, after) if a is not None and b is not None]
-    assert pairs and sum(b for _, b in pairs) >= 0.8 * sum(a for a, _ in pairs)
+    assert pairs and all(abs(a - b) <= 0.3 for a, b in pairs)        # 强项加成与打法无关，只随基准分的校准斜率微动
 
 
 def test_more_assists_or_kills_rarely_cost_points():
@@ -458,6 +479,52 @@ def _bump(blob, idx, key, n):
                 if k in o and isinstance(o[k], (int, float)):
                     if seen[0] == idx:
                         o[k] += n
+                    seen[0] += 1
+                    return
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+    walk(blob)
+
+
+def test_frontline_needs_both_tank_and_cc_and_assassin_is_not_just_kills():
+    """第三轮：控制高的法师辅助（承伤低）不是前排；击杀多但输出更突出 / 很能扛的不是刺客。"""
+    mage = {"tank": 0.6, "cc": 2.1, "dmg": 0.9, "gold": 0.8, "kill": 0.7, "ast": 1.2, "heal": 0.2, "vis": 0.9}
+    assert PS.archetype({}, mage) != "frontline"
+    garen = {"tank": 1.8, "cc": 0.8, "dmg": 2.0, "gold": 1.6, "kill": 2.4, "ast": 1.0, "heal": 0.1, "vis": 0.5}
+    assert PS.archetype({}, garen) != "assassin"
+    pyke = {"tank": 0.5, "cc": 1.2, "dmg": 0.9, "gold": 0.9, "kill": 2.2, "ast": 1.6, "heal": 0.0, "vis": 1.0}
+    assert PS.archetype({}, pyke) == "assassin"
+
+
+def test_more_cc_or_damage_rarely_costs_points():
+    """单调性抽查（控制 / 输出）：模拟局里加 40 秒控制或伤害 ×1.3，掉分不超过 0.3 显示分。"""
+    import copy
+    worst = 0.0
+    keys = {"cc": ("timeCCingOthers", "TIME_CCING_OTHERS"), "dmg": ("totalDamageDealtToChampions", "TOTAL_DAMAGE_DEALT_TO_CHAMPIONS")}
+    for seed in SEEDS[:8]:
+        g = SIM.simulate(seed, v5=True, win100=bool(seed % 2), minutes=random.Random(seed).uniform(20, 40))
+        base = rated(g)
+        for idx in (1, 4, 8):
+            for kind, names in keys.items():
+                g2 = copy.deepcopy(g)
+                for blob in (g2["eog"], g2["match"]):
+                    _scale(blob, idx, names, (lambda v: v + 40) if kind == "cc" else (lambda v: v * 1.3))
+                worst = min(worst, S.disp(rated(g2).players[idx].total) - S.disp(base.players[idx].total))
+    assert worst > -0.3
+
+
+def _scale(blob, idx, names, fn):
+    seen = [0]
+
+    def walk(o):
+        if isinstance(o, dict):
+            for k in names:
+                if k in o and isinstance(o[k], (int, float)):
+                    if seen[0] == idx:
+                        o[k] = fn(o[k])
                     seen[0] += 1
                     return
             for v in o.values():

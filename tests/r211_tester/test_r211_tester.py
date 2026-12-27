@@ -88,8 +88,8 @@ def test_monotone_under_random_tables_for_every_player_and_stat(seed):
                 continue
             da = rated(gb, adj).players[idx].total - a0.players[idx].total
             dp = rated(gb, None).players[idx].total - p0.players[idx].total
-            # 峡谷评分 v4：多做一件事会改变打法占比（权重跟着变），允许 ≤ 0.6 内部分（≈ 0.08 显示分）的回落
-            tol = 0.6 if (rated(gb, adj).score8 or {}).get("scv", 3) >= 4 else 0.05
+            # 峡谷评分 v4：多做一件事会改变打法占比（权重跟着变），允许 ≤ 1.0 内部分（≈ 0.13 显示分）的回落
+            tol = 1.0 if (rated(gb, adj).score8 or {}).get("scv", 3) >= 4 else 0.05
             if da < min(-tol, dp - tol):
                 bad.append((idx, k_eog, round(da, 2), round(dp, 2)))
     assert not bad

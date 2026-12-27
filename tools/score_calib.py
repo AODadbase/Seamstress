@@ -1,13 +1,11 @@
-"""评分 v4 分位表校准：OP.GG 公开对局（去名的 jsonl，每行一局 game_detail）→ seamstress/playstyle_cal.py。
+"""评分 v4 分位表校准 → seamstress/playstyle_cal.py。
 
-用法：python3 tools/score_calib.py <games.jsonl | riot-*.jsonl.gz> [--write] [--report]
-  OP.GG 的 jsonl（score-rework/opgg-games-anon.jsonl）或 Riot 的去名 jsonl.gz（calib-data 分支，tools/riot_calib_fetch.py）
-  --write   重写 seamstress/playstyle_cal.py（按分路的分位表）
-  --report  打印新旧分布对比（偶数局拟合、奇数局留出验证）
-
-OP.GG 的对局数据没有减伤、视野得分、排眼、治疗护盾、推塔伤害和时间线：这些小维度按「读不到」处理
-（总承伤类小维度不计），所以视野打法相关的数是临时值，等 Riot Match-V5 数据复核。
-原始数据不进仓库（网络盘 score-rework/）。
+用法：python3 tools/score_calib.py <riot-*.jsonl.gz | games.jsonl> [--write] [--report]
+  主数据：Riot 的去名 jsonl.gz（calib-data 分支，tools/riot_calib_fetch.py 抓取；字段齐全，和线上一致）
+  也能读 OP.GG 的去名 jsonl（score-rework/opgg-games-anon.jsonl；没有减伤、视野得分、治疗护盾、时间线，只作对照）
+  --write   重写 seamstress/playstyle_cal.py（偶数局拟合分位表与旧门槛换算表）
+  --report  打印新旧分布对比（只用奇数局：留出验证）
+原始数据不进仓库。
 """
 from __future__ import annotations
 
@@ -211,7 +209,7 @@ if __name__ == "__main__":
         from seamstress import playstyle_cal
         importlib.reload(playstyle_cal)
         playstyle.CAL = playstyle_cal.CAL
-        write(tab, path, note, rescale_table(games))
+        write(tab, path, note, rescale_table(games[0::2]))
         print("written", {k: v for k, v in tab.items() if k.endswith("#n")})
     if "--report" in sys.argv:
         import importlib

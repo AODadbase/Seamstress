@@ -5,22 +5,26 @@
 
 四层，都在内部 0–100 上做（显示 3.0–16.0 的换算仍只在 `score8.disp`）：
 
-1. **打法**：不按位置死套权重，看这名玩家**本局在全场做了什么**：输出、经济、击杀、承伤、控制、治疗护盾、视野、助攻
-   各自 ÷ 全场平均（`signature`），每种打法取它几项特征的平均，softmax 混合成占比（`mix`，边界上分数连续不跳）；
-   总权重 = (1 − MIX) × 分路权重 + MIX × 按占比混合的打法权重。存活、KDA 是结果不是打法，不参与识别；光挨打不算强项
-   （存活不到 50 分时承伤特征最多按全场平均算）。占比最大的打法核心维都低于 `NO_STRENGTH` → 标「无明显强项」。
-2. **强项加成**：打法核心维里最好两维的**不封顶**分（43 杀和 15 杀在封顶分里都是 100）超过 `PEAK_AT` 的部分
-   × `PEAK_K`；再加「小维度全场第一 / 第二」（打法核心维 + 击杀 / 输出，第一每项 +3、领先第二名越多越高，
-   第二每项 +1.2，合计封顶 `BEST_CAP`）。
-3. **致命短板**（不被平均掉）：每 10 分钟死亡超过同分路中位数的部分 × `DEATH_SLOPE`，KDA < 1 再扣、< 0.6 再扣，
-   整体 × `FATAL_K`；每条命输出分或参团率分高时最多减半（`OFFSET_K`，刺客 / 突进位死得多但换得多）。
-3½. **对线对比**（`lane_edge`）：和同分路对手逐维比发育 / KDA / 输出 / 承伤，压过对手加、被压扣（中段约 +0.8 / −0.6）。
-4. **分布校准**：表现指数按分路各一张分位表（`CAL`）映射到目标分布（显示均值 10.0、σ 2.5）；
-   最低一档以下指数压缩到 0、最高一档以上压缩到 100（两头都不会并列 3.0 / 16.0）；输的人超过 14.0 的部分减半。
+1. **打法**（7 种）：不按位置死套权重，看这名玩家**本局在全场做了什么**：输出、经济、击杀、承伤、控制、治疗护盾、视野、
+   助攻各自 ÷ 全场平均（`signature`；视野 / 治疗护盾按「突出」算，见 `SIG_REF`），每种打法取它几项特征的平均
+   （前排 / 战士取几何平均：两项都要有；刺客要「用不多的输出换击杀、自己不挨打」），softmax 混合成占比（`mix`，边界上
+   分数连续不跳）；总权重 = (1 − MIX) × 分路权重 + MIX × 按占比混合的打法权重。存活、KDA 是结果不是打法，不参与识别；
+   光挨打不算强项：承伤按存活渐变计入（`tank_gate`，存活 30 → 0、55 → 全算）。标签取占比最大且有强项的打法
+   （占比 ≥ `LABEL_MIN` 的也可），都没有 → 「无明显强项」。
+2. **强项加成**：取**所有打法里最强的一组**（与混合占比无关：多做一件事改变了打法，强项加成不会因此变少）：
+   核心维里最好两维的**不封顶**分超过 `PEAK_AT` 的部分 × `PEAK_K`，加「小维度全场第一 / 第二」（第一每项 +3、领先
+   第二名越多越高、并列时等于第二名的 +1.2，连续不跳；还要比同分路常态好：小维度分 60 → 80 渐变，辅助插眼 / 助攻
+   全场最多不算；合计封顶 `BEST_CAP`）。
+3. **致命短板**（不被平均掉）：每 10 分钟死亡超过同分路中位数的部分 × `DEATH_SLOPE`；KDA 不到 1 / 0.6 时按差几个
+   「击杀 + 助攻」渐变扣（死得少的人整体减轻，多一个助攻不跳分）；整体 × `FATAL_K`；每条命输出分（非辅助还看参团率）
+   高时最多减半（`OFFSET_K`，刺客 / 突进位死得多但换得多；辅助参团率天然高，不算）。
+3½. **对位**（`lane_edge`）：和同分路对手逐维比发育 / KDA / 输出 / 承伤，压过对手加、被压扣，校准后封顶 +0.8 / −0.6。
+4. **分布校准**：表现指数按分路各一张分位表（`CAL`，含无分路的合并表 `""`）映射到目标分布（显示均值 10.0、σ 2.5，
+   上尾 p95 / p98 / p99 单独定）；最低一档以下压缩到 0、最高一档以上压缩到 100（不会并列 3.0 / 16.0）；
+   输的人超过 14.0 的部分减半。
 
-系数和分位表来自 OP.GG 公开对局（2026-12-27，铁到钻石，每个分路 ≥ 800 人；脚本与报告在网络盘
-`score-rework/`）。OP.GG 没有视野得分、减伤、治疗护盾和时间线，**视野打法的权重与分位表是临时值**，
-等 Riot Match-V5 数据复核。
+系数和分位表来自 Riot Match-V5 去名对局（calib-data 分支，NA，铁到王者 510 局；偶数局拟合、奇数局验证），
+早期版本用 OP.GG 公开对局（478 局，缺视野 / 减伤 / 治疗护盾）。脚本 `tools/score_calib.py`，报告在网络盘 `score-rework/`。
 """
 from __future__ import annotations
 
@@ -31,14 +35,18 @@ MIX = 0.6                    # 打法权重占比（其余是分路权重）
 PEAK_AT, PEAK_K = 70.0, 0.35
 UNCAP = 160.0                # 不封顶分的上限
 BEST_FIRST, BEST_SECOND, BEST_CAP = 3.0, 1.2, 9.0
+BEST_NORM = (60.0, 80.0)
 FATAL_K, DEATH_SLOPE, DEATH_THR = 1.5, 15.0, 1.0
-KDA_PEN = ((1.0, 0.4, 5.0), (0.6, 0.3, 4.0))   # (起点, 渐变宽度, 满额)：KDA 从起点往下渐变，到 起点 − 宽度 扣满（累加；不是台阶，多一个助攻不跳分）
+# (KDA 起点, 渐变宽度, 满额)：差多少个「击杀 + 助攻」才到起点，按 宽度 × max(死亡, 5) 个渐变扣满（累加）。
+# 按个数而不是比值渐变：死 2 次时多一个助攻 KDA 就涨 0.5，按比值会一步走完；死得少（< KDA_DEATHS_FULL）整体再按比例减轻
+KDA_PEN = ((1.0, 1.0, 5.0), (0.6, 0.6, 4.0))
+KDA_DEATHS_FULL = 4.0
 OFFSET_K, OFFSET_FROM, OFFSET_SPAN = 0.5, 55.0, 35.0
 NO_STRENGTH = 50.0
 LOSE_KNEE = (14.0 - 3.0) / 0.13          # 显示 14.0 对应的内部分
 LOSE_K = 0.5
 TANK_NEEDS_SURVIVE = 50.0             # 旧 archetype(d) 路径用
-TANK_GATE = (20.0, 45.0)              # 存活维从 20 到 45：承伤算强项的比例从 0 渐变到 1（光挨打不算强项；送的人不标前排）
+TANK_GATE = (30.0, 55.0)              # 存活维从 20 到 45：承伤算强项的比例从 0 渐变到 1（光挨打不算强项；送的人不标前排）
 
 
 def tank_gate(surv) -> float:
@@ -98,11 +106,13 @@ SIG = {"carry": ("dmg", "gold", "kill"), "bruiser": ("dmg", "tank"), "frontline"
        "engage": ("cc", "ast"), "enchanter": ("heal", "heal", "ast"), "vision": ("vis", "vis", "ast"),
        "assassin": ("kill", "kill", "ast")}
 SIG_CAP = 3.0
+SIG_GEO = frozenset({"frontline", "bruiser"})
 # 只有少数人有的特征，除以全场平均会把人人都放大（Riot 510 局：辅助的视野人人约 2.1 倍、Leona 的治疗护盾中位 17/分也有 1.8 倍）：
 # (平均的倍数, 下限)。视野按 2 倍全场平均算「突出」；治疗护盾至少按 120/分算（Lulu 中位 276、Soraka 935、Thresh 66）
 SIG_REF = {"vis": (2.0, 0.0), "heal": (1.0, 120.0)}
 SOFT_T = 0.10              # 打法混合的温度：两种打法识别分差 0.1 → 权重比 e : 1（边界上分数连续，不跳）
-SOFT_MIN = 0.03            # 混合里占比小于这个的打法不算（省事，也让「全场第一」只看像的打法）
+SOFT_MIN = 0.03
+LABEL_MIN = 0.2            # 混合里占比小于这个的打法不算（省事，也让「全场第一」只看像的打法）
 
 
 def signature(S, res: dict, i: int, pv=None) -> dict:
@@ -130,7 +140,13 @@ def mix(sig: dict) -> dict:
     for a, fs in SIG.items():
         xs = [sig[f] for f in fs if f in sig]
         if len(xs) == len(fs) or (a == "carry" and len(set(f for f in fs if f in sig)) >= 2):
-            sc[a] = sum(xs) / len(xs)
+            # 两项都要有：前排 = 承伤 × 控制、战士 = 输出 × 承伤 取几何平均（控制高的法师、光挨打的人不会被认成前排）
+            sc[a] = math.sqrt(max(0.0, xs[0]) * max(0.0, xs[1])) if a in SIG_GEO else sum(xs) / len(xs)
+    if "assassin" in sc:
+        # 刺客 = 用不多的输出换击杀、自己不挨打；输出比击杀更突出（输出核心）或很能扛（战士 / 前排）都不算
+        kill, dmg, tank = sig.get("kill", 0.0), sig.get("dmg", 0.0), sig.get("tank", 0.0)
+        sc["assassin"] *= min(1.0, kill / (1.2 * dmg)) if dmg > 0 else 1.0
+        sc["assassin"] -= 0.5 * max(0.0, tank - 1.0)
     if not sc:
         return {"carry": 1.0}
     top = max(sc.values())
@@ -197,11 +213,17 @@ def lobby_best(S, res: dict, i: int, arch: str, gate: float = 1.0) -> tuple[floa
     for d in DIMS:
         if d not in dims:
             continue
-        if d == "tank" and gate < 0.5:          # 送的人挨打最多不算「全场第一」
+        g = gate if d == "tank" else 1.0        # 送的人挨打最多不算「全场第一」（按存活渐变，不一刀切）
+        if g <= 0:
             continue
         for mid in BEST_SUBS.get(d, ()):
             col = res["raw"].get(mid)
             if not col or col[i] is None:
+                continue
+            # 全场第一还要比同分路常态好（辅助的插眼 / 助攻在全场本来就最多，不算强项）：小维度分 60 → 0，80 起拿满
+            nc = (res.get("norms") or {}).get(mid)
+            q = 1.0 if not nc or nc[i] is None else max(0.0, min(1.0, (nc[i] - BEST_NORM[0]) / (BEST_NORM[1] - BEST_NORM[0])))
+            if q <= 0:
                 continue
             sign = -1.0 if S.BY_ID[mid].kind == "lo" else 1.0
             vals = sorted((sign * v for v in col if v is not None), reverse=True)
@@ -212,11 +234,11 @@ def lobby_best(S, res: dict, i: int, arch: str, gate: float = 1.0) -> tuple[floa
                 # 领先第二名的比例 lead：并列（lead = 1）= 第二名的加分，领先 10% 起拿满第一名的加分（× lead，最多 2）。连续，不跳
                 lead = min(2.0, me / vals[1]) if sign > 0 and vals[1] > 0 else (2.0 if me > vals[1] else 1.0)
                 ramp = min(1.0, (lead - 1.0) / 0.1)
-                b += BEST_SECOND + (BEST_FIRST * lead - BEST_SECOND) * ramp
-                if ramp > 0:
+                b += g * q * (BEST_SECOND + (BEST_FIRST * lead - BEST_SECOND) * ramp)
+                if ramp > 0 and g * q >= 0.5:
                     firsts.append(mid)
             elif me >= vals[1]:
-                b += BEST_SECOND
+                b += g * q * BEST_SECOND
     return min(BEST_CAP, b), firsts
 
 
@@ -250,18 +272,26 @@ def index(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, dict]:
     pen = DEATH_SLOPE * over
     if over > 0:
         why.append("deaths")
+    ka = S._n(pv, "kills") + S._n(pv, "assists")
     for lim, span, full in KDA_PEN:
-        if kda < lim:
-            pen += full * min(1.0, (lim - kda) / span)
+        short = lim * max(1.0, deaths) - ka
+        if short > 0:
+            pen += full * min(1.0, short / (span * max(deaths, 5.0))) * min(1.0, deaths / KDA_DEATHS_FULL)
             if "kda" not in why:
                 why.append("kda")
-    prod = max([x for x in (res["norms"].get("dmg_death", [None] * (i + 1))[i], res["norms"].get("kp", [None] * (i + 1))[i]) if x is not None]
-               or [0.0])
+    # 死得多但换得多（刺客 / 突进）减轻扣分。辅助的参团率天然就高，只看每条命的输出（George：辅助狂送但视野好 → 5–6 分）
+    offs = ("dmg_death",) if pv.role == "UTILITY" else ("dmg_death", "kp")
+    prod = max([x for x in (res["norms"].get(m, [None] * (i + 1))[i] for m in offs) if x is not None] or [0.0])
     off = OFFSET_K * min(1.0, max(0.0, (prod - OFFSET_FROM) / OFFSET_SPAN))
     pen *= FATAL_K * (1 - off)
     eff = {**d, **({"tank": d["tank"] * gate} if "tank" in d else {})}
-    weak = not any(k in eff for k in ARCH[arch][0]) or max(eff[k] for k in ARCH[arch][0] if k in eff) < NO_STRENGTH
-    return t + peak + best - pen, {"arch": "none" if weak else arch, "w_arch": arch, "mix": p, "peak": peak, "best": best,
+
+    def strong(a):
+        return any(k in eff for k in ARCH[a][0]) and max(eff[k] for k in ARCH[a][0] if k in eff) >= NO_STRENGTH
+    # 标签：占比最大的打法有强项就用它；否则看混合里占比 ≥ LABEL_MIN 的其他打法；都没有 → 无明显强项
+    shown = next((a for a in sorted(p, key=p.get, reverse=True) if (a == arch or p[a] >= LABEL_MIN) and strong(a)), None)
+    weak = shown is None
+    return t + peak + best - pen, {"arch": "none" if weak else shown, "w_arch": arch, "mix": p, "peak": peak, "best": best,
                                    "firsts": firsts, "pen": pen, "why": why}
 
 
