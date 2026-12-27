@@ -42,7 +42,11 @@ def drawer(P, scene="lobby"):
 
 
 def plus(P, sid, view="pk-main"):
-    return P.p.locator(f"#{view} .pk-row[data-sid={sid}] .pk-plb-add")
+    # 基线 bug #10 起，行内的 ＋ 只在行悬停 / 高亮 / 聚焦时接指针：像真人一样先把指针移到这一行
+    row = P.p.locator(f"#{view} .pk-row[data-sid={sid}]")
+    row.wait_for()
+    row.locator(".info").hover()
+    return row.locator(".pk-plb-add")
 
 
 def toast(P):
@@ -134,6 +138,7 @@ def test_netease_row_plus_adds_song_first_then_basket(env):
     P = page(env)
     drawer(P)
     P.p.fill("#q", "Cloud")
+    P.p.locator("#pk-main .pk-row[data-kind=ne-song] .info").first.hover()      # 行悬停后 ＋ 才接指针（基线 bug #10）
     b = P.p.locator("#pk-main .pk-row[data-kind=ne-song] .pk-plb-add")
     b.wait_for()
     b.click()

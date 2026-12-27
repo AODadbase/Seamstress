@@ -211,7 +211,7 @@ header{display:flex;align-items:center;gap:22px;padding:14px 26px;background:lin
 header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--line-strong)}
 .brand{display:flex;align-items:center;gap:12px}
 .brand .logo{width:50px;height:50px;border-radius:50%;filter:drop-shadow(0 0 10px #4FD8FF);transition:filter .6s;position:relative;z-index:1}
-.aura{position:relative;width:50px;height:50px;flex:none}
+.aura{position:relative;width:50px;height:50px;flex:none;margin-right:14px}   /* 基线 bug #13：光环（svg 向右伸出约 22px）压住品牌字首字母 S：头像框和字标之间留出光环的宽度 */
 .aura svg{position:absolute;left:-20px;top:-20px;width:90px;height:90px;overflow:visible;pointer-events:none}
 .aura .w{fill:none;stroke-linecap:round;stroke:url(#auraG);filter:blur(.6px);transform-origin:45px 45px}
 /* gate U1 第 8 条（U3）：.aura 的三道旋转光环和两颗闪光不再循环，静止成一圈雾（分镜 0.2） */
@@ -459,6 +459,7 @@ footer.open .log{height:180px;padding-bottom:10px}
 .toast.show{opacity:1;transform:translateX(-50%)}
 .toast.err{border-color:#FF4D5E}
 .toast-act{pointer-events:auto;background:none;border:0;padding:2px 4px;margin-left:6px;font:var(--fw-semibold) var(--fs-md)/1.2 var(--sans);color:var(--gwen-hi);cursor:pointer;border-radius:var(--r-sm)}
+.no-orphan{text-wrap:pretty}.no-orphan .nb{white-space:nowrap}   /* 基线 bug #12：见 noOrphan() */
 .toast-act:hover{text-decoration:underline}.toast-act:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 
 /* ================= 裁缝主题动画（原创） ================= */
@@ -1734,6 +1735,25 @@ function modalSettled(m) {
 // WS2：250ms 一次的状态轮询只在文字真的变了时才写 DOM（原来每次都写 → 顶栏 MutationObserver → fitHeader 逐档强制布局，空闲 CPU 常驻）
 function setText(e, v) { if (e && e.textContent !== v) e.textContent = v; }
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+// 基线 bug #12：窄列里最后一个字单独掉到下一行（「无需条/件」「好/友」「なし」）。.no-orphan 给支持的引擎加 text-wrap:pretty，
+// 但实测 Chromium 的 pretty 管不到两行的中日文（「Lv.88 · 好/友」照样孤字，tests/ui/test_baseline_bugs_b.py 的 no_pretty=False 一档在
+// 只用 CSS 时是红的），旧 WKWebView 又根本不支持，所以不按特性检测分路：一律把最后两个字粘成一个不换行的词组（两个引擎结果一致）。幂等。
+function noOrphan(e) {
+  if (!e) return e;
+  e.classList.add('no-orphan');
+  if (e.querySelector(':scope > .nb')) return e;
+  const n = [...e.childNodes].reverse().find(x => x.nodeType === 3 && x.data.trim()); if (!n) return e;
+  const s = n.data.replace(/\s+$/, ''), cut = [...s];
+  const k = /[、。，．！？：；」』）】〉》…!?.,:;)\]]$/.test(s) ? 3 : 2;     // 结尾是标点：「解锁。」三个一起，不剩「锁。」挂一行
+  if (cut.length <= k) return e;
+  const tail = cut.slice(-k).join('');
+  if (!/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(tail)) return e;     // 只管中日韩：西文按整词换行，本来就不会剩半个词
+  if (/\s/.test(tail)) return e;                       // 最后已是一个完整的西文词：浏览器本来就整词换行
+  n.data = cut.slice(0, -k).join('') + n.data.slice(s.length);
+  const sp = document.createElement('span'); sp.className = 'nb'; sp.textContent = tail; n.after(sp);
+  return e;
+}
+window.noOrphan = noOrphan;
 
 // ---------- 流动的音乐线条背景 ----------
 const flow = $('#flow'), fx = flow.getContext('2d');
@@ -1890,9 +1910,26 @@ async function loadTarot() {
 }
 // ---- 遮住内容的层（design-qa B3 / qa-1 #5–#7）：层开着时，它盖住的内容 inert（不能 Tab / 点进去）。
 // 同一个元素可能被几层同时挡住：按"谁挡的"计数，最后一层撤掉才恢复。
+// 不支持 inert 的旧 WebView（特性检测，不看 UA）：退回 aria-hidden + 层下所有可聚焦元素 tabindex=-1，撤层时原样还回去
+const hasInert = () => 'inert' in HTMLElement.prototype;      // 每次现查：测试可以拿掉原型上的 inert 来走退路
+function inertFallback(e, on) {
+  if (on) {
+    if (e._fb) return;
+    // 记下原值，撤层时只还原自己改过的（嵌套的层各管各的，不会互相还原）
+    e._fb = {aria: e.getAttribute('aria-hidden'), attr: e.hasAttribute('inert'), ti: []};
+    e.setAttribute('aria-hidden', 'true'); e.setAttribute('inert', '');      // 属性照写：[inert] 选择器（跳转链接、层内循环 Tab）照常认
+    // 层本身也设：可滚动的容器（#groups）里的控件都不可聚焦后，Chromium 会让容器自己可 Tab（键盘可聚焦的滚动区）
+    [e, ...e.querySelectorAll(LAYER.FOCUSABLE)].forEach(x => { e._fb.ti.push([x, x.getAttribute('tabindex')]); x.setAttribute('tabindex', '-1'); });
+  } else if (e._fb) {
+    const f = e._fb; e._fb = null;
+    f.aria == null ? e.removeAttribute('aria-hidden') : e.setAttribute('aria-hidden', f.aria);
+    if (!f.attr) e.removeAttribute('inert');
+    for (const [x, v] of f.ti) v == null ? x.removeAttribute('tabindex') : x.setAttribute('tabindex', v);
+  }
+}
 const LAYER = {
-  hide(owner, els) { for (const e of els) if (e) { (e._inertBy || (e._inertBy = new Set())).add(owner); e.inert = true; } },
-  show(owner, els) { for (const e of els) if (e && e._inertBy && e._inertBy.delete(owner) && !e._inertBy.size) e.inert = false; },
+  hide(owner, els) { for (const e of els) if (e) { (e._inertBy || (e._inertBy = new Set())).add(owner); e.inert = true; if (!hasInert()) inertFallback(e, true); } },
+  show(owner, els) { for (const e of els) if (e && e._inertBy && e._inertBy.delete(owner) && !e._inertBy.size) { e.inert = false; if (!hasInert()) inertFallback(e, false); } },
   // 层内循环 Tab（inert 之外的双保险：WebView 里 Tab 出文档末尾会落到地址栏之类的地方）
   FOCUSABLE: 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])',
   trap(box, e) {

@@ -1,0 +1,266 @@
+"""UI 基线（main 0a33dfc，ui-critic/reviews/2026-12-27-baseline-0a33dfc-BUGS.md）硬 bug 第二批（布局和交互）的回归测试。
+
+每条都在修复前的 main 上会红：
+  #1  名人堂称号列表：「新」织唛不压称号名
+  #9  选歌抽屉打开时 Tab 不落到被抽屉盖住的播放控件（含不支持 inert 的退路）
+  #10 选歌列表里看不见的「使用」/「⋯」/「＋」不接指针
+  #11 一次性滑动提示不压可点控件、标题和文字
+  #12 当前称号卡、组排成员卡的窄列没有单字孤行（含不支持 text-wrap:pretty 的退路）
+  #13 头像光环不压 SEAMSTRESS 首字母
+  #14 针织成就工具栏在 960 / 1100 / 1440 × 五种语言下：下拉文字完整、不横向溢出
+"""
+import pytest
+
+pw_api = pytest.importorskip("playwright.sync_api")
+
+import sw_env as E  # noqa: E402
+import test_fame_ui as FU  # noqa: E402
+import test_refresh_music as M  # noqa: E402
+
+LANGS = ["zh", "en", "es", "ja", "ko"]
+SIZES = [(1440, 900), (960, 680)]
+
+
+@pytest.fixture(scope="module")
+def env():
+    srv, port = E.serve()
+    with pw_api.sync_playwright() as pw:
+        b = E.launch(pw)
+        yield b, port
+        b.close()
+    srv.terminate()
+
+
+def hit(a, b, pad=0):
+    return a["l"] < b["r"] + pad and a["r"] > b["l"] - pad and a["t"] < b["b"] + pad and a["b"] > b["t"] - pad
+
+
+RECT = "r => ({l: r.left, r: r.right, t: r.top, b: r.bottom})"
+# 文字的行：按字符量出每一行（rects 的 top 分组），返回每行的非空白字符
+LINES = """e => { const out = []; const rg = document.createRange();
+  const tw = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n;
+  while ((n = tw.nextNode())) for (let i = 0; i < n.length; i++) { rg.setStart(n, i); rg.setEnd(n, i + 1); const r = rg.getClientRects()[0]; if (!r || !r.width) continue;
+    const y = Math.round(r.top + r.height / 2), last = out[out.length - 1];
+    if (last && Math.abs(last[0] - y) < 4) last[1] += n.data[i]; else out.push([y, n.data[i]]); }
+  return out.map(x => x[1].trim()); }"""
+
+
+def orphan(lines):
+    return len(lines) > 1 and len(lines[-1]) == 1
+
+
+# ---------------------------------------------------------------- #1 「新」织唛
+@pytest.mark.parametrize("lang", ["zh", "en"])
+@pytest.mark.parametrize("w", [1440, 960])
+def test_b1_new_badge_does_not_cover_title_name(env, w, lang):
+    P = FU.open_page(env, w=w, lang=lang)
+    FU.settle(P)
+    P.js(FU.NEW3)
+    P.js("() => FAME.openDrawer('owned')")
+    P.adv(600)
+    rows = P.js("""() => [...document.querySelectorAll('.fm-dw .fm-mli[data-new]')].map(li => { const k = li.querySelector('.fm-new'), n = li.querySelector('.fm-mnm');
+        const rg = document.createRange(); rg.selectNodeContents(n); const R = r => ({l: r.left, r: r.right, t: r.top, b: r.bottom});
+        return {k: R(k.getBoundingClientRect()), n: R(rg.getBoundingClientRect()), name: n.textContent, full: n.scrollWidth <= n.clientWidth + 1}; })""")
+    assert rows, "夹具里应有带「新」的已拥有称号"
+    for r in rows:
+        assert not hit(r["k"], r["n"]), r
+    # 名字很长时：先截名字（省略号），织唛整个留在行内、不缩
+    P.js("""() => { const n = document.querySelector('.fm-dw .fm-mli[data-new] .fm-mnm'); n.textContent = n.textContent.repeat(8); }""")
+    r = P.js("""() => { const li = document.querySelector('.fm-dw .fm-mli[data-new]'), k = li.querySelector('.fm-new'), n = li.querySelector('.fm-mnm'), b = li.querySelector('.fm-eqb');
+        const R = r => ({l: r.left, r: r.right, t: r.top, b: r.bottom});
+        return {k: R(k.getBoundingClientRect()), n: R(n.getBoundingClientRect()), b: R(b.getBoundingClientRect()), kw: k.scrollWidth <= k.clientWidth + 1}; }""")
+    assert not hit(r["k"], r["n"]) and not hit(r["k"], r["b"]) and r["kw"], r
+    P.close()
+
+
+# ---------------------------------------------------------------- #9 选歌抽屉的焦点
+TAB_SNAP = """() => { const a = document.activeElement; if (!a || a === document.body) return null;
+  const r = a.getBoundingClientRect(); const cx = Math.min(Math.max(r.left + r.width / 2, 0), innerWidth - 1), cy = Math.min(Math.max(r.top + r.height / 2, 0), innerHeight - 1);
+  const top = document.elementFromPoint(cx, cy); const inView = r.width > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+  return {sel: a.tagName + '.' + a.className, covered: inView && top && !(a === top || a.contains(top) || top.contains(a)) ? String(top.className || top.tagName) : ''}; }"""
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+@pytest.mark.parametrize("w,h", SIZES)
+def test_b9_picker_tab_never_lands_under_drawer(env, w, h, fallback):
+    P = M.open_page(env, w=w, h=h, state=M.playing_state("lobby"), lang="zh", motion="off")
+    if fallback:                                       # 旧 WebView 没有 inert：特性检测走 aria-hidden + tabindex=-1
+        P.js("() => { delete HTMLElement.prototype.inert; }")
+        assert P.js("() => !('inert' in HTMLElement.prototype)")
+    P.js("() => openDrawer('lobby')")
+    P.p.wait_for_timeout(400)
+    if fallback:
+        # Chromium 原生仍认 inert 属性：拿掉属性，确认靠的是退路（tabindex=-1 + aria-hidden），不是原生 inert
+        st = P.js("""() => { const m = document.querySelector('#mstrip'); const n = m.querySelectorAll('button').length;
+            m.removeAttribute('inert'); document.querySelector('#groups').removeAttribute('inert');
+            return {n, neg: [...m.querySelectorAll('button')].filter(b => b.getAttribute('tabindex') === '-1').length, aria: m.getAttribute('aria-hidden')}; }""")
+        assert st["n"] and st["neg"] == st["n"] and st["aria"] == "true", st
+    P.js("() => document.querySelector('#q').focus()")
+    bad = []
+    for _ in range(40):
+        P.p.keyboard.press("Tab")
+        s = P.js(TAB_SNAP)
+        if s and s["covered"]:
+            bad.append(s)
+    assert not bad, bad[:6]
+    if fallback:
+        assert P.js("() => document.querySelector('#mstrip').getAttribute('aria-hidden')") == "true"
+    # 关掉抽屉：播放器恢复可聚焦（退路把 tabindex 原样还回去）
+    P.js("() => closeDrawer()")
+    P.p.wait_for_timeout(300)
+    s = P.js("""() => { const m = document.querySelector('#mstrip'); return {inert: m.inert === true || m.hasAttribute('inert'), aria: m.getAttribute('aria-hidden'),
+        neg: [...m.querySelectorAll('button')].filter(b => b.getAttribute('tabindex') === '-1').length}; }""")
+    assert s == {"inert": False, "aria": None, "neg": 0}, s
+    P.close()
+
+
+# ---------------------------------------------------------------- #10 看不见的行内按钮
+def test_b10_invisible_row_buttons_take_no_pointer(env):
+    P = M.open_page(env, w=1440, h=900, lang="zh", motion="off")
+    P.js("() => openDrawer('lobby')")
+    P.p.wait_for_timeout(400)
+    P.p.mouse.move(2, 2)                               # 指针不在任何行上
+    P.js("() => document.activeElement.blur()")
+    got = P.js("""() => { const out = []; for (const b of document.querySelectorAll('.pk-row:not(.hl) :is(.use, .pk-more, .pk-plb-add)')) {
+          if (!b.getClientRects().length || b.closest('.pk-row').matches(':focus-within')) continue;
+          const r = b.getBoundingClientRect(), op = +getComputedStyle(b).opacity; if (op > 0) continue;
+          const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          out.push({cls: b.className, hit: top === b || b.contains(top)}); }
+        return out; }""")
+    assert got, "列表里应有看不见的行内按钮"
+    assert not [g for g in got if g["hit"]], got
+    # 指针移到行上：按钮出现，点得到
+    box = P.js("""() => { const b = document.querySelector('.pk-row:not(.inuse) .use'); const r = b.closest('.pk-row').getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; }""")
+    P.p.mouse.move(*box)
+    P.p.wait_for_timeout(250)
+    ok = P.js("""() => { const b = [...document.querySelectorAll('.pk-row:not(.inuse) .use')].find(x => x.closest('.pk-row').matches(':hover')); if (!b) return null;
+        const r = b.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return top === b || b.contains(top); }""")
+    assert ok is True
+    P.close()
+
+
+# ---------------------------------------------------------------- #11 一次性滑动提示
+HINT_CHECK = """() => { const h = document.querySelector('.nav-hint .in').getBoundingClientRect(), bad = [];
+  const H = {l: h.left, r: h.right + 0, t: h.top, b: h.bottom + 5};
+  const sb = document.querySelector('#screens').getBoundingClientRect();
+  let clip = null;                                     // 屏里被 #screens 裁掉的部分（压在底栏下面、看不见）不算
+  for (const root of [document.querySelector('#scr-' + NAV.page), document.querySelector('#footer')]) {
+  clip = root.id === 'footer' ? null : sb;
+  const ov = r => { let t = r.top, b = r.bottom; if (clip) { t = Math.max(t, clip.top); b = Math.min(b, clip.bottom); if (b <= t) return false; } return r.width && r.height && r.left < H.r && r.right > H.l && t < H.b && b > H.t; };
+  root.querySelectorAll('a[href],button,input,select,[tabindex]:not([tabindex="-1"]),[role=button],h1,h2,h3,h4,h5').forEach(e => { if (!e.closest('.nav-hint') && e.getClientRects().length && ov(e.getBoundingClientRect())) bad.push(e.tagName + '.' + e.className); });
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const rg = document.createRange(); let n;
+  while ((n = tw.nextNode())) { if (!n.data.trim() || n.parentElement.closest('.nav-hint')) continue; rg.selectNodeContents(n); for (const r of rg.getClientRects()) if (ov(r)) { bad.push('text:' + n.data.trim().slice(0, 12)); break; } }
+  }
+  return bad; }"""
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+@pytest.mark.parametrize("w,h", SIZES)
+@pytest.mark.parametrize("page", ["music", "party"])
+def test_b11_nav_hint_covers_no_control_or_text(env, w, h, lang, page):
+    if page == "music":
+        P = M.open_page(env, w=w, h=h, lang=lang, motion="off")
+    else:
+        P = FU.open_page(env, w=w, lang=lang, motion="off", manual=False)
+        P.p.set_viewport_size({"width": w, "height": h})
+    P.js("() => { SET.general.nav_hint_v = 0; NAV.hintMaybe(); }")
+    P.p.wait_for_selector(".nav-hint", timeout=10000)
+    P.p.wait_for_timeout(150)
+    assert P.js(HINT_CHECK) == []
+    # 改窗口尺寸后重新找位置，仍然不压
+    P.p.set_viewport_size({"width": w + 120, "height": h})
+    P.p.wait_for_timeout(600)                          # 停下 --d-base 后才重找
+    assert P.js(HINT_CHECK) == []
+    P.close()
+
+
+# ---------------------------------------------------------------- #12 单字孤行
+SWEEP = """([sel, box, lines, W0, W1]) => { const L = eval(lines); const out = []; const e = document.querySelector(sel), b = e.closest(box);
+  const w0 = b.style.width, mw = b.style.maxWidth, fl = b.style.flex;
+  for (let w = W0; w <= W1; w += 2) { b.style.flex = 'none'; b.style.maxWidth = 'none'; b.style.width = w + 'px'; const ls = L(e);
+    if (ls.length > 1 && ls[ls.length - 1].length === 1) out.push([w, ls]); }
+  b.style.width = w0; b.style.maxWidth = mw; b.style.flex = fl; return out; }"""
+
+
+@pytest.mark.parametrize("no_pretty", [False, True])
+@pytest.mark.parametrize("lang", ["zh", "ja"])
+def test_b12_party_member_sub_has_no_orphan(env, lang, no_pretty):
+    P = FU.open_page(env, w=1440, lang=lang, motion="off", manual=False)
+    if no_pretty:                                      # 模拟不支持 text-wrap:pretty 的引擎（旧 WKWebView）：只剩不换行词组在起作用
+        P.js("() => { const s = document.createElement('style'); s.textContent = '.no-orphan{text-wrap:wrap!important}'; document.head.append(s); }")
+    subs = P.js("() => [...document.querySelectorAll('#pt .pt-msub')].map((e, i) => i)")
+    assert subs
+    for i in subs:
+        sel = f"#pt .pt-mem[data-key]:nth-of-type({i + 1}) .pt-msub"
+        if not P.js("s => !!document.querySelector(s)", sel):
+            continue
+        bad = P.js(SWEEP, [sel, ".pt-mem", "(" + LINES + ")", 120, 260])
+        assert not bad, (i, bad[:4])
+    P.close()
+
+
+@pytest.mark.parametrize("no_pretty", [False, True])
+@pytest.mark.parametrize("lang", ["zh", "en", "ja"])
+def test_b12_current_title_source_has_no_orphan(env, lang, no_pretty):
+    P = FU.open_page(env, w=1440, lang=lang, motion="off", manual=False)
+    if no_pretty:
+        P.js("() => { const s = document.createElement('style'); s.textContent = '.no-orphan{text-wrap:wrap!important}'; document.head.append(s); }")
+    P.js("() => FAME.openDrawer('owned')")
+    P.p.wait_for_selector(".fm-dw .fm-cur .fm-srcb .tx")
+    bad = P.js(SWEEP, [".fm-dw .fm-cur .fm-srcb .tx", ".fm-cur", "(" + LINES + ")", 200, 420])
+    assert not bad, bad[:4]
+    P.close()
+
+
+# ---------------------------------------------------------------- #13 头像光环与品牌字
+@pytest.mark.parametrize("lang", LANGS)
+@pytest.mark.parametrize("w,h", SIZES)
+def test_b13_avatar_ring_clear_of_wordmark(env, w, h, lang):
+    b, port = env
+    P = E.Page(b, port, None, w=w, h=h, lang=lang, motion="off")
+    r = P.js("""() => { const h1 = document.querySelector('.brand h1'); if (!h1.getClientRects().length) return null;
+        const rg = document.createRange(); rg.selectNodeContents(h1); const t = rg.getBoundingClientRect();
+        const ring = Math.max(...[...document.querySelectorAll('.aura .w, .brand .logo')].map(e => e.getBoundingClientRect().right));
+        return {ring, text: t.left}; }""")
+    if r is not None:                                  # 很窄时品牌字收起（fitHeader），无从相交
+        assert r["ring"] <= r["text"] - 4, r
+    assert P.js("() => document.querySelector('header').scrollWidth <= document.querySelector('header').clientWidth")
+    P.close()
+
+
+# ---------------------------------------------------------------- #14 针织成就工具栏
+@pytest.fixture(scope="module")
+def hof():
+    return E.big_hof(games=30, n_champs=40)
+
+
+SELECTS = """() => { const bad = []; const c = document.createElement('canvas').getContext('2d');
+  document.querySelectorAll('#sw .sw-bar select').forEach(s => { if (!s.getClientRects().length) return; const cs = getComputedStyle(s); c.font = cs.fontSize + ' ' + cs.fontFamily;
+    const o = s.options[s.selectedIndex], need = c.measureText(o.text).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 18;
+    if (need > s.clientWidth + 1) bad.push([o.text, Math.round(need), s.clientWidth]); });
+  const bar = document.querySelector('#sw .sw-bar'), q = document.querySelector('#sw .sw-q input');
+  return {bad, over: bar.scrollWidth > bar.clientWidth + 1, q: q.clientWidth}; }"""
+
+
+@pytest.mark.parametrize("lang", LANGS)
+@pytest.mark.parametrize("w,h", [(960, 680), (1100, 760), (1440, 900)])
+def test_b14_stitchwork_toolbar_text_complete(env, hof, w, h, lang):
+    b, port = env
+    P = E.Page(b, port, hof, w=w, h=h, lang=lang, motion="off")
+    P.js("() => SW.open()")
+    P.p.wait_for_function("() => SW.isOpen() && document.querySelectorAll('#sw .sw-card').length > 0")
+    for so in ["near", "recent", "tier", "name"]:      # 每个排序选项被选中时都完整
+        P.js("v => { const s = document.querySelector('#sw .sw-so'); if ([...s.options].some(o => o.value === v)) { s.value = v; s.dispatchEvent(new Event('change')); } }", so)
+        P.p.wait_for_timeout(60)
+        r = P.js(SELECTS)
+        assert not r["bad"] and not r["over"], (so, r)
+        assert r["q"] >= 160, r
+    P.close()
+
+
+def test_b12_punctuation_tail_kept_together(env):
+    P = FU.open_page(env, w=1440, lang="zh", motion="off", manual=False)
+    got = P.js("""() => ['由「千人斩」解锁。', '好友', 'Lv.88 · 好友', 'abc def'].map(x => { const d = document.createElement('div'); d.textContent = x; noOrphan(d); noOrphan(d);
+        const nb = d.querySelector('.nb'); return [d.textContent, nb ? nb.textContent : null]; })""")
+    assert got == [["由「千人斩」解锁。", "解锁。"], ["好友", None], ["Lv.88 · 好友", "好友"], ["abc def", None]], got
+    P.close()

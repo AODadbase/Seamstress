@@ -884,6 +884,7 @@ function hintText() {
   if (!hintEl) return;
   hintEl.querySelector('.tx').textContent = tr('nav_hint', {x: tr('nav_' + other(NAV.page))});
   hintEl.querySelector('.ok').textContent = tr('nav_hint_ok');
+  if (hintEl.isConnected) hintRe();         // 换语言后文字变长：重找位置
 }
 function showHint() {
   if (hintEl || SET.general.nav_hint_v !== 0) return;
@@ -896,6 +897,7 @@ function showHint() {
   hintText();                             // 先挂上空的 live region 再写字，读屏才会念
   el.querySelector('.ok').addEventListener('click', hideHint);
   document.addEventListener('nav:change', hideHint);
+  placeHint(el); addEventListener('resize', hintRe); scr[NAV.page].addEventListener('scroll', hintRe, {capture: true, passive: true});
   const lv = lvl(), inn = el.querySelector('.in');
   NAV.lastHint = {level: lv, demo: false};
   if (lv === 'off') return;
@@ -903,10 +905,50 @@ function showHint() {
               {duration: lv === 'full' ? D.cloth : D.lite, easing: MO.EC.out});
   if (lv === 'full') MO.wait(D.fold).then(() => { if (hintEl === el) hintDemo(); });
 }
+// 基线 bug #11：布片原来固定在左缘把手旁、垂直居中，正好压在第一列卡片的「试听」和卡片标题上。
+// 现在在当前屏里找一块不压卡片、任何可聚焦控件、也不压任何文字的空地（通常是分组标题右边那条虚线上），越靠近把手、越靠近垂直中线越好；
+// 窗口改尺寸 / 屏内滚动时重找（一帧一次）。找不到才退回原来的位置。
+// 改尺寸 / 滚动：停下 --d-base 后再找一次（滚动中不每帧重算、提示也不跟着跳）；挂共享时钟，__moAdv 可推进
+let hintGen = 0;
+function hintRe() { const my = ++hintGen; MO.wait(D.base).then(() => { if (my === hintGen && hintEl) placeHint(hintEl); }); }
+const HINT_KEEP = '.card,a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"]),[role=button],[role=slider],[role=switch],h1,h2,h3,h4,h5';
+function placeHint(el) {
+  const root = scr[NAV.page], inn = el.querySelector('.in'), foot = document.getElementById('footer'); if (!root || !inn) return;
+  if (el.parentElement !== screens) screens.append(el);
+  el.style.left = el.style.top = el.style.transform = '';
+  const w = inn.offsetWidth, hh = inn.offsetHeight + 6, pad = 6;      // +6：下缘蕾丝
+  const hd = handleOf(NAV.page), sb = screens.getBoundingClientRect(), xmin = Math.max(sb.left + 8, hd ? hd.getBoundingClientRect().right + 16 : sb.left + 56);
+  // 在 host 的框里找：keep = 不能压的框（可聚焦控件、标题、每一段文字；cards = 也不压卡片）
+  const spot = (host, scope, cards) => {
+    const box = host.getBoundingClientRect(), keep = [];
+    const add = r => { if (r.width && r.height && r.bottom > box.top && r.top < box.bottom) keep.push(r); };
+    scope.querySelectorAll(HINT_KEEP).forEach(e => { if (el.contains(e) || !e.getClientRects().length || (!cards && e.matches('.card'))) return; add(e.getBoundingClientRect()); });
+    const tw = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {acceptNode: n => (n.data.trim() && !el.contains(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT)});
+    const rg = document.createRange();
+    for (let n; (n = tw.nextNode());) { rg.selectNodeContents(n); for (const r of rg.getClientRects()) add(r); }
+    const cy = sb.top + sb.height / 2, clear = (x, y) => !keep.some(r => x < r.right + pad && x + w > r.left - pad && y < r.bottom + pad && y + hh > r.top - pad);
+    let best = null;
+    const m = host === screens ? 4 : 0;          // 底栏只有约 50px 高：贴边放
+    for (let y = box.top + m; y + hh <= box.bottom - m; y += 2)
+      for (let x = xmin; x + w <= box.right - 8; x += 16) {
+        const sc = (x - xmin) + .5 * Math.abs(y + hh / 2 - cy);
+        if (best && sc >= best[2]) break;          // 同一行越往右分越高
+        if (clear(x, y)) { best = [x, y, sc]; break; }
+      }
+    return best && {host, box, x: best[0], y: best[1]};
+  };
+  // 先找屏里不压卡片的空地 → 卡片排满时可以压卡片的空白处 → 还没有就挂到底栏的空处（组排页、窄窗口常见）
+  const got = spot(screens, root, true) || spot(screens, root, false) || (foot && spot(foot, foot, false));
+  NAV.lastHintPlace = got ? {x: got.x, y: got.y, w, h: hh, in: got.host.id || 'screens'} : null;
+  if (!got) return;
+  if (got.host !== screens) got.host.append(el);
+  el.style.left = (got.x - got.box.left) + 'px'; el.style.top = (got.y - got.box.top) + 'px'; el.style.transform = 'none';
+}
 function hideHint() {
   const el = hintEl; if (!el) return;
   hintEl = null;
   document.removeEventListener('nav:change', hideHint);
+  removeEventListener('resize', hintRe); PAGES.forEach(p => scr[p].removeEventListener('scroll', hintRe, {capture: true}));
   const back = el.contains(document.activeElement);
   const done = () => { el.remove(); if (back) { const h = handleOf(NAV.page); if (h) h.focus({preventScroll: true}); } };
   const lv = lvl();

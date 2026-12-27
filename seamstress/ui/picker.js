@@ -163,7 +163,8 @@ const inField = el => !!(el && el.closest && el.closest('input, textarea, select
 
 // ---------- 打开 / 关闭 ----------
 const cardBtn = id => { const c = document.getElementById('card-' + id); return c ? (c.querySelector('button.name') || c) : null; };
-const under = () => [$('#groups')];
+// 基线 bug #9：抽屉还盖住播放器（≥ 1100 在右栏、< 1100 在底栏，都被抽屉 / 抽屉底栏压着）：一起 inert，Tab 不落到看不见的暂停 / 音量上
+const under = () => [$('#groups'), $('#mstrip')];
 function open(id) {
   build(); if (!E) return;
   P.open = true; P.from = cardBtn(id) || document.activeElement;
@@ -788,10 +789,11 @@ css.textContent = `
 .pk-acts{flex:none;display:flex;align-items:center;gap:4px}
 .pk-acts .btn{padding:5px 10px;font-size:var(--fs-sm)}
 .pk-acts .btn.ghost{padding:5px 8px}
-.pk-acts .use{opacity:0;transition:opacity var(--d-fast) var(--ease-out)}
-.pk-row:hover .use,.pk-row.hl .use,.pk-row:focus-visible .use,.pk-row:focus-within .use{opacity:1}
-.pk-more,.pk-plb-add{opacity:.0;transition:opacity var(--d-fast) var(--ease-out)}
-.pk-row:hover :is(.pk-more,.pk-plb-add),.pk-row.hl :is(.pk-more,.pk-plb-add),.pk-row:focus-within :is(.pk-more,.pk-plb-add){opacity:1}
+/* 基线 bug #10：看不见（opacity 0）的行内按钮不接指针，点行的空白处不会误点到「使用」；键盘聚焦到它时所在行 :focus-within 会让它先显示 */
+.pk-acts .use{opacity:0;pointer-events:none;transition:opacity var(--d-fast) var(--ease-out)}
+.pk-row:hover .use,.pk-row.hl .use,.pk-row:focus-visible .use,.pk-row:focus-within .use{opacity:1;pointer-events:auto}
+.pk-more,.pk-plb-add{opacity:.0;pointer-events:none;transition:opacity var(--d-fast) var(--ease-out)}
+.pk-row:hover :is(.pk-more,.pk-plb-add),.pk-row.hl :is(.pk-more,.pk-plb-add),.pk-row:focus-within :is(.pk-more,.pk-plb-add){opacity:1;pointer-events:auto}
 .pk-plb-add[hidden]{display:none}
 .pk-pvi{display:none;font-size:var(--fs-xs);color:var(--gwen-hi)}
 .pk-row.pv .pk-pvi{display:inline}
