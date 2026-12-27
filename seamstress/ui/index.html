@@ -1081,8 +1081,8 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 .hdr-sw:hover{border-color:var(--line-strong);color:var(--text);background:rgba(255,255,255,.03)}
 .hdr-sw:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 /* 基线 bug #5：针织成就整页打开时它才是当前页——页签下划线收起、页签回到未选中的颜色，「针织成就」按钮亮起 */
-.hdr-tabs.sw .hdr-ink{opacity:0}
-.hdr-tabs.sw .hdr-tab.on{color:var(--muted)}
+.hdr-tabs.is-sw .hdr-ink{opacity:0}
+.hdr-tabs.is-sw .hdr-tab.on{color:var(--muted)}
 .hdr-sw[aria-current=page]{color:var(--text);border-color:var(--line-strong)}
 @media (max-width:1040px){header{padding:14px 16px}.chips{gap:6px}.chip{padding:6px 9px}}
 /* 接缝把手（分镜 8.0）：96px --silver-lo 平针 + 正中针眼；热区 --seam-hit × 120。N1：滑动固定"从左往右"，两屏的把手都在左缘，距边 8px */
