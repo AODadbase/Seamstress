@@ -1690,24 +1690,39 @@ function toast(msg, err, act) {
   toastDodge(t);
   clearTimeout(t._h); t._h = setTimeout(() => { t.className = 'toast'; t.querySelectorAll('.toast-act').forEach(b => b.remove()); }, ms);
 }
-// 品鉴师复验（#8 附带）：「要你先做一步」的提示落在设置弹窗上时，不能盖住它叫你去点的按钮（960 宽「添加频道」被盖）。
-// 只对 toast-hint 生效：提示在底部的停靠位置如果压到弹窗里看得见的控件，就整块抬到这些控件上方；抬不上去（太靠上）就留在原处
+// 品鉴师复验（#8 附带）：「要你先做一步」的提示落在弹窗上时，不能盖住弹窗里看得见的控件（960 宽「添加频道」被盖）。只对 toast-hint 生效。
+// 先试着把弹窗内容往上滚，让这些控件露在提示上方（提示留在老地方，盖住的是下面还没读到的部分）；滚不动或滚完还压着，再把提示整块抬到控件上方
+const TD_SEL = 'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+function tdScroller(e, m) {
+  for (let p = e.parentElement; p && p !== m; p = p.parentElement) { const o = getComputedStyle(p).overflowY; if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p; }
+  return null;
+}
 function toastDodge(t, again) {
   if (!again) t.style.bottom = '';
   if (!t.classList.contains('toast-hint')) return;
   const m = document.querySelector('.modal.on'); if (!m) return;
-  const run = m.getAnimations({subtree: true}).filter(a => a.playState === 'running');     // 弹窗还在展开：停稳后按最终位置再躲一次
-  if (run.length && !again) Promise.all(run.map(a => a.finished.catch(() => {}))).then(() => t.classList.contains('toast-hint') && toastDodge(t, true));
+  const run = m.getAnimations({subtree: true}).filter(a => a.playState === 'running');     // 弹窗还在展开：停稳后按最终位置再躲
+  if (run.length && !again) { Promise.all(run.map(a => a.finished.catch(() => {}))).then(() => t.classList.contains('toast-hint') && toastDodge(t, true)); return; }
   const H = innerHeight, W = innerWidth, th = t.offsetHeight, tw = t.offsetWidth, base = parseFloat(getComputedStyle(t).bottom) || 70;
-  const ctl = [...m.querySelectorAll('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].map(e => e.getBoundingClientRect())
-    .filter(r => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < H);
+  const l = (W - tw) / 2, rr = l + tw;
+  const vis = () => [...m.querySelectorAll(TD_SEL)].map(e => {             // 被滚动容器裁掉的部分不算
+    const r = e.getBoundingClientRect(); if (!(r.width > 0 && r.height > 0)) return null;
+    const sc = tdScroller(e, m), c = sc ? sc.getBoundingClientRect() : {top: 0, bottom: H};
+    const top = Math.max(r.top, c.top), bottom = Math.min(r.bottom, c.bottom);
+    return bottom > top ? {left: r.left, right: r.right, top, bottom, sc} : null;
+  }).filter(Boolean);
+  const hitAt = (b, ctl) => { const top = H - b - th, bot = H - b; return ctl.filter(r => r.top < bot + 6 && r.bottom > top - 6 && r.left < rr && r.right > l); };
+  let ctl = vis(), hit = hitAt(base, ctl);
+  const sc = hit.length && hit[0].sc;
+  if (sc && hit.every(r => r.sc === sc)) {
+    const d = Math.ceil(Math.max(...hit.map(r => r.bottom)) - (H - base - th - 12));
+    if (d > 0 && sc.scrollHeight - sc.clientHeight - sc.scrollTop >= d) { sc.scrollTop += d; ctl = vis(); hit = hitAt(base, ctl); }
+  }
   let b = base;
-  for (let i = 0; i < 6; i++) {
-    const top = H - b - th, bot = H - b, l = (W - tw) / 2, rr = l + tw;
-    const hit = ctl.filter(r => r.top < bot + 6 && r.bottom > top - 6 && r.left < rr && r.right > l);
-    if (!hit.length) break;
+  for (let i = 0; i < 6 && hit.length; i++) {
     b = H - Math.min(...hit.map(r => r.top)) + 10;
     if (H - b - th < 56) { b = base; break; }
+    hit = hitAt(b, ctl);
   }
   t.style.bottom = b !== base ? b + 'px' : '';
 }
