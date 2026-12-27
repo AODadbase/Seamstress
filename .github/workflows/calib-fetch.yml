@@ -1,0 +1,79 @@
+name: Calibration data (Riot)
+
+# 评分校准用的对局抽样（tools/riot_calib_fetch.py）：League-V4 按段位抽玩家 → Match-V5 对局 + 时间线 → 去名的 jsonl.gz，
+# 推到孤立分支 calib-data（orphan，不合进 main；那个分支上没有工作流，不触发测试 / 打包 / 网站）。
+# 只能手动触发：Actions › Calibration data (Riot) › Run workflow（也可以用 workflow dispatches 接口）。
+# 不挂 push / pull_request：公开仓库，fork 的 PR 拿不到 secret，也不能让 fork 触发它。
+#
+# 密钥：仓库 Settings › Secrets and variables › Actions 里的 RIOT_API_KEY。开发密钥 24 小时过期——脚本开头先打 status 接口，
+# 401 / 403 就报「key 过期或无效」并停止。没配 → 报错停，不猜别的名字。
+# 日志公开：脚本只打印计数和进度，不打印密钥、玩家名、puuid、对局 id。输出只留段位、位置、英雄和数值
+# （tests/test_riot_calib.py 扫描输出的每一个键）。
+on:
+  workflow_dispatch:
+    inputs:
+      per_tier:
+        description: "铁到钻石每档局数"
+        default: "60"
+        required: true
+      apex:
+        description: "大师 / 宗师 / 王者每档局数"
+        default: "30"
+        required: true
+      platform:
+        description: "服务器（na1 / euw1 / kr …）"
+        default: "na1"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: calib-fetch
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: Fetch (counts only in the log)
+        env:
+          RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
+          PER_TIER: ${{ inputs.per_tier }}
+          APEX: ${{ inputs.apex }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          case "$PER_TIER$APEX" in *[!0-9]*) echo "局数只能是数字"; exit 2;; esac
+          case "$PLATFORM" in na1|br1|la1|la2|euw1|eun1|tr1|kr|jp1|oc1) ;; *) echo "认不出的服务器"; exit 2;; esac
+          mkdir -p out
+          python3 tools/riot_calib_fetch.py --out "out/riot-$PLATFORM-$(date -u +%Y%m%d-%H%M).jsonl.gz" \
+            --per-tier "$PER_TIER" --apex "$APEX" --platform "$PLATFORM"
+      - name: Check no identifiers in the output
+        run: python3 tools/riot_calib_fetch.py --scan out/*.jsonl.gz
+      - name: Push to orphan branch calib-data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          f=$(ls out/*.jsonl.gz)
+          if git ls-remote --exit-code --heads origin calib-data >/dev/null; then
+            git fetch --depth 1 origin calib-data
+            git switch -c calib-data FETCH_HEAD
+          else
+            git switch --orphan calib-data
+            git rm -rq --cached . || true
+            find . -mindepth 1 -maxdepth 1 ! -name .git ! -name out -exec rm -rf {} +
+            printf '评分校准用的去名对局数据（tools/riot_calib_fetch.py 生成）。不合进 main。\n' > README.md
+          fi
+          mkdir -p data && cp $f data/
+          git add README.md data
+          git commit -qm "calib data: $(basename $f)"
+          git push -q origin calib-data
+          echo "已推送 $(basename $f)"
