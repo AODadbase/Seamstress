@@ -29,6 +29,7 @@ CARDS = {
     "dragon_first": (["hf_dragon_robe", None, "hf_couture", None, None], "win"),
     "plat_first": (["hf_red_thread", "hf_couture", "hf_lighthouse", None, None], "win"),
     "lamp_first": (["hf_lighthouse", None, "hf_dragon_robe", None, None], "lose"),
+    "fleece_first": (["hf_fleece", "hf_couture", None, None, None], "win"),     # 宗师整卡（paint_ground / paint_canvas）
 }
 
 
@@ -131,11 +132,12 @@ def points() -> dict:
     # 每个钻石称号文件（hf_*.py）登记的每一个画法：先抛 / 画完再抛
     for tid in DIAMOND:
         cards = tuple(c for c in every if tid in CARDS[c][0])
-        for field in ("hero", "under", "over", "header", "build", "row_under", "row_deco", "motif", "foot", "radar_mark", "lane"):
+        for field in ("hero", "under", "over", "header", "build", "row_under", "row_deco", "motif", "foot", "radar_mark", "lane",
+                      "paint_ground", "paint_canvas"):
             if getattr(RD.CANVAS[tid], field) is None:
                 continue
             out[f"{tid}.{field}"] = (_spec(RD.CANVAS, tid, field, B), cards)
-            if field in ("under", "over", "header", "build", "row_under", "row_deco"):
+            if field in ("under", "over", "header", "build", "row_under", "row_deco", "paint_ground", "paint_canvas"):
                 out[f"{tid}.{field}+late"] = (_spec(RD.CANVAS, tid, field, L), cards)
         if RD.CANVAS[tid].own is not None:
             for field in ("geo", "under", "deco"):
