@@ -486,6 +486,9 @@ def test_glow_stays_inside_clip():
     assert "tab" not in RS.SHAPE["T0"]
 
 
+TWO_LINE_AIR = .10                                  # 两行胶囊字墨到内边的最小气口（× 原字号）
+
+
 def test_two_line_capsule_clears_comment(reps):
     """两行胶囊（三层行）：下沿压到 half2，离短评那一行的字顶留得出空；英文降部不压到胶囊边。"""
     rep = reps["win"]
@@ -505,9 +508,16 @@ def test_two_line_capsule_clears_comment(reps):
     for cv, lay, cys, clip in two:
         bot = cys[-1] + lay["down"]
         assert bot <= clip[1] - 1, (lay["lines"], bot, clip)
+        u0 = lay["u0"]
         need = RS._ink(cv, lay["face"], lay["lines"][-1], lay["u"])[1] + RS.CAP["bw_min"]
-        assert lay["down"] >= min(need, lay["u"] * RS.CAP["half2_max"])
-        assert lay["u"] * RS.CAP["half2"] <= lay["down"] <= lay["u"] * RS.CAP["half2_max"]
+        assert lay["down"] >= min(need, u0 * RS.CAP["half2_max"])
+        assert u0 * RS.CAP["half2"] <= lay["down"] <= u0 * RS.CAP["half2_max"]
+        # 两行字小一号（PM 12-27：英文两行贴边）：首行字顶 / 末行字底离胶囊内边、字左右离胶囊边都要有气口
+        bw = max(RS.CAP["bw_min"], u0 * RS.CAP["bw"])
+        top = lay["up"] - bw + RS._ink(cv, lay["face"], lay["lines"][0], lay["u"])[0]
+        bot_ = lay["down"] - bw - RS._ink(cv, lay["face"], lay["lines"][-1], lay["u"])[1]
+        assert lay["u"] == u0 * RS.CAP["u2"]
+        assert min(top, bot_) >= TWO_LINE_AIR * u0, (lay["lines"], top / u0, bot_ / u0)
 
 
 # ================================================================ 第 3 轮（PM 打回）：档位门槛、家族布纹
