@@ -192,7 +192,7 @@ CANVAS_LEVEL = {"RD.ground", "RD.canvas", "RD.plaque", "RD.legend_dim", "core.fr
                 "core.Layer.commit"} | {f"{t}.{f}" for t in RD.CANVAS for f in ("header", "header+late", "build", "build+late", "over",
                                                                                  "over+late", "foot")}
 PLAT_LEVEL = {"RD.plat_frame"} | {f"platinum.{t}.{f}" for t in RD.PLATINUM for f in ("frame", "frame+late")}
-OWNER_CARD = {"hf_couture": "dia_first", "hf_twin_souls": "twin_first", "hf_dragon_robe": "dragon_first",
+OWNER_CARD = {"hf_fleece": "fleece_first", "hf_couture": "dia_first", "hf_twin_souls": "twin_first", "hf_dragon_robe": "dragon_first",
               "hf_red_thread": "plat_first", "hf_lighthouse": "lamp_first"}
 # 主角行级：主角行的版式（F1）/ 字底下的面（F2）/ 名次组合出错 → 这张钻石画布不成立，整张卡回到开关关着的样子（= 同一
 # 称号原来的铂金画法），日志写明退到了哪。修之前「这一行按默认画」只退了一半：画布还在按主角行画（象牙色织标上写白字、
@@ -208,6 +208,9 @@ BROKEN = {(p, c) for c, pts in {"dia_first": ("RD.row_hero", "hf_couture.hero", 
                                                     "RD.under_box", "hf_dragon_robe.under", "hf_dragon_robe.under+late")}.items()
           for p in pts}
 WHOLE = "整张卡按同一称号原来的铂金画法重画"
+# 宗师整卡（hf_fleece）：铺底 / 卡底 / 主角行出错，整张卡回到开关关着的样子（宗师没有铂金画法，退下来就是默认卡）
+GM_WHOLE = {"RD.ground", "RD.canvas", "RD.row_hero", "hf_fleece.hero"} | {
+    f"hf_fleece.{f}" for f in ("paint_ground", "paint_ground+late", "paint_canvas", "paint_canvas+late")}
 REFS: dict = {}
 
 
@@ -241,6 +244,8 @@ def test_fault_injection_still_renders_and_logs(name):
         assert got["cat"] == "off" and got["mcat"] == "off", f"{name}@{c}：画布级 / 主角行的故障没有整张退回关着的样子（{got}）"
         assert any(WHOLE in w for w in got["warn"]), f"{name}@{c}：日志没写退到了铂金画法（{got['warn']}）"   # F7：不再写「按默认卡出图」
         assert not any("按默认卡出图" in w for w in got["warn"]), got["warn"]
+    if c == "fleece_first" and name in GM_WHOLE:
+        assert got["cat"] == "off" and got["mcat"] == "off", f"{name}@{c}：宗师整卡出错没有整张退回关着的样子（{got}）"
     if name in PLAT_LEVEL and c in ("plat_first", "lamp_first"):
         assert got["cat"] == "off", got
 
