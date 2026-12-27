@@ -284,9 +284,13 @@ function chalkBlock(kind) {
   if (kind === 'error') { const b = h('button', 'btn', t('pt_retry')); b.type = 'button'; b.dataset.act = 'retry'; e.append(b); if (S.err) e.title = String(S.err); }
   return e;
 }
-function renderMembers(v) {
+// 成员行的显示顺序（我第一列，其余按客户端大厅顺序）。fame.js 挂称号缎带也按这个顺序对行，两边只能用这一个函数。
+function memberOrder(v) {
   const raw = (v && Array.isArray(v.members)) ? v.members : [];
-  const list = raw.filter(m => m.me).concat(raw.filter(m => !m.me));          // 我永远第一列，其余按客户端大厅顺序
+  return raw.filter(m => m.me).concat(raw.filter(m => !m.me));
+}
+function renderMembers(v) {
+  const list = memberOrder(v);                                                 // 我永远第一列，其余按客户端大厅顺序
   const prev = S.members, next = new Map(), animate = visible() && prev.size > 0;
   const frag = [], relay = relayOk(v);
   els.mems.classList.toggle('skel', !v && !S.err);
@@ -1096,7 +1100,7 @@ function onFocusIn(e) {
 }
 // nav.js 的 anyOverlay() 也认这两个（抽屉 / 借款框开着时不切屏）
 build();
-W.PARTYUI = Object.assign(W.PARTYUI || {}, {onState, cseq, load, openDrawer, closeDrawer, glyphs: {spool, looseEnd}, expectSpend: n => { S.expect += n; }, _S: S});
+W.PARTYUI = Object.assign(W.PARTYUI || {}, {onState, cseq, load, memberOrder, openDrawer, closeDrawer, glyphs: {spool, looseEnd}, expectSpend: n => { S.expect += n; }, _S: S});
 
 const css = document.createElement('style');
 css.textContent = `

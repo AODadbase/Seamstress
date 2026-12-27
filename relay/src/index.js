@@ -305,6 +305,7 @@ const ROUND_RE = /^(\d{1,24}|cs-[0-9a-f]{12})$/;
 const GAME_RE = /^\d{1,24}$/;
 const PID_RE = /^[0-9a-f]{16}$/;
 const WH_RE = /^[0-9a-f]{12}$/;
+const SK_RE = /^[0-9a-f]{32}$/;             // hello.sk：每个软件进程的随机密钥（只留在中转，peers 里不发出去）
 const TITLE_RE = /^hf_[a-z0-9_]{1,21}$/;   // ≤ 24 字符
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MARKETS = ["dmg", "tank", "both"];
@@ -342,7 +343,8 @@ export class Room {
     return this.state.getWebSockets()
       .filter(w => w !== except)
       .map(w => w.deserializeAttachment())
-      .filter(a => a && a.id);
+      .filter(a => a && a.id)
+      .map(a => { const {sk, ...pub} = a; return pub; });
   }
 
   send(ws, obj) {
@@ -420,7 +422,21 @@ export class Room {
     const now = Date.now();
     if (d.type === "hello") {
       const pid = PID_RE.test(String(d.pid || "")) ? String(d.pid) : "";
-      if (pid && this.peers(ws).some(p => p.pid === pid)) {     // 同一个 pid 已在房间里（m10）
+      // 同一个软件进程（同 pid、同随机 id、同密钥 sk）重连：旧连接是断线后还没被回收的"幽灵"，踢掉旧的、收下新的。
+      // 以前一律拒绝新的（dup_pid），断一次网就要等幽灵超时，期间自己看不到队友、队友那边还挂着一个失联的自己。
+      // sk 不出中转（peers 里去掉了），房间里别人拿得到 pid / id 也冒充不了、踢不掉别人。
+      const sid = s64(d.id), sk = SK_RE.test(String(d.sk || "")) ? String(d.sk) : "";
+      if (pid && sid && sk) {
+        for (const w of this.state.getWebSockets()) {
+          if (w === ws) continue;
+          const a = w.deserializeAttachment();
+          if (a && a.pid === pid && a.id === sid && a.sk === sk) {
+            try { w.serializeAttachment({}); } catch (e) {}
+            try { w.close(4010, "replaced"); } catch (e) {}
+          }
+        }
+      }
+      if (pid && this.peers(ws).some(p => p.pid === pid)) {     // 同一个 pid 已在房间里（m10：另一个进程）
         this.send(ws, {type: "hello_err", reason: "dup_pid"});
         try { ws.close(4009, "dup_pid"); } catch (e) {}
         return;
@@ -429,7 +445,7 @@ export class Room {
       const hof = TITLE_RE.test(String(d.hof || "")) ? String(d.hof) : "";
       ws.serializeAttachment({id: s64(d.id), name: s64(d.name), setup: s64(d.setup), player: s64(d.player),
         version: s64(d.version), pid, tag: s64(d.tag), level: Number.isInteger(d.level) ? Math.max(0, Math.min(1e6, d.level)) : 0,
-        proto, hof, wh: WH_RE.test(String(d.wh || "")) ? String(d.wh) : ""});
+        proto, hof, wh: WH_RE.test(String(d.wh || "")) ? String(d.wh) : "", sk});
       await this.sendPeers();
       const st = await this.loadRounds();
       if (st.cur) this.send(ws, this.snapshot(st));                       // 新连接：单独发一次当前快照

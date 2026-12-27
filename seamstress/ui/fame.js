@@ -216,10 +216,17 @@ function layoutRow(row) {
   if (tx && tx.scrollWidth > tx.clientWidth + 1) row.classList.add('rb-wrap');
   fit(row);
 }
+// 行和成员必须按同一个顺序对上：组排页把"我"排在第一列（party.js memberOrder），不能按 members 的原始（大厅）顺序取，
+// 否则我不是房主时，我的称号会挂到别人那一行上。
+function rowMembers(v) {
+  if (W.PARTYUI && PARTYUI.memberOrder) return PARTYUI.memberOrder(v);
+  const raw = (v && v.members) || [];
+  return raw.filter(m => m.me).concat(raw.filter(m => !m.me));
+}
 function onMembers(mems, v) {
   renderEntry();
   if (!F.view && !F.err) load().then(() => { if (PARTYUI._S.view) onMembers(mems, PARTYUI._S.view); });
-  const list = (v && v.members) || [], rows = [...mems.querySelectorAll('.pt-mem[data-key]')], queue = [], hang = [];
+  const list = rowMembers(v), rows = [...mems.querySelectorAll('.pt-mem[data-key]')], queue = [], hang = [];
   // 先把所有缎带放进去（卡片高度随之定下），再量尺寸挂横幅
   rows.forEach((row, i) => {
     const m = list[i]; if (!m) return;
@@ -248,7 +255,7 @@ function onMembers(mems, v) {
 function replay() {                    // 进入组排页：只播本会话还没播过的（PM 裁定 1）；悬停重播的"每次进页 1 次"重新计
   const mems = document.querySelector('#pt .pt-mems'); if (!mems) return;
   TFX.resetHover(mems);
-  const v = PARTYUI._S.view, list = (v && v.members) || [], rows = [...mems.querySelectorAll('.pt-mem[data-key]')], queue = [];
+  const v = PARTYUI._S.view, list = rowMembers(v), rows = [...mems.querySelectorAll('.pt-mem[data-key]')], queue = [];
   rows.forEach((row, i) => { const m = list[i]; if (!row._tfx || !m || !m.fame) return; const key = (m.pid || row.dataset.key) + ':' + m.fame.id;
     if (!F.played.has(key)) { F.played.add(key); queue.push(row); } });
   if (queue.length) TFX.stagger(queue, 'first');
