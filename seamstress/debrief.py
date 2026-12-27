@@ -222,7 +222,8 @@ def six_block(game: dict) -> dict:
     dims = None
     if new and not s8.get("unrated") and not s8.get("remake"):
         app = score8.applicable_subs([p.get("sub") or {} for p in ps])
-        dims = {lg: [score8.dims_detail(p.get("sub") or {}, p.get("six") or {}, axes, s8.get("na") or (), lg, app, ok, 100.0)
+        dims = {lg: [score8.dims_detail(p.get("sub") or {}, p.get("six") or {}, axes, s8.get("na") or (), lg, app, ok, 100.0,
+                                        counts={k: p.get(k) for k in ("k", "d", "a")})
                      for p, ok in zip(ps, scored)] for lg in ("zh", "en")}
     # round 4（ui-spec v6.3）：玩家色（同一局同一个人在所有图里同一个色）+ 走势图的 12 条线（一张图、一个坐标系；面板自己画 SVG）
     color, trend = [""] * len(ps), None

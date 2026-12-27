@@ -197,7 +197,8 @@ def test_detail_short_and_full(lang):
         want = f"{lab} **{score8.disp_text(p.six[k])}** · " + ("队内 %d · 全场 #%d/10" if lang == "zh" else "team %d · game #%d/10") % (team_rank, p.ranks[k])
         assert ln == want
         for mid, raw, _n in p.subs[k]:
-            line = f"-# {score8.label(mid, lang)} {score8.fmt(mid, raw)}"
+            name, text = score8.sub_text(mid, raw, lang, {"k": p.kills, "d": p.deaths, "a": p.assists})
+            line = f"-# {name} {text}"
             assert (line in full) == (mid not in score8.PUBLIC_HIDE)
     assert score8.label("kp", lang) not in short           # 小维度只在展开后
     assert "/100" not in full and "0–100" not in full and not P.EMOJI_RE.search(full)

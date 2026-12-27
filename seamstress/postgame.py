@@ -2694,7 +2694,7 @@ def player_dims(rep: Report, p, lang: str = "zh") -> list:
         return []
     app = score8.applicable_subs([q.subs for q in rep.players])
     return score8.dims_detail(p.subs or {}, p.six or {}, m.get("axes") or SIX, m.get("na") or (), _lang(lang), app,
-                              not getattr(p, "afk", False))
+                              not getattr(p, "afk", False), counts={"k": p.kills, "d": p.deaths, "a": p.assists})
 
 
 def trends_name(rep: Report) -> str:

@@ -1580,8 +1580,20 @@ def applicable_subs(all_subs: list) -> dict:
     return {d: sorted(ids, key=lambda x: order.index(x) if x in order else 99) for d, ids in have.items()}
 
 
+KDA_COUNTS = {"kills": "k", "deaths": "d", "assists": "a"}
+KDA_COUNT_NAMES = {"kills": ("击杀", "Kills"), "deaths": ("死亡", "Deaths"), "assists": ("助攻", "Assists")}
+
+
+def sub_text(mid: str, raw, lang: str, counts: dict | None = None) -> tuple[str, str]:
+    """(名字, 原值文字)。KDA 的三项给了 counts（{"k", "d", "a"} 本局总数）时显示总数（George 12-27：「直接写总击杀 / 死亡 / 助攻」）；
+    打分仍按每 10 分钟算（长局不占便宜），只是不这样显示。"""
+    if counts and mid in KDA_COUNTS and counts.get(KDA_COUNTS[mid]) is not None:
+        return KDA_COUNT_NAMES[mid][0 if lang == "zh" else 1], str(int(counts[KDA_COUNTS[mid]]))
+    return label(mid, lang), fmt(mid, raw, lang)
+
+
 def dims_detail(subs: dict, six: dict, axes: list, na, lang: str = "zh", applicable: dict | None = None, scored: bool = True,
-                unit: float = 1.0) -> list:
+                unit: float = 1.0, counts: dict | None = None) -> list:
     """规格的 `players[].dims`（v6.2）：按轴顺序 [{"axis", "label", "score_display", "subs": [{"key", "name", "score_display",
     "raw_text"}]}]。subs 只含本模式适用的小项；这个人没有数据的小项照排，值写 `–`（score_display = None）——每个人的行数相同。
     分数都是显示量纲（3.0–16.0 一位小数）。不带权重、基线。subs 里每行 (id, 原值, 分)；unit = 分的满分（PlayerLine.subs 是 0–1 → 1；存档的 compact 形式是 0–100 → 100）。"""
@@ -1597,11 +1609,12 @@ def dims_detail(subs: dict, six: dict, axes: list, na, lang: str = "zh", applica
         for mid in ids:
             r = mine.get(mid)
             if r is None or not scored:
-                rows.append({"key": mid, "name": label(mid, lang), "score_display": None, "raw_text": "–"})
+                rows.append({"key": mid, "name": sub_text(mid, 0, lang, counts)[0] if counts else label(mid, lang),
+                             "score_display": None, "raw_text": "–"})
                 continue
             sc = float(r[2])
-            rows.append({"key": mid, "name": label(mid, lang), "score_display": disp(sc * 100 / unit),
-                         "raw_text": fmt(mid, r[1], lang)})
+            name, text = sub_text(mid, r[1], lang, counts)
+            rows.append({"key": mid, "name": name, "score_display": disp(sc * 100 / unit), "raw_text": text})
         out.append({"axis": k, "label": dim_name(k, lang), "score_display": disp((six or {}).get(k, 0)) if scored else None, "subs": rows})
     return out
 

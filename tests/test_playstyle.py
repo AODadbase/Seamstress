@@ -111,6 +111,16 @@ def test_breakdown_text():
     assert PS.breakdown_text({}, "zh") == "" and PS.breakdown_text(None, "en") == ""
 
 
+def test_kda_shows_totals_but_scores_per_10():
+    name, text = S.sub_text("kills", 2.3, "zh", {"k": 7, "d": 3, "a": 12})
+    assert (name, text) == ("击杀", "7")
+    assert S.sub_text("deaths", 1.0, "en", {"k": 7, "d": 3, "a": 12}) == ("Deaths", "3")
+    assert S.sub_text("kills", 2.3, "zh") == (S.label("kills", "zh"), S.fmt("kills", 2.3, "zh"))   # 没给总数：旧写法
+    assert S.sub_text("dmg_pm", 900, "zh", {"k": 1}) == (S.label("dmg_pm", "zh"), S.fmt("dmg_pm", 900, "zh"))
+    # 打分口径不变：同样的 K/D/A，局越长每 10 分钟越少
+    assert S.BY_ID["kills"].zh.startswith("击杀 / 10 分钟")
+
+
 def test_achievement_thresholds_v4_only_for_v4_games():
     class G:
         def __init__(self, scv):
