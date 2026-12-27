@@ -1003,3 +1003,27 @@ def test_settings_api_names_are_wired():
         last = None
     assert A.ai_comments_api(PG(), None, "ai_comments_last", {}) == {"ok": True}
     assert A.ai_comments_api(PG(), None, "ai_comments_test", {"general": gen()})["error"] == "no_game"
+
+
+def test_try_once_leaves_the_history_file_alone(ds, usage, tmp_path):
+    hp = str(tmp_path / "hist.json")
+    C.set_history(hp)
+    rep = rift(3)
+    C.remember(rep, {p.key: "x1" for p in C.eligible(rep)})
+    before = open(hp, encoding="utf-8").read() if os.path.exists(hp) else ""
+    ds.reply = good_reply(rep)
+    assert AC.test(rep, gen(), usage)["ok"]
+    after = open(hp, encoding="utf-8").read() if os.path.exists(hp) else ""
+    assert after == before
+
+
+def test_try_once_example_is_never_a_pool_line(ds, usage):
+    rep = loss_with_team()
+    pool = pool_of(rep)
+    bad = {f"p{i + 1}": {"zh": "", "en": ""} for i in range(len(C.eligible(rep)))}
+    bad["team"] = {"zh": "全队集体梦游了", "en": "Whole team sleepwalked."}
+    ds.reply = bad
+    r = AC.test(rep, gen(), usage)
+    if r["ok"]:
+        assert r["n"] == 0 and r["zh"] in ("全队集体梦游了", "")
+        assert r["zh"] not in pool["zh"].values()

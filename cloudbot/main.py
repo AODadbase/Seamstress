@@ -631,10 +631,11 @@ class CloudBot:
             return "next_game"
         return ""
 
-    async def text_instead(self, rep, guild_id, ch, channel_id, g=None, script=None) -> bool:
+    async def text_instead(self, rep, guild_id, ch, channel_id, g=None, script=None, why: str = "setup") -> bool:
         """念不了（没配 Azure / 这次 Azure 失败）→ 把播报稿发成这个语音频道里的文字（George 2026-12-27「AI 说不出话」）。
-        稿子：已经写好的（script）或经典版句子池台词（不调 DeepSeek，不占每日局数）。和语音同一个认领（中转按 频道 + 对局 去重），
-        别人已经在这个频道播过 / 发过 → 不发。VOICE_TEXT=0 关掉。任何错误只记日志。→ 发出去了没有。"""
+        稿子：已经写好的（script）或经典版句子池台词（不调 DeepSeek，不占每日局数）。认领用单独的键（"txt-" + 对局），
+        不占语音的认领：队友桌面端能念的照样念（reviewer：别让文字顶掉真语音）；云端重复发文字才去重。
+        why：setup = 没配 Azure；failed = 配了但这次没念成（说法不同）。VOICE_TEXT=0 关掉。任何错误只记日志。→ 发出去了没有。"""
         if not getattr(self.cfg, "voice_text", True) or not hasattr(ch, "send"):
             return False
         from seamstress import discord_bot, voice_script as VS
@@ -650,13 +651,15 @@ class CloudBot:
                 lang = "en"
             if not text:
                 return False
-            mid = adapter.match_id(rep)
+            mid = "txt-" + str(adapter.match_id(rep) or "")[:36]
             ok = await loop.run_in_executor(self.work_pool, lambda: discord_bot.voice_claim(
                 self.cfg.relay_url, self.cfg.discord_token, str(channel_id), mid, guild_id=str(guild_id)))
             if ok is False:
                 log.info("对局 %s 这个频道已经有人播过，不再发文字版", rep.game_id)
                 return False
-            head = "-# 🔇 语音没配好，改发文字" if lang == "zh" else "-# 🔇 Voice isn't set up, so here it is as text"
+            head = {("zh", "setup"): "-# 🔇 语音没配好，改发文字", ("en", "setup"): "-# 🔇 Voice isn't set up, so here it is as text",
+                    ("zh", "failed"): "-# 🔇 这次没念出来，改发文字", ("en", "failed"): "-# 🔇 Couldn't play it this time, so here it is as text"}[
+                lang, "failed" if why == "failed" else "setup"]
             await ch.send(head + "\n" + text[:1900])
             log.info("对局 %s 念不了，播报稿已改发文字", rep.game_id)
             return True
@@ -713,7 +716,7 @@ class CloudBot:
                 if clip is None:
                     await loop.run_in_executor(self.work_pool, settle, "skip")
                     log.info("对局 %s 不念：没有能听懂的声音（只有 espeak-ng，Azure 没配或这次没念成）", rep.game_id)
-                    await self.text_instead(rep, guild_id, ch, channel_id, script=script)
+                    await self.text_instead(rep, guild_id, ch, channel_id, script=script, why="failed" if self.cfg.azure_on else "setup")
                     return "no_voice"
             if clip is None:
                 await loop.run_in_executor(self.work_pool, settle, "skip")

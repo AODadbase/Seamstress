@@ -471,7 +471,9 @@ def _texting(bot, monkeypatch, claim=True):
         sent.append(text)
     ch = types.SimpleNamespace(members=[types.SimpleNamespace(id=1, bot=False)], send=send)
     bot.client.get_guild = lambda gid: types.SimpleNamespace(get_channel=lambda cid: ch)
-    monkeypatch.setattr(DB, "voice_claim", lambda *a, **k: claim)
+    claims = []
+    monkeypatch.setattr(DB, "voice_claim", lambda relay, token, ch_id, mid, **k: claims.append(mid) or claim)
+    bot._claims = claims
     return sent
 
 
@@ -488,6 +490,16 @@ def test_azure_failure_posts_the_same_script_as_text(monkeypatch, tmp_path):
     monkeypatch.setattr(AI, "ai_clip", lambda *a, **k: (_ for _ in ()).throw(AI.AIError("timeout", "tts")))
     assert asyncio.run(bot.speak(rep, TM.G, TM.VC)) == "no_voice"
     assert sent and sent[0].endswith(script["text"])
+    assert "这次没念出来" in sent[0]                                  # 配了 Azure、这次没念成：不说「没配好」
+
+
+def test_text_claim_never_takes_the_voice_claim(monkeypatch, tmp_path):
+    # reviewer：文字版用单独的认领键，队友桌面端随后认领语音照样能念
+    bot, rep, _p, _u, _s = _speak_bot(monkeypatch, tmp_path)
+    sent = _texting(bot, monkeypatch)
+    asyncio.run(bot.speak(rep, TM.G, TM.VC))
+    assert sent and bot._claims and all(m.startswith("txt-") for m in bot._claims)
+    assert all(len(m) <= 40 for m in bot._claims)
 
 
 def test_text_fallback_respects_claim_and_switch(monkeypatch, tmp_path):
