@@ -154,8 +154,10 @@ HINT_CHECK = """() => { const el = document.querySelector('.nav-hint'); if (!el 
     const clip = root.id === 'footer' ? null : sb;
     root.querySelectorAll(BIG).forEach(e => { if (e.closest('.nav-hint') || !e.getClientRects().length) return; const g = gap(e.getBoundingClientRect(), clip);
       if (g < 7.5) bad.push((e.className || e.tagName).toString().slice(0, 24) + ':' + g.toFixed(1)); });
-    root.querySelectorAll('h1,h2,h3,h4,h5').forEach(e => { if (e.closest('.nav-hint') || !e.getClientRects().length) return; const rg = document.createRange(); rg.selectNodeContents(e);   // 标题按文字量
-      for (const r of rg.getClientRects()) { const g = gap(r, clip); if (g < 7.5) { bad.push('head:' + e.textContent.trim().slice(0, 12) + ':' + g.toFixed(1)); break; } } });
+    root.querySelectorAll('h1,h2,h3,h4,h5').forEach(e => { if (e.closest('.nav-hint') || !e.getClientRects().length) return; const rg = document.createRange(); rg.selectNodeContents(e);
+      const l = rg.getBoundingClientRect(), hb = e.getBoundingClientRect(); if (!l.width) return;     // 标题标签 + 右边虚线最实的头 60px（PM 裁定）
+      const g = gap({left: l.left, right: Math.min(hb.right, l.right + 60), top: Math.min(l.top, hb.top), bottom: Math.max(l.bottom, hb.bottom), width: 1, height: 1}, clip);
+      if (g < 7.5) bad.push('head:' + e.textContent.trim().slice(0, 12) + ':' + g.toFixed(1)); });
     const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const rg = document.createRange(); let n;
     while ((n = tw.nextNode())) { if (!n.data.trim() || n.parentElement.closest('.nav-hint')) continue; rg.selectNodeContents(n);
       for (const r of rg.getClientRects()) { const g = gap(r, clip); if (g < 5.5) { bad.push('text:' + n.data.trim().slice(0, 12) + ':' + g.toFixed(1)); break; } } }
