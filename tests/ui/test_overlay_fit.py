@@ -200,11 +200,14 @@ def test_close_button_beats_the_hot_zones(env, name):
         P.close()
 
 
-def test_tabs_near_the_top_edge_still_click(env):
-    P = page(env)
+@pytest.mark.parametrize("name,dpr", [("min", 1.25), ("base", 1), ("x2", 1.5)])
+def test_tabs_near_the_top_edge_still_click(env, name, dpr):
+    P = page(env, SIZES[name], dpr=dpr)
     try:
-        pts = P.p.evaluate("() => [...document.querySelectorAll('.tab')].map(t => { const r = t.getBoundingClientRect(); return [r.left + 2, r.top + 0.5, t.dataset.k]; })")
+        pts = P.p.evaluate("() => [...document.querySelectorAll('.tab')].map(t => { const r = t.getBoundingClientRect(); return [(r.left + r.right) / 2, r.top + 0.5, t.dataset.k]; })")
         for x, y, k in pts:
+            P.p.mouse.move(x, y)
+            assert _rz(P) == "", (x, y)                                    # 页签上不换缩放箭头
             P.p.mouse.click(x, y)
             P.frame()
             assert P.p.evaluate(f"() => document.querySelector('.tab[data-k=\"{k}\"]').getAttribute('aria-selected')") == "true"
@@ -251,8 +254,8 @@ def test_drag_corner_sends_begin_move_end_and_never_drags_the_window(env):
         E_ = [c for c in P.calls if c[0] == "overlay_resize"]
         assert E_[0][1] == {"phase": "begin", "edge": "se", "vw": BW, "vh": BH}, E_
         moves = [c[1] for c in E_ if c[1].get("phase") == "move"]
-        assert moves and moves[-1] == {"phase": "move", "dx": 30, "dy": 20}, E_          # 最后一帧先到，再 end
-        assert E_[-1][1] == {"phase": "end"} and sum(c[1].get("phase") == "end" for c in E_) == 1, E_
+        assert moves and moves[-1] == {"phase": "move", "dx": 30, "dy": 20, "seq": 1}, E_          # 最后一帧先到，再 end
+        assert E_[-1][1] == {"phase": "end", "seq": 1} and sum(c[1].get("phase") == "end" for c in E_) == 1, E_
         assert P.p.evaluate("() => window.__drags") == 0                    # 没有冒泡到「拖窗口」
         assert P.n("overlay_hold", on=True) >= 1                            # 拖动中算停着（倒计时暂停）
         # 中间按下：照常拖窗口，不缩放
@@ -298,7 +301,7 @@ def test_interrupted_drag_ends_cleanly(env, how):
 
 def test_backend_refusal_aborts_the_drag(env):
     """后端说不能缩放（窗口正在关 / 取不到窗口矩形）：页面不发 move，立刻收尾。"""
-    P = page(env, api={"overlay_resize": False})
+    P = page(env, api={"overlay_resize": False})   # begin 返回 False = 不能拖
     try:
         P.p.mouse.move(BW - 2, BH - 2)
         P.p.mouse.down()
@@ -324,5 +327,67 @@ def test_edge_hover_tells_the_backend_only_on_change(env):
         P.frame()
         P.p.wait_for_timeout(50)
         assert [c[1] for c in P.calls if c[0] == "overlay_edge"] == [{"on": True}, {"on": False}]
+    finally:
+        P.close()
+
+
+SLOW_MOVES = """() => { const f = window.fetch; window.fetch = (u, o) => {
+  const slow = String(u).endsWith('/api/overlay_resize') && o && o.body && JSON.parse(o.body).phase === 'move';
+  return slow ? new Promise(r => setTimeout(r, 250)).then(() => f(u, o)) : f(u, o); }; }"""
+
+
+def test_release_while_a_move_is_in_flight_then_drag_again(env):
+    """reviewer 1227 P1：松手时还有一条 move 在路上 → 等它回来、补最后一帧、再 end（同一个序号）；
+    紧接着第二次拖动用新序号，第一次晚到的请求不会串到第二次上。"""
+    P = page(env)
+    seq = {"n": 0}
+
+    def resize(a):
+        if a.get("phase") == "begin":
+            seq["n"] += 1
+            return seq["n"]
+        return True
+    P.api["overlay_resize"] = resize
+    try:
+        P.p.evaluate(SLOW_MOVES)
+        P.p.mouse.move(BW - 2, BH - 2)
+        P.p.mouse.down()
+        P.p.mouse.move(BW + 8, BH + 3)
+        P.p.wait_for_timeout(40)
+        P.p.mouse.move(BW + 18, BH + 8)
+        P.p.mouse.up()                                     # 第一条 move 还在路上
+        P.p.mouse.move(2, 150)
+        P.p.mouse.down()                                   # 立刻第二次拖动（左边）
+        P.p.mouse.move(-10, 150)
+        P.p.mouse.up()
+        P.p.wait_for_timeout(900)
+        calls = [c[1] for c in P.calls if c[0] == "overlay_resize"]
+        one = [c for c in calls if c.get("seq") == 1]
+        two = [c for c in calls if c.get("seq") == 2]
+        assert one[-1] == {"phase": "end", "seq": 1} and one[-2] == {"phase": "move", "dx": 20, "dy": 10, "seq": 1}, calls
+        assert two[-1] == {"phase": "end", "seq": 2} and two[-2] == {"phase": "move", "dx": -12, "dy": 0, "seq": 2}, calls
+        assert sum(c.get("phase") == "end" for c in calls) == 2, calls
+    finally:
+        P.close()
+
+
+@pytest.mark.parametrize("name", ["wide", "base", "tall"])
+def test_ranking_card_never_shows_less_when_the_window_grows(env, name):
+    """tester 1227：拉宽后排名整卡按宽铺满会让看得见的行变少。现在宽度停在设计稿比例允许的宽度、左右居中：
+    任何尺寸下看得见的那一截（图格高 / 图宽）不少于 1 倍时。"""
+    def seen(P):
+        return P.p.evaluate("""() => { const p = document.querySelector('.pane.scroll'), i = p.querySelector('img');
+          const r = p.getBoundingClientRect(), ir = i.getBoundingClientRect();
+          return {frac: r.height / ir.width, cx: (ir.left + ir.right) / 2 - (r.left + r.right - 7) / 2}; }""")
+    P0 = page(env, dims=True, tab="card")
+    try:
+        base = seen(P0)["frac"]
+    finally:
+        P0.close()
+    P = page(env, SIZES[name], dims=True, tab="card")
+    try:
+        r = seen(P)
+        assert r["frac"] >= base - 1e-3, (r, base)
+        assert abs(r["cx"]) <= 1.5, r                                   # 左右居中
     finally:
         P.close()

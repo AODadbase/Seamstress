@@ -343,12 +343,18 @@ def short_of(got, want) -> bool:
     return gw < want[0] - FIT_TOL or gh < want[1] - FIT_TOL
 
 
-def fit_target(got, want, cap=None) -> tuple[int, int]:
-    """可见区不够时要把窗口（逻辑尺寸）补到多大：按「逻辑 px / CSS px」的实测比例放大（DPI 不一致时比例 ≠ 1），
-    不比请求的小；cap=(w, h) 是上限（屏幕工作区）。"""
+FIT_MAX = 1.5                  # 自检最多把窗口补到请求的 1.5 倍（量错了也不会一下撑满屏幕）
+
+
+def fit_target(got, want, cur=None, cap=None) -> tuple[int, int]:
+    """可见区不够时要把窗口（逻辑尺寸）补到多大。cur = 窗口此刻的逻辑大小（取不到 → 当作 = 请求的大小）：
+    目标 = 请求 × 窗口 / 可见区（「逻辑 px / CSS px」的实测比例；边框被扣掉时比例 1，DPI 不一致时 ≠ 1）。
+    不比请求的小，不超过请求的 FIT_MAX 倍，也不超过 cap=(w, h)（屏幕工作区）。"""
     gw, gh = max(1.0, float(got[0])), max(1.0, float(got[1]))
-    tw = max(want[0], round(want[0] * want[0] / gw)) if gw < want[0] - FIT_TOL else want[0]
-    th = max(want[1], round(want[1] * want[1] / gh)) if gh < want[1] - FIT_TOL else want[1]
+    cw, ch = (float(cur[0]), float(cur[1])) if cur else (float(want[0]), float(want[1]))
+    tw = max(want[0], round(want[0] * cw / gw)) if gw < want[0] - FIT_TOL else want[0]
+    th = max(want[1], round(want[1] * ch / gh)) if gh < want[1] - FIT_TOL else want[1]
+    tw, th = min(tw, int(want[0] * FIT_MAX)), min(th, int(want[1] * FIT_MAX))
     if cap:
         tw, th = min(tw, int(cap[0])), min(th, int(cap[1]))
     return int(tw), int(th)
@@ -436,6 +442,7 @@ class MiniWindow:
         self.fit_wait = FIT_WAIT
         self._rz: dict | None = None           # 正在拖边缩放：{"edge", "start", "bound", "k", "min", "max", "last"}（原生单位）
         self._rz_pending: Rect | None = None   # Mac：主线程还没应用的最新一帧
+        self._rz_seq = 0                       # 每次按下热区 +1：松手晚到的旧 move / end 对不上号就忽略
 
     # ---- 设置 ----
     @property
@@ -548,7 +555,7 @@ class MiniWindow:
             if not stale:
                 self.win, self._loaded, self.closing = win, False, ""
                 self._js_busy, self._js_next = False, None
-                self.want, self.fit, self._rz = (int(w), int(h)), None, None
+                self.want, self.fit, self._rz, self._rz_pending = (int(w), int(h)), None, None, None
         if stale:
             self._destroy(win)
             return False
@@ -662,10 +669,12 @@ class MiniWindow:
             log.info("%s：页面可见区 %d×%d（请求 %d×%d）", self.LOG_NAME, got[0], got[1], want[0], want[1])
             return
         nr = self._native_rect()
-        cap = None
-        if nr is not None and nr[1] is not None and nr[2] > 0:
-            cap = (nr[1].w / nr[2], nr[1].h / nr[2])          # 工作区（逻辑 px）
-        tw, th = fit_target(got, want, cap)
+        cap = cur = None
+        if nr is not None and nr[2] > 0:
+            cur = (nr[0].w / nr[2], nr[0].h / nr[2])          # 窗口此刻（逻辑 px）
+            if nr[1] is not None:
+                cap = (nr[1].w / nr[2], nr[1].h / nr[2])      # 工作区（逻辑 px）
+        tw, th = fit_target(got, want, cur, cap)
         log.warning("%s：页面可见区 %d×%d 小于请求的 %d×%d，补到 %d×%d", self.LOG_NAME, got[0], got[1], want[0], want[1], tw, th)
         try:
             win.resize(tw, th)
@@ -767,13 +776,15 @@ class MiniWindow:
                     return
                 import AppKit
                 from PyObjCTools import AppHelper
-                n = w.native
+                gen = self._gen
 
                 def apply():
                     with self.lock:
                         q, self._rz_pending = self._rz_pending, None
-                    if q is None:
+                        cur = self.win
+                    if q is None or cur is not w or gen != self._gen:      # 换了窗口 / 关了：这一帧作废
                         return
+                    n = cur.native
                     main_h = AppKit.NSScreen.screens()[0].frame().size.height
                     n.setFrame_display_(AppKit.NSMakeRect(q.x, main_h - (q.y + q.h), q.w, q.h), True)
                 AppHelper.callAfter(apply)
@@ -787,8 +798,9 @@ class MiniWindow:
             return int(w), int(h)
         return None
 
-    def resize_begin(self, edge: str, vw=None, vh=None) -> bool:
-        """按下热区：记下起点矩形。vw / vh = 页面此刻的可见区（CSS px）：原生单位 / CSS px 的比例就从它量（DPI 不一致时也对得上）。"""
+    def resize_begin(self, edge: str, vw=None, vh=None):
+        """按下热区：记下起点矩形，返回这次拖动的序号（> 0；不能拖 → False）。vw / vh = 页面此刻的可见区（CSS px）：
+        原生单位 / CSS px 的比例就从它量（DPI 不一致时也对得上）。move / end 带上序号，对不上（上一次拖动晚到的）就忽略。"""
         if not self.RESIZABLE or edge not in EDGES:
             return False
         with self.lock:
@@ -807,34 +819,41 @@ class MiniWindow:
         if bound is not None:
             mx = (min(mx[0], bound.w), min(mx[1], bound.h))
         with self.lock:
-            self._rz = {"edge": edge, "start": r, "bound": bound, "k": k, "css": css or k, "min": mn, "max": mx, "last": r}
-        return True
+            self._rz_seq += 1
+            self._rz = {"edge": edge, "start": r, "bound": bound, "k": k, "css": css or k, "min": mn, "max": mx, "last": r,
+                        "seq": self._rz_seq}
+            return self._rz_seq
 
-    def resize_move(self, dx, dy) -> bool:
+    @staticmethod
+    def _seq_ok(z, seq) -> bool:
+        return seq is None or (_num(seq) and int(seq) == z["seq"])
+
+    def resize_move(self, dx, dy, seq=None) -> bool:
         """拖动中：dx / dy = 指针离按下时移动了多少（屏幕 CSS px）。"""
-        with self.lock:
-            z = self._rz
-            if z is None or self.win is None or self.closing:
-                return False
         try:
-            dx, dy = float(dx) * z["css"], float(dy) * z["css"]
+            dx, dy = float(dx), float(dy)
         except (TypeError, ValueError):
             return False
         if not (dx == dx and dy == dy):
             return False
-        r = resize_rect(z["start"], z["edge"], dx, dy, z["min"], z["max"], z["bound"])
-        if r == z["last"]:
-            return True
-        z["last"] = r
+        with self.lock:
+            z = self._rz
+            if z is None or self.win is None or self.closing or not self._seq_ok(z, seq):
+                return False
+            r = resize_rect(z["start"], z["edge"], dx * z["css"], dy * z["css"], z["min"], z["max"], z["bound"])
+            if r == z["last"]:
+                return True
+            z["last"] = r
         self._native_set(r)
         return True
 
-    def resize_end(self) -> tuple[int, int] | None:
-        """松手 / 取消：记住大小（逻辑 px）。没在拖 → None。"""
+    def resize_end(self, seq=None) -> tuple[int, int] | None:
+        """松手 / 取消：记住大小（逻辑 px）。没在拖 / 序号对不上 → None。"""
         with self.lock:
-            z, self._rz = self._rz, None
-        if z is None:
-            return None
+            z = self._rz
+            if z is None or not self._seq_ok(z, seq):
+                return None
+            self._rz = None
         r, k = z["last"], z["k"] or 1.0
         size = (int(round(r.w / k)), int(round(r.h / k)))
         if (r.w, r.h) != (z["start"].w, z["start"].h):

@@ -1297,8 +1297,8 @@ class App:
             if ph == "begin":
                 return self.overlay.resize_begin(str(a.get("edge") or ""), a.get("vw"), a.get("vh"))
             if ph == "move":
-                return self.overlay.resize_move(a.get("dx"), a.get("dy"))
-            return self.overlay.resize_end() is not None
+                return self.overlay.resize_move(a.get("dx"), a.get("dy"), a.get("seq"))
+            return self.overlay.resize_end(a.get("seq")) is not None
         if name == "overlay_edge":           # 指针进 / 出缩放热区（Mac：暂时关掉按住拖窗口）
             self.overlay.edge_hover(bool(a.get("on")))
             return True

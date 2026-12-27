@@ -321,8 +321,8 @@ class Overlay(MiniWindow):
             log.debug("读取屏幕大小失败", exc_info=True)
         return x, y
 
-    def resize_end(self):
-        size = super().resize_end()
+    def resize_end(self, seq=None):
+        size = super().resize_end(seq)
         if size is not None:
             with self.lock:
                 self.size = size                        # 下一局同样大小 → 复用窗口，不关掉重开

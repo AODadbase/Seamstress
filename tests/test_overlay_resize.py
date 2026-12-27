@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import sys
 import types
 
 import pytest
@@ -76,12 +77,15 @@ def test_short_of_and_fit_target():
     assert M.short_of([420, 269], (436, 308))                   # CI 真 Windows 实测的那一组
     assert not M.short_of([435.5, 307.4], (436, 308))           # 取整误差不算
     assert not M.short_of(None, (436, 308)) and not M.short_of([0, 0], (436, 308)) and not M.short_of(["a", 1], (436, 308))
-    # 边框被扣掉（比例 1）：补到「请求 × 请求 / 实测」
+    # 真病因（窗口本身被缩成 420×269、页面也是 420×269，比例 1）：正好补回请求的大小，不多补（reviewer 1227 P2）
+    assert M.fit_target([420, 269], (436, 308), cur=(420, 269)) == (436, 308)
+    # 取不到窗口大小：当作窗口 = 请求的大小
     assert M.fit_target([420, 269], (436, 308)) == (453, 353)
-    # DPI 不一致（系统 120 / 显示器 150：可见区 = 请求 × 0.8）：按比例放大到 545×385
-    assert M.fit_target([348.8, 246.4], (436, 308)) == (545, 385)
-    # 工作区上限
-    assert M.fit_target([218, 154], (436, 308), cap=(800, 500)) == (800, 500)
+    # DPI 不一致（系统 120 / 显示器 150：窗口是请求的大小，可见区 = 请求 × 0.8）：按比例放大到 545×385
+    assert M.fit_target([348.8, 246.4], (436, 308), cur=(436, 308)) == (545, 385)
+    # 量出来小得离谱：最多补到请求的 1.5 倍；再被工作区夹
+    assert M.fit_target([20, 10], (436, 308)) == (654, 462)
+    assert M.fit_target([218, 154], (436, 308), cap=(600, 400)) == (600, 400)
 
 
 def test_inside_moves_back_without_resizing():
@@ -373,3 +377,66 @@ def test_reset_position_also_forgets_the_size(monkeypatch):
 def test_bets_mini_is_not_resizable(monkeypatch):
     from seamstress import bets_mini as B
     assert B.BetsMini.RESIZABLE is False and B.BetsMini.FIT is True
+
+
+def test_fit_check_uses_the_current_window_size(monkeypatch):
+    """窗口被缩成 420×269（2026-12-27 的病）、页面也是 420×269：补回 436×308，不是 453×353。"""
+    ov, made, _ = _overlay(monkeypatch)
+    try:
+        ov.preview()
+        w = made[0]
+        ov.native_fn = lambda: (R(100, 100, 420, 269), R(0, 0, 1920, 1040), 1.0)
+        ov.native_set_fn = lambda r: None
+        w.inner = (420, 269)
+        w.on_resize = lambda win, a, b: setattr(win, "inner", (a, b))
+        _loaded(ov, w)
+        assert w.resizes == [(436, 308)] and ov.fit["fixed"] is True
+    finally:
+        ov.hide()
+
+
+def test_late_move_or_end_from_an_old_drag_is_ignored(monkeypatch):
+    """reviewer 1227 P1：每次按下一个序号；上一次拖动晚到的 move / end 对不上号，不能作用到这一次上。"""
+    ov, made, saved, sets = _drag(monkeypatch, k=1.0, start=R(100, 100, 436, 308))
+    try:
+        s1 = ov.resize_begin("se", 436, 308)
+        ov.resize_move(10, 10, s1)
+        assert ov.resize_end(s1) == (446, 318)
+        s2 = ov.resize_begin("w", 446, 318)
+        assert s2 == s1 + 1
+        assert not ov.resize_move(50, 50, s1)                         # 旧序号
+        assert ov.resize_end(s1) is None and ov._rz is not None        # 旧 end 不清掉这一次
+        assert ov.resize_move(-20, 0, s2) and sets[-1] == R(80, 100, 466, 318)
+        assert ov.resize_end(s2) == (466, 318)
+    finally:
+        ov.hide()
+
+
+def test_mac_frame_queued_for_an_old_window_is_dropped(monkeypatch):
+    """reviewer 1227 P2：Mac 主线程还没应用的一帧属于已经关掉的窗口 → 作废，不设到新窗口 / 旧窗口上。"""
+    calls = []
+    fake_apphelper = types.SimpleNamespace(callAfter=lambda f: calls.append(f))
+    frames = []
+
+    class NS:
+        def setFrame_display_(self, r, d):
+            frames.append(r)
+    appkit = types.SimpleNamespace(NSScreen=types.SimpleNamespace(screens=lambda: [types.SimpleNamespace(
+        frame=lambda: types.SimpleNamespace(size=types.SimpleNamespace(height=1000)))]), NSMakeRect=lambda *a: a)
+    monkeypatch.setitem(sys.modules, "AppKit", appkit)
+    monkeypatch.setitem(sys.modules, "PyObjCTools", types.SimpleNamespace(AppHelper=fake_apphelper))
+    monkeypatch.setitem(sys.modules, "PyObjCTools.AppHelper", fake_apphelper)
+    ov, made, _ = _overlay(monkeypatch, platform="darwin")
+    ov.preview()
+    made[0].native = NS()
+    ov._native_set(R(0, 0, 500, 300))
+    assert len(calls) == 1
+    ov.hide()
+    ov.preview()
+    made[1].native = NS()
+    calls[0]()                                                         # 旧窗口那一帧这时才轮到主线程
+    assert frames == [] and ov._rz_pending is None
+    ov._native_set(R(0, 0, 520, 320))
+    calls[-1]()
+    assert frames == [(0, 680, 520, 320)]
+    ov.hide()
