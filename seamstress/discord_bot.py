@@ -341,6 +341,12 @@ def detail(r: dict, p, rep: P.Report, lang: str, team: list, comment: str = "") 
         return s, s
     n_all = len(rep.players)
     short, full = list(head), list(head)
+    if p is not None and getattr(p, "brk", None):
+        from . import playstyle
+        bl = playstyle.breakdown_text(p.brk, lang)            # 评分 v4：打法 · 强项 +x · 短板 −y
+        if bl:
+            short.append("-# " + bl)
+            full.append("-# " + bl)
     for k in axes:
         lab = charts.AXIS_SHORT[lang].get(k, k)
         v = None if k in na else charts._dim(r, k)
