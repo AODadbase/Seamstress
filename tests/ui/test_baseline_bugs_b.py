@@ -291,3 +291,14 @@ def test_b11_place_hint_cost_with_many_cards(env):
     ms = P.js("() => { const n = document.querySelectorAll('#scr-music .card').length; const t0 = performance.now(); for (let i = 0; i < 5; i++) NAV._placeHint(); return [n, (performance.now() - t0) / 5]; }")
     assert ms[0] >= 100 and ms[1] < 60, ms
     P.close()
+
+
+def test_b9_fallback_overlapping_layers_release_in_any_order(env):
+    """不支持 inert：两层挡住不同但重叠的区域（外层 #scr-music、内层 #groups），先撤内层时 #groups 里的按钮仍锁着。"""
+    P = M.open_page(env, w=1440, h=900, lang="zh", motion="off")
+    P.js("() => { delete HTMLElement.prototype.inert; }")
+    r = P.js("""() => { const g = document.querySelector('#groups'), o = document.querySelector('#scr-music'), b0 = g.querySelector('button');
+        LAYER.hide('in', [g]); LAYER.hide('out', [o]); LAYER.show('in', [g]); const a = b0.getAttribute('tabindex');
+        LAYER.show('out', [o]); return [a, b0.getAttribute('tabindex')]; }""")
+    assert r == ["-1", None], r
+    P.close()
