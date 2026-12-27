@@ -205,6 +205,40 @@ def test_b5_switch_page_from_stitchwork_restores_tabs(page):
     assert hdr(P) == {"cur": ["party"], "ink": 1, "sw": None}
 
 
+def tabs_box(P):
+    """顶栏每个页签：盒子、文字宽度、文字占几行；整组宽度。"""
+    return P.js("""() => {
+        const T = document.querySelector('#hdr-tabs');
+        const tabs = [...T.querySelectorAll('.hdr-tab')].map(b => {
+            const r = document.createRange(); r.selectNodeContents(b);
+            const tops = new Set([...r.getClientRects()].map(x => Math.round(x.top)));
+            const bb = b.getBoundingClientRect();
+            return {to: b.dataset.to, top: Math.round(bb.top), w: bb.width, tw: r.getBoundingClientRect().width, lines: tops.size,
+                    ws: getComputedStyle(b).whiteSpace};
+        });
+        const hd = document.querySelector('header, #hdr, .hdr') || T.parentElement;
+        return {tabs, w: T.getBoundingClientRect().width, bottom: T.getBoundingClientRect().bottom,
+                hdrBottom: hd.getBoundingClientRect().bottom};
+    }""")
+
+
+# 品鉴师复验：.hdr-tabs.sw 撞上全局开关的 .sw（width:42px），打开针织成就后页签被压成 42px、竖叠两行
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+@pytest.mark.parametrize("w", [900, 960, 1440])
+def test_b5_tabs_keep_layout_while_stitchwork_open(page, lang, w):
+    P = page(lang=lang, motion="off", w=w)
+    shut = tabs_box(P)
+    sw_open(P)
+    opn = tabs_box(P)
+    assert abs(opn["w"] - shut["w"]) < 1, (shut["w"], opn["w"])                       # 整组宽度不变
+    assert len({t["top"] for t in opn["tabs"]}) == 1, opn["tabs"]                     # 同一行
+    for t in opn["tabs"]:
+        assert t["lines"] == 1, t                                                     # 文字不折行
+        assert t["w"] + 0.5 >= t["tw"], t                                             # 盒子装得下文字
+    assert opn["bottom"] <= opn["hdrBottom"] + 0.5, opn                               # 不掉出顶栏
+    assert [t["top"] for t in opn["tabs"]] == [t["top"] for t in shut["tabs"]]
+
+
 # ---------------------------------------------------------------- #7 名牌档位名
 @pytest.mark.parametrize("tier,rarity", [("T3", "silver"), ("T2", "gold"), ("T1", "prism"), ("T0", "prism"), ("T3", "gold")])
 def test_b7_plate_tier_matches_list(page, tier, rarity):
