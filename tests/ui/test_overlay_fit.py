@@ -6,7 +6,7 @@
 - 热区：四边 6px、四角 12px 换箭头；× / 页签 / 能滚时的滚动条槽优先（压在热区上照样点得到，PM 第 5 条）；
   热区里按下 → overlay_resize begin / move / end，且不冒泡到 pywebview 的「按住拖窗口」；松手、失焦、退场都收尾，不留半截拖动状态。
 
-CI 子集（SEAMSTRESS_D1_CI_SUBSET=1，和 test_overlay_page.py 同一个开关）：尺寸矩阵只跑 DPR 1.25 × zh / en；热区类全跑。本地跑全矩阵。
+CI 子集（SEAMSTRESS_D1_CI_SUBSET=1，和 test_overlay_page.py 同一个开关）：尺寸矩阵只跑 DPR 1.25 × zh（外加 en 的两档小尺寸），图不缩小只跑 min / wide；热区类全跑。本地跑全矩阵。
 """
 import os
 import sys
@@ -98,7 +98,7 @@ def _base_shown(env, key):
 
 
 FULL = [(s, d, lang) for s in SIZES for d in DPRS for lang in LANGS]
-CI = [(s, 1.25, lang) for s in SIZES for lang in ("zh", "en")]
+CI = [(s, 1.25, "zh") for s in SIZES] + [("winbug", 1.25, "en"), ("min", 1.25, "en")]
 
 
 @pytest.mark.parametrize("name,dpr,lang", matrix(FULL, CI))
@@ -125,7 +125,7 @@ def test_page_fills_the_window_and_nothing_is_cut(env, name, dpr, lang):
 
 
 @pytest.mark.parametrize("key", ["card", "radar", "trends"])
-@pytest.mark.parametrize("name", matrix(list(SIZES), ["min", "wide", "tall", "x2"]))
+@pytest.mark.parametrize("name", matrix(list(SIZES), ["min", "wide"]))
 def test_figures_never_shrink_below_09(env, name, key):
     """图里的字：任何尺寸下，每张图画出来都不小于 1 倍时的 0.9（≈ 9 px）；窗口变大图跟着变大。"""
     base = _base_shown(env, key)

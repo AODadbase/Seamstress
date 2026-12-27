@@ -75,10 +75,16 @@ def test_resize_rect_ignores_unknown_edges():
 # ---------------------------------------------------------------- 纯函数：自检
 def test_short_of_and_fit_target():
     assert M.short_of([420, 269], (436, 308))                   # CI 真 Windows 实测的那一组
+    assert M.short_of([436, 269], (436, 308))                   # 宽够、只有高不够（真机上高度被裁得更多，PM 1227 变异）
+    assert M.short_of([420, 308], (436, 308))                   # 高够、只有宽不够
     assert not M.short_of([435.5, 307.4], (436, 308))           # 取整误差不算
     assert not M.short_of(None, (436, 308)) and not M.short_of([0, 0], (436, 308)) and not M.short_of(["a", 1], (436, 308))
     # 真病因（窗口本身被缩成 420×269、页面也是 420×269，比例 1）：正好补回请求的大小，不多补（reviewer 1227 P2）
     assert M.fit_target([420, 269], (436, 308), cur=(420, 269)) == (436, 308)
+    # 只有一边不够：只补那一边
+    assert M.fit_target([436, 269], (436, 308), cur=(436, 269)) == (436, 308)
+    assert M.fit_target([436, 269], (436, 308)) == (436, 353)
+    assert M.fit_target([420, 308], (436, 308)) == (453, 308)
     # 取不到窗口大小：当作窗口 = 请求的大小
     assert M.fit_target([420, 269], (436, 308)) == (453, 353)
     # DPI 不一致（系统 120 / 显示器 150：窗口是请求的大小，可见区 = 请求 × 0.8）：按比例放大到 545×385
@@ -440,3 +446,18 @@ def test_mac_frame_queued_for_an_old_window_is_dropped(monkeypatch):
     calls[-1]()
     assert frames == [(0, 680, 520, 320)]
     ov.hide()
+
+
+@pytest.mark.parametrize("inner,want_resize", [((436, 269), (436, 353)), ((420, 308), (453, 308))])
+def test_fit_check_fixes_when_only_one_side_is_short(monkeypatch, inner, want_resize):
+    """宽够、只有高不够（或反过来）也要补窗（PM 1227：只判断宽度的变异必须被抓到）。"""
+    ov, made, _ = _overlay(monkeypatch)
+    try:
+        ov.preview()
+        w = made[0]
+        w.inner = inner
+        w.on_resize = lambda win, a, b: setattr(win, "inner", (a, b))
+        _loaded(ov, w)
+        assert w.resizes == [want_resize] and ov.fit["fixed"] is True
+    finally:
+        ov.hide()
