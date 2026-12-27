@@ -1028,3 +1028,31 @@ def test_try_once_example_is_never_a_pool_line(ds, usage):
     r = AC.test(rep, gen(), usage)
     assert r["ok"] and r["code"] == "partial" and r["n"] == 0
     assert r["zh"] == "全队集体梦游了" and r["zh"] not in pool["zh"].values()
+
+
+def test_try_once_leaves_the_team_line_history_alone(ds, usage, tmp_path):
+    # PM 变异：把 `if old and history` 改回 `if old` 要红——试写时全队那一句的「最近用过」不变
+    from seamstress import roast
+    hp = str(tmp_path / "hist.json")
+    C.set_history(hp)
+    rep = loss_with_team()
+    assert rep.team_comment.get("id")
+    C.remember(rep, {roast.HIST_TEAM: rep.team_comment["id"]})
+    before = open(hp, encoding="utf-8").read()
+    ds.reply = good_reply(rep, team=True)
+    r = AC.test(rep, gen(), usage)
+    assert r["ok"] and r["code"] == "ok"
+    assert open(hp, encoding="utf-8").read() == before
+    AC.apply(rep, gen(), usage)                                                     # 对照：真的那一局写了全队句 → 历史会变
+    assert open(hp, encoding="utf-8").read() != before
+
+
+def test_try_once_reports_this_run_not_the_games_old_result(ds, usage):
+    rep = rift(3)
+    ds.status = 401
+    AC.apply(rep, gen(), usage)                                                     # 真的那一局：密钥无效
+    ds.status = 200
+    ds.reply = good_reply(rep)
+    r = AC.test(rep, gen(), usage)
+    assert r["ok"] and r["code"] == "ok" and r["n"] == r["of"]
+    assert AC.last(rep)["why"] == "bad_key"                                         # 原来那一局的结果不被试写改掉

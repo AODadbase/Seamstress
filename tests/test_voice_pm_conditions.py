@@ -463,7 +463,16 @@ def test_early_speak_still_respects_another_bots_voice_claim(monkeypatch):
 
 
 # ---------------------------------------------------------------- George 2026-12-27：念不了就发文字
-def _texting(bot, monkeypatch, claim=True):
+def _run(bot, rep):
+    """speak 之后把后台的文字版任务也跑完（文字版不占语音锁，放在后台任务里）。"""
+    async def go():
+        r = await bot.speak(rep, TM.G, TM.VC)
+        await asyncio.gather(*list(getattr(bot, "text_tasks", ())))
+        return r
+    return asyncio.run(go())
+
+
+def _texting(bot, monkeypatch, claim=True, heard=None):
     from seamstress import discord_bot as DB
     sent = []
 
@@ -474,13 +483,17 @@ def _texting(bot, monkeypatch, claim=True):
     claims = []
     monkeypatch.setattr(DB, "voice_claim", lambda relay, token, ch_id, mid, **k: claims.append(mid) or claim)
     bot._claims = claims
+    peeks = []
+    monkeypatch.setattr(DB, "voice_peek", lambda relay, token, ch_id, mid, **k: peeks.append(mid) or heard)
+    bot._peeks = peeks
+    monkeypatch.setattr(bot.cfg, "voice_text_wait", 0.0)
     return sent
 
 
 def test_no_azure_posts_the_script_as_text(monkeypatch, tmp_path):
     bot, rep, played, _u, _s = _speak_bot(monkeypatch, tmp_path)
     sent = _texting(bot, monkeypatch)
-    assert asyncio.run(bot.speak(rep, TM.G, TM.VC)) == "no_voice" and played == []
+    assert _run(bot, rep) == "no_voice" and played == []
     assert len(sent) == 1 and "语音没配好" in sent[0] and len(sent[0].splitlines()[1]) > 5
 
 
@@ -488,7 +501,7 @@ def test_azure_failure_posts_the_same_script_as_text(monkeypatch, tmp_path):
     bot, rep, played, _u, script = _speak_bot(monkeypatch, tmp_path, **AZ)
     sent = _texting(bot, monkeypatch)
     monkeypatch.setattr(AI, "ai_clip", lambda *a, **k: (_ for _ in ()).throw(AI.AIError("timeout", "tts")))
-    assert asyncio.run(bot.speak(rep, TM.G, TM.VC)) == "no_voice"
+    assert _run(bot, rep) == "no_voice"
     assert sent and sent[0].endswith(script["text"])
     assert "这次没念出来" in sent[0]                                  # 配了 Azure、这次没念成：不说「没配好」
 
@@ -497,7 +510,7 @@ def test_text_claim_never_takes_the_voice_claim(monkeypatch, tmp_path):
     # reviewer：文字版用单独的认领键，队友桌面端随后认领语音照样能念
     bot, rep, _p, _u, _s = _speak_bot(monkeypatch, tmp_path)
     sent = _texting(bot, monkeypatch)
-    asyncio.run(bot.speak(rep, TM.G, TM.VC))
+    _run(bot, rep)
     assert sent and bot._claims and all(m.startswith("txt-") for m in bot._claims)
     assert all(len(m) <= 40 for m in bot._claims)
 
@@ -505,11 +518,11 @@ def test_text_claim_never_takes_the_voice_claim(monkeypatch, tmp_path):
 def test_text_fallback_respects_claim_and_switch(monkeypatch, tmp_path):
     bot, rep, _p, _u, _s = _speak_bot(monkeypatch, tmp_path)
     sent = _texting(bot, monkeypatch, claim=False)                 # 别人已经在这个频道播过
-    asyncio.run(bot.speak(rep, TM.G, TM.VC))
+    _run(bot, rep)
     assert sent == []
     bot2, rep2, _p2, _u2, _s2 = _speak_bot(monkeypatch, tmp_path, VOICE_TEXT="0")
     sent2 = _texting(bot2, monkeypatch)
-    asyncio.run(bot2.speak(rep2, TM.G, TM.VC))
+    _run(bot2, rep2)
     assert sent2 == [] and TM.cfg().voice_text is True and TM.cfg(VOICE_TEXT="0").voice_text is False
 
 
@@ -522,5 +535,42 @@ def test_text_fallback_send_error_is_only_logged(monkeypatch, tmp_path, caplog):
         raise RuntimeError("https://discord.com/api/secret")
     ch.send = boom
     with caplog.at_level(logging.INFO, logger="cloudbot"):
-        assert asyncio.run(bot.speak(rep, TM.G, TM.VC)) == "no_voice"
+        assert _run(bot, rep) == "no_voice"
     assert "RuntimeError" in caplog.text and "secret" not in caplog.text
+
+
+def test_text_is_not_sent_when_someone_already_spoke_this_game(monkeypatch, tmp_path):
+    # PM：队友桌面端已经在这个频道把这局念了 → 云端不再发「语音没配好，改发文字」；只读查询，不认领
+    bot, rep, _p, _u, _s = _speak_bot(monkeypatch, tmp_path)
+    sent = _texting(bot, monkeypatch, heard=True)
+    assert _run(bot, rep) == "no_voice"
+    assert sent == [] and bot._claims == [] and bot._peeks == [adapter.match_id(rep)]
+
+
+def test_text_waits_before_checking_and_never_holds_the_voice_lock(monkeypatch, tmp_path):
+    bot, rep, _p, _u, _s = _speak_bot(monkeypatch, tmp_path)
+    sent = _texting(bot, monkeypatch)
+    monkeypatch.setattr(bot.cfg, "voice_text_wait", 0.3)
+    order = []
+
+    async def go():
+        r = await bot.speak(rep, TM.G, TM.VC)
+        order.append(("returned", len(sent), bot.voice_lock[str(TM.G)].locked()))
+        await asyncio.gather(*list(bot.text_tasks))
+        return r
+    assert asyncio.run(go()) == "no_voice"
+    assert order == [("returned", 0, False)] and len(sent) == 1        # speak 先返回、锁已放开，文字等一会儿才发
+    assert TM.cfg().voice_text_wait == 20.0 and TM.cfg(VOICE_TEXT_WAIT="5").voice_text_wait == 5.0
+
+
+def test_text_post_holds_only_the_script(monkeypatch, tmp_path):
+    # PM：发进频道文字区的只有标题行 + 播报稿；密钥、原因码只进日志
+    bot, rep, _p, _u, script = _speak_bot(monkeypatch, tmp_path, **AZ)
+    sent = _texting(bot, monkeypatch)
+    monkeypatch.setattr(AI, "ai_clip", lambda *a, **k: (_ for _ in ()).throw(AI.AIError("bad_key", "tts_http_401")))
+    _run(bot, rep)
+    assert len(sent) == 1
+    head, body = sent[0].split("\n", 1)
+    assert head.startswith("-# 🔇 ") and body == script["text"][:1900]
+    for secret in (bot.cfg.azure_key, bot.cfg.discord_token, "http_401", "bad_key", "tts_"):
+        assert secret and secret not in sent[0]

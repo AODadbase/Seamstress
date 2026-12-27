@@ -690,6 +690,7 @@ def relay_caps(relay: str, session=None) -> dict:
         return {"v": 0, "late": False}
     v = int(j.get("discord_v") or 1)
     return {"v": v, "late": bool(j.get("discord_late")) and v >= 5, "voice": bool(j.get("discord_voice")),
+            "voice_v": int(j.get("discord_voice") or 0) if str(j.get("discord_voice") or 0).isdigit() else 0,   # 2 = 能 peek
             "official": j.get("official") is True, "setup": int(j.get("setup_v") or 0),       # 2.2 flow
             "gif": bool(j.get("discord_gif")) and v >= 5,                                     # 2.2.x：整卡动图
             # 2026-12-19：官方应用 id（向本机 Discord 问"你是谁"用；没有 → ""）
@@ -716,6 +717,30 @@ def voice_claim(relay: str, token: str, channel_id: str, match_id: str, timeout:
         return None
     if r.status_code == 200 and isinstance(j, dict) and j.get("ok") and isinstance(j.get("speak"), bool):
         return j["speak"]
+    return None
+
+
+def voice_peek(relay: str, token: str, channel_id: str, match_id: str, timeout: float = 4.0, session=None,
+               guild_id: str = "") -> bool | None:
+    """2026-12-27：只查「这个语音频道 + 这一局」有没有人认领过语音，不认领（中转 /ping discord_voice >= 2）。
+    True = 有人念过 / 在念；False = 没有；None = 查不了（旧中转会把 peek 当认领，所以先看 /ping；出错）。"""
+    relay = str(relay or "").strip().rstrip("/")
+    if not relay.startswith("https://") or not SNOWFLAKE_RE.match(str(channel_id or "")) or not str(match_id or ""):
+        return None
+    if relay_caps(relay, session).get("voice_v", 0) < 2:
+        return None
+    try:
+        body = {"channel_id": str(channel_id), "match_id": str(match_id), "peek": True}
+        if SNOWFLAKE_RE.match(str(guild_id or "")):
+            body["guild_id"] = str(guild_id)
+        r = (session or requests).post(relay + "/discord/voice", json=body,
+                                       timeout=timeout, headers={"Authorization": "Bot " + str(token or "")})
+        j = r.json()
+    except Exception as e:
+        log.info("语音播报：向中转查语音认领失败（%s）", e.__class__.__name__)
+        return None
+    if r.status_code == 200 and isinstance(j, dict) and j.get("ok") and isinstance(j.get("claimed"), bool):
+        return j["claimed"]
     return None
 
 

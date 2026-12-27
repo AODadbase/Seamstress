@@ -376,7 +376,6 @@ def test(rep, g: dict, usage=None, timeout: float = TIMEOUT_S) -> dict:
     st = getattr(r, "comments", None)
     if not isinstance(st, dict) or not C.eligible(r) or not (st.get("zh") and st.get("en")):
         return {**fail, "error": "no_game"}
-    st.pop("ai", None)
     before = {k: (st["zh"].get(k), st["en"].get(k)) for k in st["zh"]}
     code = apply(r, {**(g or {}), SETTING: True}, usage, timeout, history=False)   # 副本：不动「最近用过的句子」
     a = last(r)
