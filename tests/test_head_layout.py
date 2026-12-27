@@ -175,7 +175,8 @@ def test_mark_moves_with_its_roast(rep):
 
 @pytest.mark.parametrize("bad", [{"grwo": 20}, {"grow": -4}, {"grow": float("nan")}, {"grow": "x"}, {"mark_dx": 80},
                                  {"mark_dy": float("nan")}, {"grow": 10, "grow_back": 12}, {"grow": 10, "grow_back": -1},
-                                 {"grow": 10, "grow_back": float("nan")}])
+                                 {"grow": 10, "grow_back": float("nan")}, {"roast_xr": 0}, {"roast_xr": -5},
+                                 {"roast_xr": float("nan")}, {"roast_xr": 600}, {"roast_xr": "x"}])
 def test_bad_layout_falls_back_and_keeps_the_card(rep, bad, caplog):
     plain = card(rep)
     with caplog.at_level(logging.WARNING, logger=C.log.name):
@@ -200,7 +201,50 @@ def test_layout_is_recorded_on_the_canvas(rep, monkeypatch):
     card(rep, Stub({"grow": 12, "meta_by": 40}))
     cv = got["cv"]
     assert cv.head_grow == 12 and cv.meta_cy == 40
-    assert cv.head_layout == {"grow": 12.0, "grow_back": 0.0, "meta_by": 40, "meta_xr": None, "mark_dx": 0.0, "mark_dy": 0.0}
+    assert cv.head_layout == {"grow": 12.0, "grow_back": 0.0, "meta_by": 40, "meta_xr": None, "mark_dx": 0.0, "mark_dy": 0.0,
+                            "roast_xr": None}
+
+
+# ---------------------------------------------------------------- roast_xr：全队一句话最远到哪
+@pytest.fixture(scope="module")
+def roasted():
+    rep = H.mode(11, "ARAM")
+    assert C.head_from_report(rep, "zh").get("roast")         # 这局有全队一句话
+    return rep
+
+
+def _no_roast(rep):
+    """同一局、不带全队一句话的卡（对照）。"""
+    real = C.head_from_report
+    mp = pytest.MonkeyPatch()
+    mp.setattr(C, "head_from_report", lambda *a, **k: dict(real(*a, **k), roast=""))
+    try:
+        return card(rep, Stub({}))
+    finally:
+        mp.undo()
+
+
+def test_roast_xr_with_room_is_byte_identical(roasted):
+    assert card(roasted, Stub({"roast_xr": C.WIDE_W})) == card(roasted, Stub({}))
+
+
+def test_roast_xr_without_room_drops_the_line(roasted, caplog):
+    with caplog.at_level(logging.INFO, logger=C.log.name):
+        got = card(roasted, Stub({"roast_xr": 60}))
+    assert got != card(roasted, Stub({})) and got == _no_roast(roasted)
+    assert any("全队一句话超出皮肤给它留的位置" in r.getMessage() for r in caplog.records)
+
+
+def test_mutation_ignoring_roast_xr_is_caught(roasted, monkeypatch):
+    """变异：charts 不看 roast_xr。上面那条"放不下就不画"必须失败。"""
+    real = C._head_layout
+
+    def mutant(cv, mark):
+        lay = real(cv, mark)
+        lay["roast_xr"] = None
+        return lay
+    monkeypatch.setattr(C, "_head_layout", mutant)
+    assert card(roasted, Stub({"roast_xr": 60})) != _no_roast(roasted)
 
 
 # ---------------------------------------------------------------- grow_back：撤回加高退到哪一档
