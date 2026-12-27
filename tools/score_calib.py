@@ -1,6 +1,7 @@
 """评分 v4 分位表校准：OP.GG 公开对局（去名的 jsonl，每行一局 game_detail）→ seamstress/playstyle_cal.py。
 
-用法：python3 tools/score_calib.py <games.jsonl> [--write] [--report]
+用法：python3 tools/score_calib.py <games.jsonl | riot-*.jsonl.gz> [--write] [--report]
+  OP.GG 的 jsonl（score-rework/opgg-games-anon.jsonl）或 Riot 的去名 jsonl.gz（calib-data 分支，tools/riot_calib_fetch.py）
   --write   重写 seamstress/playstyle_cal.py（按分路的分位表）
   --report  打印新旧分布对比（偶数局拟合、奇数局留出验证）
 
@@ -70,13 +71,38 @@ def gv_of(g: dict):
     for pv in gv.pvs:
         for k in DROP:
             pv.f.pop(k, None)
+    gv._opgg = True
     return gv
+
+
+def load_riot(path: str) -> list:
+    """tools/riot_calib_fetch.py 的去名 jsonl.gz → 每行一个 (match, timeline)。"""
+    import gzip
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import riot_calib_fetch as F
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        return [{"_riot": F.restore(json.loads(line))} for line in f]
+
+
+def gv_of_riot(g: dict):
+    from cloudbot import adapter
+    match, tl = g["_riot"]
+    rep = adapter.build_report(match, tl, [])
+    return S.GV(rep, rep.match, rep.timeline)
+
+
+_gv_of_opgg = gv_of
+
+
+def gv_of(g: dict):  # noqa: F811
+    return gv_of_riot(g) if "_riot" in g else _gv_of_opgg(g)
 
 
 def indices(gv) -> tuple[dict, list]:
     """(score8.score 的结果, 每人表现指数或 None)。"""
     tank = S.TANK
-    S.TANK = lambda pv: None                    # 减伤读不到：总承伤类小维度不计
+    if getattr(gv, "_opgg", False):
+        S.TANK = lambda pv: None                # OP.GG 数据读不到减伤：总承伤类小维度不计
     try:
         res = S.score(gv)
     finally:
@@ -172,7 +198,7 @@ def report(games: list) -> None:
 
 
 if __name__ == "__main__":
-    games = load(sys.argv[1])
+    games = load_riot(sys.argv[1]) if sys.argv[1].endswith(".gz") else load(sys.argv[1])
     if "--write" in sys.argv:
         tab = fit(games)
         path = os.path.join(os.path.dirname(playstyle.__file__), "playstyle_cal.py")
