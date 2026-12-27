@@ -56,7 +56,7 @@ DARK = {"hero": _c("#161112"), "riser": _c("#211B1C"), "tread": _c("#1C1819"), "
         "seam": _c("#262021"), "lip": _c("#2A2526"), "ban_dark": _c("#1E1819"), "title": _c("#9A9294")}
 REINK = (PLATE, (150, 140, 138), _c("#F5F7FF"))     # 胶囊压色：铁板 → 冷灰 → 骨白
 # 原型抠字时雷达那一块换的色值（圈线从偏蓝的灰换成暖灰），PM 12-22：用 charts.use_tint 照搬
-RADAR_TINT = {"faint": "#5E5658"}
+SEG_TINT = {"faint": "#5E5658"}                # 原型整卡把 faint 换成暖灰：网格 / 圈线 / 事件竖线（charts.seg_tint 的雷达和曲线两段）
 
 # ---------------------------------------------------------------- 版式（SPEC §0、§2）
 W_U = 550
@@ -91,6 +91,7 @@ LIP_P5_CLEAR = 20.5
 POST_TIP = 100.0
 SX = (TH_FLOOR - TH_TOP) / POST_TIP          # R5d 的横向比例（加高后王座宽度不变）
 ARCH_DIM = .35
+CAP_FAINT = 16                               # 胶囊框里和卡底只差这么多级的像素 = 默认的淡衬底，留卡底
 SS = 4                                       # 多边形 / 圆的超采样（画布 6 px/u × 4）
 FONT_EN = "report-penta.ttf"                 # Grenze Gotisch Black 的子集（只有 PENTA KING 这几个字形；OFL，见 NOTICE.md）
 
@@ -701,6 +702,7 @@ def paint_ground(cv, lose: bool) -> float:
     cv.face = BLACK
     cv.head_layout = dict(HEAD, meta_by=_meta_by())
     cv.radar_under = _radar_under
+    cv.seg_tint = {"radar": dict(SEG_TINT), "curve": dict(SEG_TINT)}
     cv.fleece = {"lose": lose, "panels": []}
     cv.frame_line_off = True                              # 默认卡那道 1u 明线不画：外框是锻铁
     panel = DARK["panel"] if lose else PANEL
@@ -719,7 +721,7 @@ def paint_ground(cv, lose: bool) -> float:
 
 
 def _radar_under(cv, spec: dict) -> dict:
-    """雷达块垫一块铁板（原型：雷达那一团字的墨迹上下各外扩 3.5u，左上斜切 6u）；圈线换暖灰（RADAR_TINT）。"""
+    """雷达块垫一块铁板（原型：雷达那一团字的墨迹上下各外扩 3.5u，左上斜切 6u）；圈线的暖灰走 cv.seg_tint["radar"]。"""
     lose = cv.fleece["lose"]
     (ty, ts), (ny, ns), u = spec["title"], spec["note"], spec["u"]
     up = core.ink_span(cv, ts, u)[0]
@@ -730,7 +732,7 @@ def _radar_under(cv, spec: dict) -> dict:
     cv.fleece["panels"].append(pts)
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
     core.note_under(cv, (math.floor(min(xs)) - 1, math.floor(min(ys)) - 1, math.ceil(max(xs)) + 1, math.ceil(max(ys)) + 1))
-    return {"face": col, "tint": dict(RADAR_TINT)}
+    return {"face": col}
 
 
 def hero(cv, r: dict, q: dict, three: bool, lang: str, compact: bool) -> dict | None:
@@ -902,7 +904,8 @@ def paint_canvas(cv, w: float, h: float, cut: float, tok: dict, lose: bool) -> N
     cur = cv.img.crop((0, 0, W, H)).convert("RGB")
     ref = core.ground_ref(cv, (0, 0, W, H))
     r_, g_, b_ = ImageChops.difference(cur, ref).split()
-    touched = ImageChops.lighter(ImageChops.lighter(r_, g_), b_).point(lambda v: 255 if v else 0)
+    dmax = ImageChops.lighter(ImageChops.lighter(r_, g_), b_)
+    touched = dmax.point(lambda v: 255 if v else 0)
     # 两栏之间默认那道 1u 分栏线不要（原型的字层按左右两栏分块平移，分栏线不在任何一块里：R5f 上这里只有中缝）
     sx = charts.S["wide"]["seam_x"]
     body = round(charts.S["wide"]["body_y"] * k)
@@ -938,6 +941,8 @@ def paint_canvas(cv, w: float, h: float, cut: float, tok: dict, lose: bool) -> N
         bx = (max(0, math.floor((x0 - 3) * k)), max(0, math.floor((y0 - 2) * k)), min(W, math.ceil((x1 + 3) * k)),
               min(H, math.ceil((y1 + 2) * k)))
         if bx[2] > bx[0] and bx[3] > bx[1]:
+            # 胶囊后面默认那层很淡的衬底（比卡底只亮 ≤ CAP_FAINT 级）不算胶囊：按亮度压色会把它压成一整块深色药丸，原型里没有
+            touched.paste(dmax.crop(bx).point(lambda v: 255 if v > CAP_FAINT else 0), bx[:2])
             cur.paste(reink(cur.crop(bx)), bx[:2], touched.crop(bx))
     cur.paste(G, (0, 0), ImageChops.invert(touched))
     if mk:                                                # 字标（连外发光）压回卡底上：原型是字层整块合成在卡底上
