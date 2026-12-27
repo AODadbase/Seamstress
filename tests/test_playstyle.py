@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import math
+import os
+import sys
 import random
 import types
 
@@ -649,3 +651,36 @@ def test_golden_games_hold_within_0_3():
         if abs(got - w["v4"]) > 0.3 + 1e-9:
             bad.append((w["champion"], w["kda"], w["v4"], got))
     assert not bad, bad
+
+
+def test_lead_curve_snapshots_stay_v3_and_only_the_endpoint_follows_v4():
+    """PM 复审：v4 只改领先曲线的终点（两队 v4 显示分平均差），分钟快照仍按 v3 算；中段的变化全部来自 main 原有的终点校正
+    lead[i] = snap[i] + Δ·(t_i − t_0)/(t_end − t_0)，Δ = 终点 − 最后一个快照。"""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    import hof_identity as H
+    from seamstress import postgame as P
+    rep = H.rift(3, True)
+    c = P.curve_of(rep)
+    assert rep.score8["scv"] == 4
+    cv = rep.score8["curve"]
+    mine = str(next(p.team for p in rep.players if p.mine))
+    other = next(k for k in cv["teams"] if k != mine)
+    assert c["snap"] == [round(S.disp_diff(a - b), 2) for a, b in zip(cv["teams"][mine], cv["teams"][other])]
+    assert c["final"] == P.final_lead(rep)                          # 终点 = v4 总分的两队平均差
+    ts, t0 = c["minutes"], c["minutes"][0]
+    t_end = max(ts[len(c["snap"]) - 1], float(rep.length) / 60.0)
+    d = c["final"] - c["snap"][-1]
+    for i, (t, v) in enumerate(zip(ts, c["snap"])):
+        if i < len(c["snap"]) - 1 or t_end > t + 1e-9:
+            assert c["lead"][i] == pytest.approx(v + d * (t - t0) / (t_end - t0), abs=0.011)
+    assert c["lead"][-1] == c["final"]
+
+
+def test_minute_snapshots_never_go_through_v4(monkeypatch):
+    called = []
+    real = PS.apply
+    monkeypatch.setattr(PS, "apply", lambda *a, **k: called.append(a[1].snapshot) or real(*a, **k))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    import hof_identity as H
+    H.rift(3, True)
+    assert called and not any(called)                               # 只有整局那一次（snapshot=False）进了 v4
