@@ -6611,21 +6611,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 10.3,
-         "raw_text": "1.8"
+         "raw_text": "14"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 9.4,
-         "raw_text": "1.9"
+         "raw_text": "3"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 8.5,
-         "raw_text": "1.3"
+         "raw_text": "9"
         },
         {
          "key": "kda_ratio",
@@ -6835,21 +6835,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 14.7,
-         "raw_text": "3.3"
+         "raw_text": "12"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 13.8,
-         "raw_text": "1.2"
+         "raw_text": "2"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 12.9,
-         "raw_text": "2.6"
+         "raw_text": "20"
         },
         {
          "key": "kda_ratio",
@@ -7059,21 +7059,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 7.2,
-         "raw_text": "0.7"
+         "raw_text": "9"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 6.3,
-         "raw_text": "2.5"
+         "raw_text": "9"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 5.3,
-         "raw_text": "0.4"
+         "raw_text": "6"
         },
         {
          "key": "kda_ratio",
@@ -7283,21 +7283,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 7.2,
-         "raw_text": "0.7"
+         "raw_text": "6"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 6.3,
-         "raw_text": "2.5"
+         "raw_text": "8"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 5.3,
-         "raw_text": "0.4"
+         "raw_text": "7"
         },
         {
          "key": "kda_ratio",
@@ -7507,21 +7507,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -7731,21 +7731,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -7955,21 +7955,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -8179,21 +8179,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -8403,21 +8403,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -8627,21 +8627,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -8851,21 +8851,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -9075,21 +9075,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -9299,21 +9299,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -9523,21 +9523,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -9747,21 +9747,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -9971,21 +9971,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "每 10 分钟击杀",
+         "name": "击杀",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "每 10 分钟死亡",
+         "name": "死亡",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "每 10 分钟助攻",
+         "name": "助攻",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -10197,21 +10197,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 10.3,
-         "raw_text": "1.8"
+         "raw_text": "14"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 9.4,
-         "raw_text": "1.9"
+         "raw_text": "3"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 8.5,
-         "raw_text": "1.3"
+         "raw_text": "9"
         },
         {
          "key": "kda_ratio",
@@ -10421,21 +10421,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 14.7,
-         "raw_text": "3.3"
+         "raw_text": "12"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 13.8,
-         "raw_text": "1.2"
+         "raw_text": "2"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 12.9,
-         "raw_text": "2.6"
+         "raw_text": "20"
         },
         {
          "key": "kda_ratio",
@@ -10645,21 +10645,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 7.2,
-         "raw_text": "0.7"
+         "raw_text": "9"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 6.3,
-         "raw_text": "2.5"
+         "raw_text": "9"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 5.3,
-         "raw_text": "0.4"
+         "raw_text": "6"
         },
         {
          "key": "kda_ratio",
@@ -10869,21 +10869,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 7.2,
-         "raw_text": "0.7"
+         "raw_text": "6"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 6.3,
-         "raw_text": "2.5"
+         "raw_text": "8"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 5.3,
-         "raw_text": "0.4"
+         "raw_text": "7"
         },
         {
          "key": "kda_ratio",
@@ -11093,21 +11093,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -11317,21 +11317,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -11541,21 +11541,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -11765,21 +11765,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -11989,21 +11989,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -12213,21 +12213,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -12437,21 +12437,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -12661,21 +12661,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -12885,21 +12885,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -13109,21 +13109,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -13333,21 +13333,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -13557,21 +13557,21 @@
        "subs": [
         {
          "key": "kills",
-         "name": "Kills per 10 min",
+         "name": "Kills",
          "score_display": 6.9,
-         "raw_text": "0.6"
+         "raw_text": "3"
         },
         {
          "key": "deaths",
-         "name": "Deaths per 10 min",
+         "name": "Deaths",
          "score_display": 6.0,
-         "raw_text": "2.5"
+         "raw_text": "4"
         },
         {
          "key": "assists",
-         "name": "Assists per 10 min",
+         "name": "Assists",
          "score_display": 5.1,
-         "raw_text": "0.3"
+         "raw_text": "2"
         },
         {
          "key": "kda_ratio",
@@ -16503,6 +16503,44 @@
     {},
     {}
    ],
+   "brk": {
+    "zh": [
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    "en": [
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ]
+   },
    "bt": [
     {
      "id": "main_carry",

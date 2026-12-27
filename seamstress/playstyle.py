@@ -7,7 +7,7 @@
 
 1. **打法**：不按位置死套权重，看这名玩家本局八维里哪种打法的核心维（取其中最好的两维）平均最高，
    归到 6 种打法之一；总权重 = (1 − MIX) × 分路权重 + MIX × 打法权重。光挨打不算强项：存活不到 50 分时
-   承伤按 49 封顶参与归类。所有核心维都低于 `NO_STRENGTH` 的人只给「无明显强项」，权重同样按归到的打法算。
+   承伤不参与归类。所有核心维都低于 `NO_STRENGTH` 的人只给「无明显强项」，权重同样按归到的打法算。
 2. **强项加成**：打法核心维里最好两维的**不封顶**分（43 杀和 15 杀在封顶分里都是 100）超过 `PEAK_AT` 的部分
    × `PEAK_K`；再加「小维度全场第一 / 第二」（打法核心维 + 击杀 / 输出，第一每项 +3、领先第二名越多越高，
    第二每项 +1.2，合计封顶 `BEST_CAP`）。
@@ -73,7 +73,7 @@ def archetype(d: dict) -> str:
     """{维: 分} → 打法 id。"""
     d = dict(d)
     if d.get("tank") is not None and (d.get("survive") or 0.0) < TANK_NEEDS_SURVIVE:
-        d["tank"] = min(d["tank"], TANK_NEEDS_SURVIVE - 1)
+        d["tank"] = 0.0                     # 归类时不算这一维（权重里照常参与）
     best, bs = "carry", -1.0
     for name, (core, _w2) in ARCH.items():
         xs = sorted((d[k] for k in core if d.get(k) is not None), reverse=True)[:2]

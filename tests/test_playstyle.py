@@ -1,0 +1,215 @@
+"""评分 v4（playstyle.py）：打法 / 强项加成 / 致命短板 / 分位校准 / 门槛换算 / 分解显示。
+
+① 单元：打法归类、不封顶分、全场第一加分、短板与「死亡换产出」、分位表单调与压缩、输方折半、门槛换算
+② 性质：模拟对局（固定种子，V4 / V5 / 没时间线）全部不变量；斗魂 / 大乱斗 / 其他模式和 v3 完全一样
+③ 显示：分解文字、KDA 显示总数（打分仍按每 10 分钟）
+"""
+from __future__ import annotations
+
+import math
+import random
+
+import pytest
+
+from seamstress import ach_expand2 as AX, commentary as C, playstyle as PS, playstyle_cal as CAL, postgame as P, score8 as S
+from tests import r210_sim as SIM
+from tests import ws3_games
+
+
+def rated(g, *, match=True, timeline=True):
+    rep = P.parse(g["eog"])
+    P.attach_match(rep, {"match": g["match"] if match else None, "timeline": g["timeline"] if timeline else None,
+                         "rank": {"tier": "GOLD", "division": "II", "n": 9}})
+    P.assign_titles(rep)
+    return rep
+
+
+# ================================================================ ① 单元
+def test_arch_weights_sum_to_one_and_cores_are_dims():
+    for name, (core, w) in PS.ARCH.items():
+        assert set(w) == set(PS.DIMS) and abs(sum(w.values()) - 1) < 1e-9, name
+        assert set(core) <= set(PS.DIMS) and core, name
+        assert all(w[k] >= max(w[d] for d in PS.DIMS if d not in core) - 1e-9 for k in core[:1]), name   # 第一核心维是最重的之一
+        assert name in PS.ARCH_NAMES["zh"] and name in PS.ARCH_NAMES["en"]
+
+
+@pytest.mark.parametrize("dims, want", [
+    ({"kda": 80, "dmg": 95, "tank": 40, "farm": 90, "support": 50, "cc": 30, "map": 20, "survive": 70}, "carry"),
+    ({"kda": 50, "dmg": 40, "tank": 90, "farm": 40, "support": 60, "cc": 85, "map": 30, "survive": 60}, "frontline"),
+    ({"kda": 60, "dmg": 30, "tank": 40, "farm": 20, "support": 90, "cc": 40, "map": 95, "survive": 55}, "vision"),
+    ({"kda": 60, "dmg": 30, "tank": 40, "farm": 20, "support": 92, "cc": 40, "map": 50, "survive": 85}, "enchanter"),
+    ({"kda": 60, "dmg": 30, "tank": 40, "farm": 20, "support": 80, "cc": 95, "map": 50, "survive": 50}, "engage"),
+    ({"kda": 60, "dmg": 90, "tank": 88, "farm": 50, "support": 40, "cc": 40, "map": 30, "survive": 60}, "bruiser"),
+])
+def test_archetype_by_strengths_not_role(dims, want):
+    assert PS.archetype(dims) == want
+
+
+def test_taking_damage_without_surviving_is_not_a_strength():
+    """光挨打不算强项：承伤 95 但存活 20 → 不归前排 / 战士。"""
+    d = {"kda": 30, "dmg": 50, "tank": 95, "farm": 45, "support": 40, "cc": 35, "map": 30, "survive": 20}
+    assert PS.archetype(d) not in ("frontline", "bruiser")
+    d["survive"] = 60
+    assert PS.archetype(d) in ("frontline", "bruiser")
+
+
+def test_uncapped_extrapolates_only_above_median():
+    assert PS._uncapped("hi", 30, (10, 20)) == pytest.approx(130)
+    assert PS._uncapped("hi", 5, (10, 20)) is None
+    assert PS._uncapped("lo", 0.5, (2.0, 1.0)) == pytest.approx(110)
+    assert PS._uncapped("diff", -5, (0, 10)) is None
+
+
+def test_cal_tables_monotone_and_cover_every_role():
+    for role in S.ROLES:
+        k = CAL.CAL[role]
+        assert len(k) == len(PS.CAL_PCTS)
+        xs, ys = [x for x, _ in k], [y for _, y in k]
+        assert xs == sorted(xs) and ys == sorted(ys), role
+        assert abs(ys[7] - PS.CAL_MU) < 1e-6                       # 第 50 百分位 → 目标均值
+    resc = CAL.RESCALE
+    assert [x for x, _ in resc] == sorted(x for x, _ in resc) and [y for _, y in resc] == sorted(y for _, y in resc)
+    assert 1.0 < CAL.GAP_K < 2.0
+
+
+def test_calibrate_monotone_bounded_and_compressed_below():
+    for role in S.ROLES:
+        prev = -1.0
+        for x in [i * 0.5 for i in range(-400, 400)]:
+            y = PS.calibrate(role, x)
+            assert 0.0 <= y <= 100.0 and y >= prev - 1e-9 and math.isfinite(y)
+            prev = y
+        lo = CAL.CAL[role][0]
+        # 最低一档以下：不是直接夹到 0（同局并列 3.0 的来源），而是逐步压缩
+        assert 0 < PS.calibrate(role, lo[0] - 5) < lo[1]
+        assert PS.calibrate(role, lo[0] - 10) < PS.calibrate(role, lo[0] - 5)
+
+
+def test_losers_above_14_are_halved():
+    hi = 100.0
+    x = CAL.CAL["MIDDLE"][-1][0] + 50
+    assert PS.final("MIDDLE", x, True) == pytest.approx(hi)
+    lose = PS.final("MIDDLE", x, False)
+    assert lose == pytest.approx(PS.LOSE_KNEE + 0.5 * (hi - PS.LOSE_KNEE))
+    mid = CAL.CAL["MIDDLE"][7][0]
+    assert PS.final("MIDDLE", mid, True) == PS.final("MIDDLE", mid, False)   # 14 分以下不受影响
+
+
+def test_threshold_rescale_only_for_rift():
+    for t in (12.0, 40.0, 43.0, 52.0, 58.0, 68.0):
+        assert PS.th(t, "aram") == t and PS.th(t, "arena") == t and PS.th(t, "generic") == t
+        assert 0 <= PS.th(t, "sr") <= 100
+    assert PS.th(40, "sr") < PS.th(43, "sr") < PS.th(58, "sr") < PS.th(68, "sr")
+    assert PS.gap(6.0, "sr") == pytest.approx(6.0 * CAL.GAP_K) and PS.gap(6.0, "aram") == 6.0
+
+
+def test_breakdown_text():
+    b = {"arch": "carry", "peak": 1.8, "pen": 2.4}
+    assert PS.breakdown_text(b, "zh") == "打法：输出核心 · 强项 +1.8 · 短板 −2.4"
+    assert PS.breakdown_text(b, "en") == "Style: Carry · Strengths +1.8 · Weak spots −2.4"
+    assert PS.breakdown_text({"arch": "none", "peak": 0, "pen": 0}, "zh") == "打法：无明显强项"
+    assert PS.breakdown_text({}, "zh") == "" and PS.breakdown_text(None, "en") == ""
+
+
+def test_achievement_thresholds_v4_only_for_v4_games():
+    class G:
+        def __init__(self, scv):
+            self._rep = type("R", (), {"score8": {"scv": scv}})()
+    assert AX._v4(G(4), AX.SCORE_TOP, AX.SCORE_TOP_V4) == 15.9
+    assert AX._v4(G(3), AX.SCORE_TOP, AX.SCORE_TOP_V4) == 15.4
+    assert AX._v4(None, AX.LOSER_FLOOR, AX.LOSER_FLOOR_V4) == 5.0
+    assert AX._v4(G(4), AX.LOSER_FLOOR, AX.LOSER_FLOOR_V4) == 4.3
+
+
+# ================================================================ ② 性质（模拟对局）
+SEEDS = list(range(1, 61))
+
+
+@pytest.fixture(scope="module")
+def sims():
+    out = []
+    for seed in SEEDS:
+        for v5, tl in ((False, True), (True, True), (True, False)):
+            g = SIM.simulate(seed, v5=v5, win100=bool(seed % 2), minutes=random.Random(seed).uniform(16, 45))
+            out.append(rated(g, timeline=tl))
+    return out
+
+
+def test_v4_invariants_on_simulated_games(sims):
+    for rep in sims:
+        m = rep.score8
+        assert m["profile"] == "sr" and m["scv"] == 4
+        ps = [p for p in rep.players if not p.afk]
+        disp = [S.disp(p.total) for p in ps]
+        assert all(3.0 <= x <= 16.0 and math.isfinite(x) for x in disp)
+        assert sum(1 for x in disp if x <= 3.0) <= 1                                   # 不会一堆人并列 3.0
+        best = max(ps, key=lambda p: p.total)
+        assert not (best.deaths >= 10 and best.kills + best.assists <= 5)              # MVP 不是 0/10
+        losers = [p for p in ps if not p.win]
+        assert sum(1 for p in losers if S.disp(p.total) >= 14.0) < 4                   # 输方不会一起被拉到 14+
+        for p in ps:
+            assert p.brk and p.brk["arch"] in (*PS.ARCH, "none") and p.brk["peak"] >= 0 and p.brk["pen"] >= 0
+            assert set(p.brk["why"]) <= {"deaths", "kda"}
+
+
+def test_v4_is_deterministic(sims):
+    g = SIM.simulate(7, v5=True, win100=True)
+    a, b = rated(g), rated(g)
+    assert [p.total for p in a.players] == [p.total for p in b.players]
+    assert [p.brk for p in a.players] == [p.brk for p in b.players]
+
+
+def test_v4_spreads_more_than_v3(sims):
+    """同一批模拟局：v4 同局最高 − 最低比 v3 大（v3 = 同一次评分里留下的 res["v3"]）。"""
+    span3, span4 = [], []
+    for seed in SEEDS[:30]:
+        g = SIM.simulate(seed, v5=True, win100=bool(seed % 2))
+        rep = P.parse(g["eog"])
+        P.attach_match(rep, {"match": g["match"], "timeline": g["timeline"]})
+        gv = S.GV(rep, rep.match, rep.timeline)
+        res = S.score(gv)
+        span3.append(max(res["v3"]) - min(res["v3"]))
+        span4.append(max(res["totals"]) - min(res["totals"]))
+    assert sum(span4) / len(span4) > 1.15 * sum(span3) / len(span3)
+
+
+@pytest.mark.parametrize("seed", range(1, 9))
+@pytest.mark.parametrize("mode", ["ARAM", "CHERRY", "URF"])
+def test_other_modes_untouched(seed, mode):
+    """斗魂 / 大乱斗 / 其他模式：总分 = v3 原逻辑，没有分解、scv 3。"""
+    rep = ws3_games.game(seed, mode)
+    S.rate(rep)
+    assert rep.score8.get("scv", 3) == 3
+    assert all(not p.brk for p in rep.players)
+
+
+def test_snapshots_keep_v3(sims):
+    """领先曲线的分钟快照不走 v4（快照没有存活 / 视野等整局数据）。"""
+    g = SIM.simulate(3, v5=True, win100=True)
+    rep = P.parse(g["eog"])
+    P.attach_match(rep, {"match": g["match"], "timeline": g["timeline"]})
+    gv = S.GV(rep, rep.match, rep.timeline)
+    gv.snapshot = True
+    gv.cut = 15 * 60000
+    res = S.score(gv)
+    assert res["scv"] == 3 and "v3" not in res
+
+
+def test_afk_scores_zero_and_no_breakdown():
+    g = SIM.simulate(11, v5=True, win100=True)
+    rep = P.parse(g["eog"])
+    P.attach_match(rep, {"match": g["match"], "timeline": g["timeline"]})
+    gv = S.GV(rep, rep.match, rep.timeline)
+    gv.pvs[3].afk = True
+    res = S.score(gv)
+    assert res["totals"][3] == 0.0 and res["brk"][3] == {}
+
+
+def test_commentary_thresholds_follow_rescale():
+    """峡谷的 MVP 门槛 = v3 的 58 按同百分位换算后的值。"""
+    c = {"profile": "sr", "n": 5, "total": PS.th(C.HI, "sr") + 0.01, "lobby_avg": 40.0, "dims": {}, "mins": 30.0, "role": "MIDDLE",
+         "place": 0, "pos": 0, "win": True, "kda": 3.0, "share": 0.1, "d": 3, "k": 5, "a": 5, "tshare": 0.1, "med_deaths": 4,
+         "cc": 0, "heal": 0, "kp": 0.5, "ganks": 0, "obj": None, "vis": None, "lane_cs": None, "lane_adv": None, "teams": 2}
+    assert any(t == "mvp" for _s, t in C._top_triggers(c))
+    c["total"] = PS.th(C.HI, "sr") - 0.5
+    assert not any(t == "mvp" for _s, t in C._top_triggers(c))

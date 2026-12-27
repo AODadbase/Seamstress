@@ -644,7 +644,13 @@ def six_block(game, est=True):
             "s8": {"src": dict(s8.get("src") or {}), "lane_end": s8.get("lane_end"), "fights": int(s8.get("fights") or 0),
                    "rank": s8.get("rank")},
             "curve": game.get("curve"), "gank": [p.get("gl") or {} for p in ps],
+            "brk": {lg: [_brk(p.get("brk"), lg) for p in ps] for lg in ("zh", "en")},
             "bt": [_bt(p.get("bt")) for p in ps]}
+
+
+def _brk(brk, lang):
+    from seamstress import playstyle
+    return playstyle.breakdown_text(brk, lang) if isinstance(brk, dict) else ""
 
 
 def _bt(tid):
