@@ -733,7 +733,6 @@ def _meta_by() -> float:
 
 def paint_ground(cv, lose: bool) -> float:
     """整张卡先铺黑（页眉也是），声明刊头版式（加高 44u、撤回 24u、字标 / 信息条换位）、雷达垫底和动图雷达的底。"""
-    from PIL import Image
     cv.img.paste(BLACK + (255,), (0, 0, cv.img.width, cv.img.height))
     cv.face = BLACK
     cv.head_layout = dict(HEAD, meta_by=_meta_by())
@@ -753,7 +752,6 @@ def paint_ground(cv, lose: bool) -> float:
     cv.ground_patch = patch
     cv.ground_key = ("grandmaster", TID, lose)
     core.gif_keep(cv, panel, STEP_LIT if not lose else DARK["hero"], HOT, IRON, BONE, IRON_F, IRON_HI)
-    del Image
     return 0.0
 
 
@@ -838,7 +836,6 @@ def _ink(cv, mask, box_px: tuple) -> tuple | None:
 
 def _clear_fn(cv, cur, touched, h: float):
     """栏杆用：clear(x0, x1, floor) → 这一段（x0–x1）上方离字 6.5u 以内的最低一行离地面多高（u）。只看地面以上 16u。"""
-    from PIL import ImageChops
     k = cv.k
     W = cur.width
     floor = h - FRW["b"]
@@ -854,7 +851,6 @@ def _clear_fn(cv, cur, touched, h: float):
             if col is not None:
                 low[c] = y_top + (flip.height - 1 - col[1])
     reach = _reach(TEXT_CLEAR * k)
-    del ImageChops
 
     def clear(xa: float, xb: float, fl: float) -> float:
         c0, c1 = max(0, round(xa * k)), min(W, round(xb * k) + 1)
