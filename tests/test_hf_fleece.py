@@ -316,6 +316,20 @@ def test_still_too_tall_falls_back_and_keeps_comments(monkeypatch, caplog):
     assert s["png"] and s["info"]["rev"] == "cm" and s["info"]["h"] == off["info"]["h"]
     assert not getattr(s["cv"], "fleece", None)
     assert any("刊头撤回后卡还是超高" in r.getMessage() for r in caplog.records)
+    assert s["png"] == off["png"]                       # 退下来的这张 = 开关关着的同一张卡（整张按关着画，不是半套宗师层）
+
+
+def test_row_redo_rolls_back_capsule_shapes(monkeypatch):
+    """别的行的行装饰出错、这一行重画时，胶囊的外形记录跟着回滚（charts._ROW_LISTS）：一枚胶囊只记一次，不会压两遍色。"""
+    spec = RD.CANVAS["hf_couture"]
+
+    def boom(*a, **k):
+        raise RuntimeError("测试：行装饰出错")
+    monkeypatch.setitem(RD.CANVAS, "hf_couture", dataclasses.replace(spec, row_deco=boom))
+    s = card("win", fames=(TID, "hf_couture", TD.H.OTHER["T3"], None, None), cache=False)
+    cv = s["cv"]
+    assert len(cv.cap_shapes) == len(cv.cap_boxes) >= 2
+    assert len({c["at"] for c in cv.cap_shapes}) == len(cv.cap_shapes)
 
 
 # ---------------------------------------------------------------- 其他状态都出图
