@@ -650,7 +650,7 @@ function webhookPanel(host, g, {card, row}) {
       r.append(star, nm, u, lay, tb, del); list.append(r);
     });
     const acts = el('div', 'fx-acts');
-    const add = btn('＋ ' + t('dc_hook_add'), '');
+    const add = btn('＋ ' + t('dc_hook_add'), ''); add.dataset.dcAdd = '';     // 「先设置频道」的提示会把它滚进视野（index.html dcSingle）
     add.onclick = () => { g.discord_hooks.push({name: t('dc_hook_new', {n: g.discord_hooks.length + 1}), url: ''}); drawHooks();
       const ins = list.querySelectorAll('.hookrow input[type=password]'); if (ins.length) ins[ins.length - 1].focus(); };
     acts.append(add, adminBtn(async () => t('dcx_admin_wh_msg'), t('dcx_admin_copied_wh')));
