@@ -919,24 +919,33 @@ function showHint() {
 // 改尺寸 / 滚动：停下 --d-base 后再找一次（滚动中不每帧重算、提示也不跟着跳）；挂共享时钟，__moAdv 可推进
 let hintGen = 0;
 function hintRe() { const my = ++hintGen; MO.wait(D.base).then(() => { if (my === hintGen && hintEl) placeHint(hintEl); }); }
-const HINT_KEEP = '.card,a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"]),[role=button],[role=slider],[role=switch],h1,h2,h3,h4,h5';
+const HINT_CARD = '.card,[class*="-card"],.pt-mem,.pt-mkt,.pt-setup,.pt-banner';     // 卡片类（整张或大部分可点）：配乐卡、组排成员卡、押注卡、盘口……
+const HINT_KEEP = HINT_CARD + ',a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"]),[role=button],[role=slider],[role=switch],h1,h2,h3,h4,h5';
+const HINT_GAP = 12, HINT_TXT = 6;        // 离卡片 / 控件 / 标题至少 12px，离普通文字 6px（品鉴师二次复验、PM：量距离，不只是不相交）
 function placeHint(el) {
   const root = scr[NAV.page], inn = el.querySelector('.in'), foot = document.getElementById('footer'); if (!root || !inn) return;
   if (el.parentElement !== screens) screens.append(el);
-  el.style.left = el.style.top = el.style.transform = ''; el.classList.remove('one-line');
-  let w = inn.offsetWidth, hh = inn.offsetHeight + 6; const pad = 6;      // +6：下缘蕾丝
+  el.style.left = el.style.top = el.style.transform = el.style.maxWidth = ''; el.classList.remove('one-line');
+  let w, hh;
+  const size = () => { w = inn.offsetWidth; hh = inn.offsetHeight + 6; };      // +6：下缘蕾丝
   const hd = handleOf(NAV.page), sb = screens.getBoundingClientRect(), xmin = Math.max(sb.left + 8, hd ? hd.getBoundingClientRect().right + 16 : sb.left + 56);
-  // 在 host 的框里找：keep = 不能压的框（卡片、可聚焦控件、标题、每一段文字）
-  const spot = (host, scope) => {
-    const box = host.getBoundingClientRect(), keep = [];
-    const add = (r, p = pad) => { if (r.width && r.height && r.bottom > box.top && r.top < box.bottom) keep.push({left: r.left - p, right: r.right + p, top: r.top - p, bottom: r.bottom + p}); };
-    scope.querySelectorAll(HINT_KEEP).forEach(e => { if (el.contains(e) || !e.getClientRects().length) return; add(e.getBoundingClientRect(), e.matches('.card') ? 12 : pad); });   // 离卡片至少 12px，不贴着
+  // 不能压、要留距离的框：卡片、可聚焦控件、标题（12px），每一段文字（6px）。屏里的元素按 #screens 裁剪（压在底栏下面的部分看不见，不算）
+  const keep = [];
+  const add = (r, p, clip) => {
+    let t = r.top, b = r.bottom; if (clip) { t = Math.max(t, clip.top); b = Math.min(b, clip.bottom); }
+    if (r.width && r.height && b > t) keep.push({left: r.left - p, right: r.right + p, top: t - p, bottom: b + p});
+  };
+  for (const [scope, clip] of [[root, sb], [foot, null]]) {
+    if (!scope) continue;
+    scope.querySelectorAll(HINT_KEEP).forEach(e => { if (el.contains(e) || !e.getClientRects().length) return; add(e.getBoundingClientRect(), HINT_GAP, clip); });
     const tw = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {acceptNode: n => (n.data.trim() && !el.contains(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT)});
     const rg = document.createRange();
-    for (let n; (n = tw.nextNode());) { rg.selectNodeContents(n); for (const r of rg.getClientRects()) add(r); }
-    const cy = sb.top + sb.height / 2, clear = (x, y) => !keep.some(r => x < r.right && x + w > r.left && y < r.bottom && y + hh > r.top);
-    let best = null;
-    const m = host === screens ? 4 : 0;          // 底栏只有约 50px 高：贴边放
+    for (let n; (n = tw.nextNode());) { rg.selectNodeContents(n); for (const r of rg.getClientRects()) add(r, HINT_TXT, clip); }
+  }
+  const cy = sb.top + sb.height / 2, clear = (x, y) => !keep.some(r => x < r.right && x + w > r.left && y < r.bottom && y + hh > r.top);
+  const spot = host => {
+    const box = host.getBoundingClientRect(); let best = null;
+    const m = host === screens ? 4 : 0;
     for (let y = box.top + m; y + hh <= box.bottom - m; y += 2)
       for (let x = xmin; x + w <= box.right - 8; x += 16) {
         const sc = (x - xmin) + .5 * Math.abs(y + hh / 2 - cy);
@@ -945,13 +954,12 @@ function placeHint(el) {
       }
     return best && {host, box, x: best[0], y: best[1]};
   };
-  // 先找屏里的空地 → 没有就挂到底栏的空处（组排页、窄窗口常见）→ 两行放不进底栏就排成一行再试 → 还没有就不显示
-  let got = spot(screens, root) || (foot && spot(foot, foot));
-  if (!got && foot) {
-    el.classList.add('one-line'); w = inn.offsetWidth; hh = inn.offsetHeight + 6;
-    got = spot(foot, foot);
-    if (!got) el.classList.remove('one-line');
-  }
+  // 先在屏里找（原宽度 → 收窄成多行，常能放进卡片右边的空白）→ 底栏（两行 → 排成一行）→ 都没有就不显示
+  let got = null;
+  for (const mw of ['', '300px', '240px']) { el.style.maxWidth = mw; size(); if ((got = spot(screens))) break; }
+  if (!got) el.style.maxWidth = '';
+  if (!got && foot) { size(); got = spot(foot); }
+  if (!got && foot) { el.classList.add('one-line'); size(); got = spot(foot); if (!got) el.classList.remove('one-line'); }
   NAV.lastHintPlace = got ? {x: got.x, y: got.y, w, h: hh, in: got.host.id || 'screens'} : null;
   el.style.visibility = got ? '' : 'hidden';
   if (!got) return false;

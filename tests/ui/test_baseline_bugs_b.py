@@ -142,16 +142,21 @@ def test_b10_invisible_row_buttons_take_no_pointer(env):
 
 # ---------------------------------------------------------------- #11 一次性滑动提示
 HINT_CHECK = """() => { const el = document.querySelector('.nav-hint'); if (!el || getComputedStyle(el).visibility === 'hidden') return null;
-  const h = el.querySelector('.in').getBoundingClientRect(), bad = [];
-  const H = {l: h.left, r: h.right + 0, t: h.top, b: h.bottom + 5};
+  const h0 = el.querySelector('.in').getBoundingClientRect(), H = {left: h0.left, right: h0.right, top: h0.top, bottom: h0.bottom + 5}, bad = [];   // +5：下缘蕾丝
   const sb = document.querySelector('#screens').getBoundingClientRect();
-  let clip = null;                                     // 屏里被 #screens 裁掉的部分（压在底栏下面、看不见）不算
+  // 两个框之间的距离（相交为负）
+  const gap = (r, clip) => { let t = r.top, b = r.bottom; if (clip) { t = Math.max(t, clip.top); b = Math.min(b, clip.bottom); if (b <= t) return Infinity; }
+    if (!r.width || !r.height) return Infinity;
+    const dx = Math.max(r.left - H.right, H.left - r.right), dy = Math.max(t - H.bottom, H.top - b);
+    return dx > 0 || dy > 0 ? Math.max(dx, dy) : Math.max(dx, dy); };
+  const BIG = '.card,[class*="-card"],.pt-mem,.pt-mkt,.pt-setup,.pt-banner,a[href],button,input,select,[tabindex]:not([tabindex="-1"]),[role=button],h1,h2,h3,h4,h5';
   for (const root of [document.querySelector('#scr-' + NAV.page), document.querySelector('#footer')]) {
-  clip = root.id === 'footer' ? null : sb;
-  const ov = r => { let t = r.top, b = r.bottom; if (clip) { t = Math.max(t, clip.top); b = Math.min(b, clip.bottom); if (b <= t) return false; } return r.width && r.height && r.left < H.r && r.right > H.l && t < H.b && b > H.t; };
-  root.querySelectorAll('.card,a[href],button,input,select,[tabindex]:not([tabindex="-1"]),[role=button],h1,h2,h3,h4,h5').forEach(e => { if (!e.closest('.nav-hint') && e.getClientRects().length && ov(e.getBoundingClientRect())) bad.push(e.tagName + '.' + e.className); });
-  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const rg = document.createRange(); let n;
-  while ((n = tw.nextNode())) { if (!n.data.trim() || n.parentElement.closest('.nav-hint')) continue; rg.selectNodeContents(n); for (const r of rg.getClientRects()) if (ov(r)) { bad.push('text:' + n.data.trim().slice(0, 12)); break; } }
+    const clip = root.id === 'footer' ? null : sb;
+    root.querySelectorAll(BIG).forEach(e => { if (e.closest('.nav-hint') || !e.getClientRects().length) return; const g = gap(e.getBoundingClientRect(), clip);
+      if (g < 11.5) bad.push((e.className || e.tagName).toString().slice(0, 24) + ':' + g.toFixed(1)); });
+    const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const rg = document.createRange(); let n;
+    while ((n = tw.nextNode())) { if (!n.data.trim() || n.parentElement.closest('.nav-hint')) continue; rg.selectNodeContents(n);
+      for (const r of rg.getClientRects()) { const g = gap(r, clip); if (g < 5.5) { bad.push('text:' + n.data.trim().slice(0, 12) + ':' + g.toFixed(1)); break; } } }
   }
   return bad; }"""
 
