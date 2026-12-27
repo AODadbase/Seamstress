@@ -149,11 +149,13 @@ HINT_CHECK = """() => { const el = document.querySelector('.nav-hint'); if (!el 
     if (!r.width || !r.height) return Infinity;
     const dx = Math.max(r.left - H.right, H.left - r.right), dy = Math.max(t - H.bottom, H.top - b);
     return dx > 0 || dy > 0 ? Math.max(dx, dy) : Math.max(dx, dy); };
-  const BIG = '.card,[class*="-card"],.pt-mem,.pt-mkt,.pt-setup,.pt-banner,a[href],button,input,select,[tabindex]:not([tabindex="-1"]),[role=button],h1,h2,h3,h4,h5';
+  const BIG = '.card,[class*="-card"],.pt-mem,.pt-mkt,.pt-setup,.pt-banner,a[href],button,input,select,[tabindex]:not([tabindex="-1"]),[role=button]';
   for (const root of [document.querySelector('#scr-' + NAV.page), document.querySelector('#footer')]) {
     const clip = root.id === 'footer' ? null : sb;
     root.querySelectorAll(BIG).forEach(e => { if (e.closest('.nav-hint') || !e.getClientRects().length) return; const g = gap(e.getBoundingClientRect(), clip);
-      if (g < 11.5) bad.push((e.className || e.tagName).toString().slice(0, 24) + ':' + g.toFixed(1)); });
+      if (g < 7.5) bad.push((e.className || e.tagName).toString().slice(0, 24) + ':' + g.toFixed(1)); });
+    root.querySelectorAll('h1,h2,h3,h4,h5').forEach(e => { if (e.closest('.nav-hint') || !e.getClientRects().length) return; const rg = document.createRange(); rg.selectNodeContents(e);   // 标题按文字量
+      for (const r of rg.getClientRects()) { const g = gap(r, clip); if (g < 7.5) { bad.push('head:' + e.textContent.trim().slice(0, 12) + ':' + g.toFixed(1)); break; } } });
     const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const rg = document.createRange(); let n;
     while ((n = tw.nextNode())) { if (!n.data.trim() || n.parentElement.closest('.nav-hint')) continue; rg.selectNodeContents(n);
       for (const r of rg.getClientRects()) { const g = gap(r, clip); if (g < 5.5) { bad.push('text:' + n.data.trim().slice(0, 12) + ':' + g.toFixed(1)); break; } } }

@@ -986,7 +986,7 @@ function mineRow(c, v) {
   b.setAttribute('aria-label', nameOf(c.id) + '，' + tierName(k) + '，' + (eq ? t('fm_equipped') + '，' + t('fm_unequip_tip') : t('fm_owned_equip')));
   if (eq) { b.setAttribute('aria-pressed', 'true'); b.title = t('fm_unequip_tip'); b.onclick = () => equip('', b); } else b.onclick = () => equip(c.id, b);
   li.append(em, tx, b);
-  if (showsNew(c)) { F.sess.add(newKey(c)); li.dataset.new = newKey(c); const k = knot(); k.classList.add('fm-segk'); nr.append(k); b.setAttribute('aria-label', b.getAttribute('aria-label') + '，' + t('fm_new')); }
+  if (showsNew(c)) { F.sess.add(newKey(c)); li.dataset.new = newKey(c); const k = knot(); k.classList.add('fm-mnew'); nr.append(k); b.setAttribute('aria-label', b.getAttribute('aria-label') + '，' + t('fm_new')); }
   return li;
 }
 
@@ -1597,7 +1597,7 @@ button.fm-sgh[aria-expanded=false]::after{transform:rotate(-45deg)}
   background:var(--surface-3);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--stitch-pink) 55%,transparent);pointer-events:none}
 .fm-new svg{width:12px;height:12px;overflow:visible}
 .fm-new b{font:700 var(--fs-xs)/1 var(--sans);color:var(--stitch-pink);letter-spacing:.04em;font-variant-numeric:tabular-nums}
-.fm-segk{position:static;height:16px;padding:0 4px 0 2px;margin-left:2px}
+.fm-segk,.fm-mnew{position:static;height:16px;padding:0 4px 0 2px;margin-left:2px}   /* fm-mnew：列表行名字后的「新」（基线 #1），和分段标签同一版式，类名分开 */
 /* 来源行：一行，放不下截断（title 有全文）；能跳成就的是按钮 */
 .fm-src{margin:0;min-width:0;display:flex}
 .fm-srcb{display:flex;align-items:center;min-width:0;max-width:100%;min-height:24px;padding:2px 4px;margin:0 -4px;border-radius:var(--r-sm);font-size:var(--fs-sm);line-height:1.4;color:var(--text-2);text-align:left}
