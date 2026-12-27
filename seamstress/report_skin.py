@@ -357,6 +357,9 @@ def capsule(cv, lay: dict, x: float, cys: list, lose: bool, clip: tuple | None =
             lay["face"].draw(x, cy, ln, u, fill)
         else:
             cv.text(x, cy, ln, u, fill)
+    shapes = getattr(cv, "cap_shapes", None)
+    if isinstance(shapes, list):                      # 整卡自己画的画布（宗师）要按胶囊的真实外形 / 字形重新上色：只在它要的时候记
+        shapes.append({"at": (ox, oy), "outer": outer, "glyph": glyph})
     return worst(fill)
 
 

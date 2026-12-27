@@ -18,12 +18,17 @@
 from __future__ import annotations
 
 import functools
+import logging
 import math
 import os
+from typing import TYPE_CHECKING
 
 from .. import charts
-from .. import report_skin as RS
 from . import core
+
+log = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from PIL import Image
 
 TID = "hf_fleece"
 _rgb = charts._rgb
@@ -65,7 +70,8 @@ HG = 10                       # 主角行加高
 GROW = 20.0                   # R5f 在 R5d 之上再加高的一段
 CUT_UP = 0.5                  # 切口在主角行上沿骨白之上 0.5u
 MOVE_META = 5
-HEAD = {"grow": MH + GROW, "grow_back": float(MH), "mark_dx": 6.0, "mark_dy": MH / 2}
+ROAST_XR = 148.0                             # 全队一句话最远到这里（王座剪影左缘 155.2 再让出描边和 6u）；放不下这张卡就不画这一句
+HEAD = {"grow": MH + GROW, "grow_back": float(MH), "mark_dx": 6.0, "mark_dy": MH / 2, "roast_xr": ROAST_XR}
 # 主角行各块相对默认版式下移多少（u；字标 / 刊头之外）：名次、称号栏、评分 +3，英雄行、短评、评分条 / 维度条 +6；
 # 名字放得下 21u 时中线 +2.5（重排），放不下原字号整块 +3
 HERO = {"d_name": 2.5, "d_name_sm": 3.0, "d_title": 3.0, "d_score": 3.0, "d_champ": 6.0, "d_cm": 6.0, "d_low": 6.0}
@@ -91,9 +97,15 @@ LIP_P5_CLEAR = 20.5
 POST_TIP = 100.0
 SX = (TH_FLOOR - TH_TOP) / POST_TIP          # R5d 的横向比例（加高后王座宽度不变）
 ARCH_DIM = .35
-CAP_FAINT = 16                               # 胶囊框里和卡底只差这么多级的像素 = 默认的淡衬底，留卡底
 SS = 4                                       # 多边形 / 圆的超采样（画布 6 px/u × 4）
-FONT_EN = "report-penta.ttf"                 # Grenze Gotisch Black 的子集（只有 PENTA KING 这几个字形；OFL，见 NOTICE.md）
+FONT_EN = "report-penta.ttf"                 # Grenze Gotisch Black 的子集（只有 PENTA KING 这几个字形；OFL，见 seamstress/ui/assets/licenses/FONTS-NOTICE.txt）
+
+
+def title_name(lang: str) -> str:
+    """刊头上的称号名：名人堂目录里的名字（英文全大写；report-penta.ttf 只收这几个字母，见 tools/subset_font.PENTA_WORD）。"""
+    from .. import fame_catalog
+    name = fame_catalog.BY_ID[TID]["zh" if lang == "zh" else "en"]
+    return name if lang == "zh" else name.upper()
 
 
 def ban_yb(x: float) -> float:
@@ -236,7 +248,6 @@ def fill_holes(m):
 
 # ---------------------------------------------------------------- 称号名（原型 glyphs / fit_glyphs / place）
 def _font(lang: str):
-    from PIL import ImageFont
     path = os.path.join(charts.font_dir(), "report-name.ttf" if lang == "zh" else FONT_EN)
     return path
 
@@ -362,6 +373,20 @@ def throne(floor: float, top: float, sx: float | None = None) -> dict:
             "box": (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))}
 
 
+@functools.lru_cache(maxsize=8)
+def _throne_rim(sil: tuple, box: tuple, k: float, r_px: int):
+    """王座外轮廓那一圈（剪影并集 → 填洞 → 外扩 r_px 再减掉剪影）。只取决于几何和 k：一局里同一种版式（R5f / R5d × 胜负）
+    算一次就够。填洞是逐像素的 floodfill，一次约 1.3 秒，这里缓存住（审查 I3）。返回的图只读，调用方不能改。"""
+    from PIL import ImageChops
+    F = Forge(None, k, 0.0)
+    M = None
+    for q in sil:                                         # 原型 union_mask：每件各自栅格化再取最大
+        mq = F.mask([q], box)
+        M = mq if M is None else ImageChops.lighter(M, mq)
+    Mf = fill_holes(M)
+    return ImageChops.subtract(dilate(Mf, r_px), Mf)
+
+
 def draw_throne(F: Forge, TH: dict, lit: bool = True, flash: bool = False, lose: bool = False) -> None:
     """原型 draw_r5d：外轮廓一圈骨白（腿间的缝不描），剪影一件件压黑，受光面 / 暗面 / 座面，座沿一道骨白。"""
     from PIL import ImageChops
@@ -372,12 +397,7 @@ def draw_throne(F: Forge, TH: dict, lit: bool = True, flash: bool = False, lose:
                       max(p[0] for q in sil for p in q), max(p[1] for q in sil for p in q))
     box = (max(0, math.floor(x0 - pad)), max(F.y0, math.floor(y0 - pad)), min(W_U, math.ceil(x1 + pad)),
            min(F.y0 + F.h, math.ceil(y1 + pad)))
-    M = None
-    for q in sil:                                         # 原型 union_mask：每件各自栅格化再取最大
-        mq = F.mask([q], box)
-        M = mq if M is None else ImageChops.lighter(M, mq)
-    Mf = fill_holes(M)
-    rim = ImageChops.subtract(dilate(Mf, r_px), Mf)
+    rim = _throne_rim(tuple(tuple(q) for q in sil), box, F.k, r_px)
     if lose:
         sc, cx, fl = TH["scale"], TH["cx"], TH["floor"]
         ax0, ax1 = cx - POST_IN * sc + .2, cx + POST_IN * sc - .2
@@ -425,20 +445,36 @@ def panel_pts(y0: float, y1: float) -> list:
     return [(x0 + 6, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0 + 6)]
 
 
-def corners5(F: Forge, h: float, win: bool, bottom: bool = True) -> None:
+CORNER_L = (34, 44, 30, 34)                  # 四角（左上、右上、左下、右下）三角角片的直角边长
+
+
+def corner_tri(i: int, h: float, pad: float = 0.0) -> list:
+    """第 i 个角的三角角片（外扩 pad u）。"""
+    L = CORNER_L[i] + pad
+    cx, sx = (0, 1) if i in (0, 2) else (W_U, -1)
+    cy, sy = (0, 1) if i < 2 else (h, -1)
+    return [(cx - sx * pad, cy - sy * pad), (cx + sx * L, cy - sy * pad), (cx - sx * pad, cy + sy * L)]
+
+
+def corners5(F: Forge, h: float, win: bool, bottom: bool = True, skip=()) -> None:
     cs = [((0, 0), (34, 0), (0, 34), 1, 1), ((W_U, 0), (W_U - 44, 0), (W_U, 44), -1, 1)]
     if bottom:
         cs += [((0, h), (30, h), (0, h - 30), 1, -1), ((W_U, h), (W_U - 34, h), (W_U, h - 34), -1, -1)]
-    for (cx, cy), p1, p2, sx, sy in cs:
+    for i, ((cx, cy), p1, p2, sx, sy) in enumerate(cs):
+        if i in skip:                                      # 这个角上有字（短卡右栏最后一行）：角片不画，不和字撞（审查 I4）
+            continue
         F.poly([(cx, cy), p1, p2], IRON_F)
         L = abs(p1[0] - cx)
         F.rivet((cx + sx * .27 * L, cy + sy * .27 * L), 2.1, IRON_HI if win else LOSE_IRON, 1.0)
 
 
-def corners_forged(F: Forge, h: float, win: bool) -> None:
+def corners_forged(F: Forge, h: float, win: bool, skip=()) -> None:
     bev = IRON if win else DARK["lip"]
     w, b = CORNER_W, 1.8
-    for (cx, cy), L, sx, sy in (((0, 0), 34, 1, 1), ((W_U, 0), 44, -1, 1), ((0, h), 30, 1, -1), ((W_U, h), 34, -1, -1)):
+    for i, ((cx, cy), L, sx, sy) in enumerate((((0, 0), 34, 1, 1), ((W_U, 0), 44, -1, 1), ((0, h), 30, 1, -1),
+                                               ((W_U, h), 34, -1, -1))):
+        if i in skip:
+            continue
         def X(d, cx=cx, sx=sx):
             return cx + sx * d
 
@@ -558,7 +594,7 @@ def build_ground(geo: dict, k: float, banner: str = "lit", lift: float = 0.0):
         F.rect(*r_, IRON_F)
     F.rect(0, 0, W_U, 1.6, IRON_HI)
     F.rect(0, h - 2.2, W_U, h, IRON_LO)
-    corners5(F, h, win)
+    corners5(F, h, win, skip=geo.get("corner_skip", ()))
     yb0, yb1 = floor + 1 / 3, h - 2.2
     if win:
         F.rect(SEAMX - 42, yb0, SEAMX + 42, yb1, BLOOD)
@@ -583,10 +619,10 @@ def build_ground(geo: dict, k: float, banner: str = "lit", lift: float = 0.0):
     tcol = IRON if banner == "flash" else (BONE if win else DARK["title"])
     cyb = (ban_yt(tc) + ban_yb(tc)) / 2
     if lang == "zh":
-        m = fit_glyphs("五杀之王", 29 * .8, _font("zh"), k, 3.2 * .8, .55 * .8, 176)
+        m = fit_glyphs(title_name("zh"), 29 * .8, _font("zh"), k, 3.2 * .8, .55 * .8, 176)
         cy = cyb + 1.0
     else:
-        m = fit_glyphs("PENTA KING", 31 * .86, _font("en"), k, 1.6 * .86, 0, 184)
+        m = fit_glyphs(title_name("en"), 31 * .86, _font("en"), k, 1.6 * .86, 0, 184)
         cy = cyb + .3
     ang = math.degrees(math.atan(S4))
     if banner != "flash":
@@ -601,7 +637,7 @@ def build_ground(geo: dict, k: float, banner: str = "lit", lift: float = 0.0):
     clear = geo.get("clear")
     if clear is not None:
         info["rails"] = rails(F, floor, lambda a, b: clear(a, b, floor + band), win)
-    corners_forged(F, h, win)
+    corners_forged(F, h, win, skip=geo.get("corner_skip", ()))
     # ---- K7：p5 身份色离内沿 < 20.5u 的那一段内沿换回锻铁；炉口光、中缝左半、背光板左沿竖线、主角行上沿、骨白芯
     if win:
         info["lip_cut"] = _lip_cut(F, lips, [(x, up(y) if y >= TH_FLOOR - CUT_UP + band else y) for x, y in geo.get("p5") or ()])
@@ -704,6 +740,7 @@ def paint_ground(cv, lose: bool) -> float:
     cv.radar_under = _radar_under
     cv.seg_tint = {"radar": dict(SEG_TINT), "curve": dict(SEG_TINT)}
     cv.fleece = {"lose": lose, "panels": []}
+    cv.cap_shapes = []                                    # report_skin.capsule 往这里记每枚胶囊的外形和字形（paint_canvas 重新上色用）
     cv.frame_line_off = True                              # 默认卡那道 1u 明线不画：外框是锻铁
     panel = DARK["panel"] if lose else PANEL
 
@@ -738,8 +775,10 @@ def _radar_under(cv, spec: dict) -> dict:
 def hero(cv, r: dict, q: dict, three: bool, lang: str, compact: bool) -> dict | None:
     """主角行：各块相对默认版式下移（名次 / 称号栏 / 评分 +3u，英雄行 / 短评 / 评分条 +6u），名字放得下排 21u（+2.5u）、
     放不下原字号 +3u；行高 + 10u（评分条以下 +6u、行间 +4u）。身份色条由 over 画（原型：从行顶下 1.5u 到英雄行下 7.5u）。
-    compact（卡高超上限、不许加高）→ None（按默认版式；卡底照样画）。"""
-    if compact:
+    compact（刊头撤回了卡高还超上限）→ 这张画布不成立（cv.canvas_broken），整张卡退一级重画。"""
+    if compact:                                           # 刊头撤回到 R5d、主角行也不加高了还超高：这张卡不画宗师整卡，
+        log.info("五杀之王：刊头撤回后卡还是超高，这张卡按退一级的画法出图（不因为称号层丢短评）")   # 退一级（charts.render_card）
+        cv.canvas_broken = True
         core.state(cv, "compact")
         return None
     H_ = HERO
@@ -895,6 +934,25 @@ def reink(region):
     return Image.merge("RGB", [lum.point(lut[i]) for i in range(3)])
 
 
+def _corner_skip(cv, touched, h: float) -> tuple:
+    """下面两个角：三角角片外扩 TEXT_CLEAR u 的范围里有字 → 这个角不画（短卡右栏最后一行会落到右下角）。"""
+    from PIL import ImageChops
+    F = Forge(None, cv.k, h)
+    out = []
+    for i in (2, 3):
+        tri = corner_tri(i, h, TEXT_CLEAR)
+        box = F.box_of(tri, 0)
+        if box is None:
+            continue
+        box = (box[0], box[1], box[2], min(box[3], h))
+        m = F.mask([tri], box)
+        px = tuple(round(v * cv.k) for v in box)
+        t = touched.crop(px).resize(m.size)
+        if ImageChops.multiply(m.point(lambda v: 255 if v else 0), t).getbbox():
+            out.append(i)
+    return tuple(out)
+
+
 def paint_canvas(cv, w: float, h: float, cut: float, tok: dict, lose: bool) -> None:
     """卡定高之后：按原型算整张卡底（build_ground），铺在「还是写字之前的样子」的像素上；胶囊压成锻铁单色；字标连软光
     重新压在卡底上。"""
@@ -904,8 +962,7 @@ def paint_canvas(cv, w: float, h: float, cut: float, tok: dict, lose: bool) -> N
     cur = cv.img.crop((0, 0, W, H)).convert("RGB")
     ref = core.ground_ref(cv, (0, 0, W, H))
     r_, g_, b_ = ImageChops.difference(cur, ref).split()
-    dmax = ImageChops.lighter(ImageChops.lighter(r_, g_), b_)
-    touched = dmax.point(lambda v: 255 if v else 0)
+    touched = ImageChops.lighter(ImageChops.lighter(r_, g_), b_).point(lambda v: 255 if v else 0)
     # 两栏之间默认那道 1u 分栏线不要（原型的字层按左右两栏分块平移，分栏线不在任何一块里：R5f 上这里只有中缝）
     sx = charts.S["wide"]["seam_x"]
     body = round(charts.S["wide"]["body_y"] * k)
@@ -920,7 +977,7 @@ def paint_canvas(cv, w: float, h: float, cut: float, tok: dict, lose: bool) -> N
         if a:
             px, py = mk["pos"]
             mark_ink = ((px + a[0]) / k, (py + a[1]) / k, (px + a[2]) / k, (py + a[3]) / k)
-    mb = (0, 0, round(125 * k), round(72 * k))
+    mb = (0, 0, round((ROAST_XR + 4) * k), round(72 * k))
     other = _ink(cv, _text_mask(cur, touched, mb), mb)       # 字标右边紧跟的全队一句话（原型的墨迹框也把它算进去）
     if other and mark_ink:
         mark_ink = (min(mark_ink[0], other[0]), min(mark_ink[1], other[1]), max(mark_ink[2], other[2]), max(mark_ink[3], other[3]))
@@ -931,19 +988,28 @@ def paint_canvas(cv, w: float, h: float, cut: float, tok: dict, lose: bool) -> N
     lay = getattr(cv, "head_layout", None) or {}
     geo = {"h": h, "grow": lay.get("grow", 0.0), "win": not lose, "lang": getattr(cv, "lang", "zh"), "hero": hero_y,
            "rows": [s["y"] for s in slots], "panels": cv.fleece["panels"], "mark_ink": mark_ink, "meta_ink": meta_ink,
-           "clear": _clear_fn(cv, cur, touched, h), "p5": _p5_pixels(cv, cur, touched, h) if not lose else []}
+           "clear": _clear_fn(cv, cur, touched, h), "p5": _p5_pixels(cv, cur, touched, h) if not lose else [],
+           "corner_skip": _corner_skip(cv, touched, h)}
     G, info = build_ground(geo, k)
     cv.fleece.update(info=info, geo={k_: v for k_, v in geo.items() if k_ not in ("clear",)})
     if getattr(cv, "no_grow", False):
         core.state(cv, "head_back", grow=lay.get("grow"))
-    # 胶囊：写上去的像素按亮度压成锻铁单色（原型 reink；不透明度不动）
-    for x0, y0, x1, y1 in getattr(cv, "cap_boxes", ()):
-        bx = (max(0, math.floor((x0 - 3) * k)), max(0, math.floor((y0 - 2) * k)), min(W, math.ceil((x1 + 3) * k)),
-              min(H, math.ceil((y1 + 2) * k)))
-        if bx[2] > bx[0] and bx[3] > bx[1]:
-            # 胶囊后面默认那层很淡的衬底（比卡底只亮 ≤ CAP_FAINT 级）不算胶囊：按亮度压色会把它压成一整块深色药丸，原型里没有
-            touched.paste(dmax.crop(bx).point(lambda v: 255 if v > CAP_FAINT else 0), bx[:2])
-            cur.paste(reink(cur.crop(bx)), bx[:2], touched.crop(bx))
+    # 胶囊：只动胶囊自己的外形里面（report_skin 记下的 outer）；外辉（宗师很淡的薰衣草）原样留着，它画在同一块主角行台面上。外形里写上去的像素按亮度压成锻铁单色（原型
+    # reink），胶囊上的字（glyph）一律骨白：有些称号的胶囊是深字压深底，只按亮度压会把字和底压成同一个铁色（测试 Bug 1）
+    caps = getattr(cv, "cap_shapes", None) or []
+    for c in caps:
+        ox, oy = c["at"]
+        bx = (ox, oy, ox + c["outer"].width, oy + c["outer"].height)
+        cb = (max(0, bx[0]), max(0, bx[1]), min(W, bx[2]), min(H, bx[3]))
+        if cb[2] <= cb[0] or cb[3] <= cb[1]:
+            continue
+        rel = (cb[0] - ox, cb[1] - oy, cb[2] - ox, cb[3] - oy)
+        outer = ImageChops.multiply(c["outer"].crop(rel), touched.crop(cb))
+        region = cur.crop(cb)
+        region.paste(reink(region), (0, 0), outer)
+        glyph = ImageChops.multiply(c["glyph"].crop(rel), outer)
+        region.paste(REINK[2], (0, 0), glyph)
+        cur.paste(region, cb[:2])
     cur.paste(G, (0, 0), ImageChops.invert(touched))
     if mk:                                                # 字标（连外发光）压回卡底上：原型是字层整块合成在卡底上
         px, py = mk["pos"]

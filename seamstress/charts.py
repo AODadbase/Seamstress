@@ -2896,7 +2896,7 @@ def _row_under(cv, slot: dict, mode: str, lose: bool):
         return None
 
 
-_ROW_LISTS = ("row_slots", "cap_boxes", "gif_flat", "gif_colors", "under_refs", "row_fx")     # 画一行时会往画布上记东西的几张表
+_ROW_LISTS = ("row_slots", "cap_boxes", "gif_flat", "gif_colors", "under_refs", "row_fx", "cap_shapes")     # 画一行时会往画布上记东西的几张表
 
 
 def _rows_redo(rows: list, again: list):
@@ -3303,6 +3303,13 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
         if h > max_h and getattr(cv, "roast", False):         # 竖版多出来的那一行：先去掉全队一句话
             head = dict(head, roast="")
             cv, w, h, cut = fn(rows, head, lang, curve)
+        if h > max_h and wide and getattr(cv, "canvas_broken", False):
+            # 称号画布在这张卡上不成立（宗师刊头撤回、主角行也不加高了还是超高）：先按退一级的画法重排，不因为称号层丢短评
+            # 或丢整张卡（测试 12-27 Bug 2）。退下来的那一张整张按开关关着画（同下面 frame 出错的退路）
+            nxt = _skin_fallback(getattr(cv, "skin_used", skin))
+            with _layers_off(cv):
+                cv, w, h, cut = _card_wide(rows, head, lang, curve, skin=nxt if nxt is not None else False, dims=dims,
+                                           team=team, mark=mark)
         if h > max_h and cv.cm_rows:
             log.info("整卡 %du 超过上限 %du，去掉短评重画", h, max_h)
             rows = _no_comments(rows)
