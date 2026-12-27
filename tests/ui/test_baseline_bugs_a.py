@@ -275,7 +275,7 @@ def test_b8_report_toggle_hint_icon_and_copy(page, motion):
 # 品鉴师复验：960 宽时这条提示停在设置弹窗底部，盖住它叫你去点的「添加频道」；二次复验：先盖 200ms 再跳、官方机器人方案压着说明文字。
 # PM：一次就落在最终位置，不压按钮和说明文字。逐帧记录：提示看得见的每一帧都不压弹窗里看得见的控件和文字，出来以后不挪、内容不滚
 FRAMES = """() => new Promise(res => { const out = [], t0 = performance.now(), tst = document.querySelector('#toast');
-  const SEL = 'button, a[href], input, select, textarea';
+  const SEL = 'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
   const clip = (e, H) => { let a = 0, b = H; for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) { const o = getComputedStyle(p).overflowY;
       if (o === 'auto' || o === 'scroll' || o === 'hidden') { const c = p.getBoundingClientRect(); a = Math.max(a, c.top); b = Math.min(b, c.bottom); } } return [a, b]; };
   const step = () => { const m = document.querySelector('#settings.on'), op = +getComputedStyle(tst).opacity;
@@ -325,6 +325,20 @@ def test_b8_hint_dodges_even_with_endless_animation_in_modal(page, lang):
     P.js("() => { dcSingle(); }")
     fr = P.js(FRAMES)
     assert fr and not [f for f in fr if f["hit"]], [f for f in fr if f["hit"]][:3]
+
+
+# reviewer：提示出来以后改窗口尺寸，位置不再可靠，直接收起（看不见），不留在原处压内容
+@pytest.mark.parametrize("motion", ["full", "off"])
+def test_b8_hint_hides_on_resize(page, motion):
+    P = page(lang="es", motion=motion, w=1440, h=900)
+    P.js("() => { SET.general.discord_hooks = []; SET.general.discord_channel = null; dcSingle(); }")
+    P.p.wait_for_function("() => document.querySelector('#toast').classList.contains('toast-hint')")
+    P.p.wait_for_timeout(500)
+    P.p.set_viewport_size({"width": 960, "height": 680})
+    P.p.wait_for_timeout(200)
+    assert P.js("() => +getComputedStyle(document.querySelector('#toast')).opacity") == 0
+    assert P.js("""() => new Promise(r => { toast('ok'); let mx = 0; const t0 = performance.now();      // 下一条提示不受影响
+        const f = () => { mx = Math.max(mx, +getComputedStyle(document.querySelector('#toast')).opacity); performance.now() - t0 < 1500 ? requestAnimationFrame(f) : r(mx); }; f(); })""") > 0.9
 
 
 def test_b8_need_hook_copy_has_no_webhook_in_any_language(page):

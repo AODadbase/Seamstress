@@ -483,7 +483,7 @@ async function clothToast(msg, err, act) {
     {transform: `${B} translateY(-40px) rotate(-3deg)`, opacity: 0, easing: EC.inOut},
     {transform: `${B} translateY(0) rotate(1deg) scaleY(.92) scaleX(1.03)`, opacity: 1, offset: .55, easing: EC.out},
     {transform: `${B} translateY(-3px) rotate(-.4deg) scaleY(1.02) scaleX(.99)`, offset: .78, easing: EC.out},
-    {transform: B, opacity: 1}], {duration: calm ? D.base : D.cloth, easing: calm ? EC.out : 'linear', fill: 'forwards'});   // SKILL §4 #6：进 --d-cloth（缓动写在每段上，§2.2）   // SKILL §4 #6：进 --d-cloth（缓动写在每段上，§2.2）
+    {transform: B, opacity: 1}], {duration: calm ? D.base : D.cloth, easing: calm ? EC.out : 'linear', fill: 'forwards'});   // SKILL §4 #6：进 --d-cloth（缓动写在每段上，§2.2）
   sh.animate([{opacity: 0, transform: 'scaleX(.5)'}, {opacity: 1, transform: 'scaleX(1.05)', offset: .6}, {opacity: 1, transform: 'none'}], {duration: D.cloth, easing: EC.out, fill: 'forwards'});
   await wait(D.cloth); if (my !== toastGen) return;
   const W = t.offsetWidth, H = t.offsetHeight;
