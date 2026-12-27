@@ -578,6 +578,18 @@ await t("r210_final_inflate_is_capped", async () => {
   ok(err.startsWith("bad_layer"), "a layer declared larger than the image is refused: " + err);
 });
 
+await t("ping_reports_every_capability", async () => {
+  // PM 2026-12-27：/ping 的每个能力字段逐个钉住（一次行尾注释吃掉了 discord_gif，所有客户端会静默退回静态图）
+  const on = await (await worker.fetch(req("/ping"), {DISCORD: makeNs()})).json();
+  const want = {app: "seamstress-relay", ok: true, proto: 2, discord: true, discord_v: 5, discord_late: 1, discord_voice: 2,
+                discord_gif: 1, official: false, setup_v: 1, update_v: 1};
+  for (const [k, v] of Object.entries(want)) ok(on[k] === v, `/ping ${k} = ${JSON.stringify(on[k])}, want ${JSON.stringify(v)}`);
+  ok(Object.keys(on).sort().join() === Object.keys(want).sort().join(), "no field missing or unexpected: " + Object.keys(on).sort().join());
+  const off = await (await worker.fetch(req("/ping"), {})).json();
+  const wantOff = {...want, discord: false, discord_v: 0, discord_late: 0, discord_voice: 0, discord_gif: 0, setup_v: 0};
+  for (const [k, v] of Object.entries(wantOff)) ok(off[k] === v, `/ping (no Discord) ${k} = ${JSON.stringify(off[k])}, want ${JSON.stringify(v)}`);
+});
+
 await t("r212_voice_one_speaker_per_channel_and_match", async () => {
   const env = {DISCORD: makeNs()};
   const VC = "456789012345678901";
@@ -608,6 +620,7 @@ await t("r212_voice_one_speaker_per_channel_and_match", async () => {
   ok((await (await claim({channel_id: VC, match_id: "9004"})).json()).speak === true, "a rejected token did not take the claim");
   now += 25 * 3600000;
   await env.DISCORD.objs.get(`vc:${GUILD}:${VC}:9001`).obj.alarm();
+  ok((await (await claim({channel_id: VC, match_id: "9001", peek: true})).json()).claimed === false, "peek after expiry: not claimed");
   ok((await (await claim({channel_id: VC, match_id: "9001"})).json()).speak === true, "claim expires after a day");
   const off = await worker.fetch(req("/ping"), {});
   ok((await off.json()).discord_voice === 0, "no Discord binding → no voice claim");

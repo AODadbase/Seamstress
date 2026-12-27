@@ -574,3 +574,27 @@ def test_text_post_holds_only_the_script(monkeypatch, tmp_path):
     assert head.startswith("-# 🔇 ") and body == script["text"][:1900]
     for secret in (bot.cfg.azure_key, bot.cfg.discord_token, "http_401", "bad_key", "tts_"):
         assert secret and secret not in sent[0]
+
+
+def test_text_is_dropped_if_the_bot_closes_while_waiting(monkeypatch, tmp_path):
+    # PM：关停之后不往频道发
+    bot, rep, _p, _u, _s = _speak_bot(monkeypatch, tmp_path)
+    sent = _texting(bot, monkeypatch)
+    monkeypatch.setattr(bot.cfg, "voice_text_wait", 0.2)
+    bot.client.is_closed = lambda: True
+    assert _run(bot, rep) == "no_voice" and sent == [] and bot._peeks == []
+
+
+def test_pending_text_task_is_cancelled_with_the_loop(monkeypatch, tmp_path):
+    # client.run → asyncio.run：关停时把还在等的文字任务取消掉，不会关停后再发
+    bot, rep, _p, _u, _s = _speak_bot(monkeypatch, tmp_path)
+    sent = _texting(bot, monkeypatch)
+    monkeypatch.setattr(bot.cfg, "voice_text_wait", 5.0)
+    seen = []
+
+    async def go():
+        r = await bot.speak(rep, TM.G, TM.VC)
+        seen.extend(bot.text_tasks)
+        return r                                                     # 不等后台任务，直接结束（模拟关停）
+    assert asyncio.run(go()) == "no_voice"
+    assert seen and all(t.cancelled() for t in seen) and sent == []

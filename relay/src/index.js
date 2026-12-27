@@ -15,7 +15,8 @@ export default {
     if (url.pathname === "/" || url.pathname === "/ping") {
       return new Response(JSON.stringify({app: "seamstress-relay", ok: true, proto: PROTO, discord: !!env.DISCORD,
                                        discord_v: env.DISCORD ? DISCORD_V : 0, discord_late: env.DISCORD ? 1 : 0,
-                                       discord_voice: env.DISCORD ? 2 : 0,   // 2 = 还能 peek（只查不认领） discord_gif: env.DISCORD ? 1 : 0,
+                                       // discord_voice：1 = 语音认领；2 = 还能 peek（只查不认领，2026-12-27）
+                                       discord_voice: env.DISCORD ? 2 : 0, discord_gif: env.DISCORD ? 1 : 0,
                                        // 2.2 flow：official = 这个中转配了官方机器人（/discord/official/*、Authorization: Link）；
                                        // setup_v = 有 /discord/setup（自带机器人一步连接）
                                        official: officialOn(env), setup_v: env.DISCORD ? SETUP_V : 0, update_v: UPDATE_V,
