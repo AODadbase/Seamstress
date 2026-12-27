@@ -172,10 +172,9 @@ class RoomCore:
             kick = []
             sk = _str(d.get("sk"))
             sk = sk if re.match(r"^[0-9a-f]{32}$", sk) else ""
-            if pid and s64(d.get("id")) and sk:              # 同进程重连（pid + id + sk 都对上）：踢掉旧的幽灵连接（与 relay/src/index.js 一致）
+            if pid and sk:                                   # 同一台电脑同一账号（pid + sk 对上）：踢掉旧的幽灵连接（与 relay/src/index.js 一致）
                 for w, a in list(self.socks.items()):
-                    if w is not ws and (a or {}).get("pid") == pid and (a or {}).get("id") == s64(d.get("id")) \
-                            and (a or {}).get("sk") == sk:
+                    if w is not ws and (a or {}).get("pid") == pid and (a or {}).get("sk") == sk:
                         self.socks[w] = {}
                         kick.append(("close", w))
             if pid and any(p.get("pid") == pid for p in self.peers(ws)):
@@ -371,13 +370,18 @@ class MockRelay:
     def room(self, code):
         return self.rooms.setdefault(code, (RoomCore if self.proto >= 2 else LegacyCore)())
 
+    @staticmethod
+    async def _close_quiet(ws):
+        try:
+            await ws.close()
+        except Exception:
+            pass
+
     async def _deliver(self, out):
         for w, m in out:
             if w == "close":
-                try:
-                    await m.close()
-                except Exception:
-                    pass
+                # 放到后台关：被踢的幽灵连接那头不回关闭帧时，close() 要等超时，不能卡住这条连接后面的消息
+                asyncio.ensure_future(self._close_quiet(m))
                 continue
             try:
                 await w.send(json.dumps(m, ensure_ascii=False))

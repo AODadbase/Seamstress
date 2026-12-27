@@ -409,6 +409,23 @@ class Library:
             return list(self.playlists[sc["ref"]]["songs"])
         return []
 
+    def base_tracks(self, scene: str) -> list[str]:
+        """场景本来配的歌（不看今天抽到的塔罗）：组排设置指纹用——塔罗是每个人自己随机抽的，进了指纹两个人就永远"设置不同"。"""
+        sc = self.scenes.get(scene) or {}
+        if sc.get("type") == "song" and sc.get("ref"):
+            return [sc["ref"]]
+        if sc.get("type") == "playlist" and sc.get("ref") in self.playlists:
+            return list(self.playlists[sc["ref"]]["songs"])
+        return []
+
+    def base_fallback(self, scene: str) -> tuple[str, str] | None:
+        """scene_fallback 不看塔罗的版本（组排设置指纹用）。"""
+        sc = self.scenes.get(scene) or {}
+        p = self.playlists.get(sc.get("ref", "")) if sc.get("type") == "playlist" else None
+        if p and p.get("netease_id"):
+            return p.get("netease_kind", "playlist"), p["netease_id"]
+        return None
+
     def scene_fallback(self, scene: str) -> tuple[str, str] | None:
         """歌单还没同步下来时，直接让网易云放整个歌单。今天放了塔罗牌的场景只放牌背后那首，不退回原来的歌单。"""
         if self.tarot_card(scene) is not None:

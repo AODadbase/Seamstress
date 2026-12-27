@@ -1234,3 +1234,133 @@ def test_relay_kick_needs_secret():
     assert ("close", victim) not in out and any(m == {"type": "hello_err", "reason": "dup_pid"} for _, m in out)
     out = core.msg(again, _json.dumps({"type": "hello", "id": "v1", "pid": pid, "proto": 2, "sk": sk}))
     assert ("close", victim) in out and [p["pid"] for p in core.peers()] == [pid]
+
+
+class _Tmo(Exception):
+    pass
+
+
+_Tmo.__name__ = "WebSocketTimeoutException"
+
+
+class FakeWs:
+    """_pump 用的假连接：记下发出去的；recv 先吐 inbox 里的，空了就超时（flood=True 时永远有消息）。"""
+
+    def __init__(self, flood=False):
+        self.sent, self.inbox, self.flood, self.t = [], [], flood, 0.5
+
+    def send(self, s):
+        self.sent.append(s)
+
+    def recv(self):
+        if self.inbox:
+            return self.inbox.pop(0)
+        if self.flood:
+            return '{"type":"pong"}'
+        raise _Tmo()
+
+    def settimeout(self, t):
+        self.t = t
+
+    def gettimeout(self):
+        return self.t
+
+
+def _bare(tmp_path, clock):
+    c = Cli("ws://127.0.0.1:1", "Ann", tmp_path, {"members": ["Ann", "Bob"]}, start=False)
+    p = c.p
+    p.clock = lambda: clock[0]
+    p._sent_key = p._hello_key()                      # 不要 hello 干扰
+    p.round = "123"
+    p.snap = {"round": "123", "bets": {}}
+    return c, p
+
+
+def test_bet_waiting_in_queue_not_refunded(tmp_path):
+    """注在发送队列里等了 3 秒才发出（party 线程卡在慢的客户端上）：从发出那一刻重新计时，不能退。"""
+    clock = [1000.0]
+    c, p = _bare(tmp_path, clock)
+    p.ws = FakeWs()
+    c.coins.take_stake("123", "dmg", 50)
+    bal = c.coins.balance
+    p._unsynced["dmg"] = (50, clock[0])
+    p._send({"type": "bet", "round": "123", "market": "dmg", "amount": 50})
+    clock[0] += 3.0                                   # 队列里等了 3 秒
+    p._pump(time.monotonic())                         # 这时才真正发出，并且读空了一次
+    assert any('"bet"' in s for s in p.ws.sent)
+    p._check_unsynced(clock[0])
+    assert "dmg" in p._unsynced and c.coins.balance == bal
+    clock[0] += 1.0
+    p._pump(time.monotonic())
+    p._check_unsynced(clock[0])
+    assert "dmg" in p._unsynced and c.coins.balance == bal      # 发出后才 1 秒
+    clock[0] += 1.5
+    p._pump(time.monotonic())
+    p._check_unsynced(clock[0])
+    assert "dmg" not in p._unsynced                   # 发出 2.5 秒、读空过仍没有回显 → 才退
+
+
+def test_flooded_socket_still_counts_as_drained(tmp_path):
+    """每轮都读满 64 条（消息很多）：连续几轮读满也算读空过，M5 不会一直挂起。"""
+    clock = [1000.0]
+    c, p = _bare(tmp_path, clock)
+    p.ws = FakeWs(flood=True)
+    for i in range(party.FULL_DRAIN_ROUNDS):
+        assert getattr(p, "_drained_t", 0.0) == 0.0
+        clock[0] += 1
+        p._pump(time.monotonic())
+    assert p._drained_t == clock[0]
+    assert p.ws.t == 0.5                              # 读完把超时还原
+
+
+def test_party_key_persists_and_private(tmp_path):
+    path = str(tmp_path / "party_key")
+    k = party.load_key(path)
+    assert len(k) == 32 and party.load_key(path) == k                 # 重启后还是同一把
+    if os.name == "posix":
+        assert os.stat(path).st_mode & 0o777 == 0o600
+    assert party.load_key(None) != party.load_key(None)               # 没有路径：每次随机（只在内存）
+
+
+def test_restart_replaces_ghost_via_saved_key(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli(url, "Ann", tmp_path, w)
+    b = Cli(url, "Bob", tmp_path, w)
+    try:
+        assert p2_ready([a, b])
+        ghost_core = room(relay)
+        # Bob 崩溃：连接留在中转里（不关），重启后是新进程（新 id），同一把本机密钥
+        b.p._halt.set()
+        b2 = Cli(url, "Bob", tmp_path, w, start=False)
+        b2.p._sk = b.p._sk
+        assert b2.p.me != b.p.me
+        b2.p.start()
+        assert wait(lambda: len(b2.p.proto2_peers()) == 2 and b2.p.error == "")
+        assert wait(lambda: len([p for p in a.p.peers if p.get("pid") == b.pid]) == 1
+                    and any(p["id"] == b2.p.me for p in a.p.peers))
+        assert all("sk" not in p for p in ghost_core.peers())
+        b2.stop()
+    finally:
+        a.stop(); b.stop()
+
+
+def test_fingerprint_ignores_tarot():
+    class TarotLib(FakeLib):
+        def __init__(self, songs, drawn):
+            super().__init__(songs)
+            self.drawn = drawn
+
+        def scene_tracks(self, s):                    # 今天抽到的塔罗优先（每个人自己随机）
+            return [self.drawn] if s == "rift" else []
+
+        def base_tracks(self, s):
+            return list(self.songs) if s == "rift" else []
+
+        def base_fallback(self, s):
+            return None
+    cfg = config.load(os.path.join(ROOT, "config.toml"))
+    a = party.setup_fingerprint(cfg, TarotLib(["1", "2"], "1"), "netease")
+    b = party.setup_fingerprint(cfg, TarotLib(["1", "2"], "2"), "netease")
+    c = party.setup_fingerprint(cfg, TarotLib(["1", "3"], "1"), "netease")
+    assert a == b and a != c

@@ -672,7 +672,8 @@ class App:
         from .riot import LcuClient
         self.party = party_mod.PartySync(self.cfg, self.lib, self.engine, self.director,
                                          lambda: LcuClient(self.cfg.general["league_path"]), APP_VERSION,
-                                         coins=self.coinhub.coins, friends=self.friends, hof=self.postgame.hof)
+                                         coins=self.coinhub.coins, friends=self.friends, hof=self.postgame.hof,
+                                         key_path=os.path.join(config_mod.app_dir(), "party_key"))
         self.party.hub = self.coinhub
         from . import title_cloud                  # 2.5.0 离线称号：我装备的称号同步到官方中转 + 大厅阶段预取队友的
         self.titles = title_cloud.TitleCloud(self.cfg, self.coinhub.coins, config_mod.app_dir())

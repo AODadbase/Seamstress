@@ -48,7 +48,10 @@ for (const st of script.steps) {
   else if (st.op === "msg") {
     const ws = byName[st.c];
     await room.webSocketMessage(ws, st.text);
-    if (ws.closed) { const o = out; out = []; await closeWs(ws); out = o.concat(out); }
+    // 这条消息让中转关掉的连接（发送者自己的 hello_err，或被踢掉的旧幽灵连接）：接着走一遍关闭回调，和 Cloudflare 一样
+    for (const w of sockets.slice()) {
+      if (w.closed) { const o = out; out = []; await closeWs(w); out = o.concat(out); }
+    }
   }
   result.push(out);
 }
