@@ -319,6 +319,35 @@ def test_still_too_tall_falls_back_and_keeps_comments(monkeypatch, caplog):
     assert s["png"] == off["png"]                       # 退下来的这张 = 开关关着的同一张卡（整张按关着画，不是半套宗师层）
 
 
+@pytest.mark.parametrize("where", ["画卡底之前", "画完卡底"])
+def test_over_time_budget_falls_back_to_the_plain_card(monkeypatch, caplog, where):
+    """单张宗师卡从铺底算起超过 RD.PAINT_BUDGET 秒（PM 12-27：5 秒）：不要称号层，退下来的那张 = 开关关着的同一张卡，记日志。
+    两处检查都要管用：卡底画之前已经超时，或者卡底本身画得太慢。"""
+    off = card("win", on=False)
+    if where == "画卡底之前":
+        monkeypatch.setattr(RD, "PAINT_BUDGET", 0.0)
+    else:
+        spec = RD.CANVAS[TID]
+
+        def slow(cv, *a):
+            spec.paint_canvas(cv, *a)
+            cv.paint_t0 -= RD.PAINT_BUDGET + 1          # 等于卡底画了 6 秒
+        monkeypatch.setitem(RD.CANVAS, TID, dataclasses.replace(spec, paint_canvas=slow))
+    with caplog.at_level(logging.WARNING):
+        s = card("win", cache=False)
+    assert s["png"] == off["png"]
+    assert any("超过上限" in r.getMessage() and where in r.getMessage() for r in caplog.records)
+
+
+def test_normal_card_is_well_inside_the_time_budget():
+    """正常一张宗师卡不碰上限（上限是保护，不是常态）：至少留一半余量。"""
+    import time
+    t = time.monotonic()
+    s = card("win", cache=False)
+    assert s["cv"].fleece["info"]["rails"]
+    assert time.monotonic() - t < RD.PAINT_BUDGET / 2
+
+
 def test_row_redo_rolls_back_capsule_shapes(monkeypatch):
     """别的行的行装饰出错、这一行重画时，胶囊的外形记录跟着回滚（charts._ROW_LISTS）：一枚胶囊只记一次，不会压两遍色。"""
     spec = RD.CANVAS["hf_couture"]

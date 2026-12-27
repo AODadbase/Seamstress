@@ -11,6 +11,9 @@ title_visual.DIAMOND 里一行；本文件里不出现任何称号的名字。
 """
 from __future__ import annotations
 
+import logging
+import time
+
 from .. import charts
 from .. import report_skin as RS
 from .. import title_visual as V
@@ -96,6 +99,7 @@ def ground(cv, tid: str, lose: bool) -> float:
     spec = CANVAS[tid]
     if spec.paint_ground is not None:                     # 宗师：整张卡自己铺（页眉也是它的），之后的约定同钻石
         cv.ground = {"tid": tid, "lose": lose, "base": None, "spec": spec}
+        cv.paint_t0 = time.monotonic()                    # 宗师画布的耗时从这里算（canvas() 里按 PAINT_BUDGET 查）
         reserve = spec.paint_ground(cv, lose)
         cv.ground["base"] = tuple(cv.face)
         cv.legend_dim = legend_dim(tuple(cv.face))
@@ -402,6 +406,22 @@ def row_deco(cv, slot: dict, mode: str, lose: bool) -> None:
 
 
 # ---------------------------------------------------------------- 整卡（卡定高之后）
+# 宗师整卡的耗时上限（PM 12-27）：从铺底（ground）算起超过这么多秒，这张卡不要称号层，按退路重画（退下来的那张 = 开关关着的同一张卡），
+# 记日志。正常每张多 0.7 秒左右；这一道只防机器很慢或某张卡的几何异常时一张卡卡住出图。
+PAINT_BUDGET = 5.0
+log = logging.getLogger(__name__)
+
+
+def _over_budget(cv, tid: str, where: str) -> None:
+    t0 = getattr(cv, "paint_t0", None)
+    if t0 is None:
+        return
+    spent = time.monotonic() - t0
+    if spent > PAINT_BUDGET:
+        log.warning("宗师画布 %s %s已用 %.1f 秒，超过上限 %.1f 秒，这张卡按退路重画", tid, where, spent, PAINT_BUDGET)
+        raise TimeoutError(f"宗师画布 {tid} 超时 {spent:.1f}s")
+
+
 def canvas(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) -> None:
     """钻石画布在卡定高之后画的全部（report_skin.Skin.frame）：页眉布纹 → 称号的页眉构造（D1：下沿轮廓、落进数据区的
     那一处）→ 称号名牌 → 指名金属的外框 → 称号的贯穿线 / 主角行组合 / 卡底（Title.build，返回瞬间的画法）。"""
@@ -409,7 +429,9 @@ def canvas(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) 
     if getattr(cv, "canvas_broken", False):
         raise RuntimeError("钻石画布的主角行没画成，整张卡按退路重画")
     if spec.paint_canvas is not None:                     # 宗师：整张卡底自己画
+        _over_budget(cv, tid, "画卡底之前")
         spec.paint_canvas(cv, w, h, cut, tok, lose)
+        _over_budget(cv, tid, "画完卡底")
         core.redraw(cv)
         cv.sig_main = None
         return
