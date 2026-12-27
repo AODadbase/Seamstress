@@ -601,6 +601,7 @@ await t("r212_voice_one_speaker_per_channel_and_match", async () => {
   ok(j.ok && j.claimed === false, "peek before anyone speaks: not claimed");
   j = await (await claim({channel_id: VC, match_id: "9001", peek: true})).json();
   ok(j.claimed === false, "peeking twice still claims nothing");
+  ok((await claim({channel_id: VC, match_id: "9001", peek: "true"})).status === 400, "a peek that isn't a boolean is refused, not taken as a claim");
   j = await (await claim({channel_id: VC, match_id: "9001"})).json();
   ok(j.ok && j.speak === true, "first client speaks");
   j = await (await claim({channel_id: VC, match_id: "9001"}, "Bot " + "o".repeat(30) + ".other")).json();

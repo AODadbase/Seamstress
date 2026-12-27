@@ -598,3 +598,11 @@ def test_pending_text_task_is_cancelled_with_the_loop(monkeypatch, tmp_path):
         return r                                                     # 不等后台任务，直接结束（模拟关停）
     assert asyncio.run(go()) == "no_voice"
     assert seen and all(t.cancelled() for t in seen) and sent == []
+
+
+def test_no_text_without_a_match_id(monkeypatch, tmp_path):
+    bot, rep, _p, _u, _s = _speak_bot(monkeypatch, tmp_path)
+    sent = _texting(bot, monkeypatch)
+    rep.game_id = 0
+    _run(bot, rep)
+    assert sent == [] and bot._claims == []

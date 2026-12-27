@@ -1407,6 +1407,7 @@ async function voiceClaim(req, env) {
   const channel = String((d || {}).channel_id || ""), matchId = String((d || {}).match_id || "");
   const guild = String((d || {}).guild_id || "");
   if (!SNOWFLAKE_RE.test(channel) || !MATCH_ID_RE.test(matchId) || (guild && !SNOWFLAKE_RE.test(guild))) return jres({error: "bad_payload"}, 400);
+  if ((d || {}).peek !== undefined && typeof d.peek !== "boolean") return jres({error: "bad_payload"}, 400);   // 别把写错的 peek 当成认领
   let gid;
   try {
     const r = await fetch(DISCORD_API + "/users/@me", {headers: {Authorization: auth}});

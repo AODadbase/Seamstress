@@ -660,6 +660,8 @@ class CloudBot:
             if callable(closed) and closed():               # 等的时候机器人关了：不再往频道发（关停时剩下的任务也会被 asyncio.run 取消）
                 return False
             real = str(adapter.match_id(rep) or "")
+            if not real or real == "0":                     # 没有对局 id：认领键会变成同一个 "txt-"，干脆不发
+                return False
             heard = await loop.run_in_executor(self.work_pool, lambda: discord_bot.voice_peek(
                 self.cfg.relay_url, self.cfg.discord_token, str(channel_id), real, guild_id=str(guild_id)))
             if heard:
