@@ -919,7 +919,7 @@ function showHint() {
 // 改尺寸 / 滚动：停下 --d-base 后再找一次（滚动中不每帧重算、提示也不跟着跳）；挂共享时钟，__moAdv 可推进
 let hintGen = 0;
 function hintRe() { const my = ++hintGen; MO.wait(D.base).then(() => { if (my === hintGen && hintEl) placeHint(hintEl); }); }
-const HINT_CARD = '.card,[class*="-card"],.pt-mem,.pt-mkt,.pt-setup,.pt-banner';     // 卡片类（整张或大部分可点）：配乐卡、组排成员卡、押注卡、盘口……
+const HINT_CARD = '.card,.pt-card,.pt-mem,.pt-mkt,.pt-setup,.pt-banner,.fm-card,.hd-card';   // 明确列出，不按类名片段猜（reviewer：会把网格容器也当卡片）     // 卡片类（整张或大部分可点）：配乐卡、组排成员卡、押注卡、盘口……
 const HINT_KEEP = HINT_CARD + ',a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"]),[role=button],[role=slider],[role=switch]';
 const HINT_HEAD = 'h1,h2,h3,h4,h5';     // 标题按文字本身量（分组标题的盒子横贯整行，右边那条虚线上本来就是留给提示的空地）
 const HINT_GAP = 8, HINT_TXT = 6;         // 离卡片 / 控件 / 标题至少 8px（PM 裁定的下限），离普通文字 6px；量距离，不只是不相交（品鉴师二次复验）

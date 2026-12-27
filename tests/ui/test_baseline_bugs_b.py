@@ -149,7 +149,7 @@ HINT_CHECK = """() => { const el = document.querySelector('.nav-hint'); if (!el 
     if (!r.width || !r.height) return Infinity;
     const dx = Math.max(r.left - H.right, H.left - r.right), dy = Math.max(t - H.bottom, H.top - b);
     return dx > 0 || dy > 0 ? Math.max(dx, dy) : Math.max(dx, dy); };
-  const BIG = '.card,[class*="-card"],.pt-mem,.pt-mkt,.pt-setup,.pt-banner,a[href],button,input,select,[tabindex]:not([tabindex="-1"]),[role=button]';
+  const BIG = '.card,.pt-card,.pt-mem,.pt-mkt,.pt-setup,.pt-banner,.fm-card,.hd-card,a[href],button,input,select,[tabindex]:not([tabindex="-1"]),[role=button]';
   for (const root of [document.querySelector('#scr-' + NAV.page), document.querySelector('#footer')]) {
     const clip = root.id === 'footer' ? null : sb;
     root.querySelectorAll(BIG).forEach(e => { if (e.closest('.nav-hint') || !e.getClientRects().length) return; const g = gap(e.getBoundingClientRect(), clip);
@@ -182,6 +182,8 @@ def hint_open(env, page, w, h, lang):
 def test_b11_nav_hint_covers_no_control_or_text(env, w, h, lang, page):
     P = hint_open(env, page, w, h, lang)
     got = P.js(HINT_CHECK)
+    if page == "music":                                # 配乐屏每种尺寸、每种语言都放得下（防止「哪儿都不出」也算通过）
+        assert got is not None, "配乐屏应当能放下提示"
     if got is None:                                    # 放不下：不出，也不算看过（下次再试）
         assert P.js("() => SET.general.nav_hint_v") == 0
         assert not P.js("() => !!document.querySelector('.nav-hint')")
