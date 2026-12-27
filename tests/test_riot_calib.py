@@ -148,3 +148,46 @@ def test_fetch_with_fake_riot_logs_only_counts(tmp_path, sample, capsys):
     assert F.main(["--scan", str(out)]) == 0
     # 限速：相邻两次请求至少隔 SPACING（时钟是假的，看等待累计）
     assert sum(slept) >= F.SPACING * (len(calls) - 2) - 1e-6
+
+
+class _BadJson(Resp):
+    def json(self):
+        raise ValueError("Expecting value: https://americas.api.riotgames.com/secret-body")
+
+
+def test_network_errors_never_print_urls(tmp_path, sample, capsys, monkeypatch):
+    """连接错误 / 坏 JSON 的异常文字里带 URL（puuid、对局 id）：日志只能出现异常类型名。"""
+    match, tl = sample
+    n = [0]
+
+    def get(url):
+        n[0] += 1
+        if "/status/" in url:
+            return Resp(200, {})
+        if n[0] % 3 == 0:
+            raise ConnectionError(f"HTTPSConnectionPool: Max retries exceeded with url: {url}?secret-puuid-xyz")
+        if "/league/v4/entries/" in url:
+            return Resp(200, [{"puuid": f"secret-puuid-{i}"} for i in range(4)])
+        if "/ids?" in url:
+            return _BadJson(200)
+        return Resp(200, match)
+
+    api = F.Riot("k", "na1", get=get, sleep=lambda s: None, clock=lambda: 0.0)
+    F.fetch(api, {"GOLD": 1}, str(tmp_path / "o.jsonl.gz"))
+    log = capsys.readouterr().out
+    assert "ConnectionError" in log
+    assert "secret" not in log and "riotgames.com" not in log
+
+    # 总是抛错 → get 用完重试返回失败响应，不抛
+    api2 = F.Riot("k", "na1", get=lambda url: (_ for _ in ()).throw(ConnectionError(url + "/secret-x")),
+                  sleep=lambda s: None, clock=lambda: 0.0)
+    assert api2.plat("/x").status_code == 599
+    assert "secret" not in capsys.readouterr().out
+
+    # 最外层兜底：main 里任何异常只打类型名，退出码 7
+    def boom(argv=None):
+        raise RuntimeError("https://americas.api.riotgames.com/lol/match/v5/matches/NA1_123?secret-z")
+    monkeypatch.setattr(F, "main", boom)
+    assert F.safe_main() == 7
+    log = capsys.readouterr().out
+    assert "RuntimeError" in log and "secret" not in log and "NA1_" not in log

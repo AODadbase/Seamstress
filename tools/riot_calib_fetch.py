@@ -152,6 +152,23 @@ def scan_files(paths: list) -> int:
 
 
 # ---------------------------------------------------------------- 抓取
+class _Fail:
+    status_code = 599
+    headers: dict = {}
+
+    def json(self):
+        return None
+
+
+def _json(r, default):
+    """响应体解析失败（截断 / 不是 JSON）→ default，不抛（异常文字可能带 URL）。"""
+    try:
+        v = r.json()
+    except Exception:
+        return default
+    return default if v is None else v
+
+
 class Riot:
     def __init__(self, key: str, platform: str, get=None, sleep=time.sleep, clock=time.monotonic):
         import requests
@@ -168,7 +185,13 @@ class Riot:
                 self.sleep(w)
             self.last = self.clock()
             self.calls += 1
-            r = self._get(f"https://{host}.api.riotgames.com{path}")
+            try:
+                r = self._get(f"https://{host}.api.riotgames.com{path}")
+            except Exception as e:                       # 超时 / 连接错误：异常里带 URL（puuid / 对局 id）→ 只打类型名
+                print(f"请求出错（{type(e).__name__}），稍后重试", flush=True)
+                self.sleep(5)
+                r = None
+                continue
             if r.status_code == 429:
                 self.sleep(float(r.headers.get("Retry-After") or 10))
                 continue
@@ -176,7 +199,7 @@ class Riot:
                 self.sleep(5)
                 continue
             return r
-        return r
+        return r if r is not None else _Fail()
 
     def plat(self, path):
         return self.get(self.platform, path)
@@ -201,13 +224,15 @@ def players_of(api: Riot, tier: str, rng: random.Random) -> list:
     if tier in APEX:
         path = {"MASTER": "masterleagues", "GRANDMASTER": "grandmasterleagues", "CHALLENGER": "challengerleagues"}[tier]
         r = api.plat(f"/lol/league/v4/{path}/by-queue/RANKED_SOLO_5x5")
-        ents = (r.json() or {}).get("entries") or [] if r.status_code == 200 else []
+        v = _json(r, {}) if r.status_code == 200 else {}
+        ents = (v.get("entries") or []) if isinstance(v, dict) else []
     else:
         ents = []
         for div in rng.sample(("I", "II", "III", "IV"), 2):
             r = api.plat(f"/lol/league/v4/entries/RANKED_SOLO_5x5/{tier}/{div}?page={rng.randint(1, 3)}")
             if r.status_code == 200:
-                ents += r.json() or []
+                v = _json(r, [])
+                ents += v if isinstance(v, list) else []
     ids = [e.get("puuid") for e in ents if isinstance(e, dict) and e.get("puuid")]
     rng.shuffle(ids)
     return ids
@@ -225,7 +250,8 @@ def fetch(api: Riot, per_tier: dict, out_path: str, seed: int = 20261227) -> dic
                 r = api.reg(f"/lol/match/v5/matches/by-puuid/{puuid}/ids?queue={QUEUE}&count=5")
                 if r.status_code != 200:
                     continue
-                ids = [m for m in r.json() or [] if m not in seen]
+                v = _json(r, [])
+                ids = [m for m in (v if isinstance(v, list) else []) if isinstance(m, str) and m not in seen]
                 if not ids:
                     continue
                 mid = ids[0]
@@ -233,13 +259,16 @@ def fetch(api: Riot, per_tier: dict, out_path: str, seed: int = 20261227) -> dic
                 rm = api.reg(f"/lol/match/v5/matches/{mid}")
                 if rm.status_code != 200:
                     continue
-                match = rm.json() or {}
+                match = _json(rm, {})
+                if not isinstance(match, dict):
+                    continue
                 info = match.get("info") or {}
                 if int(info.get("queueId") or 0) != QUEUE or float(info.get("gameDuration") or 0) < MIN_LEN \
                         or len(info.get("participants") or []) != 10:
                     continue
                 rt = api.reg(f"/lol/match/v5/matches/{mid}/timeline")
-                tl = rt.json() if rt.status_code == 200 else None
+                tl = _json(rt, None) if rt.status_code == 200 else None
+                tl = tl if isinstance(tl, dict) else None
                 out.write(json.dumps(anonymize(match, tl, tier), ensure_ascii=False, separators=(",", ":")) + "\n")
                 got[tier] += 1
             print(f"{tier}: {got[tier]} 局（累计请求 {api.calls} 次）", flush=True)
@@ -270,5 +299,16 @@ def main(argv=None) -> int:
     return 0 if sum(got.values()) else 5
 
 
+def safe_main() -> int:
+    """最外层兜底：任何没想到的异常只打印类型名（traceback 会带 URL / 数据，日志是公开的）。"""
+    try:
+        return main()
+    except SystemExit:
+        raise
+    except BaseException as e:                       # noqa: BLE001
+        print(f"抓取中断（{type(e).__name__}）", flush=True)
+        return 7
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(safe_main())
