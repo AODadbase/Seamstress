@@ -80,9 +80,12 @@ def test_e2e_renamed_mvp(relay, monkeypatch, caplog):
             p["riotId"] = "Renamed#NA1"
     bot, log, spoken, claims = HX._cloud(monkeypatch)
     asyncio.run(HX._run_game(bot, game, time.monotonic()))
-    assert log == []
+    assert log and log[0][0] == "join"
+    # PM 复核 1：MVP 对不上名单不再整局不念 → 念不点 MVP 的经典版（他的名字不出现，也不拿别人顶替 MVP）
     lines = outcome_lines(caplog)
-    assert len(lines) == 1 and lines[0].startswith("播报结果：vr_bad_not_in_roster ")
+    assert len(lines) == 1 and lines[0].startswith("播报结果：ok "), lines
+    assert spoken and mvp["riotIdGameName"] not in spoken[0] and "Renamed" not in spoken[0]
+    assert "MVP 对不上名单，念不点 MVP 的经典版" in " ".join(r.getMessage() for r in caplog.records)
     check_private(lines)
 
 def test_e2e_renamed_teammate(relay, monkeypatch, caplog):

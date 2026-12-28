@@ -255,7 +255,8 @@ def _champ(cid: int) -> str:
 def match_roster(ps: list, roster: dict) -> tuple:
     """素材里的人 → 云端名单里的 puuid。→ (换成名单 puuid 的人, "") / ([], 原因)。
     "u" 先按 puuid 原样找（老客户端 / 测试），找不到再按 rid_key 对名单里的 "名字#tag"；名单里规整后撞成同一个 Riot ID 的两个人都不认。
-    对不上的人（改了名、名单里没有）只丢那一个，后面的人名次往前补；MVP 对不上、一个都对不上、两个人对上同一个 → not_in_roster；
+    对不上的人（改了名、名单里没有）只丢那一个，后面的人名次往前补；一个都对不上、两个人对上同一个 → not_in_roster；
+    MVP 对不上（而且只有他对不上）→ 也只丢他，剩下的人都不是 MVP（rebuild 记 no_mvp，念不点 MVP 的经典版，PM 复核 1：退路，不整局不念）；
     丢人以后 MVP 落进最后两名 → mvp_rank。"""
     by_rid, dup = {}, set()
     for puuid, info in roster.items():
@@ -267,18 +268,18 @@ def match_roster(ps: list, roster: dict) -> tuple:
         by_rid[r] = puuid
     for r in dup:
         by_rid.pop(r, None)
-    out, seen = [], set()
+    out, seen, miss, mvp_miss = [], set(), 0, False
     for p in ps:
         u = p["u"] if p["u"] in roster else by_rid.get(p["u"], "")
         if not u:
-            if p["m"]:
-                return [], "not_in_roster"
+            miss += 1
+            mvp_miss = mvp_miss or bool(p["m"])
             continue
         if u in seen:
             return [], "not_in_roster"
         seen.add(u)
         out.append(dict(p, u=u))
-    if not out:
+    if not out or (mvp_miss and miss > 1):         # MVP 和别人一起对不上：更像别的对局的包，不念
         return [], "not_in_roster"
     for i, p in enumerate(out):
         p["r"] = i + 1
@@ -297,6 +298,7 @@ def rebuild(vr: dict, roster: dict, game_id: int, queue_id: int = 0, linked=()) 
     ps, why = match_roster(vr["p"], roster)
     if why:
         return None, why
+    no_mvp = any(p.get("m") for p in vr["p"]) and not any(p["m"] for p in ps)   # MVP 对不上名单：这一局不点 MVP
     teams = {roster[p["u"]].get("team") for p in ps}
     if len(teams) != 1:
         return None, "mixed_teams"
@@ -337,6 +339,8 @@ def rebuild(vr: dict, roster: dict, game_id: int, queue_id: int = 0, linked=()) 
     rep = P.Report(game_id=int(game_id or 0), mode="KIWI" if int(queue_id or 0) == 2400 else ("ARAM" if profile == "aram" else ""),
                    length=0.0, win=win, players=players, queue_id=int(queue_id or 0))
     rep.score8 = {"profile": profile, "remake": False, "unrated": "", "na": []}
+    if no_mvp:
+        rep.score8["no_mvp"] = True
     rep.comments = {"zh": zh, "en": en, "meta": meta, "status": "ok", "by": "template"}
     tl = _team_line(vr["tc"]) if not win else None
     rep.team_comment = {"zh": tl["zh"], "en": tl["en"], "id": tl["id"]} if tl else {}

@@ -337,6 +337,36 @@ def test_no_listener_once_per_game():
         g = PR.Game(key=("na1", object()), platform="na1", game_id=GAME, queue_id=420, mode="rich")
         m.games[g.key] = g
         m._end(g, time.monotonic())
+    assert m.no_listener == []                                    # 先等等：队友那份可能有人听
+    m._flush_unheard(time.monotonic() + PR.NL_WAIT_S + 1)
+    assert m.no_listener == [420]
+    m._flush_unheard(time.monotonic() + PR.NL_WAIT_S + 999)
+    assert m.no_listener == [420]                                 # 只写一次
+
+
+def test_no_listener_not_written_when_a_teammate_copy_was_heard():
+    """第 2 轮 reviewer 小意见：一个队友那份没人听、另一个那份有人听并交出 → 不写 no_listener（只有那边的频道结果）。"""
+    m = PR.Machine()
+    t0 = time.monotonic()
+    a = PR.Game(key=("na1", object()), platform="na1", game_id=GAME, queue_id=420, mode="rich")
+    b = PR.Game(key=("na1", object()), platform="na1", game_id=GAME, queue_id=420, mode="rich")
+    m.games[a.key], m.games[b.key] = a, b
+    m._end(a, t0)                                                 # a：没人在语音里
+    m._flush_unheard(t0 + PR.NL_WAIT_S + 1)
+    assert m.no_listener == []                                    # b 还在跟这一局（等对局详情）：继续等
+    m.games.pop(b.key)
+    m.delivered[("na1", GAME)] = (t0, {(str(TM.G), str(TM.VC))})  # b 交出了（有人听到）
+    m._flush_unheard(t0 + PR.NL_WAIT_S + 2)
+    assert m.no_listener == [] and not m._nl_wait
+
+
+def test_no_listener_written_when_teammate_copy_gave_up_unheard():
+    m = PR.Machine()
+    t0 = time.monotonic()
+    a = PR.Game(key=("na1", object()), platform="na1", game_id=GAME, queue_id=420, mode="rich")
+    m.games[a.key] = a
+    m._end(a, t0)
+    m._flush_unheard(t0 + PR.NL_WAIT_S + 1)
     assert m.no_listener == [420]
 
 
@@ -380,3 +410,32 @@ def test_remake_after_fast_path_does_not_add_a_line(monkeypatch, cap):
     bot.machine.mark_voiced("na1", GAME, str(TM.G), time.monotonic())
     asyncio.run(bot.deliver(_ready()))
     assert outcomes(cap) == []
+
+
+def test_own_claim_from_a_failed_fast_path_does_not_block_the_match_path(monkeypatch, cap):
+    """第 2 轮 reviewer 小意见：快速通道认领了、没念成 → 对局详情那条再来时中转说「已有人认领」（其实是自己）→ 以前 not_first、谁都没念。
+    现在：这台云端自己认领过的算自己的，照念；别人认领的照旧让路。"""
+    from seamstress import discord_bot as D
+    bot, posted, log, claims = CP._bot(monkeypatch, M.POSTED)
+    relay_claims = []
+
+    def relay(relay_url, token, ch_id, mid, **kw):              # 中转：第一个认领的赢，之后都是 False
+        relay_claims.append(ch_id)
+        return len(relay_claims) == 1
+    monkeypatch.setattr(D, "voice_claim", relay)
+    got = []
+
+    async def play_in(lib, guild, ch, bot_id, pcm, seconds, deadline, claim=None, ctl=None):
+        ok = claim(str(ch.id), str(guild.id))
+        got.append(ok)
+        if len(got) == 1:
+            return "error"                                     # 第一次（快速通道）认领后没念成
+        return "ok" if ok else "not_first"
+    monkeypatch.setattr(V, "play_in", play_in)
+    CP._deliver(bot)
+    CP._deliver(bot)
+    assert got == [True, True] and relay_claims == [str(TM.VC)]  # 第二次不再问中转：是自己的
+    assert outcomes(cap) == ["error", "ok"]
+    bot._my_claims.clear()                                     # 换一台云端（没认领过）：中转说别人认领了 → 让路
+    CP._deliver(bot)
+    assert got[-1] is False and outcomes(cap)[-1] == "not_first"

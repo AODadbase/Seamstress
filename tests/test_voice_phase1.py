@@ -11,6 +11,8 @@ import os
 import sys
 import uuid
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
@@ -92,8 +94,9 @@ def test_renamed_player_is_dropped_alone():
     assert why == "" and len(rep.players) == 4
     assert [p.total for p in rep.players] == [99.0, 98.0, 97.0, 96.0]      # 名次往前补，连续
     mvp = next(p for p in HX.PARTS if VR.rid_key(p["riotIdGameName"], "NA1") == mvp_rid)
-    _, why = VR.rebuild(vr, HX.roster(rename={mvp["puuid"]: "改了名"}), HX.GAME, 2400, linked=[HX.PA])
-    assert why == "not_in_roster"                                           # MVP 对不上：整份不念
+    rep, why = VR.rebuild(vr, HX.roster(rename={mvp["puuid"]: "改了名"}), HX.GAME, 2400, linked=[HX.PA])
+    assert why == "" and rep.score8.get("no_mvp")                           # MVP 对不上：退路，念不点 MVP 的版本（PM 复核 1）
+    assert mvp["puuid"] not in {p.puuid for p in rep.players}
 
 
 def test_same_riot_id_twice_in_the_roster_is_not_trusted():
@@ -115,3 +118,63 @@ def test_v2_numbers_follow_the_rid_key():
         assert VR.pack(rep) is not None
         return
     assert all(p["u"].startswith(VR.RID_PREFIX) for p in d["p"])
+
+
+# ======================================================================= PM 复核 1：MVP 对不上名单的退路
+def _mvp_renamed(extra=()):
+    vr = VR.parse(VR.pack(lcu_rep()))
+    mvp_rid = next(p["u"] for p in vr["p"] if p["m"])
+    mvp = next(p for p in HX.PARTS if VR.rid_key(p["riotIdGameName"], "NA1") == mvp_rid)
+    ren = {mvp["puuid"]: "改了名"}
+    ren.update({x: "也改了" for x in extra})
+    return vr, mvp, HX.roster(rename=ren)
+
+
+@pytest.mark.parametrize("win", [1, 0])
+def test_unmatched_mvp_speaks_without_naming_an_mvp(win):
+    from seamstress import voice_script as VS
+    vr, mvp, ros = _mvp_renamed()
+    vr = dict(vr, w=win)
+    rep, why = VR.rebuild(vr, ros, HX.GAME, 2400, linked=[HX.PA])
+    assert why == "" and rep.score8["no_mvp"] and not any(p.mvp for p in rep.players)
+    for lang in ("zh", "en"):
+        s = VS.build(rep, lang)
+        kinds = {k for k, _t in s["parts"]}
+        assert s["skip"] == "" and s["text"]
+        assert not kinds & {"mvp", "mvp_title", "mvp_line", "dragged", "dragged_line"}   # 不夸 MVP、也不「心疼 MVP」
+        assert mvp["riotIdGameName"] not in s["text"]
+
+
+def test_unmatched_mvp_plus_another_is_not_trusted():
+    """MVP 和别人一起对不上：更像别的对局的包 → 整份不念（不走退路）。"""
+    vr, mvp, _ = _mvp_renamed()
+    other = next(p for p in HX.PARTS if p["teamId"] == 100 and p["puuid"] not in (HX.PA, mvp["puuid"]))
+    _, _, ros = _mvp_renamed(extra=[other["puuid"]])
+    assert VR.rebuild(vr, ros, HX.GAME, 2400, linked=[HX.PA]) == (None, "not_in_roster")
+
+
+def test_unmatched_mvp_on_a_normal_queue_waits_for_match_details(monkeypatch, caplog):
+    """普通队列（不是只靠素材）：MVP 对不上 → 不念缺 MVP 的版本，交给对局详情（那边名单全、MVP 准）。"""
+    import logging
+    import test_voice_outcomes as VO
+    caplog.set_level(logging.INFO)
+    rep0 = lcu_rep()
+    v1 = VR.pack(rep0)
+    vr = VR.parse(VR.pack2(rep0, v1) or v1)
+    assert VR.has_numbers(vr)                                    # 第 2 版（不然会先因为「只有第 1 版」交给对局详情）
+    _, mvp, ros = _mvp_renamed()
+    bot = VO._bot(**VO.PMC.AZ)
+
+    def ready(vr_only):
+        r = VO._vr_ready({str(VO.TM.G): {"vr": vr, "t": 0}}, vr_only=vr_only, roster=ros)
+        return VO.PR.Ready(r.game, None, None, r.channels, [HX.PA], vr=r.vr)
+    spoken = []
+
+    async def speak(*a, **k):
+        spoken.append(k)
+        return "ok"
+    monkeypatch.setattr(bot, "speak", speak)
+    asyncio.run(bot.deliver_vr(ready(False)))
+    assert spoken == [] and "MVP 对不上名单，交给对局详情" in caplog.text
+    asyncio.run(bot.deliver_vr(ready(True)))
+    assert len(spoken) == 1 and spoken[0]["classic"] is True       # 只靠素材：念不点 MVP 的经典版
