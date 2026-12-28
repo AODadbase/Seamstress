@@ -85,7 +85,7 @@ def big_hof(path=None, games=300, n_champs=170, seed=5, cycle=False):
 class Page:
     """一个浏览器页面。motion = full | lite | off；lang = zh | en。calls 记录每次接口调用（名字、参数）。"""
 
-    def __init__(self, browser, port, hof, w=1440, h=900, motion="full", lang="zh", stub=None, dpr=1, manual=False, page="music"):
+    def __init__(self, browser, port, hof, w=1440, h=900, motion="full", lang="zh", stub=None, dpr=1, manual=False, page="music", init=None):
         self.ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=dpr)
         self.p = self.ctx.new_page()
         self.hof, self.stub, self.errs, self.calls = hof, dict(stub or {}), [], []
@@ -93,6 +93,8 @@ class Page:
         S = {"general": {"language": lang, "player_confirmed": True, "motion_level": motion, "platform": "linux", "nav_page": page},
              "moments": {}, "groups": [], "players": [], "version": APP_VERSION}   # 2.2 fix：设置底栏显示真实版本
         self.S = S
+        if init:                                  # 改设置要在页面打开之前：页面第一次读 settings 就得是最终值（见 fx_env.page）
+            init(S)
 
         def route(r):
             name = r.request.url.split("/api/")[1].split("?")[0]
