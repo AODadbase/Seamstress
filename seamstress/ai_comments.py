@@ -110,7 +110,7 @@ def facts(rep, ps: list) -> list:
         champ = zh if not en or en == zh else f"{zh or en}（{en}）"
         good, weak = AI._strengths(p, dims, "zh")
         t = VS._title(rep, p, "zh")
-        out.append({"id": f"p{i}", "key": p.key, "name": _name(p), "champ": champ or str(getattr(p, "champion", "") or ""),
+        out.append({"id": f"p{i}", "key": p.key, "name": _name(p), "champ": champ,      # 念不出来（???、韩文……）→ 空：提示词这一行不写英雄
                     "rank": i, "n": len(ps), "tone": _tone(rep, p), "title": "" if VS.has_score_words(t) else t,
                     "good": good, "weak": weak, "kda": f"{p.kills}/{p.deaths}/{p.assists}", "mvp": bool(getattr(p, "mvp", False))})
     return out

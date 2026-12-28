@@ -1,10 +1,10 @@
 {
-  "at": "2026-12-28T02:20:33+0000",
-  "fingerprint": "4c43e8d19b4b",
+  "at": "2026-12-28T02:38:42+0000",
+  "fingerprint": "85fcf2df0764",
   "listen": "未听",
   "status": "waived",
   "waiver": {
     "by": "PM",
-    "reason": "缺密钥：仓库还没有 DEEPSEEK_API_KEY，第一次真跑等 George 加好密钥后补（RULING-ai-eval §6.4；事实检查 PR 去掉了输入里的「英雄：未知」、aram_win 换成真赢的种子，指纹变了，按同一条豁免重写，待 PM 确认）"
+    "reason": "缺密钥：仓库还没有 DEEPSEEK_API_KEY，第一次真跑等 George 加好密钥后补（RULING-ai-eval §6.4；事实检查 PR 去掉了输入里的「英雄：未知」和短评的「英雄：???」、aram_win 换成真赢的种子，指纹变了，按同一条豁免重写，待 PM 确认）"
   }
 }

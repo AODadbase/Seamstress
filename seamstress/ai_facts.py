@@ -15,25 +15,44 @@ George 12-24：机器人念过一次「这把我方都没有英雄」——这�
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+import unicodedata
+from dataclasses import dataclass, field
 
 REASONS = ("no_champ", "unknown", "result")
 
 
 @dataclass(frozen=True)
 class Game:
-    """检查要用的这局事实。win = None → 不查输赢（斗魂、测试接通那一句）。"""
+    """检查要用的这局事实。win = None → 不查输赢（斗魂、测试接通那一句）。
+    names = 这局所有人的名字（小写）：有人就叫 Unknown / 未知 → 不查 unknown 那一类（念他的名字不算漏占位字）。"""
     win: bool | None = None
+    names: frozenset = field(default_factory=frozenset)
+
+    @property
+    def unknown_named(self) -> bool:
+        return any("未知" in n or "unknown" in n for n in self.names)
 
 
 def of(rep, profile: str = "") -> Game:
     """战报 → Game。profile = sr / aram / arena；斗魂（arena）按名次，不查输赢。"""
     if rep is None:
         return Game()
+    names = frozenset(norm(str(getattr(p, "name", "") or "")).lower() for p in (getattr(rep, "players", None) or ()))
     if profile == "arena" or str(getattr(rep, "mode", "") or "") == "CHERRY":
-        return Game(win=None)
+        return Game(win=None, names=names)
     w = getattr(rep, "win", None)
-    return Game(win=None if w is None else bool(w))
+    return Game(win=None if w is None else bool(w), names=names)
+
+
+# 繁体（规则里用到的那几个字）→ 简体；全角 → 半角（NFKC）；零宽字符去掉
+_TRAD = str.maketrans("沒們場贏輸勝敗隊對這個無選參戰結終屬於這把這邊陣營遊戲麼裡們咱臺為給擊殺頭雙",
+                      "没们场赢输胜败队对这个无选参战结终属于这把这边阵营游戏么里们咱台为给击杀头双")
+
+
+def norm(text: str) -> str:
+    s = unicodedata.normalize("NFKC", str(text or ""))
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Cf")
+    return s.translate(_TRAD)
 
 
 # ---------------------------------------------------------------- 中文
@@ -42,20 +61,22 @@ _OURS_ZH = r"(?:我方|我们|咱们|己方|我们队|咱们队|我们这队|我
 _WHEN_ZH = r"(?:这把|这局|本局|这一局|这场|今天)?"
 _OURS2_ZH = r"(?:我方|我们|咱们|咱队|我队|本队|己方|我们队|咱们队|我们这队|我们这边|我们这一队|咱这边|队里|全队|整队|队伍|阵容|这边|五个位置|五个人)"
 _PICK_ZH = r"(?:任何|一个|半个|选择|选|拿|带|玩|上|用|了|在)*"
-_CAN_ZH = r"(?!联盟|的(?:大招|技能|伤害)|\s*(?:能|可以|敢|扛|挡|打得|打不|比得|跟得|追得|跑得|拦得|顶得|接得|是对手|压得|受得|值得|愿意|会|肯|配|拿得|守得|杀得|抓得|够|比他|比她|比得过))"
+# 「没有英雄」后面只许跟「上场 / 可用 / 出战……」再收句：「没有英雄带控制」「没有英雄能挡住他」是说阵容缺什么，不拦
+_CAN_ZH = r"(?=(?:可用|可玩|可选|上场|出战|参战|进游戏|进场|在场|在玩)?(?:啊|呀|了|呢|吧|嘛)?(?:[。！？!?，,…；;~～—\s]|$))"
 _NO_CHAMP_ZH = (
     # 我方都没有英雄 / 本局我方没有任何英雄上场 / 我方五个位置全都没有选择英雄 / 我方阵容：无英雄
     re.compile(_OURS2_ZH + r"[^。！？!?，,]{0,10}?(?:没有|没|无|零|并没有|并无)" + _PICK_ZH + r"英雄" + _CAN_ZH),
     # 我们这局一个英雄都没有 / 我们一个英雄也没带进游戏
     re.compile(_OURS2_ZH + r"[^。！？!?，,]{0,10}?(?:一个|半个)英雄(?:都|也)(?:没|不)"),
     # 我们这边的英雄全是空的
-    re.compile(_OURS2_ZH + r"[^。！？!?，,]{0,6}?英雄(?:都|全|全都)?(?:是空的|空着|没选|没有|没了|不存在)" + _END_ZH),
+    re.compile(_OURS2_ZH + r"[^。！？!?，,]{0,6}?英雄(?:都|全|全都)?(?:是空的|空着|没选|不存在)" + _END_ZH),
     # 我们队一个人都没玩英雄 / 我们这边没人选英雄
     re.compile(_OURS2_ZH + r"[^。！？!?，,]{0,10}?(?:没人|没有人|一个人都没|一个人也没|谁都没|谁也没)(?:选|玩|拿|带|用|上)(?:了)?英雄"),
     # 我方英雄数量为零 / 零英雄出战
-    re.compile(r"英雄(?:数量|数|个数)?(?:为|是|等于)?(?:零|0)(?:个)?" + _END_ZH + r"|零个?英雄"),
+    re.compile(r"英雄(?:数量|数|个数)?(?:为|是|等于)?(?:零|0)(?:个)?" + _END_ZH + r"|零个?英雄(?!阵亡|死亡|伤亡|被|倒|死|掉|损失)"),
     re.compile(_OURS2_ZH + r"[^。！？!?，,]{0,10}?一个(?:玩|选|拿|用|带)(?:了)?英雄的(?:人)?(?:都|也)(?:没有|没)"),
     re.compile(r"(?:没有|零个|一个都没有)英雄的(?:我方|我们|一队|队伍)"),
+    re.compile(r"(?:我方|我们|咱们|我们这边)(?:的)?阵容(?:是)?(?:空空如也|空的|是空的|一片空白)" + _END_ZH),
     re.compile(_OURS_ZH + _WHEN_ZH + r"(?:都|全|全都)?(?:一个人都没有|一个人也没有|没有人上场|没人上场|空无一人)" + _END_ZH),
 )
 _UNKNOWN_ZH = (
@@ -71,14 +92,14 @@ _UNKNOWN_ZH = (
 _GAME_ZH = r"(?:这局|这把|本局|这一局|这场|比赛|游戏|这一把)"
 _SUBJ_ZH = r"(?:" + _GAME_ZH + r"|我们|咱们|我方|我们队|咱们队)"
 _AFTER_ZH = r"(?:不怪|怪|也|但|可|可惜|没关系|别灰心|大家|辛苦|功劳)"     # 「这局输了不怪你」「这把赢了大家辛苦」：说完输赢紧接着评论
-_ADV_ZH = r"(?:最后|最终|还是|总算|终于|轻松|成功|稳稳|又|就这么|直接|硬是|也)?"
+_ADV_ZH = r"(?:最后|最终|还是|总算|终于|轻松|成功|稳稳|又|就这么|直接|硬是|也|翻盘|逆风|顺风|惨|又一次)?"
 _WIN_ZH = (
-    re.compile(_SUBJ_ZH + _ADV_ZH + r"(?:赢了|赢啦|获胜了?|取胜了?|胜利了|赢下来了)" + r"(?=[。！？!?，,…；;~～\s]|$|" + _GAME_ZH + r"|" + _AFTER_ZH + r")"),
+    re.compile(_SUBJ_ZH + _ADV_ZH + r"(?:赢麻了|赢了|赢啦|获胜了?|取胜了?|胜利了|赢下来了)" + r"(?=[。！？!?，,…；;~～\s]|$|" + _GAME_ZH + r"|" + _AFTER_ZH + r")"),
     re.compile(r"(?:赢下|拿下|赢)(?:了)?" + _GAME_ZH + r"(?!的(?:前|中|后)|里|中)"),
     re.compile(r"(?:拿下|收获|取得)(?:了)?(?:这局的|本局的|这把的)?胜利"),
 )
 _LOSS_ZH = (
-    re.compile(_SUBJ_ZH + _ADV_ZH + r"(?:输了|输啦|败了|落败了?|失败了|输掉了?|被推了)" + r"(?=[。！？!?，,…；;~～\s]|$|" + _GAME_ZH + r"|" + _AFTER_ZH + r")"),
+    re.compile(_SUBJ_ZH + _ADV_ZH + r"(?:输麻了|输了|输啦|败了|落败了?|失败了|输掉了?|被推了)" + r"(?=[。！？!?，,…；;~～\s]|$|" + _GAME_ZH + r"|" + _AFTER_ZH + r")"),
     re.compile(r"输(?:掉了|掉|了)" + _GAME_ZH + r"(?!的(?:前|中|后)|里|中)"),
     re.compile(r"(?:吞下|吃了|迎来)(?:了)?(?:这局的|本局的|这把的|一场)?(?:败仗|失败|败局)"),
 )
@@ -88,6 +109,7 @@ _WIN_ZH = _WIN_ZH + (
     re.compile(r"(?:最后|最终)(?:还是|也|总算|终于)?(?:赢了|赢下来了|拿下了)" + r"(?=[。！？!?，,…；;~～\s]|$)"),
 )
 _LOSS_ZH = _LOSS_ZH + (
+    re.compile(r"(?:^|[。！？!?，,])\s*(?:输了|败了|输啦)[！!。]"),
     re.compile(_SUBJ_ZH + _ADV_ZH + r"输得(?:很|太|真|挺|好|这么|那么|有点|相当)?(?:惨|难看|憋屈|窝囊|冤|不冤|彻底|干脆|没脾气)"),
     re.compile(r"以失败(?:告终|收场)|(?:最后|最终)(?:还是|也|就这么)?(?:输了|败了|输掉了|落败)(?=[。！？!?，,…；;~～\s]|$)"),
     re.compile(r"被(?:对面|对手|敌方)?推平了|被(?:对面|对手|敌方)?(?:推掉|拆掉)了?(?:水晶|基地|老家)"),
@@ -99,6 +121,7 @@ _WIN_ZH = _WIN_ZH + (
 _LOSS_ZH = _LOSS_ZH + (
     re.compile(r"(?:遗憾|惜|又|再次|最终|最后|这把|这局|本局|我们|一场)(?:地)?(?:落败|败北|失利|告负)|(?:又是|又一场|一场)(?:失利|败仗|惨败)"),
 )
+_ENEMY_ZH = re.compile(r"对面|敌方|对手|他们|敌人|对方|人家")
 _FIGHT_ZH = re.compile(r"团|波|龙|先锋|塔|线|前期|中期|开局|节奏|经济|视野|野区|单杀|对拼|小规模")
 _HEDGE_ZH = re.compile(r"(?:差点|差一点|险些|几乎|要是|如果|假如|万一|本来|本该|以为|就差|想|能不能|会不会|没|不(?![过管得])|别|怕|快要|差不多)[^。！？!?，,]{0,4}$")
 
@@ -107,15 +130,16 @@ def _zh(text: str, g: Game) -> str:
     for rx in _NO_CHAMP_ZH:
         if rx.search(text):
             return "no_champ"
-    for rx in _UNKNOWN_ZH:
+    for rx in () if g.unknown_named else _UNKNOWN_ZH:
         if rx.search(text):
             return "unknown"
     if g.win is not None:
         for rx in (_LOSS_ZH if g.win else _WIN_ZH):
             for m in rx.finditer(text):
-                head = re.split(r"[。！？!?，,；;…]", text[:m.start()])[-1]     # 同一小句里前面的话
-                if _HEDGE_ZH.search(text[max(0, m.start() - 6):m.start()]) or _FIGHT_ZH.search(head):
-                    continue                    # 「差点就输了」「要是这把赢了」「小龙团我们赢了」不算整局输赢
+                st = m.start() + (1 if text[m.start():m.start() + 1] in "。！？!?，," else 0)
+                head = re.split(r"[。！？!?，,；;…]", text[:st])[-1]     # 同一小句里前面的话
+                if _HEDGE_ZH.search(text[max(0, st - 6):st]) or _FIGHT_ZH.search(head) or _ENEMY_ZH.search(head):
+                    continue                    # 「差点就输了」「要是这把赢了」「小龙团我们赢了」「对面赢了这局」不算我们的整局输赢
                 return "result"
     return ""
 
@@ -125,11 +149,13 @@ _I = re.IGNORECASE
 _OURS_EN = r"(?:we|us|our\s+(?:team|side|squad|five|lineup|comp)|my\s+team|this\s+team)"
 _NONE_EN = r"(?:no|zero|not\s+a\s+single|not\s+one|not\s+any)"
 _CHAMP_EN = r"(?:champions?|champs?|heroes?|picks?)"
+# 「no champions」后面只许收句 / this game / at all / and：「no champions with hard CC」「no champs for the late game」是说阵容缺什么，不拦
+_END_CHAMP_EN = r"(?=\s*(?:[.!?,;:]|$|this\s+(?:game|match|time)|at\s+all|whatsoever|on\s+(?:our|the)\s+(?:team|side|board|rift)|in\s+(?:the|our)\s+(?:lineup|draft|game)|in\s+(?:this|that)\s+(?:game|match)|and\b|today))"
 _NO_CHAMP_EN = (
     re.compile(r"\b" + _OURS_EN + r"\s+(?:had|have|has|got|fielded|picked|brought|played|ran|were\s+running)\s+" + _NONE_EN + r"\s+" + _CHAMP_EN + r"\b"
-               r"(?!\s+(?:that|who|which|could|can|able|to|capable|good|strong|fit)\b)", _I),
+               + _END_CHAMP_EN, _I),
     re.compile(r"\b" + _OURS_EN + r"\s+(?:didn'?t|did\s+not|never)\s+(?:have|get|pick|field|bring)\s+(?:a\s+single|any|one)\s+" + _CHAMP_EN + r"\b"
-               r"(?!\s+(?:that|who|which|could|can|able|to|capable|good|strong|fit)\b)", _I),
+               + _END_CHAMP_EN, _I),
     re.compile(r"\b" + _NONE_EN + r"\s+" + _CHAMP_EN + r"\s+(?:at\s+all\s+)?(?:on|in|for)\s+(?:our|my)\s+(?:team|side|squad)\b(?=\s*[.!?,;]|\s*$)", _I),
     re.compile(r"\b(?:without|with\s+no)\s+(?:a\s+single\s+|any\s+)?" + _CHAMP_EN + r"\b(?=\s*[.!?,;]|\s*$|\s+(?:on|in)\s+(?:the\s+board|our|my|the\s+team)|\s+and\b)", _I),
     # nobody on our team played a champion / none of us had a champion / not one of our five players picked a champion
@@ -155,10 +181,10 @@ _UNKNOWN_EN = (
     re.compile(r"(?<!remains\s)(?<!remain\s)(?<!still\s)(?<!is\s)(?<!was\s)(?<!are\s)(?<!were\s)(?<!completely\s)(?<!totally\s)(?<!largely\s)"
                r"(?<!reasons\s)(?<!outcome\s)(?<!whereabouts\s)(?<!Whereabouts\s)(?<!status\s)(?<!cause\s)(?<!fate\s)(?<![.!?]\s)(?<!^)\bunknown\b"
                r"(?=\s*(?:,\s*(?:with|who)\b|$|!)|\s+(?:" + _ACT_EN + r"|for\s+the|on\s+(?:top|mid|bot|support|jungle)|in\s+the\s+(?:top|mid|bot|jungle))\b)", _I),
-    re.compile(r"\b(?:our|their|your|for|to|from|and|with|by|on)\s+unknown\b(?!\s+(?:territory|factor|reasons?|variable|quantity|outcome|future|area|path|\w+ing)\b)", _I),
+    re.compile(r"\b(?:our|your|for|to|from|and|by|at)\s+unknown(?=\s*(?:[,.!?;:]|$)|\s+(?:" + _ACT_EN + r")\b)", _I),
     re.compile(r"\bunknown'?s\b", _I),
     re.compile(r"\b(?:an?\s+|the\s+)?unknown\s+(?:champion|champ|hero|pick)s?\b|\b(?:champion|champ|hero|pick)s?\s*(?:was|is|were|are|:)?\s*unknown\b", _I),
-    re.compile(r"\bon\s+unknown\b|\bplaying\s+unknown\b|\bas\s+unknown\b", _I),
+    re.compile(r"\b(?:on|playing|as)\s+unknown(?=\s*(?:[,.!?;:]|$)|\s+(?:" + _ACT_EN + r")\b)", _I),
     re.compile(r"\bno\s+idea\s+what\s+(?:champion|champ|hero)\b", _I),
 )
 _GAME_EN = r"(?:the|this|that)\s+(?:game|match|one)"
@@ -171,16 +197,18 @@ _WIN_EN = (
 _WIN_EN = _WIN_EN + (
     re.compile(r"(?:^|[.!?]\s+)(?:victory|we\s+win)\s*[!.]", _I),
     re.compile(r"\b(?:sealed|secured|clinched|locked\s+in|carried\s+us\s+to|got\s+us|brought\s+(?:us|home))\s+(?:the|a|this)\s+(?:win|victory|w|dub)\b", _I),
-    re.compile(r"\b(?:an?|that'?s\s+an?|what\s+an?|it\s+was\s+an?)\s+(?:\w+(?:-\w+)?\s+)?victory\b(?!\s+(?:in|at|over)\s+(?:the\s+)?(?:dragon|baron|fight|lane|skirmish|teamfight))", _I),
+    re.compile(r"\b(?:that'?s|it\s+was|what)\s+an?\s+(?:well-deserved|deserved|clean|easy|huge|big|great|solid|dominant|comfortable|convincing|hard-fought|massive)\s+victory\b", _I),
     re.compile(r"\b(?:to|for)\s+(?:the|our)\s+win\b|\bvictory\s+for\s+(?:us|our\s+team)\b", _I),
 )
 _WIN_EN = _WIN_EN + (
+    re.compile(r"\bwe\s+won\s+(?:big|huge|easy|hard|clean)\b|\b(?:huge|big|easy|massive|clean|free)\s+w\b|\bthat'?s\s+a\s+w\b|\bwe\s+came\s+out\s+on\s+top\b", _I),
     re.compile(r"\b(?:took|take|got|grabbed)\s+the\s+(?:w|dub)\b|\bclosed\s+(?:out\s+)?(?:the|this)\s+(?:win|game|match)\b|"
                r"\b(?:sealed|secured|clinched)\s+(?:our|the)\s+(?:victory|win)\b|"
                r"\b(?:easy|clean|big|huge|comfortable|dominant|great|solid)\s+(?:win|victory)\s+for\s+(?:us|our\s+team)\b|"
                r"\bwinning\s+(?:the|this)\s+(?:match|game)\b", _I),
 )
 _LOSS_EN = (
+    re.compile(r"\b(?:our|my)\s+(?:nexus|base)\s+(?:fell|went\s+down|exploded|died|got\s+destroyed|was\s+destroyed)\b", _I),
     re.compile(r"\b(?:took|take|got)\s+the\s+l\b|\b(?:another|a\s+bitter)\s+defeat\b|\bdefeat\s+for\s+(?:us|our\s+team)\b|"
                r"\blosing\s+(?:the|this)\s+(?:match|game)\b", _I),
     re.compile(r"\b(?:tough|rough|painful|brutal|close|heartbreaking|bitter|ugly|sad|hard)\s+(?:loss|defeat)\b(?!\s+(?:of|in|at)\b)", _I),
@@ -190,6 +218,8 @@ _LOSS_EN = (
     re.compile(r"\b(?:lost|dropped|threw)\s+" + _GAME_EN + r"\b", _I),
     re.compile(r"\b(?:defeat|the\s+loss)\s+(?:is|was)\s+ours\b|\bwe\s+took\s+the\s+(?:loss|l)\b|\bwhat\s+a\s+loss\b", _I),
 )
+_ENEMY_EN = re.compile(r"\b(?:they|they've|they'd|them|their|the\s+enemy|enemy|enemies|opponents?|the\s+other\s+team|red\s+side|blue\s+side)\b", _I)
+_FOR_THEM_EN = re.compile(r"^\s*(?:for|to)\s+(?:them|the\s+enemy|their)\b", _I)
 _HEDGE_EN = re.compile(r"\b(?:almost|nearly|could(?:'ve|\s+have)?|would(?:'ve|\s+have)?|should(?:'ve|\s+have)?|might(?:'ve|\s+have)?|if|unless|"
                        r"didn'?t|did\s+not|never|not|can'?t|cannot|won'?t|wouldn'?t|whether|how|until|before|when|to)\b[^.!?,]{0,14}$", _I)
 
@@ -198,20 +228,24 @@ def _en(text: str, g: Game) -> str:
     for rx in _NO_CHAMP_EN:
         if rx.search(text):
             return "no_champ"
-    for rx in _UNKNOWN_EN:
+    for rx in () if g.unknown_named else _UNKNOWN_EN:
         if rx.search(text):
             return "unknown"
     if g.win is not None:
         for rx in (_LOSS_EN if g.win else _WIN_EN):
             for m in rx.finditer(text):
-                if not _HEDGE_EN.search(text[max(0, m.start() - 24):m.start()]):
-                    return "result"
+                head = re.split(r"[.!?;,]|\b(?:but|while|and|so|yet|though|although)\b", text[:m.start()], flags=re.I)[-1]
+                tail = re.split(r"[.!?;,]", text[m.end():])[0]
+                if _HEDGE_EN.search(text[max(0, m.start() - 24):m.start()]) or _ENEMY_EN.search(head) or _FOR_THEM_EN.search(tail):
+                    continue                    # 「almost lost」「The enemy took the L」「a defeat for them」不算我们的整局输赢
+                return "result"
     return ""
 
 
 def contradicts(text, lang: str, g: Game | None) -> str:
-    """和这局事实矛盾的说法 → 原因（REASONS 之一）；没有 → ""。g = None → 不查。"""
+    """和这局事实矛盾的说法 → 原因（REASONS 之一）；没有 → ""。g = None → 不查。
+    先归一化（全角 → 半角、去零宽字符、规则用到的繁体字 → 简体），「這把我方都沒有英雄」照样拦。"""
     if g is None:
         return ""
-    s = str(text or "")
+    s = norm(text)
     return _zh(s, g) if lang == "zh" else _en(s, g)

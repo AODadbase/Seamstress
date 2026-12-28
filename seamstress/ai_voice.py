@@ -943,7 +943,7 @@ TEST_PROMPT = {"zh": ("你是英雄联盟赛后语音解说。只输出一句不
 # ---------------------------------------------------------------- 输出检查
 _MD_RE = re.compile(r"(^#|\n#|^\s*[-*•]\s|\n\s*[-*•]\s|^\s*\d+[.)、]\s|\n\s*\d+[.)、]\s|\[[^\]]*\]\(|<[^>]+>|\|)")
 _EMPH_RE = re.compile(r"\*\*|__|`")                  # 加粗 / 代码标记：去掉就能念（QA m6）；列表、标题、链接才整段不要
-_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")   # 控制字符会让 SSML 不合法（QA m3）
+_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u2060\ufeff]")   # 控制字符会让 SSML 不合法（QA m3）；零宽字符念不出来还会躲过检查
 # 兜底的敏感词（提示词里已经不许；模型还是写了 → 这段不要，QA m5）：和 AI 短评共用 `ai_blocklist`
 _BLOCK_ZH = ai_blocklist.ZH
 _BLOCK_EN = ai_blocklist.EN
