@@ -1755,7 +1755,10 @@
   "result": "any",
   "trigger": "feed",
   "zh": "这把你是对面的第六人。",
-  "en": "Their sixth player was you."
+  "en": "Their sixth player was you.",
+  "requires": [
+   "team:5"
+  ]
  },
  {
   "id": "any-bot-feed-06",
@@ -1905,7 +1908,7 @@
   "result": "any",
   "trigger": "no_damage",
   "zh": "技能放了，伤害没到。",
-  "en": "Spells went out. Damage didn't."
+  "en": "Spells flew. Damage didn't."
  },
  {
   "id": "any-bot-no-damage-04",
@@ -5324,7 +5327,7 @@
   "result": "any",
   "trigger": "support_enable",
   "zh": "队友身边，你靠得住。",
-  "en": "Next to your team, reliable."
+  "en": "Reliable to have beside you."
  },
  {
   "id": "v2-any-top-support-enable-gen-03",
@@ -5891,7 +5894,7 @@
   "result": "any",
   "trigger": "decent_but_last",
   "zh": "这把你不算差，队友更猛。",
-  "en": "Not bad at all. Teammate went off."
+  "en": "Not bad at all. Someone went off."
  },
  {
   "id": "v2-arena-top-frontline-gen-01",
@@ -5927,7 +5930,7 @@
   "result": "win",
   "trigger": "carried",
   "zh": "这把是队友把你带过去的。",
-  "en": "Your teammate brought you through."
+  "en": "The team brought you through."
  },
  {
   "id": "v2-arena-bottom-decent-but-last-gen-03",
@@ -5954,7 +5957,7 @@
   "result": "any",
   "trigger": "decent_but_last",
   "zh": "这把你没拖后腿，队友更猛。",
-  "en": "Held your end. Teammate did more."
+  "en": "Held your end. Someone did more."
  },
  {
   "id": "v2-arena-bottom-decent-but-last-gen-06",
@@ -5963,7 +5966,7 @@
   "result": "any",
   "trigger": "decent_but_last",
   "zh": "你在线，队友超常发挥了。",
-  "en": "Solid. Your teammate overperformed."
+  "en": "Solid. Someone on the team went off."
  },
  {
   "id": "v2-arena-bottom-decent-but-last-gen-07",
@@ -5972,7 +5975,7 @@
   "result": "any",
   "trigger": "decent_but_last",
   "zh": "数据不难看，只是队友更亮。",
-  "en": "Decent numbers. Teammate's shone."
+  "en": "Decent numbers. Someone shone more."
  },
  {
   "id": "v2-arena-bottom-decent-but-last-gen-08",
@@ -5990,7 +5993,7 @@
   "result": "any",
   "trigger": "no_damage",
   "zh": "伤害这块，主要靠队友。",
-  "en": "Damage came from your teammates."
+  "en": "Damage came from the team."
  },
  {
   "id": "v2-arena-bottom-dragged-down-gen-01",
@@ -5999,6 +6002,15 @@
   "result": "loss",
   "trigger": "dragged_down",
   "zh": "队友在拼，你在拖。",
-  "en": "Teammate pushed. You dragged."
+  "en": "They pushed. You dragged."
+ },
+ {
+  "id": "v2-arena-top-mediocre-gen-06",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "斗魂里这把，打得平平。",
+  "en": "A flat arena game from you."
  }
 ]

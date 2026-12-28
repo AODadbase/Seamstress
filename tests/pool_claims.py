@@ -69,9 +69,9 @@ def _arena(ln):
 
 _NOT_FIRST = re.compile(r"没拿到|没摸到|差一口气|不是冠军|not first|short of first|out of reach|not the winner", re.I)
 PLACE_CLAIMS = (
-    ("队内垫底", r"垫底|最后一名|末位|倒数|最沉|最凡", r"\blast\b(?! ones? standing)|dragged most|most mortal",
+    ("队内垫底", r"垫底|最后一名|末位|倒数|最沉|最凡|老末|吊车尾", r"\blast\b(?! ones? standing)|dragged most|most mortal|\brear\b|bottom of",
      lambda ln: not re.search(r"经济|gold", ln["zh"] + ln["en"], re.I), lambda c: c["pos"] == c["n"] - 1),
-    ("换队能排中间（现在在中间以下）", r"中间|中游", r"mid-table|\bmiddle\b",
+    ("换队能排中间（现在在中间以下）", r"中间|中游|当中", r"mid-table|mid-pack|\bmiddle\b",
      lambda ln: True, lambda c: 2 * c["pos"] > c["n"] - 1),
     ("队内第一", r"队内最佳|全队数你最好|全队最亮|最亮的|全队最好|最能打|输得最冤|出力最多",
      r"best on (the|this) team|best numbers on the team|shone brightest|team's best|deserved this loss less|most of this win",
@@ -89,7 +89,7 @@ PLACE_CLAIMS = (
     ("斗魂上半区", r"上半|前排|离冠军不远|名次挺好|名次体面|名次过得去|打到后面|没拿到|没摸到",
      r"upper half|not far off|nice placement|respectable|decent finish|lasted deep|not first|out of reach",
      _arena, lambda c: 1 <= c["place"] <= max(1, c["teams"] // 2)),
-    ("五人队", r"四打五|一带四|四个人|五个人|三条路", r"four-on-five|carried four|all five|three lanes|four players",
+    ("五人队", r"四打五|一带四|四个人|五个人|三条路|第六人", r"four-on-five|carried four|all five|three lanes|four players|sixth player",
      lambda ln: True, lambda c: c["n"] == 5 and c["profile"] == "sr"),
     ("队里有人比你高", r"(?<!身后的)队友更|搭档更|别人做得更多|只是队友|队里有狠人|挤到了后面", r"others did\b(?!n)|went harder|just went off|shone brighter|were better|had a monster|hot team|teammate just shone",
      lambda ln: True, lambda c: c["pos"] >= 1),
@@ -149,10 +149,10 @@ def guaranteed_by(line: dict, name: str) -> str:
 # 事实的句子（下面的名单，写明为什么没问题）。新句子换个说法（"全队伤害最高就是你"）就会被这里拦下，逼着归类或挂事实。
 SUPER_ZH = re.compile(r"最高|最多|最少|最低|最好|最强|最富|最穷|最能|最亮|最沉|最冤|最快|最凡|第一|第二|第[几三四五]|垫底|倒数|末位"
                       r"|中间|中游|一个人|所有人|谁都|比谁|全队|全场|就你|只有你|四打五|一带四|三条路|五个|四个|少一个|上半|下半"
-                      r"|前半|后半|冠军|登顶|榜|最差|比你差|更差|[0-9０-９一二三四五两]人|全员|出局|淘汰|早早")
+                      r"|前半|后半|冠军|登顶|榜|最差|比你差|更差|[0-9０-９一二三四五六七八两]个?人|第[六七八]|[六七八]支|全员|出局|淘汰|早早|老末|老二|吊车尾|当中|大家|封王|夺冠|亚军|季军")
 SUPER_EN = re.compile(r"highest|lowest|\bmost\b|\bleast\b|\bbest\b|\bworst\b|\btop\b|\bfirst\b|\bsecond\b|\blast\b|\bmiddle\b"
                       r"|mid-table|whole team|everyone|nobody|\balone\b|only one|\bfour\b|\bfive\b|three lanes|\bhalf\b|\bchart\b"
-                      r"|a player short|\w+est\b|worse|\d|\b(one|two|three|four|five)\b|went out|out early|squad|all of you", re.I)
+                      r"|a player short|\w+est\b|worse|\d|\b(one|two|three|four|five)\b|went out|out early|squad|all of you|\\b(third|fourth|fifth|sixth|seventh|eighth)\\b|runner-up|every(body|one)|\\brear\\b|\\bbottom\\b|champ|trio|\\bpair\\b|\\bduo\\b", re.I)
 REVIEWED_REASONS = {
     # 说的是本人这几维里哪一维最好 / 最差（hi: / lo: 事实保证），不是队内名次
     **{i: "本人维度里的最好 / 最差（hi: / lo:）" for i in (

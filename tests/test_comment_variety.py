@@ -540,3 +540,11 @@ def test_generic_lines_never_name_a_mode():
     r = re.compile(r"斗魂|大乱斗|峡谷|竞技场|出局|淘汰|\barena\b|\baram\b|\brift\b|went out|knocked out|\bsquad", re.I)   # 出局 = 斗魂才有
     bad = [(o["id"], o["zh"]) for o in C.load_pool() if o["mode"] == "any" and r.search(o["zh"] + " " + o["en"])]
     assert not bad, bad
+
+
+def test_arena_lines_do_not_assume_team_size():
+    """斗魂有 2 人队也有 3 人队：斗魂专用句的英文不许写死队友是一个还是两个（"your teammate" / "your teammates"），
+    只能说 "a teammate" / "someone" / "the team"。"""
+    r = re.compile(r"\b(your|the|my) teammates?\b|\bteammate'?s\b|^teammates?\b|\b(both|two) (of )?(your )?teammates\b", re.I)
+    bad = [(o["id"], o["en"]) for o in C.load_pool() if o["mode"] == "arena" and r.search(o["en"])]
+    assert not bad, bad
