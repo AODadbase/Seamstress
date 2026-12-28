@@ -62,7 +62,7 @@ def moments():
 class Stage:
     """一页：状态由测试控制（cur），试听 = 换场景（后端 test 接口），scene_jump = 换歌；轮询照常 250ms 一次。"""
 
-    def __init__(self, env, look="silk", w=1440, h=900, motion="full", lang="zh", playing="lobby", paused=False):
+    def __init__(self, env, look="silk", w=1440, h=900, motion="full", lang="zh", playing="lobby", paused=False, remote=False):
         b, port = env
         self.cur = {"playing": "", "song": "", "paused": paused}
         st = T.fx("state.idle")
@@ -74,7 +74,7 @@ class Stage:
             if sc:
                 i = int(self.cur["song"].rsplit("-", 1)[1]) if self.cur["song"] else 0
                 d.update(playing=sc, paused=self.cur["paused"], track=SONGS[sc][i], song=sid(sc, i), bpm=120, pos=30, dur=200,
-                         phase=PHASE[sc], lcu=True, game=PHASE[sc] == "InProgress")
+                         phase=PHASE[sc], lcu=True, game=PHASE[sc] == "InProgress", remote=remote)
             else:
                 d.update(playing="", track="", phase="Lobby", lcu=True)
             return {"ok": True, "data": d}
@@ -88,7 +88,7 @@ class Stage:
         def queue(a):
             sc = a.get("scene")
             return {"ok": True, "data": {"songs": [{"id": sid(sc, i), "name": n, "artist": "A", "dur": 170 + i, "ok": True} for i, n in enumerate(SONGS.get(sc, []))],
-                                         "current": self.cur["song"], "loop": False, "kind": "playlist", "label": "Mix " + sc}}
+                                         "current": self.cur["song"], "loop": False, "kind": "playlist", "label": "Mix " + sc, "remote": remote}}
 
         def jump(a):
             if a.get("scene") == self.cur["playing"]:
@@ -589,6 +589,38 @@ def test_wave_data_live_but_not_drawn(env):
     S.P.p.wait_for_timeout(400)
     assert S.js("() => Array.from(MUSIC._WV.h).join()") == c1
     assert S.js("() => window.__d[1]") is False
+    S.close()
+
+
+def test_classic_wave_canvas_not_redrawn_under_look(env):
+    """新外观开着、full + 放歌：经典主角条藏在 #rail 里，它的音浪画布（#ms-wave）一帧都不画——藏着的画布不烧帧
+    （轮询的 render()、尺寸变化都会走到 waveStill / waveDraw，靠 waveDraw 里的 stageOn() 拦住）。对照：切回经典，同一页马上开始画。"""
+    S = Stage(env, motion="full", w=1440, h=900)
+    S.js("""() => { const c = document.querySelector('#ms-wave').getContext('2d'); window.__cw = 0;
+        for (const k of ['clearRect', 'fill', 'fillRect', 'stroke']) { const f = c[k].bind(c); c[k] = (...a) => { __cw++; return f(...a); }; } }""")
+    S.P.p.wait_for_function("() => MUSIC._WV.last && MUSIC._WV.h && MUSIC._WV.n > 0")      # 新骨架的音浪数据在推（WV.last 有了）
+    d0 = S.js("() => [MUSIC._WV.draws, window.__cw]")
+    S.polls(6)                                              # 6 次轮询 ≈ 1.5s，每次都 render()
+    S.js("() => { MUSIC.waveRestyle(); window.dispatchEvent(new Event('resize')); }")
+    S.P.p.wait_for_timeout(300)
+    assert S.js("() => [MUSIC._WV.draws, window.__cw]") == d0
+    S.js("() => LOOK.apply('', {instant: true})")
+    S.P.p.wait_for_function("(n) => MUSIC._WV.draws > n + 3 && window.__cw > 0", arg=d0[0], timeout=4000)
+    S.close()
+
+
+def test_switch_song_while_following_teammate_opens_picker(env):
+    """跟队友放（queue.remote）：「换一首」不动本地列表（不发 scene_jump），改开这个场景的选歌面板。"""
+    S = Stage(env, motion="off", remote=True)
+    S.P.p.wait_for_function("() => MUSIC.queue().remote === true && MUSIC.queue().list.length === 3")
+    assert S.js("() => MUSIC.queueNext()") is False
+    S.js("() => document.querySelector('#st-sw').click()")
+    S.P.p.wait_for_selector("#drawer.open")
+    assert S.js("() => target") == "lobby"
+    S.P.p.wait_for_timeout(400)                             # 过了 --d-fast 也没有排着的跳歌
+    assert [a for n, a in S.P.calls if n == "scene_jump"] == []
+    assert S.js("() => MUSIC.queue().cur") == "lobby-0"
+    S.P.p.keyboard.press("Escape")
     S.close()
 
 
