@@ -3,6 +3,7 @@ PM 的验收条件）。数据：tests/fixtures/comment_contexts.jsonl.gz = 510 
 每人只存短评要用的上下文（触发词、事实、档位、八维、占位符的数；没有名字 / 英雄 / puuid / 对局号）。
 重新生成：python3 tools/comment_variety.py dump <riot-*.jsonl.gz> tests/fixtures/comment_contexts.jsonl.gz"""
 import json
+import re
 import os
 import sys
 import types
@@ -346,3 +347,45 @@ def test_new_lines_never_talk_about_the_score_and_read_like_the_pool():
     new = [o for o in C.load_pool() if o["id"].startswith("v2-")]
     bad = [o["id"] for o in new if VS.has_score_words(o["zh"] + " " + o["en"]) or AV.ai_ese(o["zh"]) or AV.ai_ese(o["en"])]
     assert not bad, bad
+
+
+SR_WORDS = re.compile(r"对线|兵线|小龙|大龙|先锋|视野|插眼|眼位|野区|打野|上路|中路|下路|三条路")
+SR_WORDS_EN = re.compile(r"\b(lanes?|laning|dragons?|baron|herald|wards?|jungl\w*|minimap)\b", re.I)
+
+
+@pytest.mark.parametrize("prof", ["aram", "arena"])
+def test_aram_and_arena_picks_on_synthetic_games(prof):
+    """夹具只有峡谷：大乱斗 / 斗魂用合成局跑通选句——不报错、只出这个模式能用的句子、不出峡谷专用词。"""
+    import random as R
+    rnd = R.Random(f"synthetic-{prof}")
+    dims_k = list(C.DIM_ORDER)
+    n = 2 if prof == "arena" else 5
+    seen = set()
+    for gi in range(600):
+        g = {"lang": "zh", "game_id": gi, "profile": prof, "mode": "", "win": rnd.random() < 0.5, "mins": 20.0,
+             "used": set(), "used_triggers": set(), "history": {}, "channel": {}, "prior": {}}
+        for pos in range(n):
+            dims = {k: rnd.randint(10, 90) for k in dims_k}
+            d = rnd.randint(0, 20)
+            c = dict(key=f"p{pos}", name="P", role="", profile=prof, win=g["win"], afk=False, rated=True,
+                     total=float(rnd.randint(5, 85)), n=n, pos=pos, lobby_avg=50.0, med_deaths=float(rnd.randint(3, 12)),
+                     k=rnd.randint(0, 20), d=d, a=rnd.randint(0, 30), dims=dims, share=rnd.random() * 0.6,
+                     tshare=rnd.random() * 0.6, mshare=rnd.random() * 0.6, kp=rnd.random(), team_kills=rnd.randint(5, 60),
+                     cs=5.0, dead=float(d) * 20, mins=20.0, damage=20000.0, heal=float(rnd.randint(0, 30000)),
+                     cc=float(rnd.randint(0, 80)), gold_rank=pos + 1, gold_last=pos == n - 1, lane_cs=None, lane_adv=None,
+                     obj=None, vis=None, ganks=0, place=rnd.randint(1, 8) if prof == "arena" else 0,
+                     teams=8 if prof == "arena" else 2, band="top" if pos < n - (1 if n == 2 else 2) else "bottom",
+                     dmg_rank=pos + 1, taken_rank=n - pos)
+            c["kda"] = (c["k"] + c["a"]) / max(1, c["d"])
+            best, worst = max(dims, key=dims.get), min(dims, key=dims.get)
+            c["facts"] = ({f"hi:{best}"} if dims[best] >= C.DIM_HI else set()) | ({f"lo:{worst}"} if dims[worst] <= C.DIM_LO else set())
+            c["triggers"] = C.triggers_for(c)
+            if not c["triggers"]:
+                continue
+            c["trigger"] = c["triggers"][0]
+            ln = C.TemplateProvider().pick(g, c)
+            seen.add(ln["id"])
+            assert ln.get("mode", "any") in ("any", prof), (prof, ln["id"])
+            assert ln["trigger"] not in C.SR_ONLY and (prof != "arena" or ln["trigger"] not in C.NOT_ARENA), ln["id"]
+            assert not SR_WORDS.search(ln["zh"]) and not SR_WORDS_EN.search(ln["en"]), (ln["id"], ln["zh"], ln["en"])
+    assert len(seen) >= 60, len(seen)
