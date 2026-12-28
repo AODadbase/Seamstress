@@ -8146,6 +8146,54 @@
    "expect": "pass",
    "kind": "normal",
    "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面石头人嘲讽到人我们还是输了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-8"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面上单嘲讽了三个人我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-8"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面辅助大招嘲讽一片我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-8"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面辅助喊集合但我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-8"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打野刷我们的野我们还是输了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-8"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面嘲讽我们输了，结果被翻盘。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-8"
   }
  ],
  "known_miss": [
