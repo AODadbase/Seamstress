@@ -6794,9 +6794,1201 @@
    "expect": "pass",
    "kind": "normal",
    "src": "handwritten-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "不得不说，对面这把赢得漂亮。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这把赢了，我们下把再来。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "说实话，对面这局赢得不冤。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对手这局输了，但他们的打野很强。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "讲道理，要是团战没崩我们就赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我觉得这把要是拿到大龙我们就赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "很多人以为我们这把输了，结果翻盘了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "解说说我们这局输了，结果翻了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面上单说他们赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面辅助觉得这局他们赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "敌方这把赢了，我们的中单尽力了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这局赢得很轻松，我们这边经济差太多。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "打了四十分钟，对面最后还是赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打野很凶，最后他们还是输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们打出了很多精彩团战，可惜对面最后赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们前期领先，后来让对面赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们赢了，对面的中单输了对线。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "小龙团我们赢了，但整局还是没守住。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们赢了团战但没能推掉水晶。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "说真的这局差点输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我觉得这把要是不拿龙就输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这把一直压着我们，他们赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面这把输了，我们的打野立了大功。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们打得不错，但是对面这一把赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "别说这把我们赢了，连一座塔都没推。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "人家这局输了还在打字骂人。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "他们这局赢了，不过我们学到了很多。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对方这把赢下来了，我们的经济差了一万。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面队伍这局赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把对面运营太强，我们前期拿了两条龙、中期也打赢了一波团，可惜最后还是被他们翻了，他们赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们这局开局就被对面打崩了，前期输了三座塔，但最后还是靠团战翻盘，对面最后还是输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面开局就嘲讽我们输了，结果被我们翻盘。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面五个人这把赢了，我们只能下把再来。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "不得不说这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "讲真我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我觉得这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "说实话这局我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "老实说我们这把输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "说真的，这局我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "可以说这把我们赢得很漂亮。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "不用说，这把我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面很猛，但我们这把还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这把开局拿了三条龙，但我们最后还是赢了这局。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "虽然对面前期很凶，我们最后赢了这局。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打得太好了，我们这局输得很惨。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面上单单杀了我们好几次，不过最终我们还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这一局对面的中单杀穿了我们，我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们这把输了，对面赢得太轻松了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "讲道理，这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我认为我们这局输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "跟对面打了四十分钟，我们终于赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面四个人都超神了，我们还是赢了比赛。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Honestly, they won the game fair and square.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The enemy team won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their jungler said we won the game, which was a joke.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Many thought we won the game after that baron.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We almost won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "If we had taken baron, we would have won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won the fight at dragon but lost the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won bot lane, but they won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "They lost the game after throwing baron.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy lost the game to our late-game comp.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their team won the game in 35 minutes.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They secured the win with a baron push.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They clinched it at 38 minutes.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "They took the L this time.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We fought hard, but they took the W.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We beat their jungler in every skirmish, yet they won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We crushed them early, but they won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Their mid crushed ours, but they still lost the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Did we win the game? Not this time.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Who said we won the game?",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The game was almost lost at 20 minutes.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "It was a tough loss for them.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "That's a loss for the enemy team.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Victory for them, defeat for us.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They won the game, but our bot lane played well.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The enemy claimed they won the game before the nexus fell.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Red side lost the game after a throw.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their ADC carried and they won the game, gg.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "When they won the game, we were down 10k gold.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their support kept saying we won the game already.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy joked that we lost the game, then we turned it around.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Honestly the enemy won this one easily.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Honestly, we won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "To be honest we won this one.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "I have to say, we won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Let's be real: we lost the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "I think we won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their jungler was everywhere, but we won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They took every dragon and still we won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Despite their fed Jinx, our team won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The enemy got first blood, but in the end we won.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "They outplayed us all game and we lost.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Their comp was better; we lost the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy team was stronger and our team lost the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We got beaten by them and lost the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost to them in the end.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Credit to their support, but we won the game anyway.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their top laner said gg early, and we won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "说白了这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "说到底我们还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "总的来说我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "不管怎么说我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "坦白讲我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "讲真的这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "讲道理我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "应该说这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "必须说我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "只能说我们赢得漂亮。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "说起来这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "话说这局我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我觉得我们赢得很漂亮。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "说实话我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "老实讲这局我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "说句实话我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "说真的我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打字嘲讽我们输了，结果被翻盘。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面一直喊我们输了，最后被我们推平。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面全队发问号，嘲笑我们这把输了，结果被翻。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "敌方辅助在公屏打我们输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面在公屏刷我们赢了，结果他们推了水晶。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这把也赢得不容易。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这一局赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面的这把赢得很快。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这把我们打不过，他们赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把对面赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这局敌方赢了，可惜。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "敌方这一把赢下来了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把对面打得很凶，我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面，这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这么猛，这把我们还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面中单很肥，但这把还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面的中单被我们抓爆了，这局赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们没有英雄。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy was crushed by our team and lost the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy team got stomped by us and lost the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their jungler got punished by our top, but still won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The enemy was outscaled by our comp early, yet won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy got outplayed by us and lost the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They were beaten by us early but won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面被我们打崩了，最后还是输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打野被我们抓爆了，最后输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面被我们打崩了，可惜输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面前期被我们压着打，最后还是赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面打野一直被我们针对，最后还是赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "敌方虽然被我们拿了三条龙，最后还是赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面很猛，不过这局还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
   }
  ],
  "known_miss": [
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "大家都觉得这把我们赢得很轻松。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
   {
    "lang": "zh",
    "win": true,
