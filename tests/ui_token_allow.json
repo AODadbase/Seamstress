@@ -83,6 +83,9 @@
     "--ease-sew": {"value": "cubic-bezier(.6,.1,.3,1)", "use": "缝线、播放条"},
     "--ease-link": {"value": "cubic-bezier(.65,0,.35,1)", "use": "连线揭开（MO.E.link / MO.EC.link）"},
     "--team-us": {"range": "格温 / 墨白 = --gwen 与 --bg 混 70%；蓝白 = --gwen 满色", "use": "我方队伍（只用实线 / 实色；图形 ≥ 3:1）"},
-    "--team-them": {"range": "格温 / 墨白 = --danger 与 --bg 混 70%；蓝白 = --danger 满色", "use": "敌方队伍（只用实线 / 实色；图形 ≥ 3:1）"}
+    "--team-them": {"range": "格温 / 墨白 = --danger 与 --bg 混 70%；蓝白 = --danger 满色", "use": "敌方队伍（只用实线 / 实色；图形 ≥ 3:1）"},
+    "_added_in_look_pr1": "配乐屏两款外观 PR-1（logo N）。George 2026-12-28 05:05 UTC 在 PM 讨论串决定卡上批准（LANDING-PLAN §8.1，约 20 个 token 的一部分；PR-1 只落 logo 用到的 2 个；--stage-hi 随 PR 159 第二轮删线一并撤出，和其余 token 随 PR-4 起各自落地）",
+    "--fw-display": {"value": "800", "use": "只给配乐屏舞台大字、歌名、logo 字标、组标签（例外 ④）；其余文字仍只用 400 / 500 / 600"},
+    "--font-stage": {"value": "\"Bahnschrift\",\"Segoe UI Variable Display\",\"Inter Display\",Inter,var(--sans)", "use": "拉丁字和数字的展示字体栈（系统字，不打包；例外 ⑤）：logo 字标、配乐屏舞台大字。中文走 --sans；--display 保留给名人堂和模态标题"}
   }
 }

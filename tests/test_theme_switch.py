@@ -215,7 +215,7 @@ def test_header_footer_aliases_actually_used_are_redeclared():
             used |= set(re.findall(r"var\((--[\w-]+)", txt))
     bw = R.theme_block("blue-white")
     eff = dict(root, **bw)                                                 # 蓝白里实际的定义（--silver-lo 等在蓝白表里才是 var() 派生）
-    derived = {k for k in used if k in eff and "var(" in eff[k] and not k.startswith(("--d-", "--ease", "--fs", "--fw", "--sh", "--r-", "--ring", "--bar-"))}
+    derived = {k for k in used if k in eff and "var(" in eff[k] and not k.startswith(("--d-", "--ease", "--fs", "--fw", "--font-", "--sh", "--r-", "--ring", "--bar-"))}   # --font-stage 是字体栈（引用 --sans），和主题无关
     assert {"--silver-lo", "--mist"} <= derived                            # 扫描本身有效（.hdr-sw 描边、币面）
     runtime = {"--accent", "--ease-spring", "--chalk-font", "--d-roll", "--d-flight", "--metal-gold", "--metal-gold-hi", "--metal-gold-lo",
                "--paper-grid", "--lining", "--weave-veil"}
