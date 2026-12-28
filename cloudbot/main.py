@@ -42,6 +42,8 @@ POSTED, GUILD_POSTED = "posted", "guild_posted"
 # 方案甲：语音素材的写入时刻早于"对局结束"这么多秒 → 当成伪造（对局中就写好的）不念。结束时刻按最后一次确认还在打算
 # （偏早），富状态有几秒延迟，两台机器的时钟也有差：给 30 秒余量
 VR_EARLY_S = 30
+MY_CLAIM_KEEP_S = 2 * 3600.0     # 自己认领过的语音频道记多久（快速通道没念成，对局详情那条最晚在这之前来）
+CLAIM_REUSE = ("connect_failed", "no_e2ee")   # 只有这些「还没出声就失败」的结果，下一条路才能复用自己的认领
 
 
 def outcome(code: str, queue=0, path: str = "", end_ms=None) -> None:
@@ -812,19 +814,23 @@ class CloudBot:
                 k = (str(gid or guild_id), str(ch_id), str(mid))
                 now = time.monotonic()
                 for kk, t in list(self._my_claims.items()):
-                    if now - t > 7200:
+                    if now - t > MY_CLAIM_KEEP_S:
                         self._my_claims.pop(kk, None)
+                mine.append(k)
                 if k in self._my_claims:
                     return True
                 ok = discord_bot.voice_claim(self.cfg.relay_url, self.cfg.discord_token, ch_id, mid, guild_id=gid)
                 if ok:
                     self._my_claims[k] = now
                 return ok
-            code = "error"
+            code, mine = "error", []
             try:
                 code = await voice.play_in(self.lib, guild, ch, self.client.user.id, clip.pcm, clip.seconds,
                                            time.monotonic() + VOICE_DEADLINE_S, claim=claim)
             finally:
+                if code not in CLAIM_REUSE:              # 念出来了、或者可能已经念了一部分（timeout / play_failed / 出错）：自己的认领不再复用
+                    for k in mine:
+                        self._my_claims.pop(k, None)
                 await loop.run_in_executor(self.work_pool, settle, code)     # 写用量文件（可能等文件锁）：不占事件循环
             ai = script.get("ai") or "classic"
             log.info("语音播报：%s（%s%s，结束后 %s 秒）", code, ai, "，" + script["ai_error"] if script.get("ai_error") else "",

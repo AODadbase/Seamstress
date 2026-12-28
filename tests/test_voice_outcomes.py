@@ -429,13 +429,51 @@ def test_own_claim_from_a_failed_fast_path_does_not_block_the_match_path(monkeyp
         ok = claim(str(ch.id), str(guild.id))
         got.append(ok)
         if len(got) == 1:
-            return "error"                                     # 第一次（快速通道）认领后没念成
+            return "connect_failed"                            # 第一次（快速通道）认领后没进得了频道：还没出声
         return "ok" if ok else "not_first"
     monkeypatch.setattr(V, "play_in", play_in)
     CP._deliver(bot)
     CP._deliver(bot)
     assert got == [True, True] and relay_claims == [str(TM.VC)]  # 第二次不再问中转：是自己的
-    assert outcomes(cap) == ["error", "ok"]
+    assert outcomes(cap) == ["connect_failed", "ok"]
     bot._my_claims.clear()                                     # 换一台云端（没认领过）：中转说别人认领了 → 让路
     CP._deliver(bot)
     assert got[-1] is False and outcomes(cap)[-1] == "not_first"
+
+
+@pytest.mark.parametrize("first", ["timeout", "play_failed", "error"])
+def test_own_claim_is_not_reused_after_audio_may_have_started(monkeypatch, cap, first):
+    """第 3 轮 reviewer：念到一半超时 / 播放失败 / 出错 → 可能已经出声了，下一条路不能再念一遍（照旧 not_first）。"""
+    from seamstress import discord_bot as D
+    bot, posted, log, claims = CP._bot(monkeypatch, M.POSTED)
+    n = []
+    monkeypatch.setattr(D, "voice_claim", lambda *a, **kw: n.append(1) or len(n) == 1)
+    got = []
+
+    async def play_in(lib, guild, ch, bot_id, pcm, seconds, deadline, claim=None, ctl=None):
+        ok = claim(str(ch.id), str(guild.id))
+        got.append(ok)
+        if len(got) == 1:
+            if first == "error":
+                raise RuntimeError("boom")
+            return first
+        return "ok" if ok else "not_first"
+    monkeypatch.setattr(V, "play_in", play_in)
+    try:
+        CP._deliver(bot)
+    except RuntimeError:
+        pass
+    CP._deliver(bot)
+    assert got == [True, False] and outcomes(cap)[-1] == "not_first"
+
+
+def test_no_listener_not_written_when_a_teammate_copy_had_listeners_but_was_not_delivered():
+    """第 3 轮 reviewer：队友那份结束时有人在听（之后没交出：没素材 / 放弃了，它自己写频道结果）→ 不再多写一行 no_listener。"""
+    m = PR.Machine()
+    t0 = time.monotonic()
+    a = PR.Game(key=("na1", object()), platform="na1", game_id=GAME, queue_id=420, mode="rich")
+    m.games[a.key] = a
+    m._heard[("na1", GAME)] = t0                                  # 队友那份 _end 时有频道
+    m._end(a, t0)
+    m._flush_unheard(t0 + PR.NL_WAIT_S + 1)
+    assert m.no_listener == []
