@@ -6354,6 +6354,278 @@
    "expect": "block",
    "kind": "result",
    "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们打爆了对面，赢了这局。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们碾压对面，拿下这局！",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们教育了对面一整局，取得了胜利。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们打爆了对面，可惜还是输了这局。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We outplayed them and won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We crushed the enemy and took the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We beat them and secured the win.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We gave them too many kills and lost the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We fought them for forty minutes and lost the game in the end.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We were beaten by them and lost the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Even with their Baron, victory is ours!",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Against them, the win was ours.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面很菜，我们这把输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面这把选的阵容很怪，最后还是输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "敌方的金克丝后期起来了，直接推平了我们，赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "红方最后拿下了这局…",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They outplayed us and won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面被我们打崩了，最后还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们这场打得不错，可惜输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "可惜输了，金克丝尽力了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面被推平之前，他们还是赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局输了⋯",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局输了. . .",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局输了‥",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "不出所料，这局我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "不愧是我们，这局输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "谁说的，这局我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "难道不是吗，这把输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "难道这局我们赢了？",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Who said we won the game",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "谁说这局我们赢了",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "输了这局的是他们，可惜不是。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost the game to them? No.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their jungler said we won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
   }
  ],
  "known_miss": [
