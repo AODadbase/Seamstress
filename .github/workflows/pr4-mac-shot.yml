@@ -1,0 +1,23 @@
+# diag（临时，不合并）：round9 PR-4 Mac 检查（PM 裁定 6）。只在 diag/pr4-mac-shot 分支上；push 那一次也跑（新工作流不在默认分支上时 dispatch 找不到它）。
+name: PR4 mac webkit shot (temporary)
+on:
+  workflow_dispatch:
+  push:
+    branches: [diag/pr4-mac-shot]
+jobs:
+  shot:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install -r requirements.txt pytest websockets fonttools playwright==1.66.0
+          python -m playwright install webkit
+      - run: python tools/diag_mac_shot.py out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-webkit-1440
+          path: out/*.png
