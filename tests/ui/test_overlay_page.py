@@ -430,7 +430,8 @@ def _meta_ok(r):
 
 @pytest.mark.parametrize("lang", LANGS)
 def test_mode_name_is_whole_or_hidden(env, lang):
-    """模式名要么完整显示，要么连同间隔点整段藏起来，不出「S…」（PM 审 D2 ⑨-1 → ⑩ 推广到整条 meta）。窗口变宽后要重新放出来。"""
+    """meta 每段要么完整显示，要么连同间隔点整段藏起来，不出「S…」（PM 审 D2 ⑨-1 → ⑩ 推广到整条 meta）。窗口变宽后要重新放出来。
+    模式名不进头条（PR 159 并排盲比：排名卡图第一行已经写了「召唤师峡谷」，头条再写一遍是重复），窗口再宽也不出现。"""
     P = page(env, lang, "ink", motion="off", left=120, total=120)
     try:
         _meta_ok(P.p.evaluate(META_FIT))
@@ -439,6 +440,7 @@ def test_mode_name_is_whole_or_hidden(env, lang):
         r = P.p.evaluate(META_FIT)
         _meta_ok(r)
         assert all(g["shown"] for g in r["segs"]), r                       # 放得下就全部显示
+        assert all(g["p"] != 5 for g in r["segs"]), r                      # 没有模式名那一段（p = 5）
     finally:
         P.close()
 

@@ -1,14 +1,17 @@
 """配乐屏两款外观 PR-1：左上 logo 换成 logo N（George 2026-12-28 批；LANDING-PLAN §6 第 1、8 行，§7 PR-1）。
 
 - 顶栏：三套主题（格温深蓝 / 墨白 / 蓝白）× 五个尺寸（1920×1080、1440×900、1280×800、960×680、720×450）：
-  剪刀图（assets/logo-n.svg，唯一的源，logo.js 内联成 <svg>）载入、不被顶栏或窗口裁掉；剪刀、字标、线、线结都不压页签；顶栏不因 logo 变高；
-  读屏名字 = 「Seamstress」（h1 的 aria-label），剪刀 / 线 / 线结是装饰（aria-hidden）；
-  线（--stage-hi）和字标（--text）对顶栏底的对比度 ≥ 3:1（按像素取样：先把 logo 藏起来截一张底，取 logo 所在区域里最不利的底色）。
-- 顶栏很窄（fitHeader 收到 6 档以上、字标藏起来）：线和线结跟着藏，剪刀照常。
-- 赛后小窗 overlay.html 的 36px 头条：同一个文件的小尺寸版，1 倍和 fit() 下限 0.9 倍都在头条里、不压结果词。
+  剪刀图（assets/logo-n.svg，唯一的源，logo.js 内联成 <svg>）载入、不被顶栏或窗口裁掉；剪刀、字标都不压页签；顶栏不因 logo 变高；
+  读屏名字 = 「Seamstress」（h1 的 aria-label），剪刀是装饰（aria-hidden）；
+  剪刀刀身和字标（--text）对顶栏底的对比度 ≥ 3:1（按像素取样：先把 logo 藏起来截一张底，取 logo 所在区域里最不利的底色）。
+- PR 159 并排盲比第二轮（ui-critic landing-pr1-sxs）：剪刀没有光晕（不读成发光的「X」）；托字的线和粉色线结删掉
+  （5/5 读成进度条 / 滑块、3/5 和「配乐」页签下划线混淆），品牌区里没有粉色像素、字标下面没有横线；
+  剪刀比上一版大（1x 下剪影更粗）；赛后小窗头条不放 logo（0.9x 下 5/5 认不出），头条也不再重复模式名「召唤师峡谷」。
+- 顶栏很窄（fitHeader 收到 6 档以上、字标藏起来）：剪刀照常。
 - logo 不动：完整 / 简化 / 关闭三档 + 系统减少动态效果下，放歌时 logo 范围内 0 个动画、0 个过渡，连续截图逐像素不变。
-- 墨白（PM 12-28）：剪刀、线、光晕都不是蓝 / 青（全页扫描见 test_ink_no_blue.py；这里逐个量 logo 的颜色）；格温 / 蓝白照原样。
-- 许可后备（PM 12-28）：按 logo.js 注释拨开关换成 r3.3 原创版，顶栏和小窗都跟着换，排版、墨白无蓝照样成立。
+- 颜色跟主题（PM 12-28 / sxs 第 3 条）：格温 = 青；墨白 = 骨白 + 白金，没有蓝 / 青（全页扫描见 test_ink_no_blue.py）；
+  蓝白 = 深蓝岛上的白 + 柔蓝（自己的一套，不是格温的青）。
+- 许可后备（PM 12-28）：按 logo.js 注释拨开关换成 r3.3 原创版，顶栏跟着换，排版、墨白无蓝照样成立。
 """
 import io
 import os
@@ -52,13 +55,12 @@ GEOM = """() => {
   const tab = q('.hdr-tab'), rg = document.createRange(); rg.selectNodeContents(tab);
   const h1 = q('.brand h1'), mark = q('.lgn-mark');
   return {vw: innerWidth, fit: hd.dataset.fit, hd: box(hd), content: hd.clientHeight - pt - pb, brand: box(q('.brand')),
-          mark: box(mark), lgn: box(q('.lgn')), h1: box(h1), thread: box(q('.lgn-thread')), knot: box(q('.lgn-knot')),
+          mark: box(mark), lgn: box(q('.lgn')), h1: box(h1), brandKids: [...q('.brand').querySelectorAll('*')].filter(e => !e.closest('.lgn-mark')).map(e => e.tagName.toLowerCase() + '.' + (e.getAttribute('class') || '')),
           tabs: box(q('#hdr-tabs')), tabText: box(rg), hdOver: hd.scrollWidth - hd.clientWidth,
           h1Clip: h1 && h1.getClientRects().length ? h1.scrollWidth - h1.clientWidth : 0,
           src: mark.dataset.src, alt: mark.getAttribute('aria-hidden'), loaded: !!mark.querySelector(':scope > svg.lgn-svg'),
           ver: mark.querySelector('svg') && mark.querySelector('svg').dataset.ver,
           name: h1.getAttribute('aria-label'), text: h1.textContent,
-          hidden: [...hd.querySelectorAll('.lgn-thread, .lgn-knot')].map(e => e.getAttribute('aria-hidden')),
           oldLogo: !!hd.querySelector('.aura, img[src="logo.png"]')};
 }"""
 
@@ -74,25 +76,24 @@ def test_header_logo_fits_and_names(env, w, h, theme):
     try:
         g = P.js(GEOM)
         assert g["loaded"] and g["src"] == "assets/logo-n.svg" and g["ver"] == "N" and not g["oldLogo"], g
-        # 读屏：名字只有一个（h1 的 aria-label），剪刀 / 线 / 线结是装饰
+        # 读屏：名字只有一个（h1 的 aria-label），剪刀是装饰
         assert g["name"] == "Seamstress" and g["text"] == "SEAMSTRESS" and g["alt"] == "true", g
-        assert all(v == "true" for v in g["hidden"]) and len(g["hidden"]) == 2, g
+        # 品牌区只有剪刀格和字标：托字的线、粉色线结都删了（PR 159 并排盲比第二轮）
+        assert g["brandKids"] == ["div.lgn", "div.", "h1."], g        # 剪刀格（里面是内联的剪刀）+ 字标
         assert P.p.get_by_role("heading", name="Seamstress").count() == 1
         hd = g["hd"]
         view = {"l": 0, "t": 0, "r": g["vw"], "b": h}
         # 不被裁：剪刀图（含光晕留白）整张在顶栏里、在窗口里；字标不溢出；顶栏不横向溢出
         assert _inside(g["mark"], hd) and _inside(g["mark"], view), g
         assert g["h1Clip"] <= 0 and g["hdOver"] <= 0, g
-        for k in ("thread", "knot"):
-            assert _inside(g[k], hd), (k, g)
         # 不撑高：logo 那一格不比顶栏内容框高（剪刀图伸出去的部分是绝对定位，不进排版）
         assert g["brand"]["b"] - g["brand"]["t"] <= g["content"] + 0.5, g
-        # 不压页签：logo 所有部件的右缘都在页签左边，线结和第一个页签的字之间至少留 12px（免得读成页签下划线）
-        right = max(g[k]["r"] for k in ("mark", "lgn", "h1", "thread", "knot") if g[k])
+        # 不压页签：logo 所有部件的右缘都在页签左边
+        right = max(g[k]["r"] for k in ("mark", "lgn", "h1") if g[k])
         assert right <= g["tabs"]["l"], g
-        assert g["tabText"]["l"] - g["knot"]["r"] >= 12, g
-        # 线托在字标下面：线在字标盒子范围内横向展开，线结落在字标末字之前
-        assert g["thread"]["l"] < g["h1"]["l"] and g["knot"]["r"] <= g["h1"]["r"] + 0.5, g
+        # 剪刀在字标左边、不贴字（至少 8px），竖向居中大致对齐字标（中心差 ≤ 6px）
+        assert g["h1"]["l"] - g["mark"]["r"] >= 8, g
+        assert abs((g["mark"]["t"] + g["mark"]["b"]) / 2 - (g["h1"]["t"] + g["h1"]["b"]) / 2) <= 6, g
     finally:
         P.close()
 
@@ -129,37 +130,86 @@ def _worst_bg(png, box, fg):
 
 
 @pytest.mark.parametrize("theme", THEMES, ids=["navy", "ink", "blue-white"])
-def test_thread_and_wordmark_contrast(env, theme):
-    """线（--stage-hi）和字标（--text）对顶栏底 ≥ 3:1（图形门槛；字标是 28px 粗体大字，同样按 3:1）。
-    底按像素取：把剪刀、字标、线、线结藏起来截一张，在线 / 字标的盒子里找和前景最接近的底色（布纹、渐变、蕾丝花边都算进去）。"""
+def test_shears_body_and_wordmark_contrast(env, theme):
+    """剪刀的外轮廓（滤镜里的刀身 .lb）和字标（--text）对顶栏底 ≥ 3:1（图形门槛；字标是 28px 粗体大字，同样按 3:1）。
+    底按像素取：把剪刀、字标藏起来截一张，在剪刀 / 字标的盒子里找和前景最接近的底色（布纹、渐变、蕾丝花边都算进去）。"""
     P = open_logo(env, 1440, 900, theme)
     try:
         info = P.js("""() => { const q = s => document.querySelector(s), box = e => { const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom}; };
             const rgb = s => s.match(/[\\d.]+/g).slice(0, 3).map(Number);
-            const tp = q('.lgn-thread path');
-            return {thread: box(q('.lgn-thread')), h1: box(q('.brand h1')), knot: box(q('.lgn-knot')),
-                    line: rgb(getComputedStyle(tp).stroke), text: rgb(getComputedStyle(q('.brand h1')).color),
-                    lineW: parseFloat(getComputedStyle(tp).strokeWidth)}; }""")
-        assert info["lineW"] >= 2, info
-        P.p.add_style_tag(content=".brand .lgn, .brand h1, .lgn-thread, .lgn-knot{visibility:hidden!important}")
+            return {mark: box(q('header .lgn-mark')), h1: box(q('.brand h1')),
+                    body: rgb(getComputedStyle(q('header .lgn-mark feFlood.lb')).floodColor), text: rgb(getComputedStyle(q('.brand h1')).color)}; }""")
+        P.p.add_style_tag(content=".brand .lgn, .brand h1{visibility:hidden!important}")
         P.p.wait_for_timeout(100)
         png = P.p.screenshot(clip={"x": 0, "y": 0, "width": 700, "height": 90})
-        r_line, px_line = _worst_bg(png, info["thread"], tuple(info["line"]))
+        r_body, px_body = _worst_bg(png, info["mark"], tuple(info["body"]))
         r_text, px_text = _worst_bg(png, info["h1"], tuple(info["text"]))
-        assert r_line >= 3, (theme, info["line"], px_line, r_line)
+        assert r_body >= 3, (theme, info["body"], px_body, r_body)
         assert r_text >= 3, (theme, info["text"], px_text, r_text)
     finally:
         P.close()
 
 
-def test_very_narrow_header_hides_thread_with_wordmark(env):
-    """fitHeader 收到 6 档以上（字标藏起来）：线和线结跟着藏，剪刀还在、不压页签。"""
+def _pinkish(c):
+    h, s, l = _hue_sat(c)
+    return 300 <= h <= 350 and s >= .35 and .35 <= l <= .9          # --stitch-pink #F4A9C8 约 335°
+
+
+@pytest.mark.parametrize("theme", THEMES, ids=["navy", "ink", "blue-white"])
+def test_no_glow_no_pink_no_underline_thread(env, theme):
+    """PR 159 并排盲比第二轮：剪刀没有光晕（SVG 里没有模糊滤镜，剪刀外 3px 一圈全是顶栏底色）；
+    品牌区里没有粉色像素（粉色线结删了）；字标下面、和页签下划线同一高度的那条带上没有横线。"""
+    P = open_logo(env, 1440, 900, theme)
+    try:
+        r = P.js("""() => { const m = document.querySelector('header .lgn-mark');
+            return {blur: m.querySelectorAll('feGaussianBlur, feDropShadow').length, filt: getComputedStyle(m).filter + getComputedStyle(m.querySelector('svg')).filter}; }""")
+        assert r["blur"] == 0 and "drop-shadow" not in r["filt"] and "blur" not in r["filt"], r
+        from PIL import Image
+        box = P.js("""() => { const b = document.querySelector('header .brand').getBoundingClientRect(), h = document.querySelector('header').getBoundingClientRect();
+            const u = document.querySelector('.hdr-ink').getBoundingClientRect(), h1 = document.querySelector('.brand h1').getBoundingClientRect();
+            return {x: 0, y: 0, width: Math.ceil(b.right), height: Math.floor(h.bottom) - 8, ink: [u.top, u.bottom], h1: [h1.left, h1.right, h1.bottom]}; }""")
+        png = P.p.screenshot(clip={k: box[k] for k in ("x", "y", "width", "height")})
+        im = Image.open(io.BytesIO(png)).convert("RGB")
+        px = im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata()
+        pink = [c for c in set(px) if _pinkish(c)]
+        assert not pink, pink[:10]
+        # 字标下面（字底到顶栏底花边之前）一条横线都没有：每一行和该行最常见的底色差都很小
+        P.p.add_style_tag(content=".brand h1{visibility:hidden!important}")
+        P.p.wait_for_timeout(100)
+        band = Image.open(io.BytesIO(P.p.screenshot(clip={"x": box["h1"][0], "y": box["h1"][2], "width": box["h1"][1] - box["h1"][0], "height": max(1, box["height"] - box["h1"][2])}))).convert("L")
+        w, hgt = band.size
+        for y in range(hgt):
+            row = [band.getpixel((x, y)) for x in range(w)]
+            med = sorted(row)[len(row) // 2]
+            bright = sum(1 for v in row if v - med > 40)
+            assert bright < w * 0.3, (theme, y, bright, w)
+    finally:
+        P.close()
+
+
+def test_shears_bigger_than_round_one(env):
+    """1x 下剪刀剪影比第一版大：画出来的剪刀高 ≥ 62px、宽 ≥ 38px（第一版约 60 × 39，含光晕的框 46 × 67），仍在顶栏里。"""
+    P = open_logo(env, 1440, 900)
+    try:
+        from PIL import Image
+        P.p.add_style_tag(content="header,header::before,header::after{background:#000!important;backdrop-filter:none!important} .brand h1{visibility:hidden!important}")
+        P.p.wait_for_timeout(100)
+        r = P.js("() => { const m = document.querySelector('header .lgn-mark').getBoundingClientRect(); return {x: Math.floor(m.left) - 2, y: 0, width: Math.ceil(m.width) + 4, height: 78}; }")
+        im = Image.open(io.BytesIO(P.p.screenshot(clip=r))).convert("L").point(lambda v: 255 if v > 40 else 0)
+        l, t, rr, b = im.getbbox()
+        assert b - t >= 62 and rr - l >= 38, (l, t, rr, b)
+    finally:
+        P.close()
+
+
+def test_very_narrow_header_keeps_the_shears(env):
+    """fitHeader 收到 6 档以上（字标藏起来）：剪刀还在、不压页签。"""
     P = open_logo(env, 960, 640)
     try:
         P.js("() => { const i = document.createElement('i'); i.style.cssText = 'flex:none;width:520px'; document.querySelector('header .brand').after(i); }")
         P.p.wait_for_timeout(250)
         g = P.js(GEOM)
-        assert int(g["fit"]) >= 6 and g["h1"] is None and g["thread"] is None and g["knot"] is None, g
+        assert int(g["fit"]) >= 6 and g["h1"] is None, g
         assert g["mark"] and _inside(g["mark"], g["hd"]) and g["lgn"]["r"] <= g["tabs"]["l"], g
     finally:
         P.close()
@@ -209,58 +259,25 @@ def ov(env):
     srv.shutdown()
 
 
-OV_GEOM = """() => { const box = s => { const r = document.querySelector(s).getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom}; };
-  const i = document.querySelector('.hd .lgn');
-  return {hd: box('.hd'), lgn: box('.hd .lgn'), res: box('#res'), k: +getComputedStyle(document.documentElement).getPropertyValue('--ov-k'),
-          src: i.dataset.src, hidden: i.getAttribute('aria-hidden'), loaded: !!i.querySelector(':scope > svg.lgn-svg'),
-          ver: i.querySelector('svg') && i.querySelector('svg').dataset.ver,
-          anims: document.getAnimations().filter(a => a.effect && a.effect.target === i).length,
-          trans: getComputedStyle(i).transitionDuration}; }"""
-
-
 @pytest.mark.parametrize("theme", ["", "ink", "blue-white"], ids=["navy", "ink", "blue-white"])
 @pytest.mark.parametrize("scale,size", [("1x", (436, 308)), ("0.9x", (393, 278))])
-def test_overlay_header_small_logo(ov, theme, scale, size):
+def test_overlay_header_has_no_logo_and_no_repeated_mode(ov, theme, scale, size):
+    """PR 159 并排盲比第二轮：赛后小窗头条不放 logo（0.9x 下 5/5 读成领结 / 色块），不载入 logo.js；
+    头条也不写模式名（排名卡图第一行就是「召唤师峡谷 · 时长 · 人头」，写两遍是重复）。K/D/A、时长照常。"""
     import overlay_env as OE
     b, port = ov
-    P = OE.Page(b, port, OE.state("zh", theme, False, "off"), size=size)
+    st = OE.state("zh", theme, False, "off")
+    mode = st["head"]["mode"]
+    assert mode                                                    # 夹具里有模式名，下面的「不出现」才有意义
+    P = OE.Page(b, port, st, size=size)
     try:
         P.settle()
-        P.p.wait_for_function("() => document.querySelector('.hd .lgn > svg.lgn-svg')")
-        g = P.p.evaluate(OV_GEOM)
-        assert g["loaded"] and g["src"] == "assets/logo-n.svg" and g["ver"] == "N" and g["hidden"] == "true", g
-        assert abs(g["k"] - (1 if scale == "1x" else 393 / 436)) < 0.01, g
-        assert _inside(g["lgn"], g["hd"]), g                       # 不被 36px 头条裁掉
-        assert g["lgn"]["r"] <= g["res"]["l"], g                    # 不压结果词
-        assert g["lgn"]["l"] >= g["hd"]["l"] + 8 * g["k"], g        # 剪刀左缘贴着内容线，不顶到窗口边
-        assert g["anims"] == 0 and g["trans"] in ("0s", ""), g
-    finally:
-        P.close()
-
-
-@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
-def test_overlay_logo_gives_way_to_numbers(ov, lang):
-    """小窗头条窄的时候 logo 让位：带着 logo 会多藏模式名以外的任何一段、或 K/D/A 右边不到 16px，就不放 logo（西语三位数秒数时）。
-    放着 logo 时，不放 logo 也只多露出模式名；不放时 K/D/A 的余量和改前一样。"""
-    import overlay_env as OE
-    b, port = ov
-    P = OE.Page(b, port, OE.state(lang, "ink", False, "off", left=120, total=120))
-    try:
-        P.settle()
-        r = P.p.evaluate("""() => { const M = document.getElementById('meta'), lg = document.querySelector('.hd .lgn');
-          const shown = () => [...M.querySelectorAll('.seg')].filter(g => !g.hidden).map(g => +g.dataset.p);
-          const kda = M.querySelector('.seg[data-p="0"]');
-          const out = {logo: !lg.hidden, shown: shown(), slack: M.getBoundingClientRect().right - kda.getBoundingClientRect().right, meta: M.getBoundingClientRect().width};
-          return out; }""")
-        P.p.evaluate("() => { document.querySelector('.hd .lgn').remove(); dispatchEvent(new Event('resize')); }")   # 没有 logo 时同样的数据露出哪几段
-        P.frame()
-        r["without"] = P.p.evaluate("() => [...document.querySelectorAll('#meta .seg')].filter(g => !g.hidden).map(g => +g.dataset.p)")
-        if r["logo"]:
-            assert r["slack"] >= 16 and all(p in r["shown"] for p in r["without"] if p < 5), r
-        else:
-            assert r["meta"] >= 48, r
-        if lang == "zh":
-            assert r["logo"], r                                   # 中文默认数据下放得下
+        r = P.p.evaluate("""() => ({logo: document.querySelectorAll('[data-logo-n], .lgn, .lgn-svg').length,
+            js: [...document.scripts].some(s => /logo\\.js/.test(s.src)), meta: document.getElementById('meta').textContent,
+            hd: document.querySelector('.hd').textContent, k: +getComputedStyle(document.documentElement).getPropertyValue('--ov-k')})""")
+        assert abs(r["k"] - (1 if scale == "1x" else 393 / 436)) < 0.01, r
+        assert r["logo"] == 0 and not r["js"], r
+        assert mode not in r["hd"] and "3/3/3" in r["meta"], (mode, r)
     finally:
         P.close()
 
@@ -293,18 +310,16 @@ def _blueish(c):
 
 
 def test_ink_header_logo_has_no_blue_or_cyan(env):
-    """墨白：剪刀的刀面、刀身（滤镜里的 feFlood）、描边、轴钉、光晕，线（--stage-hi）都没有蓝 / 青；格温下原样是青（同一份 SVG）。"""
+    """墨白：剪刀的刀面、刀身（滤镜里的 feFlood）、描边、轴钉都没有蓝 / 青，刀面是骨白（暖、低饱和、很亮）；格温下原样是青（同一份 SVG）。"""
     P = open_logo(env, 1440, 900, "ink")
     try:
         cols = P.js(LOGO_COLORS, "header .lgn-mark")
-        cols += [["thread", "stroke", P.js("() => (getComputedStyle(document.querySelector('.lgn-thread path')).stroke.match(/[\\d.]+/g) || []).slice(0, 3).map(Number)")]]
-        assert len(cols) >= 15, cols
+        assert len(cols) >= 12, cols
         bad = [c for c in cols if _blueish(c[2])]
         assert not bad, bad
-        # 墨白 --stage-hi 是骨白（暖、低饱和），不是格温的青
-        line = cols[-1][2]
-        h, s, l = _hue_sat(line)
-        assert l > .8 and s < .5 and not (170 <= h <= 260), line
+        face = next(c[2] for c in cols if c[0].split()[0] == "lf" and c[1] == "fill")
+        h, s, l = _hue_sat(face)
+        assert l > .8 and s < .5 and not (170 <= h <= 260), face
         # 截图兜底：logo 盒子里没有一个像素是蓝 / 青（滤镜、光晕、抗锯齿都算）
         from PIL import Image
         box = P.js("() => { const r = document.querySelector('header .brand').getBoundingClientRect(); return {x: 0, y: 0, width: Math.ceil(r.right), height: 80}; }")
@@ -321,17 +336,25 @@ def test_ink_header_logo_has_no_blue_or_cyan(env):
         P.close()
 
 
-def test_ink_overlay_logo_has_no_blue_or_cyan(ov):
-    import overlay_env as OE
-    b, port = ov
-    P = OE.Page(b, port, OE.state("zh", "ink", False, "off"))
-    try:
-        P.settle()
-        P.p.wait_for_function("() => document.querySelector('.hd .lgn > svg.lgn-svg')")
-        cols = P.p.evaluate(LOGO_COLORS, ".hd .lgn")
-        assert len(cols) >= 14 and not [c for c in cols if _blueish(c[2])], cols
-    finally:
-        P.close()
+def test_blue_white_logo_has_its_own_colours(env):
+    """蓝白：剪刀用深蓝岛上自己的一套（刀面 = 岛上的白 --bar-text，刀身 = 岛上的柔蓝 --bar-gwen），不是格温的青；
+    格温：刀身仍是 SVG 原样的青。"""
+    def body_face(theme):
+        P = open_logo(env, 1440, 900, theme)
+        try:
+            cols = P.js(LOGO_COLORS, "header .lgn-mark")
+            tok = P.js("() => { const cs = getComputedStyle(document.documentElement); return [cs.getPropertyValue('--bar-text').trim(), cs.getPropertyValue('--bar-gwen').trim()]; }")
+        finally:
+            P.close()
+        body = next(c[2] for c in cols if c[0].split()[0] == "lb")
+        face = next(c[2] for c in cols if c[0].split()[0] == "lf" and c[1] == "fill")
+        return body, face, tok
+    hexrgb = lambda h: [int(h[i:i + 2], 16) for i in (1, 3, 5)]
+    nb, nf, _ = body_face("")
+    bb, bf, tok = body_face("blue-white")
+    assert nb == [63, 216, 232], nb                                # 格温：#3FD8E8 青
+    assert bf == hexrgb(tok[0]) and bb == hexrgb(tok[1]), (bf, bb, tok)
+    assert bb != nb and bf != nf, (bb, nb, bf, nf)
 
 
 # ---------------- 许可后备：一键换回 r3.3（PM 12-28）----------------
@@ -366,25 +389,10 @@ def test_fallback_switch_header(env, theme):
         g = P.js(GEOM)
         assert g["loaded"] and g["src"] == "assets/logo-n-r33.svg" and g["ver"] == "N-r33", g
         assert _inside(g["mark"], g["hd"]) and g["brand"]["b"] - g["brand"]["t"] <= g["content"] + 0.5, g
-        assert max(g[k]["r"] for k in ("mark", "lgn", "h1", "thread", "knot")) <= g["tabs"]["l"], g
+        assert max(g[k]["r"] for k in ("mark", "lgn", "h1")) <= g["tabs"]["l"], g
         assert not P.errs, P.errs
         if theme == "ink":
             bad = [c for c in P.js(LOGO_COLORS, "header .lgn-mark") if _blueish(c[2])]
             assert not bad, bad
-    finally:
-        P.close()
-
-
-def test_fallback_switch_overlay(ov):
-    import overlay_env as OE
-    b, port = ov
-    P = OE.Page(_Switched(b), port, OE.state("zh", "ink", False, "off"))
-    try:
-        P.settle()
-        P.p.wait_for_function("() => document.querySelector('.hd .lgn > svg.lgn-svg')")
-        g = P.p.evaluate(OV_GEOM)
-        assert g["src"] == "assets/logo-n-r33.svg" and g["ver"] == "N-r33", g
-        assert _inside(g["lgn"], g["hd"]) and g["lgn"]["r"] <= g["res"]["l"], g
-        assert not [c for c in P.p.evaluate(LOGO_COLORS, ".hd .lgn") if _blueish(c[2])]
     finally:
         P.close()

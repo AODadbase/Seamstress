@@ -31,21 +31,6 @@ html[data-rz="nw"],html[data-rz="se"]{cursor:nwse-resize!important}
 html[data-theme="blue-white"] .card{background:var(--bg-deep);border-color:var(--bar-line-strong);color:var(--bar-text)}
 /* 头条 = 信息条：主角是那一格图。左边距 15 + 描边 1 = 16；竖向同理，上描边的 1px 从头条高度里扣，图格下边距和两侧一样是 --ov-pad */
 .hd{height:calc(var(--ov-head) - 1px);display:flex;align-items:center;gap:8px;padding:0 4px 0 15px;position:relative}
-/* logo N 小尺寸版（LANDING-PLAN §6 第 8 行，PR-1）：和顶栏同一个文件 assets/logo-n.svg，只放剪刀，不带字标和线（36px 头条放不下，小窗也不跟外观走）。
-   图里含光晕的留白：剪刀本体约 17 × 26px；左右负外边距把留白吃掉，剪刀左缘仍对齐 16px 的内容线。静止，没有任何动画。
-   头条窄（西语等）时让位给数据：fitMeta() 判断，放不下就 hidden，不挤掉模式名以外的任何一段 */
-.lgn{display:block;width:21px;height:30px;flex:none;margin:0 -2px 0 -3px;pointer-events:none;-webkit-user-drag:none}
-.lgn[hidden]{display:none}
-.lgn .lgn-svg{display:block;width:100%;height:100%;overflow:visible}
-/* 剪刀的颜色：和顶栏同一组规则（index.html「剪刀的颜色」一段）。墨白里不许有蓝（PM 12-28）；蓝白小窗是深蓝岛，照格温的样子 */
-.lgn-svg .lg{flood-color:var(--stage-hi)}
-html[data-theme="ink"] .lgn-svg .lf{fill:var(--text)}
-html[data-theme="ink"] .lgn-svg .lfs{stroke:var(--text)}
-html[data-theme="ink"] .lgn-svg .lk{stroke:var(--bg-deep)}
-html[data-theme="ink"] .lgn-svg .lp{fill:var(--gwen-lo)}
-html[data-theme="ink"] .lgn-svg .lh{fill:var(--gwen-hi)}
-html[data-theme="ink"] .lgn-svg .lb{flood-color:var(--gwen)}
-html[data-theme="ink"] .lgn-svg .lr{flood-color:var(--bg-deep)}
 .res{font-size:var(--fs-lg);font-weight:var(--fw-semibold);color:var(--text);flex:none}
 :lang(zh) .res{letter-spacing:.08em}
 html[data-theme="blue-white"] .res{color:var(--bar-text)}
@@ -151,7 +136,7 @@ html[data-motion="off"] *,html[data-motion="off"] ::before,html[data-motion="off
 <body>
 <div class="card" id="card" role="dialog" aria-label="Seamstress">
   <div class="hd">
-    <i class="lgn" data-logo-n aria-hidden="true"></i><span class="res" id="res"></span><span class="meta" id="meta"></span><span class="sp"></span>
+    <span class="res" id="res"></span><span class="meta" id="meta"></span><span class="sp"></span>
     <div class="tabs" id="tabs" role="tablist" hidden></div>
     <span class="left" id="left" aria-hidden="true"><i></i><span id="secs"></span></span>
     <button type="button" class="x" id="x" aria-label="关闭战报 / Close report"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>
@@ -160,7 +145,6 @@ html[data-motion="off"] *,html[data-motion="off"] ::before,html[data-motion="off
   <div class="body" id="body"></div>
   <div class="sr" id="live" aria-live="polite"></div>
 </div>
-<script src="logo.js"></script>   <!-- logo N：和顶栏同一个入口，内联进头条的 [data-logo-n] -->
 <script>
 (() => {
 const $ = s => document.querySelector(s);
@@ -211,7 +195,7 @@ function head(s) {
   // 每段一个 span，data-p 越大越先藏；p=0（K/D/A）不藏。间隔点算在后面那段里，藏的时候一起走
   const segs = [[0, `${h.k}/${h.d}/${h.a}`, 1], [1, clock(h.len), 1]];
   if (!s.radar && h.total != null) segs.push([2, h.champion, 0], [3, String(h.total), 1], [4, tr('rank', {r: h.trank, n: h.n_all}), 1]);
-  if (h.mode) segs.push([5, h.mode, 0]);
+  // 模式名不进头条（PR 159 并排盲比：排名卡图里第一行就是「召唤师峡谷 · 时长 · 人头」，头条再写一遍是重复）
   segs.filter(g => g[1]).forEach(([p, text, num], i) => {
     const g = document.createElement('span'); g.className = 'seg'; g.dataset.p = p;
     if (i) g.append('\u00a0· ');
@@ -248,18 +232,6 @@ addEventListener('resize', () => { if (!fitRaf) fitRaf = requestAnimationFrame(f
 // 先全部放出来，再按优先级从低到高一段一段藏，直到 meta 不溢出（同一帧里同步做完，不会闪）
 if (document.fonts) document.fonts.ready.then(fitMeta);
 function fitMeta() {
-  // logo N 小尺寸版（PR-1）只用多出来的地方：带着它排一遍，若因此多藏了模式名以外的任何一段，或 K/D/A 右边留不到 16px
-  // （Mac 字体比 Linux / Windows 宽，给的余量同 test_header_keeps_numbers_with_16px_less_room），这一次就不放 logo，整条重排
-  const lg = $('.hd .lgn'), meta = $('#meta');
-  if (!lg) return fitSegs();
-  lg.hidden = true;
-  const without = fitSegs();
-  lg.hidden = false;
-  const withLogo = fitSegs(), kda = meta.querySelector('.seg[data-p="0"]');
-  const cramped = kda && meta.getBoundingClientRect().right - kda.getBoundingClientRect().right < 16;
-  if (cramped || without.some(p => p < 5 && !withLogo.includes(p))) { lg.hidden = true; fitSegs(); }
-}
-function fitSegs() {
   const meta = $('#meta'), segs = [...meta.querySelectorAll('.seg')];
   segs.forEach(g => { g.hidden = false; });
   const order = segs.filter(g => +g.dataset.p > 0).sort((a, b) => b.dataset.p - a.dataset.p);
@@ -269,7 +241,6 @@ function fitSegs() {
     if (fits()) break;
     g.hidden = true;
   }
-  return segs.filter(g => !g.hidden).map(g => +g.dataset.p);
 }
 function figs(s) {
   const body = $('#body'); body.textContent = '';

@@ -172,7 +172,6 @@ def test_ink_overlay_has_no_blue_accent(browser):
     try:
         P = OE.Page(browser, port, OE.state(theme="ink"))
         P.settle()
-        P.p.wait_for_function("() => document.querySelector('.hd [data-logo-n] .lgn-svg')")   # 头条 logo N 已内联
         hits = P.p.evaluate(PROBE)
         P.p.context.close()
         assert not hits, f"墨白战报小窗还有 {len(hits)} 处蓝色：\n{_fmt(hits)}"
@@ -192,17 +191,16 @@ def test_probe_catches_old_blue(env):
         P.ctx.close()
 
 
-def test_probe_catches_cyan_stage_hi(env):
-    """变异检查（PM 12-28）：墨白 --stage-hi 改回格温的青 #62D4FF（色相约 196°），顶栏 logo 的线和光晕必须被扫出来。"""
+def test_probe_catches_cyan_logo_face(env):
+    """变异检查（PM 12-28）：墨白下 logo N 的刀面（.lf 的 fill）回到格温的青 #62D4FF（色相约 196°），必须被扫出来。"""
     P = _main_page(env, "music")
     try:
         _ink(P)
         assert not P.p.evaluate(PROBE)
-        P.p.add_style_tag(content='html[data-theme="ink"]{--stage-hi:#62D4FF}')
+        P.p.add_style_tag(content='html[data-theme="ink"] .lgn-svg .lf{fill:#62D4FF}')
         P.p.wait_for_timeout(100)
         hits = P.p.evaluate(PROBE)
-        sels = " ".join(h["sel"] for h in hits)
-        assert "lgn-thread" in sels and ".lg" in sels, _fmt(hits)
+        assert any(".lf" in h["sel"] and h["prop"] == "fill" for h in hits), _fmt(hits)
     finally:
         P.ctx.close()
 

@@ -28,7 +28,6 @@
   --silver:#C7CFDF; --silver-lo:#7D879C;
   --lining:color-mix(in srgb,var(--bg-deep) 70%,var(--gwen-lo));   /* 0-b：剪开的两片布之间露出的衬里（深色布面，静止不动） */
   --stitch-pink:#F4A9C8;                /* 只表示"新 / 未读" */
-  --stage-hi:#62D4FF;                   /* 配乐屏舞台亮青（George 2026-12-28 批，LANDING-PLAN §8.1）：已播放波形、播放头、播放环、logo N 的线。只给舞台和 logo，不替代 --gwen */
   --gold:#E8C77A; --gold-hi:#FFE6A8; --gold-lo:#8A6420;   /* 降级：黄金档、币细边、第 1 名 / MVP */
   --tfx-copper:#B87A4B;                /* U6 称号横幅：白银档金系称号的线色（r3.3 T4：金只给黄金档） */
   /* 语义 */
@@ -156,7 +155,6 @@ html[data-theme="ink"]{color-scheme:dark;
   --gwen:#D6CAB2; --gwen-hi:#EADFC8; --gwen-lo:#6B604E; --bow:color-mix(in srgb,var(--gwen-lo) 55%,var(--bg-deep));
   --mist:var(--text); --lace:var(--text-2); --lavender:var(--gwen-hi); --silver:var(--text-2); --silver-lo:var(--muted);
   --stitch-pink:#F4A9C8; --ribbon2:#FFB3CF;
-  --stage-hi:#EDE7D9;                  /* 墨白自己的舞台亮色 = 骨白（R7 PALETTE 墨白表的骨白布签色；PM 12-28：墨白里不许有蓝，青也算蓝）。logo N 的线、光晕在墨白下跟着变骨白 */
   --gold:#E5BF6D; --gold-hi:#FFE6A8; --gold-lo:#9C7430;
   --ok:#5EC386; --warn:#DF9B44; --danger:#F28885; --off:#8E2A35;
   --metal-silver-hi:var(--text);
@@ -178,7 +176,6 @@ html[data-theme="blue-white"]{color-scheme:light;
   --gwen:#2159C7; --gwen-hi:#1B4FAE; --gwen-lo:#9FB0CC; --bow:var(--bg-deep);
   --mist:var(--text); --lace:var(--text-2); --lavender:var(--gwen-hi); --silver:var(--text-2); --silver-lo:var(--muted);
   --stitch-pink:#B8336A; --ribbon2:#B8336A;
-  --stage-hi:#62D4FF;                  /* 暂同格温：蓝白舞台第二批（PR-9）再定浅色值；logo N 的线画在深蓝岛顶栏上 */
   --gold:#865C12; --gold-hi:#E2B456; --gold-lo:#7A5310;
   --ok:#157146; --warn:#92540B; --danger:#B33A35; --off:var(--danger);   /* ok / warn 比原型 #17784A / #95560C 略深：原型只验到 rail，--surface-3 上要 ≥ 4.5 */
   --metal-silver-hi:#C7CFDF;           /* badge.js：浅色下不再指向 --text（深字色会把银徽章的高光压暗），改指格温的浅银 #C7CFDF */
@@ -215,30 +212,26 @@ header{display:flex;align-items:center;gap:22px;padding:14px 26px;background:lin
   backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 /* gate U1 第 8 条（U3）：顶栏彩虹扫光删除（分镜 0.2：空闲零循环；G.1：彩虹取消）。下缘蕾丝花边见下面"顶栏下缘"一段 */
 header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--line-strong)}
-/* 左上 logo N（George 2026-12-28 批，LANDING-PLAN §6 第 1 行 / PR-1）：剪刀 = assets/logo-n.svg（唯一的源，赛后小窗同一个文件）+ 字标 + 一根从下刀尖拉出、
-   托住字标、末端打粉色线结的线。粉色线结是品牌例外（例外 ③，静态、全局只此一处）。全部静止：不做滤镜动画、不跟节拍，三档动效一样。
-   只占原来 50px 高的内容框：剪刀图本身比框高（含光晕 67px），绝对定位、上下各伸出一截，不撑高顶栏；线也是绝对定位，不改排版。 */
-.brand{display:flex;align-items:center;gap:12px;position:relative}
+/* 左上 logo N（George 2026-12-28 批，LANDING-PLAN §6 第 1 行 / PR-1）：剪刀 = assets/logo-n.svg（唯一的源，logo.js 内联）+ 字标。全部静止：不做滤镜动画、不跟节拍，三档动效一样。
+   PR 159 并排盲比第二轮（ui-critic landing-pr1-sxs）：剪刀去掉光晕、剪影加粗、开口收小（1x 下读成剪刀，不读成发光的「X」）；
+   托字的线和粉色线结删掉（5/5 读成进度条 / 滑块，3/5 和「配乐」页签下划线混淆；粉色不在体系里）。
+   只占原来 50px 高的内容框：剪刀图比框高（67px），绝对定位、上下各伸出一截，不撑高顶栏。 */
+.brand{display:flex;align-items:center;gap:12px}
 .lgn{position:relative;width:42px;height:50px;flex:none}
-.lgn-mark{position:absolute;left:-4px;top:-13px;width:46px;height:67px;pointer-events:none;-webkit-user-drag:none}
+.lgn-mark{position:absolute;left:-3px;top:-10px;width:44px;height:67px;pointer-events:none;-webkit-user-drag:none}
 .lgn-mark .lgn-svg{display:block;width:100%;height:100%;overflow:visible}
-/* 剪刀的颜色（PM 12-28）：logo.js 把 SVG 内联进来，表现属性里的颜色 = 格温 / 蓝白（深蓝岛）的样子；光晕三套主题都跟 --stage-hi。
-   墨白里不许有蓝：剪刀换成骨白刀面 + 白金刀身 + 墨色描边（只用墨白已有的 token，墨白 --stage-hi 也是骨白）。规则写在 CSS 里，不在 SVG 属性里写 var()（Safari 16.4） */
-.lgn-svg .lg{flood-color:var(--stage-hi)}
-html[data-theme="ink"] .lgn-svg .lf{fill:var(--text)}
-html[data-theme="ink"] .lgn-svg .lfs{stroke:var(--text)}
-html[data-theme="ink"] .lgn-svg .lk{stroke:var(--bg-deep)}
-html[data-theme="ink"] .lgn-svg .lp{fill:var(--gwen-lo)}
-html[data-theme="ink"] .lgn-svg .lh{fill:var(--gwen-hi)}
-html[data-theme="ink"] .lgn-svg .lb{flood-color:var(--gwen)}
-html[data-theme="ink"] .lgn-svg .lr{flood-color:var(--bg-deep)}
-/* 线：从下刀尖（.brand 坐标 x 32.8 / y 45.8）落下，横着托住字标，在字标末字前 16px 打结（不伸到页签下面，免得读成页签下划线）。
-   横向按字标宽度拉伸（字体随平台变宽变窄），线宽不跟着拉（non-scaling-stroke）；线结单独一个圆点，不被拉扁 */
-.lgn-thread{position:absolute;left:30px;top:40px;width:calc(100% - 46px);height:14px;overflow:visible;pointer-events:none}
-.lgn-thread path{fill:none;stroke:var(--stage-hi);stroke-width:2;stroke-linecap:round;vector-effect:non-scaling-stroke}
-.lgn-knot{position:absolute;right:12px;top:45px;width:8px;height:8px;border-radius:var(--r-pill);background:var(--stitch-pink);pointer-events:none}
-:where(html[data-theme="blue-white"]) .lgn-knot{background:color-mix(in srgb,var(--stitch-pink) 45%,var(--text))}   /* 深蓝岛里蓝白的 --stitch-pink 太深（2.8:1）：和岛里的浅字色混成浅粉 */
-header:is([data-fit="6"],[data-fit="7"]) :is(.lgn-thread,.lgn-knot){display:none}   /* 字标收起后线没有可托的字 */
+/* 剪刀的颜色跟主题走（PM 12-28 / sxs 第 3 条）：SVG 表现属性里的颜色 = 格温深蓝的样子（青刀身、冰白刀面）。
+   墨白：骨白刀面（--gwen-hi）+ 白金刀身（--gwen）+ 墨色描边，没有蓝也没有青；蓝白：深蓝岛里换成岛上的白 + 柔蓝（--bar-text / --bar-gwen，经岛里的别名），和格温的青分开。
+   两套都只用主题已有的 token；规则写在 CSS 里，不在 SVG 属性里写 var()（Safari 16.4） */
+html[data-theme="ink"] .lgn-svg .lf{fill:var(--gwen-hi)}
+html[data-theme="ink"] .lgn-svg .lfs{stroke:var(--gwen-hi)}
+html[data-theme="blue-white"] .lgn-svg .lf{fill:var(--text)}
+html[data-theme="blue-white"] .lgn-svg .lfs{stroke:var(--text)}
+:is(html[data-theme="ink"],html[data-theme="blue-white"]) .lgn-svg .lk{stroke:var(--bg-deep)}
+:is(html[data-theme="ink"],html[data-theme="blue-white"]) .lgn-svg .lp{fill:var(--gwen-lo)}
+:is(html[data-theme="ink"],html[data-theme="blue-white"]) .lgn-svg .lh{fill:var(--gwen-hi)}
+:is(html[data-theme="ink"],html[data-theme="blue-white"]) .lgn-svg .lb{flood-color:var(--gwen)}
+:is(html[data-theme="ink"],html[data-theme="blue-white"]) .lgn-svg .lr{flood-color:var(--bg-deep)}
 .brand h1{font-family:var(--font-stage);font-size:var(--fs-4xl);letter-spacing:.14em;font-weight:var(--fw-display);font-style:normal;font-synthesis:none;color:var(--text);white-space:nowrap}
 #c-phase:has(#phase:empty){display:none}                       /* 没连上客户端时阶段芯片没有字：不留一颗空灯 */
 .chips{display:flex;gap:8px;flex-wrap:wrap}
@@ -1326,7 +1319,6 @@ html[data-theme="ink"] :is(.pt-mem.me .pt-mname b,.pt-st.me .nm,.pt-brow.me .tx,
   <button class="skip-play" id="skip-play" type="button" data-i18n="skip_player" hidden></button>
   <div class="wc mac" id="wc-mac"><button onclick="winCtl('close')" data-i18n-title="win_close">×</button><button onclick="winCtl('min')" data-i18n-title="win_min">–</button><button onclick="winCtl('max')" data-i18n-title="win_max">+</button></div>
   <div class="brand">
-    <svg class="lgn-thread" viewBox="0 0 240 14" preserveAspectRatio="none" aria-hidden="true"><path d="M2.8 5.8C4 8.6 8 9.9 22 9.9C70 9.9 150 9.6 240 9"/></svg><i class="lgn-knot" aria-hidden="true"></i>
     <div class="lgn"><i class="lgn-mark" data-logo-n aria-hidden="true"></i></div>
     <div><h1 aria-label="Seamstress">SEAMSTRESS</h1></div>
   </div>

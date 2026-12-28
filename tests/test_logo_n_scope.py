@@ -1,6 +1,6 @@
 """logo N 的许可条件（PM 2026-12-28 裁定 PR 159：按 modified = true + derived_from = r35 批准，附两个条件）。
 
-(a) logo N 只在应用内用：顶栏、赛后小窗头条。不做应用图标、安装包图标、README 头图、机器人头像、网站 logo。
+(a) logo N 只在应用内用：顶栏（赛后小窗头条的小尺寸版在 PR 159 并排盲比第二轮撤掉：0.9x 下 5/5 认不出）。不做应用图标、安装包图标、README 头图、机器人头像、网站 logo。
     这里把这些地方逐个找出来断言它们不引用 logo N（文字引用 + 图标文件的字节 / 清单出处），
     并且整个仓库里引用 logo N 文件的地方只有白名单里这几个。
 (b) 留一个开关换回 r3.3 原创剪刀版：和 r35 的后备同一做法（shears.js 的 NAV_SHEARS 一行常量 → 这里是 logo.js 的 LOGO_N）。
@@ -27,7 +27,6 @@ NEEDLES = (b"logo-n.svg", b"logo-n-r33.svg", b"logo-n", b'data-ver="N"', b'data-
 ALLOWED_REFS = {
     "seamstress/ui/logo.js",                    # 唯一入口（LOGO_N）
     "seamstress/ui/index.html",                 # 顶栏（只在注释里提到文件名，图由 logo.js 内联）
-    "seamstress/ui/overlay.html",               # 赛后小窗头条
     "assets/manifest.json", "seamstress/ui/credits.json",   # 许可登记
     "README.md", "README.zh-CN.md",             # 只许在第三方素材致谢一节（见 test_readme_header_is_not_logo_n）
     LOGO, FALLBACK,
@@ -59,13 +58,16 @@ def test_only_in_app_places_reference_logo_n():
     assert not bad, f"logo N 只许在应用内用（顶栏 / 赛后小窗），这些文件引用了它：{bad}"
 
 
-def test_only_header_and_overlay_load_logo_js():
+def test_only_the_header_loads_logo_js():
+    """只有主窗口（顶栏）载入 logo.js；赛后小窗头条不放 logo（PR 159 并排盲比第二轮：0.9x 下 5/5 读成领结 / 色块）。"""
     pages = sorted(p.name for p in UI.glob("*.html") if re.search(r'<script src="logo\.js"', p.read_text("utf-8")))
-    assert pages == ["index.html", "overlay.html"], pages
-    for name in ("index.html", "overlay.html"):
-        html = (UI / name).read_text("utf-8")
-        assert len(re.findall(r"<[a-z]+ [^>]*\bdata-logo-n\b", html)) == 1, name   # 每页一个格子：顶栏 / 头条
-        assert not re.search(r'<(?:img|link|meta)[^>]+logo-n', html), name    # 不直接当 <img> / favicon / og:image 用
+    assert pages == ["index.html"], pages
+    html = (UI / "index.html").read_text("utf-8")
+    assert len(re.findall(r"<[a-z]+ [^>]*\bdata-logo-n\b", html)) == 1           # 一个格子：顶栏
+    assert not re.search(r'<(?:img|link|meta)[^>]+logo-n', html)            # 不直接当 <img> / favicon / og:image 用
+    for p in UI.glob("*.html"):
+        if p.name != "index.html":
+            assert "data-logo-n" not in p.read_text("utf-8"), p.name
 
 
 # 应用图标、安装包图标：打包配置指向的图标文件 + 仓库里所有图标类文件
@@ -167,7 +169,7 @@ def test_one_switch_constant_like_shears():
     assert re.search(r"^//\s+const NAV_SHEARS = 'assets/shears/hallowed-shears-r33\.svg';$", sh, re.M)
     flipped = switch_to_fallback(js)
     assert ACTIVE.findall(flipped) == ["assets/logo-n-r33.svg"], flipped
-    # 页面里没有别处写死文件名：拨了开关，两页都跟着换
+    # 页面里没有别处写死文件名：拨了开关，顶栏跟着换
     for name in ("index.html", "overlay.html"):
         html = (UI / name).read_text("utf-8")
         assert not re.search(r'(?:src|href)="assets/logo-n', html), name
@@ -182,9 +184,11 @@ def _svg_shape(path):
 
 def test_fallback_file_matches_logo_frame_and_is_original():
     a, b = _svg_shape(LOGO), _svg_shape(FALLBACK)
-    assert a["viewBox"] == b["viewBox"], (a["viewBox"], b["viewBox"])     # 同一个框：顶栏 / 头条的排版、线的起点不用动
+    assert a["viewBox"] == b["viewBox"], (a["viewBox"], b["viewBox"])     # 同一个框：顶栏的排版不用动
     assert b["classes"] <= a["classes"], b["classes"] - a["classes"]       # 同一组主题 class：墨白换色规则对后备同样生效（后备没有浅色描边线，少一个 lfs）
-    assert {"lf", "lk", "lp", "lb", "lr", "lg"} <= b["classes"], b["classes"]
+    assert {"lf", "lk", "lp", "lb", "lr"} <= b["classes"], b["classes"]
+    for s in (a, b):                                                      # 没有光晕（PR 159 并排盲比第二轮：辉光让 1x 读成发光的「X」）
+        assert "lg" not in s["classes"] and "lgn-glow" not in s["ids"] and "feGaussianBlur" not in s["text"], s["ids"]
     assert a["ids"] == b["ids"], (a["ids"], b["ids"])
     for s in (a["text"], b["text"]):                                       # 静态：不带脚本、事件、动画
         assert not re.search(r"<script|\son\w+=|<animate|<set\b|javascript:", s)
