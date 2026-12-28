@@ -8194,6 +8194,30 @@
    "expect": "pass",
    "kind": "normal",
    "src": "reviewer-8"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面一直喊这把我们输了，结果被我们推了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-9"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面公屏喊我们这把输了，最后还是我们赢。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-9"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面一直吹这局我们赢不了，结果他们真推了水晶。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-9"
   }
  ],
  "known_miss": [
