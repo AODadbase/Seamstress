@@ -50,7 +50,8 @@ def test_no_transition_all_or_shorthand_without_property():
 
 def test_faint_is_not_used_for_readable_text():
     """--faint（#5B6378）在 --bg 上 3.0:1：只能用在装饰分隔点上，不能当可读文字色（design-qa A2）。"""
-    allowed = {("music.js", ".ms-sc:not(:empty)::before"), ("debrief.js", ".db-dot"), ("shell.js", ".ask-diff .v i")}   # "·" / "→" 装饰
+    allowed = {("music.js", ".ms-sc:not(:empty)::before"), ("debrief.js", ".db-dot"), ("shell.js", ".ask-diff .v i"),
+               ("music.js", ".ms-qn:not(:empty)::before")}   # "·" / "→" 装饰；.ms-qn 是播放列表标题后的「· 歌单名」分隔点，和 .ms-sc 同类
     bad = []
     for fn, i, ln in _css_sources():
         if "color:var(--faint)" in ln.replace(" ", "") and not any(fn == f and ln.lstrip().startswith(sel) for f, sel in allowed):
