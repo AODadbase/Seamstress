@@ -1158,6 +1158,33 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 /* round9 PR-2：换配乐屏外观的遮罩（LOOK.mask；LANDING-PLAN §3.3 / MOTION-DESIGN §5.7 lite 版：--bg-deep 一层 --d-instant 淡入 → 同一帧换 data-look → --d-lite 淡出；
    只动 opacity，由 JS 在共享时钟上写；不挡指针、读屏看不见；动效关闭 / 配乐屏不在前台时不出这一层，直接瞬切） */
 .look-mask{position:absolute;inset:0;z-index:62;background:var(--bg-deep);opacity:0;pointer-events:none}
+/* round9 PR-3：配乐屏新骨架的灰盒（stage.js）。#lkr 只在 data-look 不为空时存在，经典一条都不命中。这里只有让结构能用的几条：
+   排版流、离屏量字、时间标签定位与让位、不出横向滚动；没有颜色、字号、字重、圆角、阴影、动效（外观 PR 写 html[data-look="silk"] / html[data-look="poster"] 开头的规则，不新增 token 之前不写样子）。
+   新外观开着时经典的 #groups / #rail 带 hidden（.rail 自己有 display:flex，要这一条才藏得住） */
+#groups[hidden],#rail[hidden]{display:none}
+.lkr{flex:1;min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:16px;padding:22px 26px 40px}
+.lkr [hidden]{display:none!important}
+.stg{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:0;outline:1px dashed var(--line-strong);outline-offset:4px}
+.st-eb,.st-song,.st-ctl{min-width:0}
+.st-eb{align-self:flex-start;max-width:100%}
+.st-eb>span+span:not(:empty)::before{content:" · "}
+.st-name{min-width:0;white-space:nowrap;overflow:hidden}
+.st-name.st-clip{text-overflow:ellipsis}
+.st-fit{position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;white-space:nowrap}
+.st-song{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.st-song>*{min-width:0;overflow-wrap:anywhere}
+.st-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.st-nx,.st-ns{display:flex;flex-wrap:wrap;gap:4px 8px;min-width:0}
+.st-wave{position:relative;height:48px;min-width:0}
+.st-cv{position:absolute;left:0;top:0;width:100%;height:100%;display:block;pointer-events:none}
+.st-tl{position:absolute;bottom:0;white-space:nowrap;font-variant-numeric:tabular-nums}
+.st-t0,.st-tp{left:0}.st-t1{right:0}
+.st-tl.st-yield{opacity:0}
+.lgs{display:flex;flex-wrap:wrap;gap:16px;min-width:0}
+.lg-grp{min-width:0;max-width:100%}
+.lg-cards{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.lg-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;max-width:100%;padding:8px;outline:1px dashed var(--line-strong)}
+.lg-card>*{max-width:100%;overflow-wrap:anywhere}
 /* N-4：旧底色层在 body::before / ::after（z 0）下面，新主题的暗角一开始就压在旧的浅底上（蓝白 → 墨白中下方一块亮斑）。
    过渡开始时把两个伪元素压到 opacity 0，再和底色层一起用 --d-theme 淡入（动效关闭不走这里） */
 body::before,body::after{transition:opacity var(--d-theme) var(--ease-out)}
@@ -1675,6 +1702,7 @@ const LOOK = window.LOOK = {
     try {                                                              // 窗口地址上带了 ?look=（app.py）：跟着改，页面重载时首帧也对
       if (/[?&]look=/.test(location.search)) { const u = new URL(location.href); u.searchParams.set('look', v); history.replaceState(history.state, '', u); }
     } catch (_) {}
+    if (window.STAGE) STAGE.onLook(v);                                 // round9 PR-3：新骨架同一帧建好 / 拿掉（经典 #groups / #rail 跟着藏 / 回来），焦点兜底才找得到 #stage
     if (a && a !== document.body && a.isConnected && !LOOK.usable(a)) { const f = LOOK.fallback(); if (f) f.focus({preventScroll: true}); }
     try { document.dispatchEvent(new CustomEvent('look:change', {detail: {look: v}})); } catch (_) {}
   },
@@ -2036,6 +2064,7 @@ window.LAYER = LAYER;
 // 只在有目标时存在：配乐页、正在放歌（主角条没收起）、播放器没被别的层 inert 掉（场景管理、针织成就）。hidden / inert 一变就重算
 const SKIP = {
   target() {
+    const st = window.STAGE && STAGE.skipTarget(); if (st !== undefined) return st;   // round9 PR-3：新外观 = #stage 的播放控制（undefined = 经典）
     const m = document.getElementById('mstrip');
     if (!m || (window.NAV && NAV.page !== 'music') || m.closest('[hidden],[inert]')) return null;
     return [...m.querySelectorAll(LAYER.FOCUSABLE)].find(x => x.getClientRects().length && !x.closest('[hidden],[inert]')) || null;
@@ -3619,6 +3648,7 @@ init();
 <script src="nav.js"></script>
 <script src="shell.js"></script>
 <script src="music.js"></script>
+<script src="stage.js"></script>   <!-- round9 PR-3：配乐屏新骨架（只在 data-look 不为空时建） -->
 <script src="picker.js"></script>
 <script src="manage.js"></script>
 <script src="flowset.js"></script>
