@@ -383,7 +383,10 @@ def test_wizard_pages_fit_smallest_window_without_scrolling(env, lang):
                      {id: 'applemusic', name: 'Apple Music'}, {id: 'kugou', name: '酷狗音乐'}]; }""")
     tops = set()
     for st in range(5):
-        r = P.js(f"""() => {{ openWizard(); wzStep = {st}; renderWizard(); const b = document.querySelector('#wizard .box').getBoundingClientRect();
+        # 框体有进场动画 rise（translateY 12px → 0）。量的是落定后的位置：先把进场动画走完。原来在动画第 0 帧量，平时 5 页都落在同一帧所以相等，
+        # 机器忙时几次取值之间动画走了几帧，顶边量成 52 / 51.5 / 50.6，测试就红了（12-28 查明，产品没问题）
+        r = P.js(f"""() => {{ openWizard(); wzStep = {st}; renderWizard(); const bx = document.querySelector('#wizard .box');
+            bx.getAnimations().forEach(a => a.finish()); const b = bx.getBoundingClientRect();
             const bd = document.querySelector('#wzbody');
             return {{top: b.top, bottom: b.bottom, scroll: bd.scrollHeight - bd.clientHeight, x: document.documentElement.scrollWidth - innerWidth}}; }}""")
         assert r["top"] >= 0 and r["bottom"] <= 640 and r["scroll"] <= 0 and r["x"] <= 0, (st, r)
