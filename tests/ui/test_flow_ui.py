@@ -244,6 +244,14 @@ def test_webhook_mode_has_send_to_admin(env):
 # ---------------- 剪贴板 ----------------
 def test_clipboard_relay_offers_join_and_patches(env):
     P = F.page(env, clip=[{"kind": "relay", "value": "https://friends.example.workers.dev"}])
+    # 12-28 根因（PR 161 CI 30 秒超时；本地和 test_refresh_music 同场跑稳定复现）：「官方中转上线了，要改回官方吗」只在设置读到之后的
+    # 第一次状态轮询里问一次（flowset.js offLivePrompt）。页面刚开、这一次还没处理就点了「加入」，它随后看到「用的是自己的中转」，
+    # 就把「已加入」顶掉了。真实用户不会在开窗 250ms 内点加入；测试要等这一问过去再开始：
+    # 设置读到后，等两次 state 回包——轮询串行，第二次请求在第一次回包处理完（offLivePrompt 跑过）之后才发。
+    P.p.wait_for_function("() => typeof SET !== 'undefined' && !!SET", timeout=10000)
+    for _ in range(2):
+        with P.p.expect_response(lambda r: "/api/state" in r.url, timeout=10000):
+            pass
     P.js("() => FLOW.clipPeek()")
     P.p.wait_for_selector("#toast .toast-act")
     assert "加入" in P.js("() => document.querySelector('#toast').innerText")
