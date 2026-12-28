@@ -28,6 +28,7 @@
   --silver:#C7CFDF; --silver-lo:#7D879C;
   --lining:color-mix(in srgb,var(--bg-deep) 70%,var(--gwen-lo));   /* 0-b：剪开的两片布之间露出的衬里（深色布面，静止不动） */
   --stitch-pink:#F4A9C8;                /* 只表示"新 / 未读" */
+  --stage-hi:#62D4FF;                   /* 配乐屏舞台亮青（George 2026-12-28 批，LANDING-PLAN §8.1）：已播放波形、播放头、播放环、logo N 的线。只给舞台和 logo，不替代 --gwen */
   --gold:#E8C77A; --gold-hi:#FFE6A8; --gold-lo:#8A6420;   /* 降级：黄金档、币细边、第 1 名 / MVP */
   --tfx-copper:#B87A4B;                /* U6 称号横幅：白银档金系称号的线色（r3.3 T4：金只给黄金档） */
   /* 语义 */
@@ -121,6 +122,7 @@
   /* 字阶 · 字重 · 阴影（R-007 v0 草案 2026-12-18；定稿后冻结，改值或新增要 George 同意，见 seamstress-ui-skill 开头冻结规则） */
   --fs-xs:11px; --fs-sm:12px; --fs-md:13px; --fs-lg:14px; --fs-xl:16px; --fs-2xl:19px; --fs-3xl:22px; --fs-4xl:28px;
   --fw-regular:400; --fw-medium:500; --fw-semibold:600;
+  --fw-display:800;                     /* George 2026-12-28 批（例外 ④）：只给配乐屏舞台大字、歌名、logo 字标、组标签 */
   --sh-2:0 8px 24px rgba(0,0,0,.36);
   --ring-2:inset 0 0 0 1px var(--line-strong); --r-pill:999px;
   /* 间距、圆角 */
@@ -133,6 +135,8 @@
   --display:"Cinzel","Trajan Pro","Times New Roman",serif;
   --mono:ui-monospace,"SF Mono",Menlo,"Cascadia Mono",Consolas,monospace;   /* 等宽信息条里的数字与数字标点（visual-language §2.4）；中文与 · 仍走 --sans */
   --chalk-font:"Seamstress Chalk",var(--sans);
+  /* George 2026-12-28 批（例外 ⑤）：拉丁字和数字的展示字体栈（系统字，不打包），给 logo 字标和配乐屏舞台大字；中文仍走 --sans。--display 留给名人堂和模态标题 */
+  --font-stage:"Bahnschrift","Segoe UI Variable Display","Inter Display",Inter,var(--sans);
 }
 @supports (transition-timing-function:linear(0,1)){
   :root{--ease-spring:linear(0,.067,.228,.428,.63,.807,.945,1.042,1.099,1.124,1.124,1.109,1.085,1.059,1.035,1.015,1,.991,.985,.984,.985,.988,.991,.994,1)}
@@ -152,6 +156,7 @@ html[data-theme="ink"]{color-scheme:dark;
   --gwen:#D6CAB2; --gwen-hi:#EADFC8; --gwen-lo:#6B604E; --bow:color-mix(in srgb,var(--gwen-lo) 55%,var(--bg-deep));
   --mist:var(--text); --lace:var(--text-2); --lavender:var(--gwen-hi); --silver:var(--text-2); --silver-lo:var(--muted);
   --stitch-pink:#F4A9C8; --ribbon2:#FFB3CF;
+  --stage-hi:#62D4FF;                  /* 暂同格温：墨白的舞台值在 PR-4 定；logo N 的线 = 品牌色，三套主题同色 */
   --gold:#E5BF6D; --gold-hi:#FFE6A8; --gold-lo:#9C7430;
   --ok:#5EC386; --warn:#DF9B44; --danger:#F28885; --off:#8E2A35;
   --metal-silver-hi:var(--text);
@@ -173,6 +178,7 @@ html[data-theme="blue-white"]{color-scheme:light;
   --gwen:#2159C7; --gwen-hi:#1B4FAE; --gwen-lo:#9FB0CC; --bow:var(--bg-deep);
   --mist:var(--text); --lace:var(--text-2); --lavender:var(--gwen-hi); --silver:var(--text-2); --silver-lo:var(--muted);
   --stitch-pink:#B8336A; --ribbon2:#B8336A;
+  --stage-hi:#62D4FF;                  /* 暂同格温：蓝白舞台第二批（PR-9）再定浅色值；logo N 的线画在深蓝岛顶栏上 */
   --gold:#865C12; --gold-hi:#E2B456; --gold-lo:#7A5310;
   --ok:#157146; --warn:#92540B; --danger:#B33A35; --off:var(--danger);   /* ok / warn 比原型 #17784A / #95560C 略深：原型只验到 rail，--surface-3 上要 ≥ 4.5 */
   --metal-silver-hi:#C7CFDF;           /* badge.js：浅色下不再指向 --text（深字色会把银徽章的高光压暗），改指格温的浅银 #C7CFDF */
@@ -209,17 +215,20 @@ header{display:flex;align-items:center;gap:22px;padding:14px 26px;background:lin
   backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 /* gate U1 第 8 条（U3）：顶栏彩虹扫光删除（分镜 0.2：空闲零循环；G.1：彩虹取消）。下缘蕾丝花边见下面"顶栏下缘"一段 */
 header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--line-strong)}
-.brand{display:flex;align-items:center;gap:12px}
-.brand .logo{width:50px;height:50px;border-radius:50%;filter:drop-shadow(0 0 10px #4FD8FF);transition:filter .6s;position:relative;z-index:1}
-.aura{position:relative;width:50px;height:50px;flex:none;margin-right:14px}   /* 基线 bug #13：光环（svg 向右伸出约 22px）压住品牌字首字母 S：头像框和字标之间留出光环的宽度 */
-.aura svg{position:absolute;left:-20px;top:-20px;width:90px;height:90px;overflow:visible;pointer-events:none}
-.aura .w{fill:none;stroke-linecap:round;stroke:url(#auraG);filter:blur(.6px);transform-origin:45px 45px}
-/* gate U1 第 8 条（U3）：.aura 的三道旋转光环和两颗闪光不再循环，静止成一圈雾（分镜 0.2） */
-.aura .w1{stroke-width:2.4}
-.aura .w2{stroke-width:1.6;opacity:.75}
-.aura .w3{stroke-width:3.5;opacity:.35;filter:blur(3px)}
-.aura .sp{fill:var(--mist);opacity:.6}
-.brand h1{font-family:var(--display);font-size:var(--fs-3xl);letter-spacing:.24em;font-weight:700;color:var(--text)}   /* U3：品牌字彩虹 slide 删除 */
+/* 左上 logo N（George 2026-12-28 批，LANDING-PLAN §6 第 1 行 / PR-1）：剪刀 = assets/logo-n.svg（唯一的源，赛后小窗同一个文件）+ 字标 + 一根从下刀尖拉出、
+   托住字标、末端打粉色线结的线。粉色线结是品牌例外（例外 ③，静态、全局只此一处）。全部静止：不做滤镜动画、不跟节拍，三档动效一样。
+   只占原来 50px 高的内容框：剪刀图本身比框高（含光晕 67px），绝对定位、上下各伸出一截，不撑高顶栏；线也是绝对定位，不改排版。 */
+.brand{display:flex;align-items:center;gap:12px;position:relative}
+.lgn{position:relative;width:42px;height:50px;flex:none}
+.lgn-mark{position:absolute;left:-4px;top:-13px;width:46px;height:67px;pointer-events:none;-webkit-user-drag:none}
+/* 线：从下刀尖（.brand 坐标 x 32.8 / y 45.8）落下，横着托住字标，在字标末字前 16px 打结（不伸到页签下面，免得读成页签下划线）。
+   横向按字标宽度拉伸（字体随平台变宽变窄），线宽不跟着拉（non-scaling-stroke）；线结单独一个圆点，不被拉扁 */
+.lgn-thread{position:absolute;left:30px;top:40px;width:calc(100% - 46px);height:14px;overflow:visible;pointer-events:none}
+.lgn-thread path{fill:none;stroke:var(--stage-hi);stroke-width:2;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.lgn-knot{position:absolute;right:12px;top:45px;width:8px;height:8px;border-radius:var(--r-pill);background:var(--stitch-pink);pointer-events:none}
+:where(html[data-theme="blue-white"]) .lgn-knot{background:color-mix(in srgb,var(--stitch-pink) 45%,var(--text))}   /* 深蓝岛里蓝白的 --stitch-pink 太深（2.8:1）：和岛里的浅字色混成浅粉 */
+header:is([data-fit="6"],[data-fit="7"]) :is(.lgn-thread,.lgn-knot){display:none}   /* 字标收起后线没有可托的字 */
+.brand h1{font-family:var(--font-stage);font-size:var(--fs-4xl);letter-spacing:.14em;font-weight:var(--fw-display);font-style:normal;font-synthesis:none;color:var(--text);white-space:nowrap}
 #c-phase:has(#phase:empty){display:none}                       /* 没连上客户端时阶段芯片没有字：不留一颗空灯 */
 .chips{display:flex;gap:8px;flex-wrap:wrap}
 .chip{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:var(--fs-sm);border-radius:20px;
@@ -1306,15 +1315,9 @@ html[data-theme="ink"] :is(.pt-mem.me .pt-mname b,.pt-st.me .nm,.pt-brow.me .tx,
   <button class="skip-play" id="skip-play" type="button" data-i18n="skip_player" hidden></button>
   <div class="wc mac" id="wc-mac"><button onclick="winCtl('close')" data-i18n-title="win_close">×</button><button onclick="winCtl('min')" data-i18n-title="win_min">–</button><button onclick="winCtl('max')" data-i18n-title="win_max">+</button></div>
   <div class="brand">
-    <div class="aura"><svg viewBox="0 0 90 90" aria-hidden="true">
-      <defs><linearGradient id="auraG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5FF2FF" stop-opacity="0"/><stop offset=".5" stop-color="#9FF8FF"/><stop offset="1" stop-color="#7A6BFF" stop-opacity="0"/></linearGradient></defs>
-      <path class="w w3" d="M8,52 C4,22 34,4 58,10 C78,16 88,36 82,56"/>
-      <path class="w w1" d="M10,50 C6,24 34,6 58,12 C76,17 86,36 80,54"/>
-      <path class="w w2" d="M84,40 C88,66 60,88 34,82 C18,78 6,66 6,52"/>
-      <path class="sp" d="M78,14 l2,6 6,2 -6,2 -2,6 -2,-6 -6,-2 6,-2z"/>
-      <path class="sp" d="M10,76 l1.5,4.5 4.5,1.5 -4.5,1.5 -1.5,4.5 -1.5,-4.5 -4.5,-1.5 4.5,-1.5z"/>
-    </svg><img src="logo.png" alt="" class="logo"></div>
-    <div><h1>SEAMSTRESS</h1></div>
+    <svg class="lgn-thread" viewBox="0 0 240 14" preserveAspectRatio="none" aria-hidden="true"><path d="M2.8 5.8C4 8.6 8 9.9 22 9.9C70 9.9 150 9.6 240 9"/></svg><i class="lgn-knot" aria-hidden="true"></i>
+    <div class="lgn"><img class="lgn-mark" src="assets/logo-n.svg" alt="" draggable="false"></div>
+    <div><h1 aria-label="Seamstress">SEAMSTRESS</h1></div>
   </div>
   <!-- R-007 B1（V4.1 顶栏）：配乐 / 组排两个页签 = 组排入口。点击走 NAV.go（和接缝把手同一条路）；下划线是一块滑动的布条（SKILL §5.5） -->
   <nav class="hdr-tabs" id="hdr-tabs" data-i18n-aria="hdr_nav"><button class="hdr-tab on" type="button" data-to="music" aria-current="page" data-i18n="nav_music"></button><button class="hdr-tab" type="button" data-to="party" data-i18n="nav_party"></button><i class="hdr-ink" aria-hidden="true"></i></nav>

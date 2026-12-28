@@ -26,7 +26,7 @@
     "--lavender": {"range": "#C9B8F0 / = --gwen-hi / = --gwen-hi", "use": "只标“我”（标记条、“你”布标）、棱彩薄膜"},
     "--silver": {"range": "#C7CFDF / = --text-2 / = --text-2", "use": "剪刃、针、队友缝圈、封口线（图形 ≥ 3:1）"},
     "--silver-lo": {"range": "#7D879C / = --muted / = --muted", "use": "刃背、缎带描边（图形 ≥ 3:1）"},
-    "--stitch-pink": {"range": "#F4A9C8 / #F4A9C8 / #B8336A", "use": "只表示“新 / 未读”（图形 ≥ 3:1）"},
+    "--stitch-pink": {"range": "#F4A9C8 / #F4A9C8 / #B8336A", "use": "只表示“新 / 未读”（图形 ≥ 3:1）；唯一例外 = logo N 的粉色线结（品牌例外 ③，George 2026-12-28 批，静态、全局只此一处）"},
     "--ribbon2": {"range": "#FFB3CF / #FFB3CF / #B8336A", "use": "旧名兼容（不再新用）"},
     "--gold": {"range": "#E8C77A / #E5BF6D / #865C12（原型 coin 字色）", "use": "只给 SS 币、胜利 / 第 1 名、播放中；作文字时 正文 ≥ 4.5:1"},
     "--gold-hi": {"range": "#FFE6A8 / #FFE6A8 / #E2B456（币面）", "use": "金属高光、币面；蓝白下不作文字色（那几处字改用 --gold）"},
@@ -83,6 +83,10 @@
     "--ease-sew": {"value": "cubic-bezier(.6,.1,.3,1)", "use": "缝线、播放条"},
     "--ease-link": {"value": "cubic-bezier(.65,0,.35,1)", "use": "连线揭开（MO.E.link / MO.EC.link）"},
     "--team-us": {"range": "格温 / 墨白 = --gwen 与 --bg 混 70%；蓝白 = --gwen 满色", "use": "我方队伍（只用实线 / 实色；图形 ≥ 3:1）"},
-    "--team-them": {"range": "格温 / 墨白 = --danger 与 --bg 混 70%；蓝白 = --danger 满色", "use": "敌方队伍（只用实线 / 实色；图形 ≥ 3:1）"}
+    "--team-them": {"range": "格温 / 墨白 = --danger 与 --bg 混 70%；蓝白 = --danger 满色", "use": "敌方队伍（只用实线 / 实色；图形 ≥ 3:1）"},
+    "_added_in_look_pr1": "配乐屏两款外观 PR-1（logo N）。George 2026-12-28 05:05 UTC 在 PM 讨论串决定卡上批准（LANDING-PLAN §8.1，约 20 个 token 的一部分；PR-1 只落 logo 用到的 3 个，其余随 PR-4 起各自落地）",
+    "--stage-hi": {"range": "#62D4FF / #62D4FF（暂同格温，墨白舞台值 PR-4 定）/ #62D4FF（暂同格温，蓝白舞台第二批 PR-9 定）", "use": "配乐屏舞台亮青：已播放的波形、播放头、播放环；logo N 托字的线（顶栏，三套主题都是深底，图形 ≥ 3:1）。不替代 --gwen，别的屏借用要再批"},
+    "--fw-display": {"value": "800", "use": "只给配乐屏舞台大字、歌名、logo 字标、组标签（例外 ④）；其余文字仍只用 400 / 500 / 600"},
+    "--font-stage": {"value": "\"Bahnschrift\",\"Segoe UI Variable Display\",\"Inter Display\",Inter,var(--sans)", "use": "拉丁字和数字的展示字体栈（系统字，不打包；例外 ⑤）：logo 字标、配乐屏舞台大字。中文走 --sans；--display 保留给名人堂和模态标题"}
   }
 }

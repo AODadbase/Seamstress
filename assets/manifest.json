@@ -1013,6 +1013,18 @@
    "ai_generated": true
   },
   {
+   "file": "seamstress/ui/assets/logo-n.svg",
+   "source_url": "",
+   "author": "Seamstress (logo N, derived from the r35 hand redraw of Gwen's scissors)",
+   "license": "LicenseRef-Riot-Fan-Content-Policy",
+   "sha256": "48b986585e815cc5a904146b1e95d986ba1abe084e0b4990b7e458810ce0c0a4",
+   "modified": true,
+   "c2pa": false,
+   "notes": "app logo mark (George approved 2026-12-28, LANDING-PLAN PR-1): the r35 small LOD opened 22deg, tip loop + straight blades redrawn, dilated two-tone body, rotated -5deg; static SVG, no scripts. Single source for the top bar (index.html) and the post-game overlay header (overlay.html). Old top-bar logo.png kept for one release as the revert path",
+   "derived_from": "seamstress/ui/assets/shears/gwen-scissors-r35.svg",
+   "ai_generated": true
+  },
+  {
    "file": "seamstress/ui/assets/fonts/report-display.ttf",
    "source_url": "https://github.com/atelier-anchor/smiley-sans",
    "author": "atelierAnchor",
