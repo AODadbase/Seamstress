@@ -835,7 +835,7 @@ def main() -> int:
         # 每个服务器留 COMMENT_KEEP 局（云端重画只发生在刚发出的战报上），最多 COMMENT_SERVERS 个服务器，超过按最久没出战报的
         # 先忘：文件最多约 1000 × 30 × 5 行 ≈ 7 MB。盐可以放进 secret（SEAMSTRESS_COMMENT_SALT），不和数据存在一起。
         commentary.set_history(os.path.join(d, "commentary_history.json"), keep=COMMENT_KEEP, keys_max=COMMENT_SERVERS,
-                               salt=os.environ.get("SEAMSTRESS_COMMENT_SALT") or None)
+                               salt=os.environ.pop("SEAMSTRESS_COMMENT_SALT", "") or None)   # 读完就删：子进程（espeak-ng / ffmpeg）拿不到
     except Exception:
         log.warning("短评历史文件设置失败，这次不避重复", exc_info=True)
     CloudBot(cfg).run()

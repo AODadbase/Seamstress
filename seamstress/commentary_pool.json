@@ -5264,8 +5264,8 @@
   "band": "top",
   "result": "any",
   "trigger": "support_enable",
-  "zh": "你的助攻，队友都记着。",
-  "en": "Your assists didn't go unnoticed."
+  "zh": "队友身边，你帮了不少忙。",
+  "en": "You backed your teammates plenty."
  },
  {
   "id": "v2-any-top-support-enable-gen-02",
