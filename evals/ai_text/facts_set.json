@@ -8218,6 +8218,134 @@
    "expect": "pass",
    "kind": "normal",
    "src": "reviewer-9"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "咱们被对面打穿了，输了",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局没能赢下来",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "输了也别灰心",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "虽败犹荣",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "GG, defeat is defeat.",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这局拿下了",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "赢了别飘",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "稳稳拿下",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Victory is victory.",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "差点输了，还好翻回来",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "怕输了，结果赢了",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "本来能赢的，没能拿下",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "团战输了不要紧，最后赢了",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "小龙没能拿下，最后输了",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "输了也别灰心",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "稳稳拿下",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "pm-1"
   }
  ],
  "known_miss": [
