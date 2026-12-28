@@ -186,3 +186,15 @@ def test_unmatched_mvp_with_only_one_player_left_is_not_spoken():
     keep = next(p for p in vr["p"] if not p["m"])
     two = dict(vr, p=[dict(next(p for p in vr["p"] if p["m"]), r=1), dict(keep, r=2, m=0)])
     assert VR.rebuild(two, ros, HX.GAME, 2400, linked=[HX.PA]) == (None, "not_in_roster")
+
+
+def test_two_rows_resolving_to_the_same_player_reject_the_whole_pack():
+    """PM 变异复核：素材里两行（一行按 puuid、一行按 Riot ID 的 rid 键）对上名单里同一个人 → 整包不认。"""
+    vr = VR.parse(VR.pack(lcu_rep()))
+    ros = HX.roster()
+    rid = next(p["u"] for p in vr["p"] if not p["m"])
+    puuid = next(k for k, v in ros.items() if VR.rid_of_riot_id(v["name"]) == rid)
+    other = next(p for p in vr["p"] if not p["m"] and p["u"] != rid)
+    vr["p"] = [dict(p, u=puuid) if p is other else p for p in vr["p"]]
+    assert VR.match_roster(vr["p"], ros) == ([], "not_in_roster")
+    assert VR.rebuild(vr, ros, HX.GAME, 2400, linked=[HX.PA]) == (None, "not_in_roster")

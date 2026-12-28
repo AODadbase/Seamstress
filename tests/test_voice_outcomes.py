@@ -477,3 +477,19 @@ def test_no_listener_not_written_when_a_teammate_copy_had_listeners_but_was_not_
     m._end(a, t0)
     m._flush_unheard(t0 + PR.NL_WAIT_S + 1)
     assert m.no_listener == []
+
+
+def test_voiced_guild_skips_match_path_before_any_work(monkeypatch, cap):
+    """PM 变异复核：快速播报已经念过的服务器 → 对局详情那条路在 say 里就停下：
+    不做台词 / TTS，人走光了也不再多写一行（以前 speak 里的 stale / empty 会在检查「念过没」之前先写）。
+    这一局这个频道的日志里正好一行。"""
+    bot, posted, log, claims = CP._bot(monkeypatch, M.GUILD_POSTED)
+    CP._deliver(bot)                                              # 第一条路念了：一行 ok
+    assert outcomes(cap) == ["ok"]
+    bot.machine.mark_voiced("na1", 5300000001, str(TM.G), time.monotonic())
+    clips = []
+    monkeypatch.setattr(V, "cloud_clip", lambda *a: clips.append(1) or ({"text": "", "skip": "x"}, None, lambda c: None))
+    bot.client.get_guild(TM.G).get_channel(TM.VC).members = []    # 大家都离开了语音
+    n = len(log)
+    CP._deliver(bot)
+    assert outcomes(cap) == ["ok"] and clips == [] and len(log) == n
