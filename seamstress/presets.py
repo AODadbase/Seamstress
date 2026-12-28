@@ -83,7 +83,8 @@ EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hoo
            "discord_official_channel_id", "discord_official_channel_name", "discord_official_guild_name", "discord_split_v",
            "relay_off_asked",             # R2-S3：官方中转上线提示问过没有（界面状态）
            "discord_guild_id", "discord_official_guild_id",   # 云端机器人 S4：所选服务器 id 跟着机器人设置走
-           "discord_official_voice_first")                    # 2026-12-19：发到我所在的语音频道（跟着官方机器人设置走）
+           "discord_official_voice_first",                    # 2026-12-19：发到我所在的语音频道（跟着官方机器人设置走）
+           "discord_report_auto")                             # 2026-12-28：替用户开过一次战报开关（界面状态）
 
 
 class PresetError(LookupError):
