@@ -96,8 +96,12 @@ def test_remake_is_skipped_and_not_counted(http, usage):
 def test_english_scenario(http, usage):
     http.text = EN_TEXT
     vc = cast(ai_general(language="en"), usage)
-    assert vc.run(rift(6, win=False)) == "ok" and vc.last["ai"] == "ai" and vc.last["text"] == EN_TEXT
+    assert vc.run(rift(6, win=True)) == "ok" and vc.last["ai"] == "ai" and vc.last["text"] == EN_TEXT
     assert "en-US-AndrewNeural" in http.of("tts")[0]["body"].decode()
+    # 同一句「What a win!」放到输掉的局：和对局数据矛盾（ai_facts）→ 退回经典版
+    vc = cast(ai_general(language="en"), usage)
+    vc.run(rift(6, win=False))
+    assert vc.last["ai"] == "ai_fallback:text_facts"
 
 
 def test_missing_keys_matrix(http, usage):

@@ -27,7 +27,7 @@ import re
 import threading
 import time
 
-from . import ai_blocklist, ai_numbers, ai_voice as AI, commentary as C, voice_script as VS
+from . import ai_blocklist, ai_facts, ai_numbers, ai_voice as AI, commentary as C, voice_script as VS
 
 log = logging.getLogger(__name__)
 
@@ -144,8 +144,8 @@ def prompt(rep, rows: list, team: bool) -> tuple:
              f"结果：{'赢了' if rep.win else '输了'}" + (f"（小队第 {place} 名）" if place else ""),
              f"我们这一队 {len(rows)} 人，按这局表现从好到差："]
     for r in rows:
-        bits = [r["id"], f"队内第 {r['rank']}", f"语气：{TONE[r['tone']]}", f"名字：{r['name'] or '无'}",
-                f"英雄：{r['champ'] or '未知'}", f"击杀/死亡/助攻：{r['kda']}"]
+        bits = [r["id"], f"队内第 {r['rank']}", f"语气：{TONE[r['tone']]}", f"名字：{r['name'] or '无'}"] + (
+            [f"英雄：{r['champ']}"] if r["champ"] else []) + [f"击杀/死亡/助攻：{r['kda']}"]
         if r["mvp"]:
             bits.append("本局最佳")
         if r["title"]:
@@ -181,10 +181,11 @@ def parse(text) -> dict:
     return d
 
 
-def check(s, lang: str, limit: int, name: str = "", own=None, team=None) -> str:
+def check(s, lang: str, limit: int, name: str = "", own=None, team=None, game=None) -> str:
     """一句 → 清洗后的成品；不合格抛 _Bad(原因)。
     own = 这句说的那个人（`ai_numbers.Player`）：写到的击杀 / 死亡 / 助攻要和他自己的对上（点到别的队友时对那个队友）；
-    team = 全队每个人的 Player：全队那一句（不给 own）按全队任一人 / 全队合计对。都不给 → 不核对数字。"""
+    team = 全队每个人的 Player：全队那一句（不给 own）按全队任一人 / 全队合计对。都不给 → 不核对数字。
+    game = 这局的 `ai_facts.Game`：说我们没有英雄、把「未知」当英雄、整局输赢说反 → facts；None = 不查。"""
     if not isinstance(s, str):
         raise _Bad("type")
     raw = AI._CTRL_RE.sub("", s).strip()
@@ -202,6 +203,8 @@ def check(s, lang: str, limit: int, name: str = "", own=None, team=None) -> str:
     if (own is not None or team is not None) and ai_numbers.check(out, lang, team or [], own=own, invented=ai_numbers.INVENTED_BLOCKS,
                                                                   whole_team=own is None):
         raise _Bad("numbers")
+    if ai_facts.contradicts(out, lang, game):
+        raise _Bad("facts")
     if AI.ai_ese(out):
         raise _Bad("ai_ese")
     cjk = len(_CJK_RE.findall(out))
@@ -210,13 +213,13 @@ def check(s, lang: str, limit: int, name: str = "", own=None, team=None) -> str:
     return out
 
 
-def pair(obj, limit: dict, profile: str, name: str = "", tone: str = "", own=None, team=None) -> dict:
+def pair(obj, limit: dict, profile: str, name: str = "", tone: str = "", own=None, team=None, game=None) -> dict:
     """{"zh", "en"} 两句都合格才要（两种语言说的是同一句）；模式规矩按两句一起查（和句子池同一套 `mode_ok`）。
     tone = 这个人的语气：夸 / 毒舌不许转折（三明治）；英文不许句尾补一个单词评语（`ai_voice.bad_shape`）；
     不许搬提示词里写法对照的好句（两组都查，搬半句也算：`ai_voice.copied`）。"""
     if not isinstance(obj, dict):
         raise _Bad("shape")
-    got = {lg: check(obj.get(lg), lg, limit[lg], name, own=own, team=team) for lg in ("zh", "en")}
+    got = {lg: check(obj.get(lg), lg, limit[lg], name, own=own, team=team, game=game) for lg in ("zh", "en")}
     for lg in ("zh", "en"):
         why = AI.bad_shape(got[lg], lg, tone)
         if why:
@@ -371,10 +374,12 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
         return "fallback:" + e.detail
     by_key = {p.key: p for p in ps}
     stats = {row["key"]: stat_player(by_key[row["key"]], row) for row in rows}
+    game = ai_facts.of(rep, prof)
     good, bad, seen = {}, {}, set()
     for row in rows:
         try:
-            got = pair(d.get(row["id"]), LEN, prof, row["name"], row["tone"], own=stats[row["key"]], team=list(stats.values()))
+            got = pair(d.get(row["id"]), LEN, prof, row["name"], row["tone"], own=stats[row["key"]], team=list(stats.values()),
+                       game=game)
         except _Bad as e:
             bad[row["id"]] = str(e)
             continue
@@ -397,7 +402,7 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
     team_ok = False
     if team:
         try:
-            got = pair(d.get("team"), TEAM_LEN, prof, team=list(stats.values()))
+            got = pair(d.get("team"), TEAM_LEN, prof, team=list(stats.values()), game=game)
             tc = rep.team_comment
             old = tc.get("id")
             tc.update(zh=got["zh"], en=got["en"], id="", by="ai")
