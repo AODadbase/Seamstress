@@ -158,7 +158,7 @@ jobs:
         run: |
           python -m playwright install --with-deps chromium
           sudo apt-get install -y --no-install-recommends fonts-inter fonts-jetbrains-mono fonts-wqy-zenhei fonts-ipafont-gothic fonts-noto-color-emoji libcairo2
-          sudo cp tests/ui/ci/56-prefer-inter.conf /etc/fonts/conf.d/
+          sudo cp tests/ui/ci/12-unhinted-grayscale.conf tests/ui/ci/56-prefer-inter.conf /etc/fonts/conf.d/
           fc-cache -f >/dev/null
           python tools/ui_font_parity.py
           python -c "from playwright.sync_api import sync_playwright as s; p = s().start(); b = p.chromium.launch(); print('chromium', b.version); b.close(); p.stop()"
