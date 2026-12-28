@@ -115,7 +115,10 @@ def test_lite_is_opacity_only_and_off_is_instant_with_live_text(env):
 def test_failure_keeps_previous_title_without_leftovers(env):
     P = page(env, fail=True)
     P.js("() => document.querySelector('.fm-dw .fm-side .fm-mli[data-id=hf_thimble] .fm-eqb').click()")
-    P.p.wait_for_timeout(300)
+    # 失败要等接口回包：按钮撤掉 aria-busy、抖一下（shake）。原来固定等 300ms 就查，CI runner 慢时回包晚到、抖动还在播（12-28 run:1）。
+    # 先等失败真的处理完（按钮不再 busy），再等抖动收完（3 秒内必须收完，卡住 / 无限循环照样红），再查没有残留
+    P.p.wait_for_function("() => !document.querySelector('.fm-dw .fm-side .fm-mli[data-id=hf_thimble] .fm-eqb').hasAttribute('aria-busy')", timeout=5000)
+    P.p.wait_for_function("() => (" + STATE + ")().run === 0", timeout=3000)
     assert P.js("() => document.querySelector('.fm-side .fm-curb').dataset.id") == "hf_shears"
     assert P.js(STATE) == {"run": 0, "ghosts": 0, "busy": False}
     P.close()

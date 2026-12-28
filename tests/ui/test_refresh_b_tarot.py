@@ -16,6 +16,12 @@ import sw_env as E  # noqa: E402
 pw_api = pytest.importorskip("playwright.sync_api")
 
 RUNNING = "() => document.getAnimations().filter(a => a.playState === 'running').length"
+# 断言失败时列出还在播的动画（12-28：CI 上展开扇形、推进 460ms 后仍有 6 个在播，本地复现不了，靠这份清单在 CI 上定位）
+RUNNING_WHO = r"""() => document.getAnimations().filter(a => a.playState === 'running').map(a => { const t = a.effect && a.effect.target;
+  const c = t ? (t.className && t.className.baseVal !== undefined ? t.className.baseVal : t.className) : '';
+  const tm = a.effect ? a.effect.getComputedTiming() : {};
+  return [a.constructor.name, a.animationName || a.transitionProperty || (a.effect && a.effect.getKeyframes().flatMap(k => Object.keys(k)).filter(x => !['offset', 'easing', 'composite', 'computedOffset'].includes(x)).join('+')),
+          t ? t.tagName.toLowerCase() + '.' + String(c).trim().split(/\s+/).join('.') : '?', Math.round(a.currentTime), Math.round(tm.endTime || 0), a.startTime == null ? 'nostart' : Math.round(a.startTime), MO.now()].join(' | '); })"""
 
 
 @pytest.fixture(scope="module")
@@ -61,7 +67,11 @@ def test_four_covers_collapsed_by_default_with_real_progress(env):
 def test_expand_fans_14_face_down_in_same_row_then_collapse(env):
     P = page(env)
     g0 = geom(P)
-    P.p.click(".tsuit[data-su='1'] .tcard")
+    # 用键盘展开（聚焦封面按 Enter，和点封面同一个 toggleSuit），不移动真实指针：P.p.click 会把指针留在封面上，展开时卡片从指针下滑过 / 滑进，
+    # 浏览器按悬停起 .tcard 的 transform、.sheen 的 opacity 过渡（离开一张 + 进入一张 = 6 个）。悬停在真实帧里才更新，
+    # CI runner 慢时落在手动时钟推进完之后，被当成「展开动画没收尾」（12-28 CI 上 assert 6 == 0，本地把指针挪到落点能复现同样 6 个）。
+    # 这里只量扇形自己的动画（悬停过渡是浏览器对指针的正常反馈，几百毫秒后自然结束）
+    P.p.focus(".tsuit[data-su='1']"); P.p.keyboard.press("Enter")
     P.adv(16)
     assert P.js("() => document.querySelectorAll('.tfan .tfs').length") == 14
     assert P.js("() => document.querySelectorAll('.tfan .tcard.down').length") == 13         # 1 张已在场景上 = 正面
@@ -73,7 +83,7 @@ def test_expand_fans_14_face_down_in_same_row_then_collapse(env):
     d = P.js("() => [MO.D.fan, MO.D.fold]")
     assert d == [320, 120] and f"{d[1]}:{d[0]}" in props[1] and len(props[1]) == 2       # transform 320 / opacity 128，同一 delay
     P.adv(460)
-    assert P.js(RUNNING) == 0
+    assert P.js(RUNNING) == 0, P.js(RUNNING_WHO)
     g1 = geom(P)
     assert g1["open"] == ["false", "true", "false", "false"]
     assert g1["row"] == g0["row"] and g1["tray"] == g0["tray"]                        # 整行高度不变，托盘不跳
@@ -83,11 +93,11 @@ def test_expand_fans_14_face_down_in_same_row_then_collapse(env):
     assert g1["fan"][0][0] > sel[2] and all(f[3] <= g1["row"][3] for f in g1["fan"])  # 扇形在选中封面右边、不出这一行
     assert g1["fan"][-1][2] <= g1["row"][2] + 1
     # 再点一次收起：--d-fan-out 后扇形移除、封面回到四等分
-    P.p.click(".tsuit[data-su='1'] .tcard")
+    P.p.focus(".tsuit[data-su='1']"); P.p.keyboard.press("Enter")
     P.adv(16)
     assert P.js("() => document.querySelectorAll('.tfan').length") == 1
     P.adv(240)
-    assert P.js("() => document.querySelectorAll('.tfan').length") == 0 and P.js(RUNNING) == 0
+    assert P.js("() => document.querySelectorAll('.tfan').length") == 0 and P.js(RUNNING) == 0, P.js(RUNNING_WHO)
     assert geom(P)["covers"] == g0["covers"]
     P.close()
 
@@ -223,4 +233,36 @@ def test_other_languages_no_raw_keys(env, lang):
     P.adv(500)
     txt = P.js("() => document.querySelector('#tarot').innerText")
     assert "tarot_" not in txt and "undefined" not in txt and "{" not in txt
+    P.close()
+
+
+# ---------------------------------------------------------------- 悬停反馈（12-28 PM：塔罗卡悬停此前没有单独用例）
+HOVER_CARD = """() => { const c = document.querySelectorAll('.tfan .tfs .tcard.down')[3], r = c.getBoundingClientRect();
+    return {cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2, w: r.width, h: r.height,
+            sheen: +getComputedStyle(c.querySelector('.sheen')).opacity, shadow: getComputedStyle(c.querySelector('.back')).boxShadow}; }"""
+
+
+@pytest.mark.parametrize("motion", ["full", "off"])
+def test_card_hover_lifts_glows_and_settles_back(env, motion):
+    """指针移到扇形里一张背面朝上的牌上：抬起 8px、放大到 1.04、光泽亮起、背面金色描边阴影；移开后回到原位、光泽熄灭。
+    过渡都是有限时长、会停（动效开：几百毫秒；动效关：没有过渡，立刻到位）。指针停在牌的正中，倾斜量为 0。"""
+    P = page(env, motion=motion)
+    P.p.mouse.move(2, 2)
+    P.p.focus(".tsuit[data-su='1']"); P.p.keyboard.press("Enter")                 # 键盘展开，指针不在任何牌上
+    P.adv(460)
+    quiet = "() => document.getAnimations().filter(a => a.playState === 'running').length === 0"
+    r0 = P.js(HOVER_CARD)
+    assert r0["sheen"] == 0, r0
+    P.p.mouse.move(r0["cx"], r0["cy"])
+    if motion == "off":
+        assert P.js(RUNNING) == 0, P.js(RUNNING_WHO)                             # 动效关：没有过渡
+    P.p.wait_for_function(quiet, timeout=3000)                                   # 过渡会停（不循环）
+    r1 = P.js(HOVER_CARD)
+    assert abs(r1["cy"] - (r0["cy"] - 8)) <= 1, (r0, r1)                         # 抬起 8px
+    assert abs(r1["w"] / r0["w"] - 1.04) <= .01 and abs(r1["h"] / r0["h"] - 1.04) <= .01, (r0, r1)
+    assert r1["sheen"] == 1 and r1["shadow"] != r0["shadow"] and "rgba(232, 199, 122" in r1["shadow"], (r0, r1)
+    P.p.mouse.move(2, 2)
+    P.p.wait_for_function(quiet, timeout=3000)
+    r2 = P.js(HOVER_CARD)
+    assert abs(r2["cy"] - r0["cy"]) <= .5 and abs(r2["w"] - r0["w"]) <= .5 and r2["sheen"] == 0 and r2["shadow"] == r0["shadow"], (r0, r2)
     P.close()

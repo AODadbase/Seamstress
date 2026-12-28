@@ -480,9 +480,7 @@ def test_idle_after_all_transitions_is_quiet(env, motion):
     # 放歌时：没有 iterations = Infinity 的动画（呼吸、进度线、音浪都不是 CSS 循环）
     assert P.js("() => document.getAnimations().filter(a => a.effect.getTiming().iterations === Infinity).length") == 0
     st["data"].update(paused=True)
-    P.p.mouse.move(2, 600)
-    P.p.wait_for_timeout(3200)
-    assert P.js(I.IDLE) == I.QUIET
+    assert I.idle(P, 3200) == I.QUIET          # 按共享时钟等够 3.2s（见 test_idle_f3.idle）
     st["data"].update(paused=False, playing="")
     P.p.wait_for_timeout(3400)
     assert P.js(I.IDLE) == I.QUIET
@@ -668,6 +666,10 @@ def test_three_scene_changes_within_one_second(env):
     seen = []
     for i, sc in enumerate(["first_blood", "double_kill", "triple_kill"]):
         st["data"].update(playing=sc, track=f"S{i + 1}")
+        # 等 index.html 的轮询先把高亮换到新卡，再喂 MUSIC.onState——和真实顺序一致（轮询里先 markActive 再 MUSIC.onState）。
+        # 原来直接喂：改桩之前就已发出的那次轮询回包（还是旧场景）晚到，会把 .active 改回旧卡，CI runner 慢时这个窗口变大
+        # （12-28 CI：act 仍是 card-rift、连线已经是 card-first_blood）。只等真实时间，共享时钟没动，「1 秒内三次」的节奏不变
+        P.p.wait_for_function("id => document.querySelector('#card-' + id).classList.contains('active')", arg=sc, timeout=3000)
         P.js(FEED, st["data"])
         for _ in range(20):                                          # 320ms 后下一次
             r = P.js("() => ({links: [...document.querySelectorAll('.mo-layer .ms-link')].map(g => g.dataset.card), ghosts: document.querySelectorAll('#mstrip .ms-ghost').length,"

@@ -139,9 +139,13 @@ def test_unmapped_or_missing_glyph_falls_back_to_family_glyph_and_warns_once(env
 INK = r"""(hide) => { document.documentElement.classList.toggle('t-hide-gl', hide); }"""
 SCROLLER = r"""const scroller = (sel) => { let e = document.querySelector(sel); while (e && e !== document.body) { const o = getComputedStyle(e).overflowY;
   if (/(auto|scroll)/.test(o) && e.scrollHeight > e.clientHeight + 2) return e; e = e.parentElement; } return null; };"""
+# 「整枚可见」也要扣掉滚动区里吸顶的东西：侧栏档位标题 .fm-sgh 是 position:sticky，列表从它下面滚过去时会盖住纹章上半截
+# （本来就该这样）。原先只按滚动区边界判断，矮窗下某些滚动位置会把被吸顶标题盖住一半的纹章也拿去量，IoU 掉到 0.33（12-28 查明）。
 BOXES = SCROLLER + r"""(sel) => { const out = [], sc = scroller(sel), v = sc ? sc.getBoundingClientRect() : {top: 0, bottom: innerHeight};
+  const stuck = sc ? [...sc.querySelectorAll('*')].filter(e => getComputedStyle(e).position === 'sticky') : [];
   document.querySelectorAll(sel).forEach(s => { const r = s.getBoundingClientRect();
     if (r.top < Math.max(0, v.top) || r.bottom > Math.min(innerHeight, v.bottom) || r.left < 0 || r.right > innerWidth || !r.width) return;
+    if (stuck.some(e => { const k = e.getBoundingClientRect(); return !e.contains(s) && k.bottom > r.top && k.top < r.bottom && k.right > r.left && k.left < r.right; })) return;
     const host = s.closest('[data-id]'), cur = s.closest('.fm-curm');
     out.push([cur ? FAME._F.view.equipped : host ? host.dataset.id : '?', cur ? 'cur' : +s.getAttribute('width'), Math.round(r.left), Math.round(r.top), Math.round(r.width)]); });
   return out; }"""
@@ -221,11 +225,13 @@ def _pixel_sweep(P, theme, ALL):
             P.js("() => document.querySelector('.fm-seg [data-seg=owned]').click()"); P.p.wait_for_timeout(150)
         else:
             P.js("() => { for (let i = 0; i < 4; i++) { const b = document.querySelector('.fm-sgh[aria-expanded=false]'); if (!b) break; b.click(); } }"); P.p.wait_for_timeout(100)   # 已拥有很多时侧栏按档位折叠，全部展开
+        # 步长跟滚动区可见高度走（扣掉吸顶标题能盖住的那一截），矮窗下 300 一步会让某几枚每次都落在吸顶标题下面
+        step = max(80, P.js(SCROLLER + "(sel) => { const sc = scroller(sel); if (!sc) return 300; const st = [...sc.querySelectorAll('*')].filter(e => getComputedStyle(e).position === 'sticky').reduce((m, e) => Math.max(m, e.offsetHeight), 0); return Math.floor((sc.clientHeight - st) / 2); }", sel.split(',')[0]))
         y = 0
-        for _ in range(80):
+        for _ in range(200):
             P.js(SCROLL, [sel.split(',')[0], y]); P.p.wait_for_timeout(60)
             _scan(P, sel, seen, D)
-            y += 300
+            y += step
             if not P.js(SCROLL, [sel.split(',')[0], y]):
                 break
     # 当前称号（侧栏顶部的大纹章）：105 个逐个换上，各量一次

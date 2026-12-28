@@ -349,11 +349,12 @@ def test_wizard_every_page_can_be_skipped(env, step, how):
     else:
         P.p.keyboard.press("Escape")
     P.p.wait_for_function("() => !document.querySelector('#wizard').classList.contains('on')")
-    P.p.wait_for_timeout(50)
+    # skipWizard 先收起向导，再 await settings_save、用回包更新 SET；原来固定等 50ms 再查，CI runner 慢时回包还没回来（12-28）。
+    # 等到 SET 真的更新（跳过 = 看过，下次启动不再弹）；产品不更新就超时红
+    P.p.wait_for_function("() => wizardNeeded(SET) === false", timeout=5000)
     saves = calls(P, "settings_save")[n0:]
     assert saves and saves[-1]["general"]["player_confirmed"] is True
     assert set(saves[-1]["general"]) == {"player_confirmed", "language"}   # 跳过不写 onboard_v：跳过不算完成
-    assert P.js("() => wizardNeeded(SET)") is False                      # 跳过 = 看过，下次启动不再弹
     P.close()
 
 
@@ -383,7 +384,10 @@ def test_wizard_pages_fit_smallest_window_without_scrolling(env, lang):
                      {id: 'applemusic', name: 'Apple Music'}, {id: 'kugou', name: '酷狗音乐'}]; }""")
     tops = set()
     for st in range(5):
-        r = P.js(f"""() => {{ openWizard(); wzStep = {st}; renderWizard(); const b = document.querySelector('#wizard .box').getBoundingClientRect();
+        # 框体有进场动画 rise（translateY 12px → 0）。量的是落定后的位置：先把进场动画走完。原来在动画第 0 帧量，平时 5 页都落在同一帧所以相等，
+        # 机器忙时几次取值之间动画走了几帧，顶边量成 52 / 51.5 / 50.6，测试就红了（12-28 查明，产品没问题）
+        r = P.js(f"""() => {{ openWizard(); wzStep = {st}; renderWizard(); const bx = document.querySelector('#wizard .box');
+            bx.getAnimations().forEach(a => a.finish()); const b = bx.getBoundingClientRect();
             const bd = document.querySelector('#wzbody');
             return {{top: b.top, bottom: b.bottom, scroll: bd.scrollHeight - bd.clientHeight, x: document.documentElement.scrollWidth - innerWidth}}; }}""")
         assert r["top"] >= 0 and r["bottom"] <= 640 and r["scroll"] <= 0 and r["x"] <= 0, (st, r)

@@ -244,7 +244,9 @@ def test_lock_and_settle_end_in_static_state(env):
 
 def test_idle_three_seconds_no_loops(env):
     P = open_page(env, stubs())
+    t0 = P.js("() => MO.now()")                # 按共享时钟等够 3.2s（见 test_idle_f3.idle）
     P.p.wait_for_timeout(3200)
+    P.p.wait_for_function("t => MO.now() >= t", arg=t0 + 3200, timeout=30000)
     assert P.js("() => document.getAnimations().filter(a => a.playState === 'running').length") == 0
     assert P.js("() => MO.activeCount()") == 0
     # 配乐屏（看不见、inert）上的 spin 被 .screen[inert] 规则停住（paused），不算空闲循环；组排屏自己一个无限循环都没有
