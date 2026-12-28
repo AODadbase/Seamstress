@@ -1805,14 +1805,16 @@ class App:
                 # 本机会回 RST；Windows 收到 RST 会丢掉已经收到的回包，客户端读到的是 WinError 10053 而不是 403 / 404
                 # （12-28 查明：押注小窗那组接口测试在 Windows CI 上第三次偶发 ConnectionAbortedError 的根因）。
                 # 超过 1MB 的不读（不让外来请求拖着本程序收大文件），照旧直接关。
+                # 读最多等 2 秒：报了长度却不发体的请求不能一直占着这个线程，到点照样回 403 / 404 并关连接。
                 try:
                     n = int(self.headers.get("Content-Length") or 0)
                 except ValueError:
                     n = 0
                 if 0 < n <= 1 << 20:
                     try:
+                        self.connection.settimeout(2.0)
                         self.rfile.read(n)
-                    except OSError:
+                    except OSError:                                   # socket.timeout 也是 OSError
                         pass
                 return self._send(code, b"", "text/plain")
 
