@@ -7978,9 +7978,97 @@
    "expect": "block",
    "kind": "result",
    "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面打野很凶但我们还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打得很好我们还是输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "他们发育很好但我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面刷野很快我们也赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "他打得好我们赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "打野发挥失常我们输了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面全队发问号说我们输了，结果被翻。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打野说不出话，我们这把输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "他们还在吹我们赢了，其实早就崩了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "射手吹起了号角我们也赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
   }
  ],
  "known_miss": [
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "上单打出节奏但我们还是输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
   {
    "lang": "zh",
    "win": false,
