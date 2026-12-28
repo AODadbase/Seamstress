@@ -5236,3 +5236,32 @@ const I18N_D1S = {  // R-007 PR D1 ④：设置 › 组排同步 里「押注小
        set_bets_mini_off: '먼저 위의 「파티 게임에서 베팅 사용」을 켜 주세요'},
 };
 for (const k in I18N_D1S) Object.assign(I18N[k], I18N_D1S[k]);
+// round9 PR-3：配乐屏新骨架（stage.js；只在 data-look 不为空时出现，用户在 PR-10 之前看不到）。眉标 / 播放控制 / 下一首 / 下一站 / 场景卡的读屏名字
+const I18N_STAGE = {
+  zh: {st_no_music: '还没有歌', st_empty: '还没有配乐', st_empty_k: '先给一个场景配首歌', st_idle: '没在放', st_first: '选第一首',
+       st_play_scene: '播放「{s}」', st_sw_next: '换一首：{x}', st_next_song: '下一首', st_next_stop: '下一站', st_stay_k: '不换歌', st_stay: '接着放这首',
+       st_skipped: '「{x}」已关，跳过', st_list_sep: '」「', st_unset_stay: '那里还没配歌，接着放这首',
+       st_why_queue: '开始匹配时', st_why_cs: '进入英雄选择时', st_why_load: '载入完成、出泉水后', st_why_end: '对局结束时', st_why_home: '回到大厅时', st_why_after: '这首放完后',
+       st_card_now: '{s}，正在播放「{x}」。点按为它选歌', st_card_l: '{s}，{st}。点按为它选歌', st_add: '＋ 选歌', st_preview_l: '试听「{s}」'},
+  en: {st_no_music: 'No music yet', st_empty: 'No music yet', st_empty_k: 'Give a scene its first song', st_idle: 'Not playing', st_first: 'Pick the first song',
+       st_play_scene: 'Play {s}', st_sw_next: 'Change music: {x}', st_next_song: 'Up next', st_next_stop: 'Next stop', st_stay_k: 'No change', st_stay: 'keeps playing this track',
+       st_skipped: '{x} off, skipped', st_list_sep: ', ', st_unset_stay: 'no music there, keeps playing this track',
+       st_why_queue: 'when matchmaking starts', st_why_cs: 'when champ select starts', st_why_load: 'after loading, out of the fountain', st_why_end: 'when the game ends', st_why_home: 'back in the lobby', st_why_after: 'after this track',
+       st_card_now: '{s}, now playing “{x}”. Press to pick music', st_card_l: '{s}, {st}. Press to pick music', st_add: '+ Pick music', st_preview_l: 'Preview {s}'},
+  es: {st_no_music: 'Sin música', st_empty: 'Aún sin música', st_empty_k: 'Ponle la primera canción a una escena', st_idle: 'Sin reproducir', st_first: 'Elegir la primera',
+       st_play_scene: 'Reproducir {s}', st_sw_next: 'Cambiar música: {x}', st_next_song: 'Siguiente', st_next_stop: 'Próxima parada', st_stay_k: 'Sin cambio', st_stay: 'sigue esta pista',
+       st_skipped: '{x} desactivada, se salta', st_list_sep: ', ', st_unset_stay: 'allí no hay música, sigue esta pista',
+       st_why_queue: 'al buscar partida', st_why_cs: 'al entrar en la selección', st_why_load: 'tras la carga, al salir de la fuente', st_why_end: 'al terminar la partida', st_why_home: 'al volver a la sala', st_why_after: 'al terminar esta pista',
+       st_card_now: '{s}, sonando «{x}». Pulsa para elegir música', st_card_l: '{s}, {st}. Pulsa para elegir música', st_add: '+ Elegir música', st_preview_l: 'Escuchar {s}'},
+  ja: {st_no_music: 'まだ曲なし', st_empty: 'まだ曲がありません', st_empty_k: 'まずシーンに曲を 1 つ', st_idle: '再生していません', st_first: '最初の曲を選ぶ',
+       st_play_scene: '「{s}」を再生', st_sw_next: '曲を変える：{x}', st_next_song: '次の曲', st_next_stop: '次のシーン', st_stay_k: '変更なし', st_stay: 'この曲を続けます',
+       st_skipped: '「{x}」はオフ、スキップ', st_list_sep: '」「', st_unset_stay: '曲が未設定なので、この曲を続けます',
+       st_why_queue: 'マッチング開始時', st_why_cs: 'チャンピオン選択に入ったとき', st_why_load: 'ロード後、泉を出たとき', st_why_end: '試合終了時', st_why_home: 'ロビーに戻ったとき', st_why_after: 'この曲のあと',
+       st_card_now: '{s}、「{x}」を再生中。押して選曲', st_card_l: '{s}、{st}。押して選曲', st_add: '＋ 選曲', st_preview_l: '「{s}」を試聴'},
+  ko: {st_no_music: '아직 음악 없음', st_empty: '아직 음악이 없어요', st_empty_k: '먼저 장면에 곡을 하나 넣어 주세요', st_idle: '재생 안 함', st_first: '첫 곡 고르기',
+       st_play_scene: '「{s}」 재생', st_sw_next: '음악 바꾸기: {x}', st_next_song: '다음 곡', st_next_stop: '다음 장면', st_stay_k: '그대로', st_stay: '이 곡을 계속 재생',
+       st_skipped: '「{x}」 꺼짐, 건너뜀', st_list_sep: '」「', st_unset_stay: '음악이 없어 이 곡을 계속 재생',
+       st_why_queue: '매칭을 시작하면', st_why_cs: '챔피언 선택에 들어가면', st_why_load: '로딩 후 우물에서 나오면', st_why_end: '게임이 끝나면', st_why_home: '로비로 돌아오면', st_why_after: '이 곡이 끝나면',
+       st_card_now: '{s}, 「{x}」 재생 중. 눌러서 음악 고르기', st_card_l: '{s}, {st}. 눌러서 음악 고르기', st_add: '+ 음악 고르기', st_preview_l: '「{s}」 미리 듣기'},
+};
+for (const k in I18N_STAGE) Object.assign(I18N[k], I18N_STAGE[k]);

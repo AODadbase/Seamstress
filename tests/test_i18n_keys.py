@@ -98,7 +98,8 @@ SAME_OK = {
           "party_relay_ph", "as_bgm", "dcx_cmd_text",                                            # 示例 URL
           "cx_season_n", "hd_ms"},                                                               # 纯格式串（海克斯图鉴赛季下拉「{s}」；称号详情小扣子「{a}：{h} / {n}」）
     "es": {"local", "pt_mode_arena", "rc_cs_min", "rc_m3", "sec_general", "sec_unit", "sw_dur_h", "sw_dur_m", "tarot_badge",
-           "ov_close_30", "ov_close_120"},                                         # 赛后小窗秒数："30 s" / "2 min"
+           "ov_close_30", "ov_close_120",                                          # 赛后小窗秒数："30 s" / "2 min"
+           "st_list_sep"},                                                          # 配乐屏「跳过」名单的分隔符，西语也是 ", "
     "ja": {"rc_pos_s_top", "rc_pos_s_jg", "rc_pos_s_mid", "rc_pos_s_bot", "rc_pos_s_sup"},   # 日服通用 TOP / JG / MID / BOT / SUP
     "ko": set(),
 }

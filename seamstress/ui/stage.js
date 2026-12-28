@@ -1,0 +1,340 @@
+// round9 PR-3：配乐屏新骨架（丝绸 / 海报两款外观共用的一份结构）+ 共用的同帧提交。LANDING-PLAN §1.1–1.3、§4、§5.1、§7 PR-3；MOTION-DESIGN §2 第 10 / 11 条、§10。
+// 只在 <html data-look> 不为空时存在：#lkr = #stage（眉标、场景大字、歌名行、播放控制、波形）+ #lgroups（各组场景卡）。
+// 经典（data-look 为空）一个节点都不建，旧的 #groups / #rail 原样；换到新外观时它俩 hidden（数据照常更新），换回经典时 #lkr 整个拿掉。
+// 这一版是灰盒：没有外观样式、没有新 token、没有任何动画——状态变化全部瞬时。外观 PR 只写 html[data-look="silk"] / html[data-look="poster"] 开头的 CSS
+// （选择器用类名：.st-name 等；离屏量字的 .st-fit 也带 .st-name，按类名写的样式两边一致），动效 PR 往 STAGE.fx / STAGE.draw 上挂。
+//
+// 数据流：轮询（index.html poll）→ MUSIC.onState → STAGE.commit()；本地乐观的暂停 / 继续、换语言、场景表重画（loadMoments）同样走 commit。
+// commit = model()（读 MUSIC 的状态、GROUPS / moments、播放列表）→ fitTitle()（离屏量场景大字，提交前量好）→ 同一个任务里把舞台、所有卡片、
+// 顶栏芯片、读屏标签全部写完（只写变了的）。屏上永远只有一套数据，不存在「新旧并存」的帧（round7 F-5）。
+'use strict';
+{
+const W = window;
+const $ = s => document.querySelector(s);
+const tr = (k, v) => (typeof W.t === 'function' ? W.t(k, v) : k);
+const sceneName = id => (typeof W.sceneName === 'function' ? W.sceneName(id) : id);
+const mmss = s => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const pad2 = n => String(n).padStart(2, '0');
+const h = (tag, cls, id) => { const e = document.createElement(tag); if (cls) e.className = cls; if (id) e.id = id; return e; };
+const btn = (cls, id) => { const b = h('button', cls, id); b.type = 'button'; return b; };
+const setT = (n, v) => { if (n && n.textContent !== v) n.textContent = v; };
+const setA = (n, k, v) => { if (!n) return; if (v == null || v === false) { if (n.hasAttribute(k)) n.removeAttribute(k); } else if (n.getAttribute(k) !== String(v)) n.setAttribute(k, v); };
+const setD = (n, k, v) => { if (n && n.dataset[k] !== v) n.dataset[k] = v; };
+const setH = (n, v) => { if (n && n.hidden !== v) n.hidden = v; };
+const look = () => (W.LOOK ? LOOK.cur() : '');
+
+// ---------- 场景模型 + 下一站（round7 必修 1 的 nextStop 思路） ----------
+// 沿对局阶段往后找第一个开着的场景；关着的写进 skip（第二行写「『X』已关，跳过」）；绕回当前场景 = 不换歌。
+// 事件场景（一血、小龙、团战……）放完回到峡谷常态；峡谷常态之后是胜利 / 战败结算（两个都开着就都列）。
+const NEXT = {lobby: [['matchmaking'], 'st_why_queue'], matchmaking: [['champ_select'], 'st_why_cs'], champ_select: [['rift'], 'st_why_load'],
+  rift: [['victory', 'defeat'], 'st_why_end'], victory: [['lobby'], 'st_why_home'], defeat: [['lobby'], 'st_why_home']};
+const nextOf = id => NEXT[id] || [['rift'], 'st_why_after'];
+function nextStop(from, M) {
+  const skip = []; let at = from, why = '';
+  for (let i = 0; i < 8; i++) {
+    const [ids, w] = nextOf(at); if (!why) why = w;
+    if (ids.includes(from)) return {ids: [], why, skip};
+    const on = ids.filter(x => M[x] && M[x].on);
+    if (on.length) return {ids: on, why: w, skip};                         // 理由写真正换过去的那一步（中间关着 / 没显示的都跳过了）
+    for (const x of ids) if (M[x] && !skip.includes(x)) skip.push(x);       // 没显示出来的场景（隐藏的单杀等）不点名
+    at = ids[0];
+  }
+  return {ids: [], why, skip};
+}
+const hasMusic = m => !!(m && (m.type || m.local || m.tarot != null));
+
+function model() {
+  const MS = W.MUSIC ? MUSIC._S : {}, groups = typeof GROUPS !== 'undefined' ? GROUPS : [], moms = typeof moments !== 'undefined' ? moments : {};
+  const sets = (typeof SET !== 'undefined' && SET && SET.moments) || {};
+  const M = {}, order = [];
+  for (const g of groups) for (const m of g.items) { M[m.id] = {id: m.id, group: g.group, on: !!m.enabled, music: hasMusic(m), m}; order.push(m.id); }
+  const playing = MS.playing || '';
+  const any = order.some(id => M[id].music);
+  if (playing) ST.lastScene = playing;
+  const scene = playing || (M[ST.lastScene] && ST.lastScene) || (M.lobby ? 'lobby' : order[0] || '');
+  const state = !any && !playing ? 'empty' : !playing ? 'idle' : MS.paused ? 'pause' : MS.waiting ? 'wait' : 'play';
+  const q = W.MUSIC && MUSIC.queue ? MUSIC.queue() : {list: []};
+  // 第几首 / 下一首：按后端这次轮询报告的歌（和歌名同一份数据），不按刚点过、还没确认的那一行
+  const curId = MS.song || q.cur, qi = playing ? q.list.findIndex(x => x.id === curId) : -1;
+  let nx = null;
+  if (playing && q.list.length > 1 && !q.remote) for (let k = 1; k < q.list.length; k++) { const sg = q.list[(Math.max(0, qi) + k) % q.list.length]; if (sg.ok !== false && sg.id !== curId) { nx = sg; break; } }
+  const cur = M[scene] || {};
+  const m = moms[scene] || cur.m || {};
+  const meta = [];
+  if (playing) {
+    if (m.type) meta.push(tr('kind_' + m.type) + (m.type === 'playlist' && m.label ? ' · ' + m.label : ''));
+    if (MS.bpm) meta.push(MS.bpm + ' BPM');
+    if (sets[scene] && W.MUSIC) meta.push(tr('game_sound') + ' ' + MUSIC.gsLabel(sets[scene].game_volume));
+  }
+  return {M, order, groups, playing, scene, state, group: cur.group || '', paused: !!MS.paused, waiting: MS.waiting || '',
+    track: playing ? (MS.track || sceneName(playing)) : '', meta: meta.join(' · '), dur: +MS.dur || 0,
+    ord: playing && qi >= 0 && q.list.length > 1 ? {i: qi + 1, n: q.list.length} : null, next: nx, stop: playing ? nextStop(playing, M) : null};
+}
+
+// ---------- 结构（只建一次；卡片按场景表重建） ----------
+// nameW / waveW：大字盒和波形盒的宽，ResizeObserver 记下（提交时不读布局）；tw：三个时间标签的宽，只在文字长度变了时量
+const ST = {el: null, built: '', lastScene: '', fit: {key: '', r: null}, tw: {key: '', w: 0, w0: 0, w1: 0}, hid: [], commits: 0, last: null,
+  nameW: 0, waveW: 0, ms: 0, fitMs: 0};
+function build() {
+  if (ST.el) return ST.el;
+  const main = $('#scr-music > main'); if (!main) return null;
+  const root = h('div', 'lkr', 'lkr');
+  const st = h('section', 'stg', 'stage'); st.setAttribute('aria-labelledby', 'st-name');
+  const eb = btn('st-eb', 'st-eb'), grp = h('span', 'st-grp'), kk = h('span', 'st-kk'), ord = h('span', 'st-ord');
+  eb.append(grp, kk, ord);
+  const name = h('div', 'st-name', 'st-name'), fit = h('span', 'st-name st-fit'); fit.setAttribute('aria-hidden', 'true');
+  const song = h('div', 'st-song', 'st-song'), title = h('b', 'st-title', 'st-title'), meta = h('span', 'st-meta', 'st-meta');
+  song.append(title, meta);
+  const ctl = h('div', 'st-ctl', 'st-ctl');
+  const pp = btn('st-pp', 'st-pp'), sw = btn('st-sw', 'st-sw');
+  const nx = h('div', 'st-nx', 'st-nx'), nxk = h('span', 'st-nxk'), nxv = h('b', 'st-nxv'); nx.append(nxk, nxv);
+  const ns = h('div', 'st-ns', 'st-ns'), nsk = h('span', 'st-nsk'), nsv = h('b', 'st-nsv'), nsw = h('span', 'st-nsw'); ns.append(nsk, nsv, nsw);
+  ctl.append(pp, sw, nx, ns);
+  const wave = h('div', 'st-wave', 'st-wave'); wave.tabIndex = 0; wave.setAttribute('role', 'progressbar'); wave.setAttribute('aria-valuemin', '0');
+  const cv = h('canvas', 'st-cv', 'st-cv'); cv.setAttribute('aria-hidden', 'true');
+  const t0 = h('span', 'st-tl st-t0', 'st-t0'), tp = h('span', 'st-tl st-tp', 'st-tp'), t1 = h('span', 'st-tl st-t1', 'st-t1');
+  for (const x of [t0, tp, t1]) x.setAttribute('aria-hidden', 'true');
+  wave.append(cv, t0, t1, tp);
+  // 键盘顺序（LANDING-PLAN §7 PR-3）：眉标 → 播放控制 → 波形 → 各组卡片。看的顺序由外观 CSS 排（波形在控制上面也只改 order，不改 DOM）
+  st.append(eb, fit, name, song, ctl, wave);
+  const lg = h('div', 'lgs', 'lgroups');
+  root.append(st, lg);
+  main.prepend(root);
+  eb.addEventListener('click', () => { const s = ST.last && ST.last.scene; if (s && W.openDrawer) openDrawer(s); });
+  pp.addEventListener('click', ev => {
+    const m = ST.last; if (!m) return;
+    if (m.state === 'empty') { if (W.openDrawer && m.scene) openDrawer(m.scene); return; }
+    if (m.state === 'idle') { if (m.scene && typeof api === 'function') api('test', {id: m.scene}).catch(() => {}); return; }
+    if (typeof stopMusic === 'function') stopMusic(ev);
+  });
+  sw.addEventListener('click', () => {
+    const m = ST.last; if (!m || !m.scene) return;
+    if (m.playing && W.MUSIC && MUSIC.queueNext && MUSIC.queueNext()) return;
+    if (W.openDrawer) openDrawer(m.scene);
+  });
+  lg.addEventListener('click', e => {
+    const c = e.target.closest('.lg-card'); if (!c) return;
+    const id = c.dataset.scene, a = e.target.closest('.lg-act');
+    if (a) { if (c.dataset.state === 'empty') { if (W.openDrawer) openDrawer(id); } else if (typeof api === 'function') api('test', {id}).catch(() => {}); return; }
+    if (e.target.closest('.lg-name') && W.openDrawer) openDrawer(id);
+  });
+  // 右键 / ContextMenu 键 / Shift+F10 → 管理场景（和经典卡片同一个入口，MOTION-DESIGN B8）
+  lg.addEventListener('contextmenu', e => {
+    const c = e.target.closest('.lg-card'); if (!c || !W.MANAGE) return;
+    e.preventDefault(); MANAGE.open({how: 'card', focus: c.dataset.scene, from: c.querySelector('.lg-name') || c});
+  });
+  ST.el = {root, st, eb, grp, kk, ord, name, fit, song, title, meta, ctl, pp, sw, nx, nxk, nxv, ns, nsk, nsv, nsw, wave, cv, t0, tp, t1, lg, cards: {}};
+  ST.nameW = name.clientWidth; ST.waveW = wave.clientWidth;
+  if (W.ResizeObserver) {
+    const ro = new ResizeObserver(rs => {
+      let ch = false;
+      for (const r of rs) { const w = r.contentRect.width; if (r.target === name && w !== ST.nameW) { ST.nameW = w; ch = true; } if (r.target === wave && w !== ST.waveW) { ST.waveW = w; ch = true; } }
+      if (ch && STAGE.on()) refit();
+    });
+    ro.observe(name); ro.observe(wave);
+  }
+  return ST.el;
+}
+function buildCards(m) {
+  const e = ST.el, sig = m.groups.map(g => g.group + ':' + g.items.map(x => x.id).join(',')).join('|');
+  if (sig === ST.built) return;
+  ST.built = sig;
+  const had = e.lg.contains(document.activeElement) && document.activeElement.closest('.lg-card');
+  const fid = had ? had.dataset.scene : '', fact = had && document.activeElement.classList.contains('lg-act');
+  e.lg.textContent = ''; e.cards = {};
+  for (const g of m.groups) {
+    const sec = h('section', 'lg-grp'); sec.dataset.group = g.group;
+    const gn = h('h3', 'lg-gn'); gn.id = 'lg-gn-' + g.group; sec.setAttribute('aria-labelledby', gn.id);
+    const box = h('div', 'lg-cards');
+    for (const it of g.items) {
+      const c = h('div', 'lg-card', 'lg-' + it.id); c.dataset.scene = it.id;
+      const nm = btn('lg-name'), stx = h('span', 'lg-st'), now = h('span', 'lg-now'), act = btn('lg-act');
+      c.append(nm, stx, now, act); box.append(c);
+      e.cards[it.id] = {c, nm, stx, now, act};
+    }
+    sec.append(gn, box); e.lg.append(sec);
+    e.cards['@' + g.group] = {gn};
+  }
+  const back = fid && e.cards[fid];                                  // 重建前焦点在卡上：还给同一张卡（同一个按钮）
+  if (back) (fact && !back.act.hidden ? back.act : back.nm).focus({preventScroll: true});
+}
+
+// ---------- fitTitle：场景大字提交前离屏量好（LANDING-PLAN §3「先缩字，最小到 max(14px, 0.74×)，还放不下再省略」） ----------
+// 量的是 .st-fit（和 #st-name 同类名、同字体，绝对定位、不可见、不占位）；大字的盒子固定为舞台宽，字号变了盒子不变（§5.1 不跳宽）。
+// 结果按「文字 | 可用宽 | 外观 | 语言 | 基准字号」缓存：同一场景反复提交不重复量；窗口大小变了由 ResizeObserver 重量。
+function fitTitle(text) {
+  const e = ST.el, avail = ST.nameW;
+  const key = [text, avail, look(), document.documentElement.lang || ''].join('\u0001');
+  if (key === ST.fit.key) return ST.fit.r;
+  e.fit.style.fontSize = ''; setT(e.fit, text);
+  const base = parseFloat(getComputedStyle(e.fit).fontSize) || 16, w = e.fit.getBoundingClientRect().width;
+  let r = {size: 0, clip: false};
+  if (avail > 0 && w > avail + .5) {
+    const min = Math.max(14, base * .74), want = Math.floor(base * avail / w * 2) / 2;
+    r = want >= min ? {size: want, clip: false} : {size: min, clip: true};
+  }
+  ST.fit = {key, r};
+  setT(e.fit, '');
+  return r;
+}
+
+// ---------- 提交（同一个任务里写完；只写变了的） ----------
+function cardStatus(c, m) {
+  const mm = c.m || {};
+  if (c.id === m.playing) return m.paused ? tr('ms_paused') : tr('now_sewing');
+  if (c.id === m.waiting) return tr('waiting_cut');
+  if (!c.on) return tr('disabled');
+  if (!c.music) return tr('st_no_music');
+  if (mm.tarot != null) return tr('tarot_badge');
+  if (mm.local) return tr('local');
+  return tr('kind_' + mm.type) + (mm.type === 'playlist' && mm.count ? ' · ' + tr('songs_n', {n: mm.count}) : mm.label ? ' · ' + mm.label : '');
+}
+function commit() {
+  const e = build(); if (!e) return;
+  const m = ST.last = model();
+  buildCards(m);
+  const name = m.state === 'empty' ? tr('st_empty') : sceneName(m.scene);
+  const tf = performance.now(), f = fitTitle(name);                     // 提交前离屏量好（只在文字 / 宽度 / 外观 / 语言变了时真量）
+  const t0 = performance.now(); ST.fitMs = t0 - tf;
+  // —— 以下同一个任务里写完，不读布局（ST.ms = 这一段的耗时，预算 ≤ 1ms）——
+  setD(e.root, 'scene', m.scene); setD(e.root, 'state', m.state);
+  setD(e.st, 'scene', m.scene); setD(e.st, 'state', m.state);
+  // 眉标：组 · 状态 · 第几首
+  setT(e.grp, m.group ? tr('grp_' + m.group) : '');
+  setT(e.kk, m.state === 'empty' ? tr('st_empty_k') : m.state === 'idle' ? tr('st_idle') : m.paused ? tr('ms_paused')
+    : m.waiting ? tr('ms_waiting', {x: sceneName(m.waiting)}) : tr('now_sewing'));
+  setT(e.ord, m.ord ? pad2(m.ord.i) + ' / ' + pad2(m.ord.n) : '');
+  setA(e.eb, 'aria-label', [e.grp.textContent, e.kk.textContent, e.ord.textContent].filter(Boolean).join(' · ') + ' — ' + tr('pick_for_scene', {s: sceneName(m.scene)}));
+  // 场景大字
+  setT(e.name, name);
+  const fs = f.size ? f.size + 'px' : '';
+  if (e.name.style.fontSize !== fs) e.name.style.fontSize = fs;
+  e.name.classList.toggle('st-clip', f.clip);
+  setA(e.name, 'title', f.clip ? name : null);
+  // 歌名行
+  setH(e.song, !m.playing);
+  setT(e.title, m.track); setA(e.title, 'title', m.track || null);
+  setT(e.meta, m.meta); setH(e.meta, !m.meta);
+  // 播放控制
+  const pl = m.state === 'empty' ? tr('st_first') : m.state === 'idle' ? tr('st_play_scene', {s: sceneName(m.scene)}) : tr(m.paused ? 'resume_play' : 'pause_play');
+  setT(e.pp, m.state === 'empty' ? tr('st_first') : m.state === 'play' || m.state === 'wait' ? '❚❚' : '▶');
+  setA(e.pp, 'aria-label', pl); setA(e.pp, 'title', pl);
+  setT(e.sw, tr('change_song'));
+  setA(e.sw, 'aria-label', m.next ? tr('st_sw_next', {x: m.next.name || m.next.id}) : tr('pick_for_scene', {s: sceneName(m.scene)}));
+  setH(e.sw, m.state === 'empty');
+  setH(e.nx, !m.next);
+  setT(e.nxk, tr('st_next_song')); setT(e.nxv, m.next ? [m.next.name || m.next.id, m.next.dur > 0 ? mmss(m.next.dur) : ''].filter(Boolean).join(' · ') : '');
+  setH(e.ns, !m.stop);
+  if (m.stop) {
+    const s = m.stop, un = s.ids.length && s.ids.every(id => !m.M[id].music);
+    setT(e.nsk, tr('st_next_stop'));
+    setT(e.nsv, s.ids.length ? s.ids.map(sceneName).join(' / ') : tr('st_stay_k'));
+    const sk = s.skip.length ? tr('st_skipped', {x: s.skip.map(sceneName).join(tr('st_list_sep'))}) + ' · ' : '';
+    setT(e.nsw, sk + (s.ids.length ? tr(s.why) + (un ? ' · ' + tr('st_unset_stay') : '') : tr('st_stay')));
+    setD(e.ns, 'scene', s.ids.join(' ') || 'none');
+  }
+  // 波形（只有数据和读屏；画法在外观 PR 里）
+  setH(e.wave, !m.playing);
+  setA(e.wave, 'aria-label', tr('ms_progress'));
+  setT(e.t1, m.dur > 0 ? mmss(m.dur) : ''); setT(e.t0, m.dur > 0 ? mmss(0) : '');
+  progress(performance.now(), 'text');
+  // 下半屏：每张卡
+  for (const g of m.groups) setT(e.cards['@' + g.group].gn, tr('grp_' + g.group));
+  let nPlay = 0;
+  for (const id of m.order) {
+    const k = e.cards[id], c = m.M[id]; if (!k) continue;
+    const st = id === m.playing ? 'playing' : id === m.waiting ? 'waiting' : !c.on ? 'off' : !c.music ? 'empty' : 'idle';
+    if (st === 'playing') nPlay++;
+    setD(k.c, 'state', st);
+    const nm = sceneName(id), sx = cardStatus(c, m);
+    setT(k.nm, nm); setT(k.stx, sx);
+    setT(k.now, st === 'playing' ? m.track : ''); setH(k.now, st !== 'playing');
+    setA(k.nm, 'aria-label', st === 'playing' ? tr('st_card_now', {s: nm, x: m.track}) : tr('st_card_l', {s: nm, st: sx}));
+    const act = st === 'empty' ? tr('st_add') : st === 'idle' || st === 'waiting' ? tr('preview') : '';
+    setT(k.act, act); setH(k.act, !act);
+    setA(k.act, 'aria-label', act ? (st === 'empty' ? tr('pick_for_scene', {s: nm}) : tr('st_preview_l', {s: nm})) : null);
+  }
+  // 顶栏芯片：轮询已经写过以后（有字），同一帧里再按同一个值对齐一次，不留旧阶段；轮询还没回来过就不替它先写
+  const ph = $('#phase'); if (ph && ph.textContent && typeof phaseText === 'function') setT(ph, phaseText());
+  ST.commits++;
+  ST.ms = performance.now() - t0;
+  progress(performance.now(), 'place');                                // 时间标签宽度变了（换歌、9:59 → 10:00）才量一次，然后摆好
+  if (W.SKIP) SKIP.later();
+  if (STAGE.fx.commit) try { STAGE.fx.commit(m); } catch (err) { console.error(err); }
+  return nPlay;
+}
+
+// ---------- 进度、时间标签避让（MOTION-DESIGN §2 第 10 条，静态 PR 就要做） ----------
+// 播放头时间永远完整显示：丝绸以播放头为中心，海报在播放头右边 10px（右边放不下翻到左边）；钳在 [0, W − 标签宽]。
+// 两端固定标签和播放头时间（或播放头本身，线结半径 8px）间距 < 8px 时让位（.st-yield，只在交叠状态变化那一刻切类名）。
+// 同一处只有一个时间读数；标签宽只在文字变了时量。
+const GAP = 8, KNOT = 8, POSTER_DX = 10;
+// how：'text' = 提交里只写字和读屏值（不读布局）；'place' = 提交之后摆位置（要量才量）；省略 = rAF 里逐帧跟进度
+function progress(now, how) {
+  const e = ST.el, m = ST.last; if (!e || !m || !m.playing) return;
+  const pos = W.MUSIC && MUSIC.curPos ? MUSIC.curPos(now) : 0, dur = m.dur;
+  const txt = dur > 0 ? mmss(pos) : '';
+  if (e.tp.textContent !== txt || how === 'text') {
+    setT(e.tp, txt);
+    setA(e.wave, 'aria-valuemax', dur > 0 ? Math.floor(dur) : null); setA(e.wave, 'aria-valuenow', dur > 0 ? Math.floor(pos) : null);
+    setA(e.wave, 'aria-valuetext', dur > 0 ? mmss(pos) + ' / ' + mmss(dur) : null);
+  }
+  if (how === 'text') return;
+  const W0 = ST.waveW; if (!(W0 > 0) || !(dur > 0)) return;
+  const tw = ST.tw, tk = [txt.length, e.t0.textContent, e.t1.textContent, look(), document.documentElement.lang || ''].join('|');
+  if (tw.key !== tk) { tw.key = tk; tw.w = e.tp.offsetWidth; tw.w0 = e.t0.offsetWidth; tw.w1 = e.t1.offsetWidth; }
+  const px = Math.max(0, Math.min(W0, pos / dur * W0));
+  let x;
+  if (look() === 'poster') { x = px + POSTER_DX; if (x + tw.w > W0) x = px - POSTER_DX - tw.w; }
+  else x = px - tw.w / 2;
+  x = Math.round(Math.max(0, Math.min(W0 - tw.w, x)));
+  if (e.tp._x !== x) { e.tp._x = x; e.tp.style.transform = `translateX(${x}px)`; }
+  const near = (a0, a1) => !(x + tw.w + GAP <= a0 || a1 + GAP <= x) || (px + KNOT + GAP > a0 && px - KNOT - GAP < a1);
+  const y0 = near(0, tw.w0), y1 = near(W0 - tw.w1, W0);
+  if (e.t0.classList.contains('st-yield') !== y0) e.t0.classList.toggle('st-yield', y0);
+  if (e.t1.classList.contains('st-yield') !== y1) e.t1.classList.toggle('st-yield', y1);
+}
+function refit() { if (!ST.el || !ST.last) return; ST.fit.key = ''; commit(); }
+
+// ---------- 外观切换：只在 data-look 不为空时有新骨架 ----------
+// LOOK.commit 在换 data-look 的同一帧、做焦点兜底之前调这里：新骨架先建好、经典藏起来，焦点才能落到 #stage 第一个按钮。
+function onLook(v) {
+  const main = $('#scr-music > main');
+  if (v) {
+    if (!main) return;
+    for (const id of ['groups', 'rail']) { const n = document.getElementById(id); if (n && !n.hidden) { n.hidden = true; ST.hid.push(n); } }
+    build(); commit();
+  } else if (ST.el) {
+    if (W.MUSIC && MUSIC._WV) MUSIC._WV.w = 0;                       // 音浪柱数还给经典：waveFit 下次按经典画布的宽度重设、重新播种
+    ST.el.root.remove(); ST.el = null; ST.built = ''; ST.last = null; ST.fit.key = ''; ST.tw.key = '';
+    for (const n of ST.hid.splice(0)) n.hidden = false;
+    if (main && W.MUSIC) MUSIC.onCards();
+  }
+  if (W.SKIP) SKIP.later();
+}
+
+const STAGE = W.STAGE = {
+  on: () => !!ST.el && !!look(),
+  commit: () => (STAGE.on() ? commit() : 0),
+  onCards() { if (STAGE.on()) { ST.fit.key = ''; commit(); } },
+  onLook,
+  model, nextStop, fitTitle: t => (ST.el ? fitTitle(t) : null),
+  // 共享时钟 / index.html 那一个 rAF 里调（music.js stageTick）：只写进度和时间标签；live = full + 正在放（音浪数据在 MUSIC._WV.h 里，画法挂 STAGE.draw）
+  tick(now, live) { if (!STAGE.on()) return; progress(now); if (STAGE.draw) try { STAGE.draw(MUSIC.waveData(), {live, look: look()}); } catch (err) { console.error(err); } },
+  waveWidth: () => (ST.el ? ST.waveW : 0),
+  cardBtn: id => (STAGE.on() && ST.el.cards[id] ? ST.el.cards[id].nm : null),
+  // 跳到播放控制（#skip-play）：新骨架里 #st-ctl 第一个看得见、能操作的控件
+  skipTarget() {
+    if (!STAGE.on()) return undefined;
+    if ((W.NAV && NAV.page !== 'music') || ST.el.root.closest('[inert],[hidden]')) return null;
+    return [...ST.el.ctl.querySelectorAll('button')].find(b => !b.hidden && !b.disabled && b.getClientRects().length && !b.closest('[inert],[hidden]')) || null;
+  },
+  // 动效挂钩（MOTION-DESIGN §10：M-PR 才往这里挂；这一版全空 = 状态变化全部瞬时）
+  fx: {commit: null},
+  draw: null,
+  _ST: ST,
+};
+document.addEventListener('nav:change', () => { if (STAGE.on() && W.SKIP) SKIP.later(); });
+// 首帧：<head> 里已经按 ?look= / localStorage 套好 data-look；这里同步建出骨架（场景表回来后 onCards 再补卡片）
+if (look()) onLook(look());
+}

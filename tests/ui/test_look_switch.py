@@ -86,7 +86,9 @@ def test_startup_aligns_to_saved_setting(env, v, want):
 
 # ---------------- 换外观：不重载、焦点保留、过场只是 lite 遮罩 ----------------
 def _focus_card(P):
-    return P.js("""() => { const b = document.querySelector('#scr-music .card button'); b.focus(); window.__noReload = 1;
+    """焦点放在换外观前后都看得见的控件上（顶栏「配乐」页签）。PR-3 起经典的场景卡在新外观里藏起来，
+    焦点落到 #stage 第一个按钮那一条见 test_focus_falls_back_to_stage_first_button。"""
+    return P.js("""() => { const b = document.querySelector('#hdr-tabs .hdr-tab'); b.focus(); window.__noReload = 1;
         return document.activeElement === b; }""")
 
 
@@ -145,18 +147,16 @@ def test_switch_when_music_screen_hidden_or_covered_is_instant(env):
 
 
 def test_focus_falls_back_to_stage_first_button(env):
-    """原来的控件在新外观里看不见了：焦点落到 #stage 第一个看得见的按钮（#stage 在 PR-3 才有，这里用测试夹具搭一个）。"""
+    """原来的控件在新外观里看不见了（PR-3：经典场景卡跟着 #groups 藏起来）：焦点落到 #stage 第一个看得见的按钮（眉标 #st-eb）；
+    焦点在新骨架里还看得见的控件上时换外观（丝绸 ⇄ 海报，同一份结构）不动；换回经典时新骨架整个拿掉，焦点不留在已删除的节点上。"""
     P = TU.page(env, motion="off", ui_theme="", theme_hint_v=1)
     r = P.js("""() => {
-        const st = document.createElement('div'); st.id = 'stage';
-        st.innerHTML = '<button type="button" id="st-h" hidden>h</button><button type="button" id="st-1">1</button><button type="button" id="st-2">2</button>';
-        document.querySelector('#scr-music main').prepend(st);
-        const s = document.createElement('style'); s.textContent = 'html[data-look="poster"] #scr-music .card button{display:none}'; document.head.append(s);
         document.querySelector('#scr-music .card button').focus();
         LOOK.apply('poster'); const a = document.activeElement.id;
-        document.querySelector('#st-2').focus(); LOOK.apply('silk');        // 原控件还看得见：不动
-        return [a, document.activeElement.id]; }""")
-    assert r == ["st-1", "st-2"]
+        document.querySelector('#lg-lobby .lg-name').focus(); LOOK.apply('silk');        // 原控件还看得见：不动
+        const b = document.activeElement.className;
+        LOOK.apply(''); return [a, b, document.activeElement.isConnected, !!document.querySelector('#stage')]; }""")
+    assert r == ["st-eb", "lg-name", True, False]
     P.close()
 
 

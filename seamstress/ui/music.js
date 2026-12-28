@@ -44,6 +44,10 @@ function sceneGroup(id) {
   return g ? tr('grp_' + g.group) : '';
 }
 const sceneName = id => (typeof W.sceneName === 'function' ? W.sceneName(id) : id);
+// round9 PR-3：新外观（<html data-look> 不为空）开着时经典主角条藏在 #rail 里不显示；数据照常更新（切回经典时直接是对的），
+// 但经典自己的换场景演出（接棒、连线、歌名揭开）不播，音浪数据改按 #stage 的波形盒推（stage.js），每次状态变化后由 STAGE.commit 同帧提交新骨架
+const stageOn = () => !!(W.STAGE && W.STAGE.on());
+const stageCommit = () => { if (stageOn()) W.STAGE.commit(); };
 
 // ---------- 主角条 ----------
 function build() {
@@ -346,7 +350,7 @@ function waveGrad() {              // 渐变缓存：只在尺寸 / 场景色 / 
 }
 // a = null → 静止帧（暂停 = 平静短针；lite / off 没在动 = 定格频谱）；'keep' = 照 WV.h 现在的高度画（暂停落定动画）；否则 {t 秒, energy 0–1, beat 0–1}
 function waveDraw(a) {
-  if (!el || !WV.n || el.root.hidden) return;
+  if (!el || !WV.n || el.root.hidden || stageOn()) return;
   if (!WV.col || WV.colTheme !== (document.documentElement.dataset.theme || '')) waveCols();
   waveSeed();
   if (a === 'keep') a = null;
@@ -544,7 +548,7 @@ async function queueFetch() {
   if (ls !== Q.listSig) { Q.listSig = ls; Q.listV++; }
   Q.loop = !!(d && d.loop); Q.kind = (d && d.kind) || ''; Q.tarot = !!(d && d.tarot); Q.hidden = +(d && d.hidden) || 0; Q.remote = !!(d && d.remote);
   Q.label = Q.tarot ? tr('q_tarot') : (d && d.label) || '';
-  queueRender();
+  queueRender(); stageCommit();      // round9 PR-3：列表回来了，新骨架的「第几首」「下一首」同帧补上
 }
 function queueRender() {
   if (!el) return;
@@ -664,6 +668,13 @@ function queueJump(id) {
     if (ok) { Q.expect = {id: want, until: performance.now() + D.idleAfter}; Q.cur = want; }
     queueRender();
   }, D.fast);
+}
+// round9 PR-3：新骨架的「换一首」= 跳到播放列表里的下一首能放的歌（绕回开头）；没有列表 / 只有一首 / 跟队友放 = false（调用方改开选歌面板）
+function queueNext() {
+  if (!S.playing || Q.remote) return false;
+  const L = Q.list, n = L.length, i = L.findIndex(x => x.id === (Q.busy || Q.cur));
+  for (let k = 1; k < n; k++) { const sg = L[(Math.max(0, i) + k) % n]; if (sg.ok !== false && sg.id !== (Q.busy || Q.cur)) { queueJump(sg.id); return true; } }
+  return false;
 }
 // onState 调：后端报告的「在放哪首」（网易云自己换歌也跟着走）。刚点过一行时，期望内的旧值不算数
 function queueSong(song) {
@@ -1139,6 +1150,7 @@ function onState(s) {
   S.prevTitle = el ? el.title.textContent : '';
   S.playing = s.playing || ''; S.paused = !!s.paused; S.waiting = s.waiting || ''; S.track = s.track || '';
   S.bpm = s.bpm || 0; S.ext = !!s.external; S.remote = !!s.remote;
+  S.song = s.song || '';                                             // round9 PR-3：后端报告的这一首（新骨架的「第几首 / 下一首」和歌名出自同一次轮询）
   if (changed) queueReset();                                         // 2.4.1 播放列表：换场景 = 旧列表、排着的点击全作废
   queueSong(s.song);                                                 // 哪一行在放以后端为准（网易云自己换歌也跟着走）
   const dur = +s.dur || 0, pos = +s.pos || 0;
@@ -1149,13 +1161,14 @@ function onState(s) {
   if (S.paused && !wasPaused && !changed && S.built && S.seen) waveSettle();      // 别处暂停（轮询才知道）也落定
   else if (WV.settling && (changed || !S.paused)) settleCancel();                // 换场景 / 别处继续：这一轮落定作废
   render();
+  if (stageOn()) { S.seen = true; W.STAGE.commit(); return; }        // round9 PR-3：新骨架同帧提交；经典的接棒演出不播（主角条藏着）
   if (changed && S.playing && prev && S.built && S.seen) handoff(prev, S.playing);        // 从收起态出来不接棒：整条展开本身就是进场
   else if (!changed && S.playing && S.built && S.seen && S.prevTitle && el && S.prevTitle !== el.title.textContent) handoff(prev, S.playing, false);   // R-007 PR C：同场景换歌
   S.seen = true;
 }
 // 卡片重画之后（loadMoments）：光斑位置补一次
 // 播放条 / 键盘按下暂停（index.html stopMusic）：不等轮询，立刻落定音浪
-function pauseNow() { if (!S.playing || S.paused) return; S.paused = true; waveSettle(); render(); }   // render：❚❚ / ▶ 和「暂停中」也立刻换
+function pauseNow() { if (!S.playing || S.paused) return; S.paused = true; waveSettle(); render(); stageCommit(); }   // render：❚❚ / ▶ 和「暂停中」也立刻换
 // 按下继续：落定作废，音浪从当前高度立刻接着跳（不等轮询；下一帧 tick 就是活的）
 function settleCancel() { WV.settleSeq++; WV.settling = false; WV.stillKey = ''; }
 function resumeNow() {
@@ -1163,9 +1176,9 @@ function resumeNow() {
   S.paused = false; settleCancel();
   // rAF 第一帧来之前，轮询的 render() 会补一帧：给它一个"活的"起点（从当前高度推一步），别先跳回定格频谱
   WV.last = {t: performance.now() / 1000, energy: 0, beat: 0}; WV.t = NaN;
-  render();
+  render(); stageCommit();
 }
-function onCards() { Q.key = ''; S.glow = NaN; if (S.playing) paintProgress(true); else render(); ambWatch(); }
+function onCards() { Q.key = ''; S.glow = NaN; if (S.playing) paintProgress(true); else render(); ambWatch(); if (W.STAGE) W.STAGE.onCards(); }
 // R-007 PR C（V4.1 §2.2）：本局时间轴当前节点（最后一段 = 正在放的场景）呼吸。节点外一圈 1px 线框（.ms-br），每 --d-breath 一次：
 //   full = 从 .5 倍扩到 1.6 倍同时淡出（前 70%，--ease-out），后 30% 不显示；lite / off / 暂停 / 停 / 看不见 = 不显示、静止
 //   （PM 裁定 3 / reviewer 阻断 2：lite 的常驻动态只有放歌时的音浪和 #flow，呼吸不在内；SKILL §3.5 例外清单里只列 full 放歌时的这一个呼吸）。
@@ -1184,6 +1197,7 @@ function breathe(now, live) {
 // index.html 唯一的 rAF：full + 放歌时每帧调；停下 / 暂停 / 换档时 once = true 调一次（补画静态）。不另开时钟。
 function tick(now, a) {
   if (!S.playing || !el) return;
+  if (stageOn()) { stageTick(now, a); return; }
   breathe(now, a && !a.once);
   if (!S.paused) paintProgress(false, now);
   if (!waveFit()) return;
@@ -1191,6 +1205,21 @@ function tick(now, a) {
     WV.last = {t: now / 1000, energy: +a.energy || 0, beat: Math.max(0, Math.min(1, ((+a.pulse || .5) - .5) * 2))};
     WV.stillKey = ''; waveDraw(WV.last);
   } else waveStill(true);
+}
+
+// round9 PR-3（LANDING-PLAN §1.2「波形数据和模拟共用，只换最后一步怎么画」）：新外观下音浪数据照常用 waveSim 推，
+// 柱数按 #stage 波形盒的宽度定（和经典同一个间距）；画法由各外观的 PR 挂到 STAGE.draw 上，这一版不画（灰盒）。
+// 只在 full + 放歌时推（PM 裁定 7：新外观 lite / off 没有装饰帧）；暂停 / 其他档 = 平静帧 / 定格帧，只在变化时算一次。
+function stageTick(now, a) {
+  const w = W.STAGE.waveWidth();
+  if (!(w > 0)) return;
+  const n = Math.max(8, Math.min(WAVE_MAX, Math.floor(w / WAVE_PITCH)));
+  if (n !== WV.n) { WV.n = n; WV.seed = ''; }
+  waveSeed();
+  const live = a && !a.once && waveLive() && lvl() === 'full';
+  if (live) { WV.last = {t: now / 1000, energy: +a.energy || 0, beat: Math.max(0, Math.min(1, ((+a.pulse || .5) - .5) * 2))}; waveSim(WV.last); }
+  else if (!WV.settling) for (let i = 0; i < WV.n; i++) WV.h[i] = S.paused ? waveCalm(i) : waveRest(i);
+  W.STAGE.tick(now, live);
 }
 
 // ---------- PR B2：场景卡光斑的环境漂移（George 12-19：卡片原样，光点要动） ----------
@@ -1503,7 +1532,7 @@ html:not([data-motion=full]) .card.active .name i::after{opacity:.35}
 html[data-motion=off] .card.active .glow{transform:scale(1.6)}
 `;
 document.head.append(css);
-document.addEventListener('i18n:applied', () => { WV.col = null; if (el) { el.segs.textContent = ''; render(); } });   // 换语言 / 主题后重读针脚颜色
+document.addEventListener('i18n:applied', () => { WV.col = null; if (el) { el.segs.textContent = ''; render(); } stageCommit(); });   // 换语言 / 主题后重读针脚颜色
 document.addEventListener('nav:change', () => { finishJob(); gameOpen(false); });
 // 主角条里最后一个有焦点的控件（QA M5 用）：焦点移到别处 / 在别处按下指针就清掉
 document.addEventListener('focusin', e => { if (el) S.lastFocus = el.root.contains(e.target) ? e.target : null; });
@@ -1543,5 +1572,8 @@ build(); render();
 W.MUSIC = {onState, onCards, tick, _AMB: AMB, _linkRoute: linkRoute, ambPoke, beatEls: () => (el && S.playing ? [el.nd] : []), gsKey, gsLabel, GS, _S: S, _WV: WV,
   volSync: v => volSet(v, 'settings', CH.int), volValue: () => (volFromSet(), cur(CH.int)), volFlush, volTake, volMute, _V: V, gameOpen, pauseNow, resumeNow,
   wavePreview, WAVE_STYLES,
+  // round9 PR-3：新骨架（stage.js）读的共用数据。curPos = 现在的播放位置（秒，full 档在两次轮询之间插值）；queue = 这个场景的播放列表（只读）
+  curPos: (now = performance.now()) => curPos(now), queue: () => ({list: Q.list, cur: Q.busy || Q.cur, loop: Q.loop, label: Q.label, remote: Q.remote}),
+  queueNext, waveData: () => ({n: WV.n, h: WV.h}),
   waveRestyle: () => { WV.stillKey = ''; if (WV.last && waveLive()) waveDraw(WV.last); else waveStill(true); }};
 }
