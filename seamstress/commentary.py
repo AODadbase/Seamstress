@@ -171,7 +171,8 @@ def usable(line: dict, profile: str, result: str) -> bool:
     return True
 
 
-ARENA_PLACE_RE = re.compile(r"名次|排名|位置|半区|上半|前半|placement|\brank|\bfinish|\bhalf\b", re.I)
+ARENA_PLACE_RE = re.compile(r"名次|排名|位置倒|位置不|半区|上半|前半|垫底|倒数|末位|最后一名|中间|中游|出局|淘汰|placement|\brank"
+                            r"|(?<!to )\bfinish|top half|bottom half|upper half|\blast\b|mid-table|\bmiddle\b|went out|knocked out", re.I)
 
 
 LAST_RE = re.compile(r"垫底|最后一名|末位|倒数|\blast\b", re.I)

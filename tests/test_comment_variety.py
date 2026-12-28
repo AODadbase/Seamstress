@@ -537,6 +537,6 @@ def test_pick_only_returns_lines_of_triggers_that_hold():
 
 def test_generic_lines_never_name_a_mode():
     """mode = any 的句子三种模式都会出，不许点名某个模式（"斗魂打得不错"会出现在峡谷战报里，也会被读成斗魂名次）。"""
-    r = re.compile(r"斗魂|大乱斗|峡谷|竞技场|\barena\b|\baram\b|\brift\b", re.I)
+    r = re.compile(r"斗魂|大乱斗|峡谷|竞技场|出局|淘汰|\barena\b|\baram\b|\brift\b|went out|knocked out|\bsquad", re.I)   # 出局 = 斗魂才有
     bad = [(o["id"], o["zh"]) for o in C.load_pool() if o["mode"] == "any" and r.search(o["zh"] + " " + o["en"])]
     assert not bad, bad

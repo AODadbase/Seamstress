@@ -1385,7 +1385,7 @@
   "band": "top",
   "result": "loss",
   "trigger": "lost_but_best",
-  "zh": "桥上你最能打，可惜带不动。",
+  "zh": "队里你最能打，可惜带不动。",
   "en": "Your team's best. Not enough."
  },
  {
@@ -1430,8 +1430,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "矮子里拔出来的一个。",
-  "en": "One of the taller in a short bunch."
+  "zh": "表现一般，没拖队伍。",
+  "en": "Ordinary game. Didn't drag the team."
  },
  {
   "id": "any-top-mediocre-02",
@@ -3084,7 +3084,10 @@
   "result": "loss",
   "trigger": "dragged_down",
   "zh": "输这把，你是头号功臣。",
-  "en": "MVP of this loss."
+  "en": "MVP of this loss.",
+  "requires": [
+   "place:last"
+  ]
  },
  {
   "id": "any-bot-dragged-down-08",
@@ -5320,8 +5323,8 @@
   "band": "top",
   "result": "any",
   "trigger": "support_enable",
-  "zh": "队友身边，你是靠得住的那个。",
-  "en": "Next to your team: the reliable one."
+  "zh": "队友身边，你靠得住。",
+  "en": "Next to your team, reliable."
  },
  {
   "id": "v2-any-top-support-enable-gen-03",
@@ -5887,8 +5890,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "decent_but_last",
-  "zh": "放在全场看，你这把不算差。",
-  "en": "Lobby-wide, this wasn't bad at all."
+  "zh": "这把你不算差，队友更猛。",
+  "en": "Not bad at all. Teammate went off."
  },
  {
   "id": "v2-arena-top-frontline-gen-01",
@@ -5932,7 +5935,70 @@
   "band": "bottom",
   "result": "any",
   "trigger": "decent_but_last",
-  "zh": "你不差，只是搭档更出彩。",
-  "en": "Not bad. Your teammate just shone."
+  "zh": "你不差，只是队友更出彩。",
+  "en": "Not bad. A teammate just shone."
+ },
+ {
+  "id": "v2-arena-bottom-decent-but-last-gen-04",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "打得挺好，队友打得更好。",
+  "en": "You played well. A teammate, better."
+ },
+ {
+  "id": "v2-arena-bottom-decent-but-last-gen-05",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "这把你没拖后腿，队友更猛。",
+  "en": "Held your end. Teammate did more."
+ },
+ {
+  "id": "v2-arena-bottom-decent-but-last-gen-06",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "你在线，队友超常发挥了。",
+  "en": "Solid. Your teammate overperformed."
+ },
+ {
+  "id": "v2-arena-bottom-decent-but-last-gen-07",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "数据不难看，只是队友更亮。",
+  "en": "Decent numbers. Teammate's shone."
+ },
+ {
+  "id": "v2-arena-bottom-decent-but-last-gen-08",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "斗魂这把，你算发挥正常。",
+  "en": "A normal arena game from you."
+ },
+ {
+  "id": "v2-arena-bottom-no-damage-gen-01",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_damage",
+  "zh": "伤害这块，主要靠队友。",
+  "en": "Damage came from your teammates."
+ },
+ {
+  "id": "v2-arena-bottom-dragged-down-gen-01",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "队友在拼，你在拖。",
+  "en": "Teammate pushed. You dragged."
  }
 ]

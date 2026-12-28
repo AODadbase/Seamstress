@@ -95,7 +95,8 @@ PLACE_CLAIMS = (
      lambda ln: True, lambda c: c["pos"] >= 1),
     ("队里有人比你低", r"身后的队友", r"ones below you", lambda ln: True, lambda c: c["pos"] < c["n"] - 1),
     # 通用句（mode any）里的"名次 / 排名"指队内名次；斗魂读者会当成斗魂名次读，所以斗魂里一句都不能出
-    ("通用句说名次（斗魂里会被读成斗魂名次）", r"名次|排名|位置|半区|上半|前半", r"placement|\brank|finish|\bhalf\b",
+    ("通用句说名次（斗魂里会被读成斗魂名次）", r"名次|排名|位置[倒不]|半区|上半|前半|垫底|倒数|末位|最后一名|中间|中游|出局|淘汰|早早",
+     r"placement|\brank|(?<!to )\bfinish|(top|bottom|upper|lower) half|\blast\b|\bmiddle\b|mid-table|went out|out early|knocked out",
      lambda ln: ln.get("mode") == "any", lambda c: c["profile"] != "arena"),
 )
 PLACE_RE = [(name, re.compile(z), re.compile(e, re.I), scope, cond) for name, z, e, scope, cond in PLACE_CLAIMS]
@@ -148,11 +149,11 @@ def guaranteed_by(line: dict, name: str) -> str:
 # 事实的句子（下面的名单，写明为什么没问题）。新句子换个说法（"全队伤害最高就是你"）就会被这里拦下，逼着归类或挂事实。
 SUPER_ZH = re.compile(r"最高|最多|最少|最低|最好|最强|最富|最穷|最能|最亮|最沉|最冤|最快|最凡|第一|第二|第[几三四五]|垫底|倒数|末位"
                       r"|中间|中游|一个人|所有人|谁都|比谁|全队|全场|就你|只有你|四打五|一带四|三条路|五个|四个|少一个|上半|下半"
-                      r"|前半|后半|冠军|登顶|榜")
+                      r"|前半|后半|冠军|登顶|榜|最差|比你差|更差|[0-9０-９一二三四五两]人|全员|出局|淘汰|早早")
 SUPER_EN = re.compile(r"highest|lowest|\bmost\b|\bleast\b|\bbest\b|\bworst\b|\btop\b|\bfirst\b|\bsecond\b|\blast\b|\bmiddle\b"
                       r"|mid-table|whole team|everyone|nobody|\balone\b|only one|\bfour\b|\bfive\b|three lanes|\bhalf\b|\bchart\b"
-                      r"|a player short|\w+est\b", re.I)
-REVIEWED_NO_PLACE = {
+                      r"|a player short|\w+est\b|worse|\d|\b(one|two|three|four|five)\b|went out|out early|squad|all of you", re.I)
+REVIEWED_REASONS = {
     # 说的是本人这几维里哪一维最好 / 最差（hi: / lo: 事实保证），不是队内名次
     **{i: "本人维度里的最好 / 最差（hi: / lo:）" for i in (
         "v2-any-top-mediocre-hi-dmg-01", "v2-any-top-mediocre-hi-dmg-03", "v2-any-top-mediocre-hi-dmg-06",
@@ -169,7 +170,7 @@ REVIEWED_NO_PLACE = {
     # 份额 / 经济的说法，触发条件保证（carry_damage 占比门槛、farm_lead 经济第一、vision_obj 资源和视野都高）
     **{i: "触发条件保证的份额" for i in ("v2-any-top-carry-damage-gen-01", "v2-any-top-farm-lead-gen-04", "v2-sr-top-vision-obj-gen-02")},
     # 前段的人（有人在你后面）说"不是最差""矮子里拔出来的一个"；斗魂前段说"队里还行"
-    **{i: "前段档位：后面有人" for i in ("any-top-mediocre-01", "any-top-mediocre-03", "v2-arena-top-mediocre-gen-01",
+    **{i: "前段档位：后面有人" for i in ("any-top-mediocre-03", "v2-arena-top-mediocre-gen-01",
                                           "v2-arena-top-mediocre-gen-02", "v2-arena-top-mediocre-gen-05")},
     # 斗魂上半区 / 决赛：触发词 arena_top_half / arena_first 保证
     **{i: "斗魂名次由触发词保证" for i in ("arena-top-arena-top-half-01", "arena-top-arena-first-07")},
@@ -177,9 +178,17 @@ REVIEWED_NO_PLACE = {
     **{i: "修辞，不涉及名次人数" for i in (
         "aram-top-carry-damage-01", "any-bot-useless-tank-02", "any-bot-useless-tank-07", "aram-bot-absent-01",
         "sr-bot-no-vision-obj-07", "any-bot-decent-but-last-06", "aram-bot-afk-like-03", "aram-bot-invisible-01",
-        "v2-any-bottom-no-damage-gen-01", "any-top-lost-but-best-02", "v2-arena-bottom-decent-but-last-gen-02")},
+        "v2-any-bottom-no-damage-gen-01", "any-top-lost-but-best-02", "any-top-engage-cc-03")},
+    # 斗魂出局早 / 晚：arena_early_out（下半区）/ arena_top_half（上半区）触发词保证
+    **{i: "斗魂名次由触发词保证" for i in ("arena-bot-arena-early-out-01", "arena-bot-arena-early-out-07",
+                                            "v2-arena-top-arena-top-half-gen-05")},
     # 后段、输、分低（dragged_down）：队里比你强的人一定存在；"一个人的努力"是修辞
     **{i: "后段档位：前面有人" for i in ("any-bot-dragged-down-02", "any-bot-dragged-down-09", "any-bot-dragged-down-12")},
+    # "one / 一条命 / 一个" 是修辞或说本人，不是人数；"有人在拼"是后段档位（前面一定有人）；挨打主力之一 = frontline 承伤占比门槛
+    **{i: "数词是修辞 / 档位保证" for i in (
+        "any-top-mvp-10", "any-top-kda-clean-04", "sr-top-lane-win-07", "aram-top-solid-01", "any-bot-absent-06",
+        "aram-bot-dragged-down-01", "any-bot-afk-like-03", "arena-bot-arena-early-out-02", "arena-bot-arena-passenger-06",
+        "v2-any-top-mediocre-hi-dmg-05", "v2-any-top-frontline-gen-04")},
     # no_damage：伤害占比 ≤ 0.6 / n，在队里伤害表上靠后
     "any-bot-no-damage-06": "触发条件：伤害占比低",
     # afk_like：几乎没参与 = 等于少一个人
@@ -187,7 +196,91 @@ REVIEWED_NO_PLACE = {
 }
 
 
+def _reviewed():
+    """人工核过的名单：{id: (核过时的文字指纹, 理由)}。指纹见 REVIEWED_TEXT；文字改了指纹就对不上，得重新核。"""
+    return {i: (REVIEWED_TEXT.get(i, ""), why) for i, why in REVIEWED_REASONS.items()}
+
+
+def text_key(line: dict) -> str:
+    """一句话中英文的指纹：人工核过的是这段文字，文字一改就得重新核。"""
+    import hashlib
+    return hashlib.sha1((line.get("zh", "") + "|" + line.get("en", "")).encode("utf-8")).hexdigest()[:8]
+
+
 def unrecognized_claims(lines) -> list:
-    """带最高级 / 名次 / 人数词、又不属于任何一类、也不在人工核过名单里的句子。"""
-    return [ln["id"] for ln in lines if (SUPER_ZH.search(ln.get("zh", "")) or SUPER_EN.search(ln.get("en", "")))
-            and not place_claims(ln) and ln["id"] not in REVIEWED_NO_PLACE]
+    """带最高级 / 名次 / 人数词、又不属于任何一类、也不在人工核过名单里（id 和文字指纹都对上）的句子。"""
+    return [(ln["id"], text_key(ln)) for ln in lines if (SUPER_ZH.search(ln.get("zh", "")) or SUPER_EN.search(ln.get("en", "")))
+            and not place_claims(ln) and REVIEWED_NO_PLACE.get(ln["id"], ("", ""))[0] != text_key(ln)]
+
+
+# 核过时每句的文字指纹（text_key）。改了文字 → 指纹对不上 → 兜底探测重新拦下，得重新核再更新这里。
+REVIEWED_TEXT = {
+    "v2-any-top-mediocre-hi-dmg-01": "d0ffe95b",
+    "v2-any-top-mediocre-hi-dmg-03": "18d9f297",
+    "v2-any-top-mediocre-hi-dmg-06": "573ca658",
+    "v2-any-top-mediocre-hi-cc-01": "7666081f",
+    "v2-any-top-mediocre-hi-cc-02": "ee704d8d",
+    "v2-any-top-mediocre-hi-cc-06": "f6bbcdc2",
+    "v2-any-top-mediocre-hi-support-01": "a2be7b42",
+    "v2-any-top-mediocre-hi-support-02": "5c59d7ca",
+    "v2-any-top-mediocre-hi-support-04": "20fb6d19",
+    "v2-any-top-mediocre-hi-support-06": "a4bc2eb4",
+    "v2-any-top-mediocre-hi-tank-01": "83069c72",
+    "v2-any-top-mediocre-hi-tank-04": "8094e0c8",
+    "v2-any-top-mediocre-hi-farm-05": "0058b559",
+    "v2-sr-top-mediocre-hi-map-02": "3ac23c25",
+    "v2-sr-top-mediocre-hi-map-03": "5cd64ce4",
+    "v2-sr-top-mediocre-hi-map-06": "5a611371",
+    "v2-any-top-mediocre-lo-kda-03": "b3cbebb9",
+    "v2-any-top-mediocre-lo-kda-04": "dd442018",
+    "v2-any-top-mediocre-lo-kda-06": "622671b5",
+    "v2-any-top-solid-hi-dmg-04": "ce707074",
+    "v2-any-top-solid-hi-tank-04": "b63e754c",
+    "any-top-mvp-04": "50bd2dc5",
+    "any-top-mvp-07": "80a3f056",
+    "v2-any-top-mvp-gen-04": "597bab9f",
+    "any-top-lost-but-best-06": "f29a7d97",
+    "sr-top-frontline-01": "c9fd8d07",
+    "sr-top-roam-gank-09": "42bd8425",
+    "sr-top-engage-cc-01": "6161b0fa",
+    "v2-any-top-carry-damage-gen-01": "a8d43c38",
+    "v2-any-top-farm-lead-gen-04": "17511767",
+    "v2-sr-top-vision-obj-gen-02": "c5aeef5a",
+    "any-top-mediocre-03": "f8c27317",
+    "v2-arena-top-mediocre-gen-01": "2e26f7e7",
+    "v2-arena-top-mediocre-gen-02": "a11b5abb",
+    "v2-arena-top-mediocre-gen-05": "3f5df1cd",
+    "arena-top-arena-top-half-01": "8fe7e293",
+    "arena-top-arena-first-07": "e305f4fe",
+    "aram-top-carry-damage-01": "75471125",
+    "any-bot-useless-tank-02": "e40ae0c7",
+    "any-bot-useless-tank-07": "783850d9",
+    "aram-bot-absent-01": "e5d68c1d",
+    "sr-bot-no-vision-obj-07": "d27ec7d1",
+    "any-bot-decent-but-last-06": "e3f6f8a2",
+    "aram-bot-afk-like-03": "6c1f462f",
+    "aram-bot-invisible-01": "e111d0f4",
+    "v2-any-bottom-no-damage-gen-01": "eff55689",
+    "any-top-lost-but-best-02": "83925df6",
+    "any-top-engage-cc-03": "33825a2b",
+    "arena-bot-arena-early-out-01": "ecc458c2",
+    "arena-bot-arena-early-out-07": "c2d7f18c",
+    "v2-arena-top-arena-top-half-gen-05": "1d78a6fd",
+    "any-bot-dragged-down-02": "8a5a655c",
+    "any-bot-dragged-down-09": "441ea92f",
+    "any-bot-dragged-down-12": "5beba9db",
+    "any-top-mvp-10": "14ca14ae",
+    "any-top-kda-clean-04": "8689fd7d",
+    "sr-top-lane-win-07": "8b1f847c",
+    "aram-top-solid-01": "b2e2cd1b",
+    "any-bot-absent-06": "91a00382",
+    "aram-bot-dragged-down-01": "ec0cdc58",
+    "any-bot-afk-like-03": "c40c8c41",
+    "arena-bot-arena-early-out-02": "d29563ad",
+    "arena-bot-arena-passenger-06": "722a400c",
+    "v2-any-top-mediocre-hi-dmg-05": "4a1d10c2",
+    "v2-any-top-frontline-gen-04": "b4ae423c",
+    "any-bot-no-damage-06": "c2a21062",
+    "any-bot-afk-like-09": "6e2c9750",
+}
+REVIEWED_NO_PLACE = _reviewed()

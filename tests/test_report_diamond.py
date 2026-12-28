@@ -93,11 +93,11 @@ MAIN_SHA = {
     "rift|hf_dragon_robe|lose|cm|en|": "9410595903eae4ee313b",
     "tall|hf_couture": "4954af5aba2cf37a7180",
     "local|hf_couture": "780b24bc2d1bb2645c9a",
-    "arena|hf_couture": "ca6e1026001df8d34d70+4a2feba328c3070297a5",
+    "arena|hf_couture": "9b84f75fb6f9d273c14d+45c437566934617ceceb",
     "aram|hf_couture": "1202a8770cdacadbc949",
     "tall|hf_red_thread": "4954af5aba2cf37a7180",
     "local|hf_red_thread": "da67e20a649565cf277f",
-    "arena|hf_red_thread": "1c1f2681a6fadd8c3482+53b68ab1d19c971a3c55",
+    "arena|hf_red_thread": "8084bcea51734de7e757+5b86b813cfce91d85def",
     "aram|hf_red_thread": "5ab907ee074d41a83db7",
 }
 
