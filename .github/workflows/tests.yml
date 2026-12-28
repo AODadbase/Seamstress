@@ -128,7 +128,7 @@ jobs:
   # 2026-12-28（PM：CI 一直静默跳过 tests/ui，这个要补）：Linux 上真跑全部浏览器测试。
   # 上面 Windows / Mac 的 Tests 步骤不装 Playwright，tests/ui 照旧跳过；这里装好 Playwright + Chromium 跑全量。
   # 选 Linux：本地 UI 测试和截图基线都在 Linux 无头 Chromium 上做，环境一致；WebView2 / WKWebView 的差异本来不在 Playwright 覆盖范围内，仍靠真机。
-  # 字体和本地测试容器一致（playwright --with-deps 装的那套 + Inter / JetBrains Mono），量排版、字宽的用例才可比。
+  # 字体和本地测试容器一致（playwright --with-deps 装的那套 + Inter / JetBrains Mono + 同一份 fontconfig），tools/ui_font_parity.py 逐个核对 fc-match，对不上直接失败。
   # 两步：其余用例 -n 4 并行；@timing（量真实耗时 / 帧时序）单独串行。最后 tools/ui_skip_guard.py 查 junit：
   # 整个文件被跳过（不在允许名单）、因浏览器没装上而跳过、跳过总数超上限，都直接失败——不能再静默跳过。
   # 上线节奏（PM 12-28）：先作为非必过检查跑 2 到 3 个 PR，稳定后改必过；不加重试、不加 continue-on-error，无原因连续失败两次就查根因。
@@ -157,7 +157,9 @@ jobs:
         run: |
           python -m playwright install --with-deps chromium
           sudo apt-get install -y --no-install-recommends fonts-inter fonts-jetbrains-mono fonts-wqy-zenhei fonts-ipafont-gothic fonts-noto-color-emoji libcairo2
+          sudo cp tests/ui/ci/56-prefer-inter.conf /etc/fonts/conf.d/
           fc-cache -f >/dev/null
+          python tools/ui_font_parity.py
           python -c "from playwright.sync_api import sync_playwright as s; p = s().start(); b = p.chromium.launch(); print('chromium', b.version); b.close(); p.stop()"
       - name: Save Playwright browser
         if: steps.pwcache.outputs.cache-hit != 'true'
