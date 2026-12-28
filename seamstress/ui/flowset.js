@@ -537,7 +537,8 @@ FLOW.report = (sec, g, ctx) => {
   // ---- 战报内容 ----
   sec.append(el('div', 'ghd', t('dcx_content')));
   card();
-  row(t('dc_report'), sw('discord_report'), t('dc_report_d'));
+  OFF.reportSw = sw('discord_report');
+  row(t('dc_report'), OFF.reportSw, t('dc_report_d'));
   row(t('dc_enemy'), sw('discord_enemy'), t('dc_enemy_d'));
   row(t('set_discord_radar'), sw('discord_radar'), t('set_discord_radar_d'));
   row(t('set_discord_coins'), sw('discord_coins'), t('set_discord_coins_d'));
@@ -886,8 +887,13 @@ function linkDone(r) {
   setG('discord_link_key', r.key); setG(OFF_KEYS.guild, r.guild_name || ''); setG(OFF_KEYS.gid, r.guild_id || ''); setG('discord_mode', 'official');
   // 2026-12-28（语音播报第一阶段，PM）：连上官方机器人就是要发战报。「战报」开关默认关，以前连上后不开 → 一局都不交，
   // 云端也拿不到软件的语音素材。没开就替用户打开，并在连上的提示下面说一句（用户可以再关掉）
-  OFF.reportOn = !genG().discord_report;
-  if (OFF.reportOn) setG('discord_report', true);
+  // 只替用户开一次（discord_report_auto 记着）：用户之后自己关掉、再换服务器重连，不再改回去
+  OFF.reportOn = !genG().discord_report && !genG().discord_report_auto;
+  if (OFF.reportOn) {
+    setG('discord_report', true); setG('discord_report_auto', true);
+    const box = OFF.reportSw && OFF.reportSw.querySelector('input');
+    if (box) box.checked = true;                     // 「战报内容」里的开关不跟着官方面板重画：直接把它拨过去
+  }
   const c = pickChannel(OFF.channels, r.system_channel_id);
   setG(OFF_KEYS.id, c ? c.id : ''); setG(OFF_KEYS.name, c ? c.name : '');
   flush(); OFF.paint && OFF.paint();

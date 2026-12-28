@@ -1192,7 +1192,7 @@ def champs_known(rep, lang: str) -> bool:
     """我方（squad）每个人的英雄名都念得出来？"#904" / "?" / 空 / 这门语言念不出来都算不知道。没有人 → False。"""
     from . import postgame as P, voice_script as VS
     try:
-        team = list(P.squad(rep))
+        team = [p for p in P.squad(rep) if not getattr(p, "afk", False) and not getattr(p, "bot", False)]   # 和 cast 同一批人
     except Exception:
         return False
     if not team:
