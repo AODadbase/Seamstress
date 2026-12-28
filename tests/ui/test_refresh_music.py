@@ -496,7 +496,11 @@ def test_scene_change_handoff_still_runs(env):
     st["data"].update(playing="matchmaking", track="Song 1")
     P.p.wait_for_function("() => MUSIC._S.playing === 'matchmaking'")
     assert P.js("() => !!MUSIC._S.job")
+    # 接棒按共享时钟（MO.wait）收尾：等共享时钟走够 1.5s，而不只是墙上时间（同 test_idle_f3.idle：MO 每帧最多走 50ms，
+    # CI runner 慢时虚拟时间比墙上时间慢，固定等 1.5s 真实时间接棒还没收尾 —— 12-28 PR-3 的 CI 上 job 仍在、.ms-ghost 还有 1 个）
+    t0 = P.js("() => MO.now()")
     P.p.wait_for_timeout(1500)
+    P.p.wait_for_function("t => MO.now() >= t", arg=t0 + 1500, timeout=30000)
     assert P.js("() => [MUSIC._S.job, document.querySelectorAll('.ms-ghost, .ms-thread').length, document.querySelector('#mstrip .ms-title').textContent]") == [None, 0, "Song 1"]
     P.close()
 
