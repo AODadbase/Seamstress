@@ -432,6 +432,9 @@ def big():
     return E.big_hof(games=850, cycle=True)
 
 
+# timing：量的是滚动处理的真实耗时（p95 < 8ms）。单独跑 p95 约 5.7–6.1ms；和另外 3 个 Chromium 抢 4 个核时被抬到 8.8ms，
+# 是测量环境被挤占，不是产品变慢，所以只在串行步骤里跑（CI 的 ui-tests job 第二步），门槛不放宽
+@pytest.mark.timing
 def test_scroll_thousands_no_long_tasks(browser, server, big):
     total = big.ach_list({"kind": "all", "collapse": False, "limit": 1})["total"]
     assert total > 5000
