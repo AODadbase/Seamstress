@@ -7,6 +7,9 @@
 - 排队的时间不算进 PAINT_BUDGET（假时钟：排队「等了 100 秒」，轮到以后照样画成）；
 - 排队超过 PAINT_WAIT：这张卡退回开关关着的同一张卡，记中文日志，锁和线程状态都放干净；
 - 画到一半出错（铺底、主角行、卡底、整卡排版）：锁放开，下一张宗师卡（另一条线程）照样画成。
+- 锁放得早（不是等 render_card 收尾才放）：画完卡底以后、导出 / 编动图之前；铺底出错后退一级和重画时；suspended() 退路重画的
+  整段里：每一处另一条线程都马上拿得到锁（探针，不靠计时）；
+- 排队超时退回的那条线程从没拿到锁，不会把正在画的那条线程的锁放掉。
 开关关着的逐字节快照（test_report_diamond.MAIN_SHA）不受影响：开关关着时不拿锁，render_card 的收尾什么都不调
 （test_diamond_off_inert 盯着）。
 """
@@ -304,3 +307,157 @@ def test_switch_off_never_takes_the_lock(monkeypatch):
     monkeypatch.setattr(RD, "ENABLED", False)
     png, info = render(TID)
     assert png and not painted(info) and spy.who == []
+
+
+# ---------------------------------------------------------------- f. 锁放得早：画完卡底 / 退路重画时，锁已经空着
+# render_card 外面的收尾（_diamond_lock_guard）兜得住所有路，但它要到整张卡出完才放：只靠它，锁会一直拿到动图编码、
+# 退路重画结束，排队的时间成倍变长。下面钉住的是「到这一步锁已经空着」：在那一步插一个探针，另开一条线程马上去拿锁
+# （不等：acquire(blocking=False)），拿得到 = 空着（再还回去）。用事件 / join 判断，不靠计时。
+class Probe:
+    """探针：每到一处记下 (处所, 另一条线程能不能马上拿到锁, 这条线程自己是不是还拿着)。"""
+
+    def __init__(self):
+        self.seen: list = []
+
+    def __call__(self, where: str) -> None:
+        got: list = []
+
+        def other():
+            ok = RD._PAINT_LOCK.acquire(blocking=False)
+            if ok:
+                RD._PAINT_LOCK.release()
+            got.append(ok)
+        t = threading.Thread(target=other, daemon=True)
+        t.start()
+        t.join(JOIN)
+        assert got, "探针线程没跑完"
+        self.seen.append((where, got[0], RD.paint_held()))
+
+    def at(self, monkeypatch, mod, name, then=None):
+        """mod.name 每次被调用之前先探一下（then = 代替真函数的调用；None = 照调真函数）。"""
+        real = getattr(mod, name)
+
+        def hooked(*a, **k):
+            self(name)
+            return (then or real)(*a, **k)
+        monkeypatch.setattr(mod, name, hooked)
+
+    def where(self) -> set:
+        return {w for w, _, _ in self.seen}
+
+    def busy(self) -> list:
+        """锁没空着的那些探点（应当是空列表）。"""
+        return [(w, free, held) for w, free, held in self.seen if not free or held]
+
+
+@pytest.mark.parametrize("motion", ["", "gif"])
+def test_lock_is_free_once_the_canvas_paint_is_done(monkeypatch, motion):
+    """宗师画布画完卡底（canvas() 的 finally 放锁）以后、导出 PNG / 编动图 / render_card 返回之前：锁已经空着，
+    另一条线程马上拿得到。只靠 render_card 的收尾的话，编码期间一直拿着。"""
+    probe = Probe()
+    probe.at(monkeypatch, charts, "_framed")
+    probe.at(monkeypatch, charts, "_motion_gif")
+    painted_at: list = []
+    spec = RD.CANVAS[TID]
+
+    def canvas(cv, *a):
+        out = spec.paint_canvas(cv, *a)
+        painted_at.append(len(probe.seen))               # 卡底画完的时候还没到任何探点
+        return out
+    spec_with(monkeypatch, paint_canvas=canvas)
+    png, info = joined(*in_thread(lambda: render(TID, motion=motion)))
+    assert png and painted(info), info.get("diamond_state")
+    assert painted_at and painted_at[0] == 0
+    assert "_framed" in probe.where()
+    if motion:
+        assert "_motion_gif" in probe.where() and info.get("motion") is not None
+    assert not probe.busy(), probe.busy()
+
+
+@pytest.mark.parametrize("lower", ["platinum", "none"])
+def test_lock_is_free_during_the_fallback_after_a_ground_failure(monkeypatch, lower):
+    """铺底（paint_ground）就出错：ground() 自己马上放锁。之后退一级的决定、退路重画（同一称号的铂金画法 / 没有更低一级
+    → 不带皮的默认卡）、导出：每一处锁都空着。"""
+    spec_with(monkeypatch, paint_ground=_boom)
+    probe = Probe()
+    probe.at(monkeypatch, charts, "_skin_fallback", then=(lambda skin: None) if lower == "none" else None)
+    probe.at(monkeypatch, RD.core, "suspended")
+    probe.at(monkeypatch, charts, "_framed")
+    png, info = joined(*in_thread(lambda: render(TID)))
+    assert png and not painted(info)
+    want = {"_skin_fallback", "_framed"} | ({"suspended"} if lower == "platinum" else set())
+    assert want <= probe.where(), probe.where()
+    assert not probe.busy(), probe.busy()
+
+
+def _bad_head_layout(monkeypatch):
+    real = charts._head_layout
+    calls = [0]
+
+    def head_layout(cv, mark):                           # 铺底成功以后第一次排页眉（_card_wide 里 try 的那一处）参数不对
+        calls[0] += 1
+        if calls[0] == 1:
+            raise ValueError("测试：页眉版式参数不对")
+        return real(cv, mark)
+    monkeypatch.setattr(charts, "_head_layout", head_layout)
+
+
+@pytest.mark.parametrize("where", ["head_layout", "over"])
+def test_lock_is_free_inside_suspended_fallback_rerenders(monkeypatch, where):
+    """铺底成功、锁拿着，然后这张画布不成立，走 suspended() 退路重画：页眉版式参数不对（_card_wide 里退一级）/ 主角行
+    没画成（canvas_broken，render_card 不调 frame，_layers_off 退一级）。这两条路都到不了 canvas()，只有 suspended()
+    进来先放锁：重画的整段（suspended 里面）和导出时锁都空着。"""
+    if where == "head_layout":
+        _bad_head_layout(monkeypatch)
+    else:
+        spec_with(monkeypatch, over=_boom)
+    entered = []
+    spec = RD.CANVAS[TID]
+
+    def ground(cv, lose):
+        entered.append(RD.paint_held())                  # 铺底时确实拿着锁
+        return spec.paint_ground(cv, lose)
+    spec_with(monkeypatch, paint_ground=ground)
+    probe = Probe()
+    probe.at(monkeypatch, RD.core, "suspended")
+    probe.at(monkeypatch, charts, "_framed")
+    png, info = joined(*in_thread(lambda: render(TID)))
+    assert png and not painted(info)
+    assert entered and all(entered)
+    assert {"suspended", "_framed"} <= probe.where(), probe.where()
+    assert not probe.busy(), probe.busy()
+
+
+def test_queue_timeout_never_releases_someone_elses_lock(monkeypatch, caplog):
+    """线程 A 拿着锁在画；线程 B 排队超时、按退路重画（退路会经过 suspended() 和 render_card 的收尾，两处都会放锁）：
+    B 没拿到过锁，不能把 A 的锁放掉。B 出完以后锁仍然拿着、拿着的仍然是 A；A 照常放开以后锁空着，下一张照样画成。"""
+    monkeypatch.setattr(RD, "PAINT_WAIT", 0.3)
+    took, go = threading.Event(), threading.Event()
+    a: dict = {}
+
+    def hold():
+        RD._paint_acquire("测试：线程 A")
+        took.set()
+        assert go.wait(JOIN)
+        a["held_before"] = RD.paint_held()
+        a["tid"] = RD._HELD.tid
+        RD.paint_release()
+        a["held_after"] = RD.paint_held()
+    at = threading.Thread(target=hold, daemon=True)
+    at.start()
+    try:
+        assert took.wait(JOIN)
+        with caplog.at_level(logging.WARNING):
+            png, info = joined(*in_thread(lambda: render(TID)))   # B：出完时自己不拿着锁（joined 查 box["held"]）
+        assert png and not painted(info)
+        assert any("排队等了" in r.getMessage() for r in caplog.records)
+        assert RD._PAINT_LOCK.locked(), "排队超时的那条线程把别人的锁放掉了"
+        assert at.is_alive() and not go.is_set()
+    finally:
+        go.set()
+    at.join(JOIN)
+    assert not at.is_alive()
+    assert a == {"held_before": True, "tid": "测试：线程 A", "held_after": False}
+    assert not RD._PAINT_LOCK.locked()
+    png, info = joined(*in_thread(lambda: render(TID)))
+    assert png and painted(info)
