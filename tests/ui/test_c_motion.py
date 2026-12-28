@@ -480,9 +480,7 @@ def test_idle_after_all_transitions_is_quiet(env, motion):
     # 放歌时：没有 iterations = Infinity 的动画（呼吸、进度线、音浪都不是 CSS 循环）
     assert P.js("() => document.getAnimations().filter(a => a.effect.getTiming().iterations === Infinity).length") == 0
     st["data"].update(paused=True)
-    P.p.mouse.move(2, 600)
-    P.p.wait_for_timeout(3200)
-    assert P.js(I.IDLE) == I.QUIET
+    assert I.idle(P, 3200) == I.QUIET          # 按共享时钟等够 3.2s（见 test_idle_f3.idle）
     st["data"].update(paused=False, playing="")
     P.p.wait_for_timeout(3400)
     assert P.js(I.IDLE) == I.QUIET

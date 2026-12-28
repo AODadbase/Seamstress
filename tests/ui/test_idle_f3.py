@@ -50,7 +50,11 @@ def page(env, page="music", **kw):
 
 def idle(P, ms=3200):
     P.p.mouse.move(2, 600)                    # 指针停在空白处（不悬停任何东西）
+    # 等「共享时钟」走够 ms，而不是墙上时间：MO 每帧最多走 50ms，CI runner 慢、一帧超过 50ms 时动效按虚拟时间走得比墙上时间慢，
+    # 固定等 3.2s 真实时间，动效还没走完就被判「没静下来」（12-28 CI 上 mo:1 / raf:true）。虚拟时间 ≤ 真实时间，所以真实时间也至少等了 ms。
+    t0 = P.js("() => MO.now()")
     P.p.wait_for_timeout(ms)
+    P.p.wait_for_function("t => MO.now() >= t", arg=t0 + ms, timeout=30000)
     return P.js(IDLE)
 
 

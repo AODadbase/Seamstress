@@ -48,6 +48,16 @@ def page(env, w=1440, h=900, lang="zh", **upd):
     return P
 
 
+def called(P, call, timeout=5.0):
+    """点击之后接口调用是异步发出的（fetch → 路由回到 Python 才记进 P.calls）。原来点完马上查，CI runner 慢时还没记上（12-28）；
+    这里轮询到出现为止，超时仍不出现就是真没调。"""
+    import time
+    end = time.time() + timeout
+    while call not in P.calls and time.time() < end:
+        P.p.wait_for_timeout(20)
+    return call in P.calls
+
+
 def open_update(P):
     P.js("() => openSettings('update')")
     P.p.wait_for_selector("#settings.on #upd-row-btn")
@@ -79,7 +89,7 @@ def test_manual_check_turns_button_into_update(env):
     r = row(P)
     assert r["label"] == "更新到 2.2.7" and r["fill"] and not r["off"]
     P.p.click("#upd-row-btn")                                       # 同一个按钮直接开始更新，不用回主界面
-    assert ("update_install", {}) in P.calls
+    assert called(P, ("update_install", {}))
     assert not P.errs
 
 
@@ -198,7 +208,7 @@ def test_check_failed_shows_manual_download(env):
     assert r["msg"] == "连不上更新服务器，可以手动下载" and "getaddrinfo" not in r["msg"]   # 不把英文报错甩给用户
     assert m["shown"] and m["label"] == "手动下载" and m["sameLine"] and m["left"] and not m["over"]
     P.p.click("#upd-row-man")
-    assert ("update_manual", {}) in P.calls
+    assert called(P, ("update_manual", {}))
     shot(P, "check_failed_zh_1440x900")
     assert not P.errs
 
@@ -210,7 +220,7 @@ def test_install_error_banner_and_row_offer_manual(env):
     assert row_banner(P) and rel() == "手动下载"                         # 横幅次按钮换成"手动下载"
     assert P.js("() => document.querySelector('#upd-go').textContent") == "重试"   # 和设置页一致
     P.p.click("#upd-rel")
-    assert ("update_manual", {}) in P.calls and ("open_release", {}) not in P.calls
+    assert called(P, ("update_manual", {})) and ("open_release", {}) not in P.calls
     open_update(P)
     settle(P)
     m = man(P)
