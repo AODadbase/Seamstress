@@ -88,6 +88,10 @@ class App:
                 body = {"ok": False, "error": "stub"}
             r.fulfill(status=200, content_type="application/json", body=json.dumps(body))
         self.p.route("**/api/**", route)
+        if manual:
+            # 手动时钟要从页面第一行脚本起就生效：原来等页面加载完才设 __moManual，加载期间共享时钟按真实时间走，
+            # 启动时就挂上的计时（如配乐屏一次性提示的 --d-splash + --d-hold）在机器忙、加载慢时会被真实时间提前走掉一大截（12-28 查明）
+            self.p.add_init_script("window.__moManual = true;")
         if not shears:                                  # 剪刀素材 404（BACKLOG-2.2 0-a）：SHEARS 被拒，nav.js 的 SH = null
             self.p.route("**/assets/shears/**", lambda r: r.fulfill(status=404, body=""))
         self.p.goto(f"http://127.0.0.1:{port}/index.html")
