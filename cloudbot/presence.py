@@ -251,6 +251,7 @@ class Machine:
         self.members: dict = {}
         self.games: dict = {}
         self.gave_up: list = []                 # 放弃的对局（调用方写日志；Game.reason）
+        self.no_listener: list = []             # 结束时谁都不在语音里、这一局不发的对局的队列号（调用方写「播报结果：no_listener」）
         self.delivered: dict = {}               # (平台, gameId) → 交出 Ready 的时刻（同一局只交一次）
         self._seq = itertools.count(1)
 
@@ -601,6 +602,7 @@ class Machine:
         g.channels = chans
         if not chans:                                        # 谁都不在语音里：不查、不发
             self.games.pop(g.key, None)
+            self.no_listener.append(int(g.queue_id or 0))
         elif self.vr_on and g.queue_id in self.vr_queues and g.game_id and g.roster:
             g.vr, g.vr_only, g.next_fetch = True, True, None # 方案甲：已知 Riot 不给详情的模式，不等 match-v5
             g.next_vr = now if g.hinted is not None else now + VR_FIRST_S
