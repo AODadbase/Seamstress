@@ -354,7 +354,10 @@ def test_flow_schedules_no_raf_unless_music_playing_full(page, state):
 #   这种「早到的 rAF」不画任何东西，机器忙时变多：本地 8 核占满时 2 秒内 24 帧画面 + 5 个早到 rAF = 29，画的帧数从没超过 12fps。
 #   另外窗口是两次跨进程调用之间的墙上时间，负载下比 2000ms 长。产品没有多画帧，是计数口径把「唤醒」当成了「画」。
 # 现在：在页面里按 frame() 是否真的画了（liteAt 变了）分开数「画的帧」和「早到的唤醒」，用页面内的 performance.now() 量窗口：
-#   画的帧 ≤ 窗口 × 12fps + 1（上限，就是这条要守的：lite 不许超过 12fps）；早到的唤醒 ≤ 画的帧的一半（不许空转：每画一帧后都先排一个 rAF 再等，就会是 1:1）。
+#   画的帧 ≤ 窗口 × 12fps + 1（上限，就是这条要守的：lite 不许超过 12fps）；早到的唤醒 ≤ 2（不许空转）。
+#   早到的唤醒原来按 rAF 时间戳比 + 一帧余量，机器忙时时间戳比 setTimeout 到点早出几十毫秒，一帧要多排一到两轮 setTimeout + rAF；
+#   现在 frame() 按 performance.now() 比，到点后排的 rAF 一定画。实测 2 秒窗口：改前空闲 0–1、6 个忙循环占满 4 核时 4–10；
+#   改后空闲和占满时都是 0（各 10 次）。上限 2 留给 flowKick 直接排、不经 flowNext 的那一帧和计数窗口两头。
 #   下限（真的在动，2 秒至少 12 帧）取决于机器给不给时间片，属于计时类，整条放进串行的 timing 组。
 LITE_COUNT = """() => { window.__raf = 0; window.__draw = 0; window.__early = 0; window.__t0 = performance.now();
     if (!window.__liteWrapped) { const o = window.requestAnimationFrame.bind(window);
@@ -371,7 +374,7 @@ def test_flow_lite_draws_at_most_12fps_while_music_plays(page):
     pg.p.wait_for_timeout(2000)
     r = pg.js("() => ({raf: window.__raf, draw: window.__draw, early: window.__early, ms: performance.now() - window.__t0})")
     assert r["draw"] <= r["ms"] / 1000 * 12 + 1, r                          # 上限：不超过 12fps
-    assert r["early"] * 2 <= r["draw"], r                                    # 早到的唤醒不到画的帧的一半（不空转；实测空闲 0–2、8 核满载 5，对 24 帧）
+    assert r["early"] <= 2, r                                                # 早到的唤醒（不画只再排）：改前忙时 4–10，改后 0
     assert r["draw"] >= 12, r                                                # 2 秒里真的在画（串行跑）
     assert pg.js("() => MO.rafLive()") is False
 
