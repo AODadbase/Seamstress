@@ -160,7 +160,7 @@ DEFAULT_GENERAL = {
     # ---- 2.2 UI 修 bug 轮次 2（BACKLOG-2.2 0-d）----
     # ---- 配乐背景形态 / 音浪风格（设置 › 常规；方案 George 2026-12-21 确认）----
     "bg_form": "auto",            # auto（换歌按 BPM 挑，放久了 64 小节且 ≥ 90 秒再换）/ flow / ripple / wrap
-    "wave_style": "bars",         # bars 镜像频谱（默认，2.2 的样子）/ line 缝线示波 / cross 十字绣点阵 / matte 素缎
+    "wave_style": "auto",         # auto 跟配乐屏外观（round9 PR-4：丝绸 = 丝带 ribbon，海报 / 经典 = bars 镜像频谱，经典和以前一样）/ bars / line 缝线示波 / cross 十字绣点阵 / matte 素缎
     "title_frame": "on",          # 设置 › 常规"称号外框"：on（装备时全屏画框演出一次 + 窗口边缘常驻滚边）/ ribbon（只留名字旁的缎带）/ off（画框与成员卡横幅都关）
     # ---- 2.2 UI 刷新（配乐屏 / 场景管理模式）----
     # ---- 界面主题（reviewer 1219 先登记键名，设置页由界面线做）----
@@ -222,7 +222,7 @@ NEW_GENERAL_KEYS_FAME_CLOUD = ("fame_cloud",)
 # 配乐背景形态 / 音浪风格（显示偏好，不进预设）
 NEW_GENERAL_KEYS_BG_WAVE = ("bg_form", "wave_style")
 BG_FORMS = ("auto", "flow", "ripple", "wrap")
-WAVE_STYLES = ("bars", "line", "cross", "matte")
+WAVE_STYLES = ("auto", "bars", "line", "cross", "matte")
 NEW_GENERAL_KEYS_2_4_1 = ("music_volume_ext",)   # 2.4.1 播放器音量滑条接外部播放器
 NEW_GENERAL_KEYS_OVERLAY_SIZE = ("overlay_w", "overlay_h")   # 赛后小窗四边四角拖动缩放（2026-12-27）
 NEW_GENERAL_KEYS_VOICE_P1 = ("discord_report_auto",)          # 语音播报第一阶段（2026-12-28）
@@ -629,7 +629,7 @@ def _clean_general(k: str, v):
     if k == "bg_form":
         return v if v in BG_FORMS else "auto"
     if k == "wave_style":
-        return v if v in WAVE_STYLES else "bars"
+        return v if v in WAVE_STYLES else "auto"
     if k == "ui_theme":                                   # 语义值；旧的 "A" / "B" 兼容成 ink / blue-white，其余 = 默认
         t = str(v or "").strip().lower()
         t = UI_THEME_ALIASES.get(t, t)

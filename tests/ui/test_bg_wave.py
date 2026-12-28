@@ -39,7 +39,8 @@ def test_config_clean_values():
     assert C._clean_general("bg_form", "ripple") == "ripple"
     assert C._clean_general("bg_form", "spool") == "auto" and C._clean_general("bg_form", None) == "auto"
     assert C._clean_general("wave_style", "cross") == "cross"
-    assert C._clean_general("wave_style", 3) == "bars"
+    assert C._clean_general("wave_style", 3) == "auto"          # round9 PR-4：新默认 auto（跟外观走；经典 = bars，样子和以前一样）
+    assert C._clean_general("wave_style", "auto") == "auto"
     assert {"bg_form", "wave_style"} <= set(C.SETTINGS_GENERAL_KEYS)
 
 
@@ -196,7 +197,7 @@ def test_settings_tiles_save_and_lock(env):
     TS.open_sec(P, "general")
     assert P.js("() => document.querySelectorAll('#setbody .vtiles').length") == 2
     assert P.js("() => [...document.querySelectorAll('#setbody .vtiles')[0].querySelectorAll('.vtile')].map(b => b.dataset.v)") == ["auto", "flow", "ripple", "wrap"]
-    assert P.js("() => [...document.querySelectorAll('#setbody .vtiles')[1].querySelectorAll('.vtile')].map(b => b.dataset.v)") == ["bars", "line", "cross", "matte"]
+    assert P.js("() => [...document.querySelectorAll('#setbody .vtiles')[1].querySelectorAll('.vtile')].map(b => b.dataset.v)") == ["auto", "bars", "line", "cross", "matte"]
     assert P.js("() => document.querySelector('#setbody .vtile[data-v=auto]').getAttribute('aria-checked')") == "true"
     P.p.click("#setbody .vtile[data-v=ripple]")
     P.p.click("#setbody .vtile[data-v=cross]")
