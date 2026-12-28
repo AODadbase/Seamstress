@@ -48,6 +48,20 @@ def calls(P, name):
     return [a for n, a in P.calls if n == name]
 
 
+def last_patch(P, n0=0, timeout=3000):
+    """等到 settings_patch 的记录多于 n0 条，返回最后一条。
+    记录在路由桩里写，路由桩只在 Playwright 调用期间才执行：点完 / 松手后马上读，请求可能还没被桩处理
+    （12-28 CI：外接音量弹层用例读到空列表）。所以用短等待推动路由，3 秒上限，永远不发照样红。"""
+    for _ in range(timeout // 20):
+        got = calls(P, "settings_patch")
+        if len(got) > n0:
+            return got[-1]
+        P.p.wait_for_timeout(20)
+    got = calls(P, "settings_patch")
+    assert len(got) > n0, ("settings_patch 没发出来", got)
+    return got[-1]
+
+
 def rect(P, sel):
     return P.js("(s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom}; }", sel)
 
@@ -309,14 +323,16 @@ def test_volume_keyboard_and_wheel(env):
 def test_volume_mute_remembers_previous(env):
     P = page(env, w=1440, h=900, vol=.62)
     assert now(P) == 62
+    n0 = len(calls(P, "settings_patch"))
     P.p.click(".ms-mute")
     st = "() => [+document.querySelector('.ms-vtr').getAttribute('aria-valuenow'), document.querySelector('.ms-vol').classList.contains('muted'), document.querySelector('.ms-mute').getAttribute('aria-pressed'), document.querySelector('.ms-mute').getAttribute('aria-label')]"
     assert P.js(st) == [0, True, "true", "静音"]                     # review nit 4：名字固定「静音」，状态只看 aria-pressed
-    assert calls(P, "settings_patch")[-1]["value"] == 0
+    assert last_patch(P, n0)["value"] == 0
     assert P.js("() => localStorage.getItem('music_vol_premute')") == "0.62"
+    n0 = len(calls(P, "settings_patch"))
     P.p.click(".ms-mute")
     assert P.js(st) == [62, False, "false", "静音"]
-    assert calls(P, "settings_patch")[-1]["value"] == .62
+    assert last_patch(P, n0)["value"] == .62
     # 静音后重开窗口：设置里是 0 = 静音；点喇叭恢复到静音前的 62（localStorage 记住的）
     P.p.click(".ms-mute")
     P.p.reload()
@@ -505,9 +521,10 @@ def test_external_player_volume_is_live(env):
     assert [(a["path"], a["value"]) for a in saves] == [("general.music_volume_ext", .85)], saves
     assert P.js("() => [SET.general.music_volume, SET.general.music_volume_ext, MUSIC.volValue()]") == [.5, .85, .5]
     t = rect(P, ".ms-vtr")
+    n0 = len(calls(P, "settings_patch"))
     P.p.mouse.click(t["x"] + t["w"] * .4, t["y"] + t["h"] / 2)
     assert abs(now(P) - 40) <= 1
-    assert calls(P, "settings_patch")[-1]["path"] == "general.music_volume_ext"
+    assert last_patch(P, n0) == {"path": "general.music_volume_ext", "value": .4}
     # 换回内置：滑块回到内置的 50，名字也换回
     P.js(EXT_OFF)
     assert now(P) == 50 and P.js("() => [document.querySelector('.ms-vtr').getAttribute('aria-label'), document.querySelector('.ms-vcap').innerText.trim()]") == ["本地音乐音量", "本地音乐"]
@@ -571,9 +588,10 @@ def test_external_player_mute_and_take_pending(env):
     P = page(env, w=1440, h=900, ext=True, vol=.5)
     P.js("() => document.querySelector('.ms-vtr').focus()")
     P.p.keyboard.press("ArrowLeft")
+    n0 = len(calls(P, "settings_patch"))
     P.p.click(".ms-mute")
     assert now(P) == 0 and P.js("() => [localStorage.getItem('music_vol_ext_premute'), localStorage.getItem('music_vol_premute')]") == ["0.95", None]
-    assert calls(P, "settings_patch")[-1] == {"path": "general.music_volume_ext", "value": 0}
+    assert last_patch(P, n0) == {"path": "general.music_volume_ext", "value": 0}
     P.p.click(".ms-mute")
     assert now(P) == 95
     P.js("() => document.querySelector('.ms-vtr').focus()")
@@ -598,11 +616,12 @@ def test_external_player_volume_popover_below_1100(env, w, h):
     t = rect(P, ".ms-vtr")
     assert t["w"] > 40
     P.p.mouse.move(t["x"] + t["w"] * .5, t["y"] + 10)
+    n0 = len(calls(P, "settings_patch"))
     P.p.mouse.down()
     P.p.mouse.move(t["x"] + t["w"] * .6, t["y"] + 10, steps=3)
     P.p.mouse.up()
     assert abs(now(P) - 60) <= 1
-    assert calls(P, "settings_patch")[-1]["path"] == "general.music_volume_ext"
+    assert last_patch(P, n0)["path"] == "general.music_volume_ext"
     P.close()
 
 
