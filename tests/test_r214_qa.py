@@ -317,7 +317,8 @@ def test_ai_budget_leaves_room_for_playback(http, usage, monkeypatch):
     vc = cast(ai_general(), usage)
     assert vc.run(rift(5, win=True)) == "ok" and vc.last["ai"] == "ai"
     reserve = VS.MAX_S + 1.0 + V.STAGGER_MAX + 5.0                      # 念完 + 留白 + 错峰 + 连网关 / 进频道的典型值
-    assert seen and seen[0] >= reserve and seen[0] <= V.DEADLINE_S
+    # 时钟是真 monotonic 加偏移：macOS 上这个数很大，减法有 1e-13 级的浮点误差（CI 上见过 40.000000000000114 > 40.0）
+    assert seen and seen[0] >= reserve and seen[0] <= V.DEADLINE_S + 1e-6
     assert AV.AI_BUDGET_S <= AV.TEXT_TIMEOUT_S + AV.TTS_TIMEOUT_S
 
 
