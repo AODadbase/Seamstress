@@ -756,7 +756,7 @@ class Machine:
         if g.vr_done:
             self.games.pop(g.key, None)                      # 有的服务器念了，其余的没等到：结束（没等到的频道各写一行 no_material）
             for c in g.channels:
-                if not self.was_voiced(g.platform, g.game_id, c[0]):
+                if c[0] not in g.vr_done:                    # 取到素材的服务器自己写过结果（只靠素材的模式不记 mark_voiced）
                     self.no_material.append(int(g.queue_id or 0))
             self._release(g, now)
         else:
