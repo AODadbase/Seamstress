@@ -992,6 +992,34 @@ def _semantic_rgb() -> list:
     return out + [(255, 255, 255)] if (255, 255, 255) not in out else out
 
 
+def _radar_keep(rd, imgs: list, scale: float) -> list:
+    """雷达图例色签 + 叠图线这张卡上实际画出来的颜色（线上 GIF 里没置顶的人的色签 / 线被并成邻近色，最坏 ΔE2000 12；
+    测试 tests/test_report_diamond.py::test_gif_keeps_legend_mixes）。
+    _semantic_rgb 只给纯身份色留了格；没置顶的人的色签是 _mix(身份色, .7, 底)、线是 _mix(身份色, rest_mix, 底)，面积小，
+    排不进首帧前 48 种常见色，中位切分又把它们和邻近的大色块并成一格。imgs = 这张动图用到的每个雷达状态（导出像素的小图，
+    原点 = rd["box"] 左上）：按图例几何取每个色签内部的实色（众数），线色按同一张小图里两枚色签之间的底预混。各留一格。"""
+    g, rows = rd["geo"], rd["rows"][:5]
+    bx, by = rd["box"][:2]
+    cw = g["chip_w"] if g.get("legend") == "side" else g["lw"] / 5
+    gap = 5 if g.get("legend") == "side" else 6
+    rest = S["wide"]["dims"]["radar"]["rest_mix"]
+
+    def mode(im, x0, y0, x1, y1):
+        c = im.crop((round((x0 - bx) * scale), round((y0 - by) * scale), round((x1 - bx) * scale), round((y1 - by) * scale)))
+        c = c.getcolors(1 << 16)
+        return tuple(max(c)[1][:3]) if c else None
+    out: list = []
+    for im in imgs:
+        face = mode(im, g["lx"] + cw - gap * .7, g["ly"] - .5, g["lx"] + cw - gap * .3, g["ly"] + .5)
+        for i, r in enumerate(rows):
+            col = _rgb(S[r.get("color") or "p1"])
+            x = g["lx"] + i * cw
+            for c in (mode(im, x + 1, g["ly"] - .5, x + cw - gap - 1, g["ly"] + .5), face and _mix(col, rest, face)):
+                if c and c not in out:
+                    out.append(c)
+    return out
+
+
 def _gif_palette(sheet, first, extra=()):
     """GIF 用的一张固定调色板（所有帧共用，帧间不闪色）：语义色 → 首帧里最常见的平涂色 → 其余交给中位切分，共 255 色（255 号留给透明）。
     extra：这张卡另外要原样保住的颜色（钻石画布 / 行装饰的称号 accent：细线面积小，不留格会被并成邻近的橙 / 灰）。"""
@@ -1510,7 +1538,10 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
             sims[key] = sims[key].result()
         return sims[key]
     # 调色板：整卡 + 雷达各状态（每个状态只贴一次）+ 字标扫光的几帧（重复几遍，中位切分才会把颜色分给它们）
-    keepc = getattr(cv, "gif_colors", None)
+    keepc = list(getattr(cv, "gif_colors", None) or ())
+    if rd:                                                     # 图例色签 / 叠图线的实色各留一格（见 _radar_keep）
+        used = {skey(emph_of(e)): emph_of(e) for e, _t, _d in plan if e is not None}
+        keepc += [c for c in _radar_keep(rd, [state(em) for em in used.values()], scale) if c not in keepc]
     sample = rgb
     for box, col in getattr(cv, "gif_flat", None) or ():       # 钻石画布：颜色已经留了格的大块构造，采样时当成平涂（见 report_diamond）
         if sample is rgb:

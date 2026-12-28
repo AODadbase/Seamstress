@@ -52,9 +52,11 @@ NAVY = charts._rgb(charts.S["surface3"])[:3]
 # （python tests/hof_identity.py），在 PR 说明里写明哪几项变了、为什么，由审这个 PR 的人对着前后图确认；不要为了让它变绿
 # 而顺手重生成。
 # 2026-12-28（PR 153，两行胶囊字小一号）：重新生成，变了 12 项，全是英文卡（只有英文称号会折两行），中文 31 项不变。
+# 2026-12-28（动图调色板给雷达图例 / 叠图线的混色留格，charts._radar_keep）：重新生成，变了 6 项，全是峡谷 GIF 的动图那一半
+# （默认卡 + 5 张铂金 / 钻石卡的 GIF）；所有 PNG、斗魂的 2 张 GIF（没有雷达）不变。
 MAIN_ENV = ('linux', '13.0.0', '2.14.3', '1.3')
 MAIN_SHA = {
-    "rift|None|win|cm|zh|gif": "a0e84f53ffec8e85d11e+f0178ec7fadd56d53eec",
+    "rift|None|win|cm|zh|gif": "a0e84f53ffec8e85d11e+2aafe6aff46f1251c3c8",
     "rift|None|win|base|zh|": "5433744f2901492656e9",
     "rift|None|lose|cm|en|": "0b3a4519459db6c92b1a",
     "rift|None|lose|base|en|": "98815ce9944d6a10906d",
@@ -72,21 +74,21 @@ MAIN_SHA = {
     "rift|hf_spindle|win|base|zh|": "37b6e4565ad80cd0d0f4",
     "rift|hf_spindle|lose|cm|zh|": "83e04ac6900d27a4ca38",
     "rift|hf_spindle|lose|base|zh|": "fbf817578bec38b5ab1f",
-    "rift|hf_red_thread|win|cm|en|gif": "b6cfa5b47ed3074a090e+e3e603c56368d9997d1d",
+    "rift|hf_red_thread|win|cm|en|gif": "b6cfa5b47ed3074a090e+60bb5f975c2c0aa44041",
     "rift|hf_red_thread|win|base|en|": "5a5582ca7d39e9a575c5",
     "rift|hf_red_thread|lose|cm|zh|": "9d5aad5810dfa90f1ece",
-    "rift|hf_lighthouse|win|cm|zh|gif": "10ad00324f6c8bed2c93+08ac907473a144cee3bc",
+    "rift|hf_lighthouse|win|cm|zh|gif": "10ad00324f6c8bed2c93+05338f54aca24aee1a95",
     "rift|hf_lighthouse|win|base|zh|": "fce05abc92174b4ec712",
     "rift|hf_lighthouse|lose|cm|en|": "6301e2f0a6ee273f6321",
     "rift|hf_lighthouse|lose|base|en|": "4d10b16a4b9448afb5fb",
-    "rift|hf_couture|win|cm|zh|gif": "bcc79b3e8effd0d4c61d+1624fcdd90cf39f284ea",
+    "rift|hf_couture|win|cm|zh|gif": "bcc79b3e8effd0d4c61d+25611e7b6429516a1e3b",
     "rift|hf_couture|win|base|zh|": "c87b640dc687f67f52ce",
     "rift|hf_couture|lose|cm|zh|": "b89a2b822070eecb253b",
-    "rift|hf_twin_souls|win|cm|en|gif": "2f857c0739e6176aa700+2a111b7a9bec2c5de4f6",
+    "rift|hf_twin_souls|win|cm|en|gif": "2f857c0739e6176aa700+15054808eaf84f30df07",
     "rift|hf_twin_souls|win|base|en|": "7be403451b78274ed8ff",
     "rift|hf_twin_souls|lose|cm|zh|": "f31bb8e29a5bedb4b6bd",
     "rift|hf_twin_souls|lose|base|zh|": "5530b452101ef0709833",
-    "rift|hf_dragon_robe|win|cm|zh|gif": "49c4cbdf555729ce1c39+532e9b56bf2af709c095",
+    "rift|hf_dragon_robe|win|cm|zh|gif": "49c4cbdf555729ce1c39+3b46faf5aab2c7ff6ef2",
     "rift|hf_dragon_robe|win|base|zh|": "3360f91607fa23b4c9d6",
     "rift|hf_dragon_robe|lose|cm|en|": "7ca291a48dc03b1815fc",
     "tall|hf_couture": "2f0da1c470f375f5218e",
@@ -2008,3 +2010,104 @@ def test_hard_line_asks_for_the_plain_card_before_walking_down(monkeypatch):
     assert s["info"].get("diamond") == "dropped" and s["info"]["motion"] == off["info"]["motion"]
     layered = [c for c in calls if c[0]]
     assert 1 <= len(layered) <= 3 and all(sc == charts.SCALE for _l, sc in layered) and len(calls) - len(layered) == 1, calls
+
+
+# ---------------------------------------------------------------- 动图：雷达图例色签 / 叠图线的混色（GIF 调色板）
+# 线上 bug（2026-12-28）：_semantic_rgb() 只给纯身份色 p1–p5 留了格，没置顶的人的图例色签是 _mix(身份色, .7, 底)、
+# 叠图线是 _mix(身份色, rest_mix, 底)；面积小，中位切分把它们并进邻近的大色块（线上 14 张卡 11 张色签 ΔE2000 > 5，
+# 最坏 hf_crowned 胜 · 英 ΔE 12）。charts._radar_keep 给这些混色各留一格。test_report_gif.test_gif_keeps_semantic_colours
+# 只认和 token 完全相同的像素，所以漏了混色；这里按图例几何量。
+# 卡：默认卡（快档，所有平台都跑）+ 慢档（hof-identity job）：默认卡英文 / 负局，每个名人堂称号当本队第一名的那张卡
+# （开关关着 = 线上），以及钻石 / 宗师画布（开关打开）。
+LEGEND_DE = 3.0                                            # CIEDE2000：≤ 2 看不出，> 5 在 3u 宽的色签上就能看出不是一个颜色
+LEGEND_CARDS = ([pytest.param(None, "win", "zh", False, id="default-win-zh"),
+                 pytest.param(None, "win", "en", False, id="default-win-en", marks=pytest.mark.slow),
+                 pytest.param(None, "lose", "zh", False, id="default-lose-zh", marks=pytest.mark.slow)]
+                + [pytest.param(t, "win", "en" if i % 2 else "zh", False, id=f"{t}-off", marks=pytest.mark.slow)
+                   for i, t in enumerate(H.F.IDS)]
+                + [pytest.param(t, "win", "zh", True, id=f"{t}-on", marks=pytest.mark.slow) for t in RD.CANVAS])
+
+
+def _de(a: tuple, b: tuple) -> float:
+    """两个 8 位 sRGB 色的 CIEDE2000（seamstress.palette 的实现，Sharma 2005）。"""
+    from seamstress import palette as PAL
+    return PAL.de2000(*(PAL.lab(tuple(PAL._lin(v / 255) for v in c[:3])) for c in (a, b)))
+
+
+def _mode(im, box) -> tuple:
+    return max(im.crop(box).getcolors(1 << 16))[1][:3]
+
+
+def _pal_map(pal: list, c: tuple) -> tuple:
+    """c 在这张 GIF 的色表里映射到的颜色（和编码时一样：Pillow 取 RGB 最近的那一格、不抖动）。"""
+    p = Image.new("P", (1, 1))
+    p.putpalette(pal)
+    return Image.new("RGB", (1, 1), c[:3]).quantize(palette=p, dither=Image.Dither.NONE).convert("RGB").getpixel((0, 0))
+
+
+@pytest.mark.parametrize("tid,rep,lang,on", LEGEND_CARDS)
+def test_gif_keeps_legend_mixes(tid, rep, lang, on):
+    """GIF 第 0 帧和每个停留帧（每个人置顶的那一段）里：
+    - 雷达图例每枚色签（内部众数色）和同一状态的全彩图（第 0 帧 = 导出图 cv.out）ΔE2000 ≤ 3；全彩图上的色签本身 = 设计值
+      _mix(身份色, .7 + .3e, 底)（量的确实是色签，不是底）；
+    - 每条叠图线的设计色 _mix(身份色, rest_mix + (1 − rest_mix)e, 底) 经这张 GIF 的色表映射后 ΔE2000 ≤ 3（所有帧共用一张
+      色表，线芯的像素就落在这一格；细线抗锯齿、互相压，逐像素量不稳，所以量映射）。
+    底 = radar_stack 画这一状态时画布的 face（spy 记下）。"""
+    faces: dict = {}
+    stack = charts.radar_stack
+
+    def spy(cv, rows, axes, geo, emph, lang_):
+        faces[tuple(sorted((k, round(v, 4)) for k, v in emph.items()))] = tuple(cv.face[:3])
+        return stack(cv, rows, axes, geo, emph, lang_)
+    charts.radar_cache_clear()                             # 每个雷达状态都真画一遍，spy 才记得到它的底
+    charts.radar_stack = spy
+    try:
+        s = shot(tid, rep, on=on, lang=lang, motion="gif", cache=False)
+    finally:
+        charts.radar_stack = stack
+    cv, gif = s["cv"], s["info"]["motion"]
+    assert gif and cv.radar, "这张卡应该出带雷达的动图"
+    rd = cv.radar
+    gi = Image.open(io.BytesIO(gif))
+    scale = gi.width / cv.w
+    x0, y0, x1, y1 = rd["box"]
+    rbox = (round(x0 * scale), round(y0 * scale), round(x0 * scale) + round((x1 - x0) * scale),
+            round(y0 * scale) + round((y1 - y0) * scale))
+    base = cv.out.convert("RGB")
+    if base.size != gi.size:
+        base = base.resize(gi.size, Image.LANCZOS)
+    tops = [i for i, r in enumerate(rd["rows"]) if r["scored"]]
+    src = charts._radar_states(cv, [{i: 1.0} for i in tops if i != rd["top"]], scale)      # 编码时画过的，缓存里取
+    src = {i: src[((i, 1.0),)] for i in tops if i != rd["top"]}
+    src[rd["top"]] = base.crop(rbox)                       # 首个置顶 = 导出图上的那一块（编码时也这样取）
+    faces.setdefault(((rd["top"], 1.0),), tuple(cv.face[:3]))
+    g, rows = rd["geo"], rd["rows"][:5]
+    side = g.get("legend") == "side"
+    cw, gap = (g["chip_w"], 5) if side else (g["lw"] / 5, 6)
+    rest = charts.S["wide"]["dims"]["radar"]["rest_mix"]
+    pal = gi.getpalette()                                  # 全局色表（所有帧共用，test_report_gif 卡着）
+    bad, seen = [], set()
+    for f in range(gi.n_frames):
+        gi.seek(f)
+        if f and gi.info.get("duration", 0) < 500:
+            continue
+        fr = gi.convert("RGB").crop(rbox)
+        top = min(src, key=lambda i: ImageChops.difference(fr, src[i]).convert("L").resize((48, 48), Image.BOX).getextrema()[1])
+        seen.add(top)
+        face = faces[((top, 1.0),)]
+        for i, r in enumerate(rows):
+            e = 1.0 if i == top else 0.0
+            col = charts._rgb(charts.S[r.get("color") or "p1"])
+            x = g["lx"] + i * cw
+            box = tuple(round(v * scale) for v in (x + 1.2 - x0, g["ly"] - .6 - y0, x + cw - gap - 1.2 - x0, g["ly"] + .6 - y0))
+            want, got = _mode(src[top], box), _mode(fr, box)
+            assert _de(want, charts._mix(col, .7 + .3 * e, face)) <= LEGEND_DE, (f, i, want)      # 量的是色签
+            if _de(want, got) > LEGEND_DE:
+                bad.append(f"帧 {f} 置顶 {top} 色签 {i}：{want} → {got} ΔE {_de(want, got):.1f}")
+            if r["scored"]:
+                lc = charts._mix(col, rest + (1 - rest) * e, face)
+                m = _pal_map(pal, lc)
+                if _de(lc, m) > LEGEND_DE:
+                    bad.append(f"帧 {f} 置顶 {top} 线 {i}：{lc} → {m} ΔE {_de(lc, m):.1f}")
+    assert len(seen) == len(tops) or len(seen) == 1, f"停留帧只置顶过 {sorted(seen)}（应该每个人都轮到）"
+    assert not bad, f"{len(bad)} 处超过 ΔE {LEGEND_DE}：" + "；".join(bad[:8])
