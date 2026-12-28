@@ -37,6 +37,8 @@ def relay_accepts(pack: dict) -> bool:
     """线上中转（relay/src/index.js，本 PR 没改）的 voiceReportOf：不合规返回 null。"""
     node = shutil.which("node")
     if not node:
+        if os.environ.get("CI"):
+            pytest.fail("CI 上没有 node：中转校验不能悄悄跳过")
         pytest.skip("没有 node")
     src = os.path.join(ROOT, "relay", "src", "index.js").replace("\\", "/")
     js = ("import {voiceReportOf} from 'file://" + ("/" if not src.startswith("/") else "") + src + "';"

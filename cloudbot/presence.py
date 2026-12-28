@@ -255,6 +255,7 @@ class Machine:
         self.no_listener: list = []             # 结束时谁都不在语音里、这一局不发的对局的队列号（调用方写「播报结果：no_listener」）
         self.no_material: list = []             # 只靠素材的对局里没等到素材的频道（每个一项：队列号；调用方写「播报结果：no_material」）
         self._unheard: dict = {}                # (平台, 对局) → 时刻：同一局几个人的 Game 只记一次 no_listener
+        self._heard: dict = {}                  # (平台, 对局) → 时刻：结束时有人在语音里的对局（有自己的频道结果行）
         self._nl_wait: dict = {}                # (平台, 对局) → (时刻, 队列号)：没人听、等队友那份有没有人听再写 no_listener
         self.delivered: dict = {}               # (平台, gameId) → 交出 Ready 的时刻（同一局只交一次）
         self._seq = itertools.count(1)
@@ -377,7 +378,8 @@ class Machine:
 
     # ---------------------------------------------------------------- 输出：要做的 Riot 请求
     def _flush_unheard(self, now: float) -> None:
-        """没人听的对局：等 NL_WAIT_S，同一局再没有别的 Game 在跟（队友那份）→ 交出过就不写，没交出过就写 no_listener。"""
+        """没人听的对局：等 NL_WAIT_S，同一局再没有别的 Game 在跟（队友那份）→ 交出过、或队友那份结束时有人在听（它自己写频道结果）
+        就不写，否则写 no_listener。"""
         if not self._nl_wait:
             return
         live = {(str(g.platform).lower(), int(g.game_id or 0)) for g in self.games.values() if g.game_id}
@@ -385,8 +387,11 @@ class Machine:
             if now - t < NL_WAIT_S or (k in live and now - t < DELIVERED_KEEP_S):
                 continue
             self._nl_wait.pop(k, None)
-            if k not in self.delivered:
+            if k not in self.delivered and k not in self._heard:
                 self.no_listener.append(q)
+        for k, t in list(self._heard.items()):
+            if now - t > DELIVERED_KEEP_S:
+                self._heard.pop(k, None)
 
     def due(self, now: float) -> list:
         self._flush_unheard(now)
@@ -617,9 +622,11 @@ class Machine:
             g.linked.add(pick[2])
             chans.setdefault((pick[0], pick[1]), []).append(user)
         g.channels = chans
+        k = (str(g.platform).lower(), int(g.game_id or 0))
+        if chans and k[1]:
+            self._heard[k] = now                             # 这一局有人在听（这份 Game 自己会写频道结果）：别的那份不写 no_listener
         if not chans:                                        # 谁都不在语音里：不查、不发
             self.games.pop(g.key, None)
-            k = (str(g.platform).lower(), int(g.game_id or 0))
             for kk, t in list(self._unheard.items()):
                 if now - t > DELIVERED_KEEP_S:
                     self._unheard.pop(kk, None)

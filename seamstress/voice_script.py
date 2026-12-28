@@ -330,7 +330,11 @@ def eligible(rep) -> str:
         return "remake"
     if not P.rated(rep):
         return "unrated"
-    if cast(rep)["mvp"] is None and not (rep.score8 or {}).get("no_mvp"):
+    cs = cast(rep)
+    if (rep.score8 or {}).get("no_mvp"):
+        if cs["worst"] is None:                    # 不点 MVP、也没有可点名的人：只剩开场 + 收尾，不念
+            return "nobody"
+    elif cs["mvp"] is None:
         return "nobody"
     return ""
 

@@ -178,3 +178,11 @@ def test_unmatched_mvp_on_a_normal_queue_waits_for_match_details(monkeypatch, ca
     assert spoken == [] and "MVP 对不上名单，交给对局详情" in caplog.text
     asyncio.run(bot.deliver_vr(ready(True)))
     assert len(spoken) == 1 and spoken[0]["classic"] is True       # 只靠素材：念不点 MVP 的经典版
+
+
+def test_unmatched_mvp_with_only_one_player_left_is_not_spoken():
+    """第 3 轮 reviewer：丢了 MVP 只剩一个人 → 只有开场 + 收尾，没什么可念；也挡住「一个假 MVP + 一个真人」的包。"""
+    vr, mvp, ros = _mvp_renamed()
+    keep = next(p for p in vr["p"] if not p["m"])
+    two = dict(vr, p=[dict(next(p for p in vr["p"] if p["m"]), r=1), dict(keep, r=2, m=0)])
+    assert VR.rebuild(two, ros, HX.GAME, 2400, linked=[HX.PA]) == (None, "not_in_roster")

@@ -252,11 +252,15 @@ def _champ(cid: int) -> str:
     return " ".join(w.capitalize() for w in name.split("_")) if name else ""
 
 
+MVP_DROPPED = "mvp_dropped"     # match_roster：不是失败，只是 MVP 对不上被丢了（rebuild 记 no_mvp）
+
+
 def match_roster(ps: list, roster: dict) -> tuple:
     """素材里的人 → 云端名单里的 puuid。→ (换成名单 puuid 的人, "") / ([], 原因)。
     "u" 先按 puuid 原样找（老客户端 / 测试），找不到再按 rid_key 对名单里的 "名字#tag"；名单里规整后撞成同一个 Riot ID 的两个人都不认。
     对不上的人（改了名、名单里没有）只丢那一个，后面的人名次往前补；一个都对不上、两个人对上同一个 → not_in_roster；
-    MVP 对不上（而且只有他对不上）→ 也只丢他，剩下的人都不是 MVP（rebuild 记 no_mvp，念不点 MVP 的经典版，PM 复核 1：退路，不整局不念）；
+    MVP 对不上（而且只有他对不上、剩下至少 2 人）→ 也只丢他，原因返回 MVP_DROPPED（rebuild 记 no_mvp，念不点 MVP 的经典版，
+    PM 复核 1：退路，不整局不念）；
     丢人以后 MVP 落进最后两名 → mvp_rank。"""
     by_rid, dup = {}, set()
     for puuid, info in roster.items():
@@ -279,15 +283,15 @@ def match_roster(ps: list, roster: dict) -> tuple:
             return [], "not_in_roster"
         seen.add(u)
         out.append(dict(p, u=u))
-    if not out or (mvp_miss and miss > 1):         # MVP 和别人一起对不上：更像别的对局的包，不念
-        return [], "not_in_roster"
+    if not out or (mvp_miss and (miss > 1 or len(out) < 2)):
+        return [], "not_in_roster"                  # MVP 和别人一起对不上（更像别的对局的包）/ 丢了 MVP 只剩一个人（没什么可念）：不念
     for i, p in enumerate(out):
         p["r"] = i + 1
     n = len(out)
     mvp = next((p for p in out if p["m"]), None)
     if mvp is not None and n >= 2 and mvp["r"] > max(1, n - 2):
         return [], "mvp_rank"                # 丢人以后 MVP 落进最后两名：会被同时夸和点名垫底（和 parse 同一条规则）
-    return out, ""
+    return out, (MVP_DROPPED if mvp_miss else "")
 
 
 def rebuild(vr: dict, roster: dict, game_id: int, queue_id: int = 0, linked=()) -> tuple:
@@ -296,9 +300,9 @@ def rebuild(vr: dict, roster: dict, game_id: int, queue_id: int = 0, linked=()) 
     roster = {puuid: {"champ": 英雄 id, "name": "名字#tag", "team": teamId}}（spectator 的 participants，只在内存里）。"""
     from . import broadcast, commentary as C, postgame as P, score8
     ps, why = match_roster(vr["p"], roster)
-    if why:
+    no_mvp = why == MVP_DROPPED                         # MVP 对不上名单：这一局不点 MVP（PM 复核 1 的退路）
+    if why and not no_mvp:
         return None, why
-    no_mvp = any(p.get("m") for p in vr["p"]) and not any(p["m"] for p in ps)   # MVP 对不上名单：这一局不点 MVP
     teams = {roster[p["u"]].get("team") for p in ps}
     if len(teams) != 1:
         return None, "mixed_teams"
