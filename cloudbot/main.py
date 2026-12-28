@@ -631,8 +631,12 @@ class CloudBot:
                     outcome("vr_bad_" + why, g.queue_id, "vr", end_ms)
                 continue
             # 第 2 版素材带了击杀 / 死亡 / 助攻和八维分数 → 和平时一样可以走 AI 版；第 1 版只有编号 → 经典版
-            code = await self.speak(rep, guild_id, channel_id, users=users, end_ms=end_ms, classic=not voice_relay.has_numbers(vr),
-                                    path="vr", emit=g.vr_only)
+            try:                                           # 一个服务器出错不挡其余服务器（speak 已经写过 error）
+                code = await self.speak(rep, guild_id, channel_id, users=users, end_ms=end_ms, classic=not voice_relay.has_numbers(vr),
+                                        path="vr", emit=g.vr_only)
+            except Exception:
+                log.warning("对局 %s 的语音播报出错", g.game_id, exc_info=True)
+                continue
             if code in ("ok", "not_first") and not g.vr_only:
                 self.machine.mark_voiced(g.platform, g.game_id, guild_id, time.monotonic())
 
@@ -640,8 +644,11 @@ class CloudBot:
         """这一局每个要念的语音频道各写一行「播报结果」（deliver 提前结束时用）。"""
         if not self.cfg.voice:
             return
-        for _key in sorted((ready.channels or {}) or {(): None}):
-            outcome(code, getattr(ready.game, "queue_id", 0), "match", end_ms)
+        g = ready.game
+        for key in sorted((ready.channels or {}) or {(): None}):
+            if key and self.machine.was_voiced(g.platform, g.game_id, key[0]):
+                continue                                     # 快速播报已经念过、写过结果
+            outcome(code, getattr(g, "queue_id", 0), "match", end_ms)
 
     def squad_users(self, rep, guild_id, users) -> list:
         """斗魂：「人都走了 / 都开了下一局就不念」只看战报里那个小队的人（同一频道里别的小队开了下一局不影响）。

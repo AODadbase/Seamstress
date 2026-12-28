@@ -255,7 +255,8 @@ def _champ(cid: int) -> str:
 def match_roster(ps: list, roster: dict) -> tuple:
     """素材里的人 → 云端名单里的 puuid。→ (换成名单 puuid 的人, "") / ([], 原因)。
     "u" 先按 puuid 原样找（老客户端 / 测试），找不到再按 rid_key 对名单里的 "名字#tag"；名单里规整后撞成同一个 Riot ID 的两个人都不认。
-    对不上的人（改了名、名单里没有）只丢那一个，后面的人名次往前补；MVP 对不上、一个都对不上、两个人对上同一个 → not_in_roster。"""
+    对不上的人（改了名、名单里没有）只丢那一个，后面的人名次往前补；MVP 对不上、一个都对不上、两个人对上同一个 → not_in_roster；
+    丢人以后 MVP 落进最后两名 → mvp_rank。"""
     by_rid, dup = {}, set()
     for puuid, info in roster.items():
         r = rid_of_riot_id((info or {}).get("name"))

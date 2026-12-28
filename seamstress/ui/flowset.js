@@ -892,7 +892,8 @@ function linkDone(r) {
   if (OFF.reportOn) {
     setG('discord_report', true); setG('discord_report_auto', true);
     const box = OFF.reportSw && OFF.reportSw.querySelector('input');
-    if (box) box.checked = true;                     // 「战报内容」里的开关不跟着官方面板重画：直接把它拨过去
+    // 「战报内容」里的开关不跟着官方面板重画：直接拨过去。动效开关的圆点靠 change 事件挪位置，所以要发一次 change
+    if (box && !box.checked) { box.checked = true; box.dispatchEvent(new Event('change')); }
   }
   const c = pickChannel(OFF.channels, r.system_channel_id);
   setG(OFF_KEYS.id, c ? c.id : ''); setG(OFF_KEYS.name, c ? c.name : '');

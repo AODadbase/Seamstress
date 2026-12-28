@@ -357,3 +357,26 @@ def test_client_drops_only_a_teammate_without_tag():
     mvp.tag = ""
     why = []
     assert VR.pack(rep, why) is None and why == ["no_id"]
+
+
+# ======================================================================= reviewer 第 2 轮
+def test_vr_only_one_guild_delivered_other_missing_writes_one_line_each():
+    m = PR.Machine()
+    g = PR.Game(key=("na1", GAME), platform="na1", game_id=GAME, queue_id=2400, mode="rich")
+    g.channels = {("111", "1"): ["u1"], ("222", "2"): ["u2"]}
+    g.vr, g.vr_only, g.vr_done, g.vr_tries = True, True, {"111"}, PR.VR_TRIES - 1
+    m.games[g.key] = g
+    job = PR.Job(kind="vr", game=g.key, guilds=("222",))
+    m.on_vr(job, {}, time.monotonic())
+    assert m.no_material == [2400]                                # 只有没取到素材的 222；111 在 deliver_vr 里写过
+
+
+def test_remake_after_fast_path_does_not_add_a_line(monkeypatch, cap):
+    bot = _bot()
+    monkeypatch.setattr(bot, "fetch_titles", lambda r: None)
+    rep = adapter.build_report(TM.FIX["match"], TM.FIX["timeline"], [TM.PA])
+    rep.score8 = dict(rep.score8 or {}, remake=True)
+    monkeypatch.setattr(adapter, "build_report", lambda *a: rep)
+    bot.machine.mark_voiced("na1", GAME, str(TM.G), time.monotonic())
+    asyncio.run(bot.deliver(_ready()))
+    assert outcomes(cap) == []
