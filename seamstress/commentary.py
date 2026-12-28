@@ -27,6 +27,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -44,6 +45,9 @@ EDIT_S = 120.0                         # 首发之后这么久内到了 → 编�
 TONES = ("roast",)
 DIM_ORDER = ("kda", "dmg", "tank", "farm", "support", "cc", "map", "survive")
 HISTORY_N = 20                         # 同一个人最近这么多局用过的句子先避开
+CHANNEL_GAMES = 15                     # 同一个频道（桌面端 = 这台电脑；云端 = 这几个服务器）最近这么多局用过的句子先避开、再降权
+SPECIFIC_W = 3.0                       # 说到这个人本局最强 / 最弱一维的句子（requires hi:* / lo:*）比泛泛的句子优先这么多倍
+DIM_HI, DIM_LO = 60, 40                # hi:<维> = 本局最强的一维且 ≥ 60；lo:<维> = 最弱的一维且 ≤ 40（内部分）
 
 # ---------------------------------------------------------------- 句子池的词表
 POOL_FILE = "commentary_pool.json"
@@ -66,7 +70,8 @@ SR_WORDS_EN = re.compile(r"\b(jungl\w*|lan(?:e|es|ing|er|ers)|dragons?|drakes?|b
 ARENA_BAN = ("你们俩", "duo", "双人")                 # 斗魂每队人数按数据，句子里不许写死两个人
 # 句子的 `requires`（可选）：句子里写了只在某种情况下才成立的事（"带你的人""漏炮车"）→ 列出必须成立的事实；本局不成立就不用
 # 这一句。has_carry = 队里（除了他自己）确实有人明显高于全场平均；role_* = 峡谷里的位置（读不到位置 = 不成立）。
-FACTS = ("has_carry", "role_jungle", "role_laner", "role_in_lane")
+FACTS = ("has_carry", "role_jungle", "role_laner", "role_in_lane") + tuple(f"{h}:{d}" for h in ("hi", "lo") for d in DIM_ORDER)
+DIM_FACT_RE = re.compile(r"^(hi|lo):")
 CARRY_GAP = 6.0                        # "明显高于全场平均"：内部分（显示约 0.8）
 PLACEHOLDERS = ("k", "d", "a", "kda", "share", "kp", "cs", "dead", "tshare", "cc", "min", "dmgk", "heal")
 _PH_RE = re.compile(r"\{(\w*)\}")
@@ -279,6 +284,10 @@ def player_context(p, rep) -> dict:
             facts.add("role_laner")
         if c["role"] in LANERS:
             facts.add("role_in_lane")
+    if c["best"] and dims.get(c["best"], 0) >= DIM_HI:
+        facts.add("hi:" + c["best"])
+    if c["worst"] and dims.get(c["worst"], 100) <= DIM_LO:
+        facts.add("lo:" + c["worst"])
     c["facts"] = facts
     c["band"] = bands(rep).get(p.key, "top") if p in sq else "top"
     c["triggers"] = triggers_for(c)
@@ -286,11 +295,12 @@ def player_context(p, rep) -> dict:
     return c
 
 
-def game_context(rep, lang: str = "zh", history: dict | None = None) -> dict:
-    """history = {玩家 key: 最近用过的句子 id 集合}（`History.recent`）；没有就不避。"""
+def game_context(rep, lang: str = "zh", history: dict | None = None, channel: dict | None = None) -> dict:
+    """history = {玩家 key: 最近用过的句子 id 集合}（`History.recent`）；channel = {句子 id: 这个频道最近用了几次}
+    （`History.channel`）。没有就不避。"""
     return {"lang": "zh" if str(lang).startswith("zh") else "en", "game_id": rep.game_id, "mode": rep.mode or "",
             "profile": _profile(rep), "win": bool(rep.win), "mins": float(rep.length or 0) / 60.0,
-            "used": set(), "used_triggers": set(), "history": history or {}}
+            "used": set(), "used_triggers": set(), "history": history or {}, "channel": channel or {}}
 
 
 def _values(c: dict) -> dict:
@@ -448,6 +458,7 @@ class History:
     def __init__(self, path: str | None = None):
         self.path = path
         self.data: dict = {}
+        self.lock = threading.Lock()            # 云端机器人在线程池里出战报：读写串行
         if path:
             try:
                 with open(path, encoding="utf-8") as f:
@@ -457,31 +468,70 @@ class History:
                 self.data = {}
 
     def recent(self, game_id, keys) -> dict:
-        gid = str(game_id)
-        return {k: {lid for g, lid in self.data.get(k) or [] if str(g) != gid} for k in keys}
+        """{key: 这个人最近用过的句子 id}。这一局已经记过 → 只看它**之前**的记录（同一局重算 / 后来又打了几局都拿到同一句）。"""
+        return {k: set(_before(self.data.get(k) or [], str(game_id), lambda r: str(r[0]))) for k in keys}
 
     def last(self, game_id, key) -> list:
         """这个键最近用过的 id，旧的在前（同一局自己的不算）。毒舌称号 / 全队一句话用它挑"最久没用过的"。"""
         gid = str(game_id)
         return [lid for g, lid in self.data.get(key) or [] if str(g) != gid]
 
+    def channel(self, game_id, scope: str) -> dict:
+        """{句子 id: 次数}：这个频道（scope）在这一局**第一次出句之前**最近 CHANNEL_GAMES 局用过的句子。只看这一局之前的记录，
+        所以同一局重画 / 编辑消息时拿到的一模一样（后来又打了几局也不变）。"""
+        rows = self.data.get(chan_key(scope)) or []
+        tok = game_token(game_id)
+        cut = next((i for i, r in enumerate(rows) if r[0] == tok), len(rows))   # 这一局之前的记录（重画同一局 → 同一份）
+        games, out = [], {}
+        for t, lid in rows[:cut]:
+            if not games or games[-1] != t:
+                games.append(t)
+        keep = set(games[-CHANNEL_GAMES:])
+        for t, lid in rows[:cut]:
+            if t in keep:
+                out[lid] = out.get(lid, 0) + 1
+        return out
+
+    def add_channel(self, game_id, scope: str, lids) -> None:
+        """记下这一局在这个频道用掉的句子 id。只存「局的散列 + 句子 id」：不存玩家、对局号。同一局重算 → 原样不动。"""
+        k, tok = chan_key(scope), game_token(game_id)
+        with self.lock:
+            rows = self.data.pop(k, [])
+            if any(r[0] == tok for r in rows):
+                self.data[k] = rows
+                return
+            rows += [[tok, lid] for lid in lids]
+            toks = []
+            for t, _l in rows:
+                if not toks or toks[-1] != t:
+                    toks.append(t)
+            keep = set(toks[-(CHANNEL_GAMES * 2):])                      # 多留一倍：重画旧局时还能找到它之前的记录
+            self.data[k] = [r for r in rows if r[0] in keep]
+            self._trim()
+        self._save()
+
+    def _trim(self) -> None:
+        while len(self.data) > self.KEYS_MAX:
+            self.data.pop(next(iter(self.data)))
+
     def add(self, game_id, ids: dict) -> None:
         gid = str(game_id)
         for k, lid in ids.items():
             rows = [r for r in self.data.pop(k, []) if str(r[0]) != gid]
             self.data[k] = (rows + [[gid, lid]])[-HISTORY_N:]            # pop + 重新放 = 最近用的排最后
-        while len(self.data) > self.KEYS_MAX:
-            self.data.pop(next(iter(self.data)))
+        self._trim()
         self._save()
 
-    def forget(self, game_id, keys) -> None:
-        """撤回这一局给这些键记下的句子（最后没用上：AI 短评替换了池里的那一句，`ai_comments`）。"""
+    def forget(self, game_id, keys, scope: str = "local") -> None:
+        """撤回这一局给这些键记下的句子（最后没用上：AI 短评替换了池里的那一句，`ai_comments`）；频道历史里同一局的这些句子也撤回。"""
         gid = str(game_id)
         hit = False
+        gone = []
         for k in keys:
             rows = self.data.get(k)
             if not rows:
                 continue
+            gone += [r[1] for r in rows if str(r[0]) == gid]
             keep = [r for r in rows if str(r[0]) != gid]
             if len(keep) != len(rows):
                 hit = True
@@ -489,21 +539,68 @@ class History:
                     self.data[k] = keep
                 else:
                     self.data.pop(k, None)
+        ck, tok = chan_key(scope), game_token(game_id)
+        rows = self.data.get(ck)
+        if rows and gone:
+            left = list(gone)
+            keep = []
+            for r in rows:
+                if r[0] == tok and r[1] in left:
+                    left.remove(r[1])
+                    continue
+                keep.append(r)
+            if len(keep) != len(rows):
+                hit = True
+                self.data[ck] = keep
         if hit:
             self._save()
 
     def _save(self) -> None:
         if self.path:
-            try:
-                tmp = self.path + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(self.data, f, ensure_ascii=False, separators=(",", ":"))
-                os.replace(tmp, self.path)
-            except OSError:
-                log.debug("短评历史写不了", exc_info=True)
+            with self.lock:
+                try:
+                    tmp = self.path + ".tmp"
+                    with open(tmp, "w", encoding="utf-8") as f:
+                        json.dump(self.data, f, ensure_ascii=False, separators=(",", ":"))
+                    os.replace(tmp, self.path)
+                except OSError:
+                    log.debug("短评历史写不了", exc_info=True)
 
 
 _history: History | None = None
+
+
+def _before(rows: list, gid: str, gid_of) -> list:
+    """rows 里这一局第一条记录之前的句子 id；这一局还没记过 → 全部（不含这一局自己的）。"""
+    cut = next((i for i, r in enumerate(rows) if gid_of(r) == gid), len(rows))
+    return [r[1] for r in rows[:cut] if gid_of(r) != gid]
+
+
+def ids_of_pool() -> set:
+    return {ln["id"] for ln in load_pool()} | {ln["id"] for ln in FALLBACK}
+
+
+def chan_key(scope: str) -> str:
+    return "ch:" + (str(scope or "") or "local")
+
+
+def game_token(game_id) -> str:
+    """频道历史里代表一局的短散列（不存对局号本身）。"""
+    return hashlib.sha256(("seamstress-commentary|" + str(game_id)).encode()).hexdigest()[:12]
+
+
+def scope_of(rep) -> str:
+    """出句的「频道」：桌面端 = 这台电脑（local）；云端机器人 = 这一局要发去的服务器（`rep.comment_scope`，散列过）。"""
+    return str(getattr(rep, "comment_scope", "") or "local")
+
+
+def weight(line: dict, chan: dict, specific: bool) -> float:
+    """加权抽句：这个频道最近用得越多越难抽到；说到这个人本局强 / 弱项的句子优先。"""
+    return (SPECIFIC_W if specific else 1.0) / (1.0 + chan.get(line["id"], 0))
+
+
+def specific(line: dict) -> bool:
+    return any(DIM_FACT_RE.match(r) for r in line.get("requires") or ())
 
 
 def fresh(cands: list, last: list) -> list:
@@ -522,15 +619,16 @@ def recent_ids(game_id, key: str) -> list:
 
 
 def remember(rep, ids: dict) -> None:
-    """记下这一局用掉的句子 / 称号（示例数据、没有对局 id 的不记）。"""
-    if _history is not None and ids and rep.game_id and not getattr(rep, "sample", False):
+    """记下这一局用掉的句子 / 称号（示例数据、没有对局 id 的不记）。句子池的句子（不是称号 / 全队句的键）也记进频道历史。"""
+    if _history is not None and ids and rep.game_id and not getattr(rep, "sample", False) and not getattr(rep, "no_history", False) \
+            and not getattr(rep, "channel_only", False):
         _history.add(rep.game_id, ids)
 
 
 def forget(rep, keys) -> None:
     """`remember` 的反操作：这一局这些键最后没用池里的句子（AI 短评替换了）。"""
     if _history is not None and keys and rep.game_id:
-        _history.forget(rep.game_id, list(keys))
+        _history.forget(rep.game_id, list(keys), scope_of(rep))
 
 
 def set_history(path: str | None) -> None:
@@ -560,6 +658,7 @@ class TemplateProvider(Provider):
         result = "win" if c.get("win") else "loss"
         trigs = list(c.get("triggers") or [])
         hist = (g.get("history") or {}).get(c.get("key")) or set()
+        chan = g.get("channel") or {}
         rng = random.Random(f"{g.get('game_id')}|{c.get('key')}")
         facts = set(c.get("facts") or ())
         pool = [ln for ln in load_pool() if ln["band"] == band and usable(ln, prof, result)
@@ -570,20 +669,33 @@ class TemplateProvider(Provider):
         for ln in pool:
             by_t.setdefault(ln["trigger"], []).append(ln)
 
-        def free(t: str, skip_hist: bool) -> list:
+        def free(t: str, skip_hist: bool, skip_chan: bool = False) -> list:
             # 中英两句都得放得下：这样两种语言挑到的是同一条（同一个种子、同一批候选）
             return [ln for ln in by_t.get(t, []) if ln["id"] not in used and not (skip_hist and ln["id"] in hist)
+                    and not (skip_chan and ln["id"] in chan)
                     and all(0 < len(render(ln, c, lg)) <= MAX_LEN[lg] for lg in ("zh", "en"))]
 
+        def draw(cands: list) -> dict:
+            # 加权：频道里最近用得多的降权，说到本局强 / 弱项的优先；同一个种子 + 同一批候选 + 同一份频道记录 → 同一句
+            ws = [weight(ln, chan, specific(ln)) for ln in cands]
+            x = rng.random() * sum(ws)
+            for ln, w in zip(cands, ws):
+                x -= w
+                if x < 0:
+                    return ln
+            return cands[-1]
+
         chosen = None
-        # ① 本局别人还没用过的触发词、最近没用过的句子 → ② 允许重复触发词 → ③ 允许重复最近的句子
-        for skip_t, skip_hist in ((True, True), (False, True), (True, False), (False, False)):
+        # ① 本局别人没用过的触发词、这个人和这个频道最近都没用过的句子 → ② 允许频道里最近用过（按次数降权）
+        # → ③ 允许重复触发词 → ④ 允许这个人最近用过 → ⑤ 都允许
+        for skip_t, skip_hist, skip_chan in ((True, True, True), (True, True, False), (False, True, False), (True, False, False),
+                                             (False, False, False)):
             for t in trigs:
                 if skip_t and t in used_t:
                     continue
-                cands = free(t, skip_hist)
+                cands = free(t, skip_hist, skip_chan)
                 if cands:
-                    chosen = cands[rng.randrange(len(cands))]
+                    chosen = draw(cands)
                     break
             if chosen:
                 break
@@ -594,7 +706,7 @@ class TemplateProvider(Provider):
                       ("mediocre", "solid") if "mediocre" in trigs else ("solid", "mediocre")):
                 cands = [ln for ln in free(t, False)] if t in reachable(prof) else []
                 if cands:
-                    chosen = cands[rng.randrange(len(cands))]
+                    chosen = draw(cands)
                     break
         if chosen is None:
             fb = [ln for ln in FALLBACK if ln["band"] == band]
@@ -723,10 +835,12 @@ def eligible(rep) -> list:
 def _fill(rep, tone: str, state: dict) -> None:
     ps = eligible(rep)
     ctxs = [(p, player_context(p, rep)) for p in ps]
-    hist = _history.recent(rep.game_id, [p.key for p in ps]) if _history is not None else {}
+    h = None if getattr(rep, "no_history", False) else _history
+    hist = h.recent(rep.game_id, [p.key for p in ps]) if h is not None else {}
+    chan = h.channel(rep.game_id, scope_of(rep)) if h is not None and rep.game_id else {}
     by = "template"
     for lang in ("zh", "en"):
-        g = game_context(rep, lang, hist)
+        g = game_context(rep, lang, hist, chan)
         state[lang] = {p.key: s for p, s in ((p, generate(g, c, tone)) for p, c in ctxs) if s}
         by = g.get("by") or by
         if lang == "zh":
@@ -739,6 +853,8 @@ def _fill(rep, tone: str, state: dict) -> None:
     for p in rep.players:
         p.comment = state["zh"].get(p.key, "")
     remember(rep, state["ids"])
+    if _history is not None and state["ids"] and rep.game_id and not getattr(rep, "sample", False) and not getattr(rep, "no_history", False):
+        _history.add_channel(rep.game_id, scope_of(rep), list(state["ids"].values()))
 
 
 _PENDING: dict = {}

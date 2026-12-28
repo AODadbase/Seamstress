@@ -464,7 +464,7 @@ class CloudBot:
         loop = asyncio.get_running_loop()
         try:
             rep = await loop.run_in_executor(self.work_pool, adapter.build_report, ready.match, ready.timeline, ready.puuids,
-                                             self.cfg.language)
+                                             self.cfg.language, sorted({str(gid) for gid, _vc in (ready.channels or {})}))
         except Exception:
             log.warning("对局 %s 的战报生成出错", ready.game.game_id, exc_info=True)
             return
@@ -825,6 +825,12 @@ def main() -> int:
     except Exception:
         log.warning("语音组件检查失败", exc_info=True)
     warn_voice(cfg)
+    try:                                                    # 短评的频道历史（只存局的散列 + 句子 id）：服务数据目录，重启后保留
+        from seamstress import commentary
+        d = (os.environ.get("STATE_DIRECTORY") or os.environ.get("HOME") or "/tmp").split(":")[0]
+        commentary.set_history(os.path.join(d, "commentary_history.json"))
+    except Exception:
+        log.warning("短评历史文件设置失败，这次不避重复", exc_info=True)
     CloudBot(cfg).run()
     return 0
 

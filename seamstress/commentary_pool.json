@@ -3616,5 +3616,2141 @@
   "trigger": "arena_passenger",
   "zh": "队友打架，你是加油的。",
   "en": "They fought. You cheered."
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-dmg-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "伤害还行，其他的就别细看了。",
+  "en": "Damage was fine. Skip the rest.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-dmg-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "这把能拿出手的，就是输出。",
+  "en": "Damage is all there is to show.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-dmg-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "名次靠输出撑着，整体一般。",
+  "en": "Damage propped up the ranking.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-dmg-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "伤害打了些，但还不够看。",
+  "en": "Some damage. Not quite enough.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-dmg-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "输出算个亮点，也就这一个。",
+  "en": "One bright spot: the damage.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-dmg-06",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "伤害交得出，别的再练练。",
+  "en": "Damage checks out. Work on the rest.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-cc-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "控制挺到位，整体还差口气。",
+  "en": "Good CC. The rest fell short.",
+  "requires": [
+   "hi:cc"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-cc-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "这把最拿得出手的是控制。",
+  "en": "Your CC was the best part of this.",
+  "requires": [
+   "hi:cc"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-cc-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "控住了不少人，别的一般。",
+  "en": "Locked people down. Little else.",
+  "requires": [
+   "hi:cc"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-cc-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "定身技能比你本人靠谱。",
+  "en": "Your stuns outperformed you.",
+  "requires": [
+   "hi:cc"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-cc-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "开团的手感不错，别的一般般。",
+  "en": "Nice engage feel. The rest, average.",
+  "requires": [
+   "hi:cc"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-cc-06",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "控制给到了，别的没跟上。",
+  "en": "The CC showed up. The rest didn't.",
+  "requires": [
+   "hi:cc"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-support-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "帮队友这块还行，别的平平。",
+  "en": "Helping out: fine. The rest: flat.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-support-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "名次是帮衬出来的。",
+  "en": "The ranking came from helping out.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-support-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "给人搭把手有一套，自己差点。",
+  "en": "Good backup. Less so on your own.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-support-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "最拿得出手的是给队友帮忙。",
+  "en": "Best part of your game: helping.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-support-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "帮人有余，自己的戏份不多。",
+  "en": "Helped plenty. Own impact, thin.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-support-06",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "团队贡献还行，个人数据一般。",
+  "en": "Team-first game. Numbers, so-so.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-tank-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "能扛是真能扛，别的再说。",
+  "en": "You can take hits. The rest, later.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-tank-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "这把主要贡献是挨打。",
+  "en": "Main job today: getting hit.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-tank-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "挺耐揍，别的一般。",
+  "en": "Sturdy. Otherwise average.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-tank-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "承伤撑起了名次。",
+  "en": "Tanking held up the ranking.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-tank-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "前排站住了，也就这样。",
+  "en": "Stood in front. That's about it.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-tank-06",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "挡在前面算尽责，多的没有。",
+  "en": "Absorbed your share. No more.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-farm-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "钱是赚到了，花得一般。",
+  "en": "Made the gold. Spent it so-so.",
+  "requires": [
+   "hi:farm"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-farm-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "经济不差，打出来的一般。",
+  "en": "Gold was fine. Results, less so.",
+  "requires": [
+   "hi:farm"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-farm-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "发育得挺好，然后呢？",
+  "en": "Farmed up nicely. And then?",
+  "requires": [
+   "hi:farm"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-farm-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "装备比人先到位。",
+  "en": "Your items showed up before you did.",
+  "requires": [
+   "hi:farm"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-farm-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "这把就数经济最好看。",
+  "en": "Gold was the prettiest number.",
+  "requires": [
+   "hi:farm"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-hi-farm-06",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "刷得挺勤快，名次是钱买的。",
+  "en": "Farmed hard. Gold bought the rank.",
+  "requires": [
+   "hi:farm"
+  ]
+ },
+ {
+  "id": "v2-sr-top-mediocre-hi-map-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "视野做得还行，别的一般。",
+  "en": "Vision was fine. Little else.",
+  "requires": [
+   "hi:map"
+  ]
+ },
+ {
+  "id": "v2-sr-top-mediocre-hi-map-02",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "眼插了不少，名次是眼换的。",
+  "en": "Lots of wards. They bought the rank.",
+  "requires": [
+   "hi:map"
+  ]
+ },
+ {
+  "id": "v2-sr-top-mediocre-hi-map-03",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "资源团常露面，戏份不多。",
+  "en": "Around for objectives. Few lines.",
+  "requires": [
+   "hi:map"
+  ]
+ },
+ {
+  "id": "v2-sr-top-mediocre-hi-map-04",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "地图意识是这把的亮点。",
+  "en": "Map awareness was the highlight.",
+  "requires": [
+   "hi:map"
+  ]
+ },
+ {
+  "id": "v2-sr-top-mediocre-hi-map-05",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "小地图看得勤，操作差一点。",
+  "en": "Map-aware. Hands, not quite.",
+  "requires": [
+   "hi:map"
+  ]
+ },
+ {
+  "id": "v2-sr-top-mediocre-hi-map-06",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "眼位比你本人有存在感。",
+  "en": "Your wards outshone you.",
+  "requires": [
+   "hi:map"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-lo-survive-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "排名还行，就是死得有点多。",
+  "en": "Decent rank. Died a bit much.",
+  "requires": [
+   "lo:survive"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-lo-survive-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "灰屏看得不少，名次倒保住了。",
+  "en": "Lots of gray screen. Rank survived.",
+  "requires": [
+   "lo:survive"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-lo-survive-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "少死几次，这把会好看很多。",
+  "en": "Die less and this looks much better.",
+  "requires": [
+   "lo:survive"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-lo-survive-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "能打，但命不够硬。",
+  "en": "Can fight. Can't stay alive.",
+  "requires": [
+   "lo:survive"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-lo-survive-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "复活读秒是这把的常客。",
+  "en": "The respawn timer saw you often.",
+  "requires": [
+   "lo:survive"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-lo-survive-06",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "名次在前，死亡数也不低。",
+  "en": "Ranked up there. So did the deaths.",
+  "requires": [
+   "lo:survive"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-lo-kda-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "名次还行，KDA不太好看。",
+  "en": "Fine rank. Not a pretty KDA.",
+  "requires": [
+   "lo:kda"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-lo-kda-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "这KDA，截图前想清楚。",
+  "en": "Think twice before posting that KDA.",
+  "requires": [
+   "lo:kda"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-lo-kda-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "KDA拖了点后腿，别的还凑合。",
+  "en": "KDA dragged a bit. Rest is passable.",
+  "requires": [
+   "lo:kda"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-lo-kda-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "打得还算忙，KDA没跟上。",
+  "en": "Busy game. The KDA didn't keep up.",
+  "requires": [
+   "lo:kda"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-lo-kda-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "排名比KDA体面。",
+  "en": "Rank's nicer than the KDA.",
+  "requires": [
+   "lo:kda"
+  ]
+ },
+ {
+  "id": "v2-any-top-mediocre-lo-kda-06",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "KDA这一栏，最好别点开。",
+  "en": "Maybe don't open the KDA tab.",
+  "requires": [
+   "lo:kda"
+  ]
+ },
+ {
+  "id": "v2-sr-top-mediocre-lo-map-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "视野这块偏弱，下把补上。",
+  "en": "Light map game. Fix it next time.",
+  "requires": [
+   "lo:map"
+  ]
+ },
+ {
+  "id": "v2-sr-top-mediocre-lo-map-02",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "地图上的活干得少了点。",
+  "en": "Not much map work this game.",
+  "requires": [
+   "lo:map"
+  ]
+ },
+ {
+  "id": "v2-sr-top-mediocre-lo-map-03",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "名次还行，小地图没怎么管。",
+  "en": "Fine rank. The minimap got ignored.",
+  "requires": [
+   "lo:map"
+  ]
+ },
+ {
+  "id": "v2-sr-top-mediocre-lo-map-04",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "地图这块是这把的短板。",
+  "en": "Map control was the weak spot.",
+  "requires": [
+   "lo:map"
+  ]
+ },
+ {
+  "id": "v2-sr-top-mediocre-lo-map-05",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "打架在，地图不在。",
+  "en": "In the fights. Not on the map.",
+  "requires": [
+   "lo:map"
+  ]
+ },
+ {
+  "id": "v2-sr-top-mediocre-lo-map-06",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "这把地图的活留给了别人。",
+  "en": "Left the map work to others.",
+  "requires": [
+   "lo:map"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-dmg-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "输出交了作业，名次没给面子。",
+  "en": "Damage delivered. Rank was stingy.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-dmg-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "伤害不低，这名次有点委屈。",
+  "en": "Real damage. A harsh placement.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-dmg-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "输出没偷懒，队友更离谱。",
+  "en": "Damage was honest. Team was absurd.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-dmg-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "火力在线，排名掉线。",
+  "en": "Damage online. Ranking offline.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-dmg-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "伤害交得出手，名次背了锅。",
+  "en": "Damage held. Rank took the blame.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-cc-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "控制给得不少，名次没体现。",
+  "en": "Lots of CC. Rank didn't notice.",
+  "requires": [
+   "hi:cc"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-cc-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "控住了人，没控住名次。",
+  "en": "Held them down. Not the ranking.",
+  "requires": [
+   "hi:cc"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-cc-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "开团的活干了，排名不认账。",
+  "en": "You engaged. The rank forgot.",
+  "requires": [
+   "hi:cc"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-cc-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "定身技能用得好，只是队友更亮。",
+  "en": "Good stuns. The team shone brighter.",
+  "requires": [
+   "hi:cc"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-cc-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "控制在线，名次运气不好。",
+  "en": "CC was there. Placement, unlucky.",
+  "requires": [
+   "hi:cc"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-farm-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "经济没落下，名次落下了。",
+  "en": "Kept up on gold. The rank didn't.",
+  "requires": [
+   "hi:farm"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-farm-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "发育得不错，排名不太公平。",
+  "en": "Farmed well. Ranking's a bit unfair.",
+  "requires": [
+   "hi:farm"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-farm-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "钱赚到了，名次没赚到。",
+  "en": "Earned the gold. Not the placement.",
+  "requires": [
+   "hi:farm"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-farm-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "经济跟得上，打得也不差。",
+  "en": "Gold kept pace. Played fine too.",
+  "requires": [
+   "hi:farm"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-farm-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "经济这块挑不出毛病。",
+  "en": "No complaints about the gold.",
+  "requires": [
+   "hi:farm"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-kda-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "KDA挺干净，名次有点冤。",
+  "en": "Clean KDA. The rank's a bit harsh.",
+  "requires": [
+   "hi:kda"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-kda-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "KDA不难看，这名次偏低。",
+  "en": "The KDA is fine. Placement, low.",
+  "requires": [
+   "hi:kda"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-kda-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "KDA交得出手，别看排名。",
+  "en": "KDA holds up. Skip the ranking.",
+  "requires": [
+   "hi:kda"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-kda-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "KDA不错，队友只是更猛。",
+  "en": "Nice KDA. The team just went off.",
+  "requires": [
+   "hi:kda"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-kda-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "KDA是好的，名次是凑巧。",
+  "en": "Good KDA. The ranking's a fluke.",
+  "requires": [
+   "hi:kda"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-survive-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "命挺硬，名次没那么硬。",
+  "en": "Hard to take down. Rank, less so.",
+  "requires": [
+   "hi:survive"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-survive-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "活着的时间够长，排名没给面子。",
+  "en": "Stayed alive. Rank gave no credit.",
+  "requires": [
+   "hi:survive"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-survive-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "不怎么死，这一点很加分。",
+  "en": "Didn't die much. That counts.",
+  "requires": [
+   "hi:survive"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-survive-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "稳着打，没白给几次。",
+  "en": "Steady. Few free deaths.",
+  "requires": [
+   "hi:survive"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-survive-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "黑屏不多，打得挺稳。",
+  "en": "Few gray screens. Steady game.",
+  "requires": [
+   "hi:survive"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-support-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "帮队友帮得不少，名次没算进去。",
+  "en": "Helped plenty. Rank didn't count it.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-support-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "队友打得好，有你一份。",
+  "en": "Their good game? Partly yours.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-support-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "给队友打下手，做得到位。",
+  "en": "Did the backup work properly.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-support-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "你帮的忙，功劳记给了别人。",
+  "en": "Your help got credited elsewhere.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-support-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "帮人帮得多，名次显不出来。",
+  "en": "Lots of help. Rank can't show it.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-tank-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "挨打挨得值，名次没跟上。",
+  "en": "Took the hits. Rank didn't care.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-tank-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "扛伤的活干了，只是不显眼。",
+  "en": "Did the tanking. Just not flashy.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-tank-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "前排站得稳，这名次委屈了。",
+  "en": "Solid frontline. Harsh placement.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-tank-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "承伤到位，名次不太公平。",
+  "en": "Absorbed plenty. Rank's unfair.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-hi-tank-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "能扛，打得也不差，只是被盖过了。",
+  "en": "Tanky and fine. Just outshone.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-sr-bottom-decent-but-last-hi-map-01",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "视野做得细，名次看不出来。",
+  "en": "Careful vision. The rank can't tell.",
+  "requires": [
+   "hi:map"
+  ]
+ },
+ {
+  "id": "v2-sr-bottom-decent-but-last-hi-map-02",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "地图上的脏活，排名不认。",
+  "en": "Map chores don't show in the rank.",
+  "requires": [
+   "hi:map"
+  ]
+ },
+ {
+  "id": "v2-sr-bottom-decent-but-last-hi-map-03",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "视野资源这块挺上心。",
+  "en": "Paid real attention to the map.",
+  "requires": [
+   "hi:map"
+  ]
+ },
+ {
+  "id": "v2-sr-bottom-decent-but-last-hi-map-04",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "控图做得好，就是不显眼。",
+  "en": "Good map control. Not flashy.",
+  "requires": [
+   "hi:map"
+  ]
+ },
+ {
+  "id": "v2-sr-bottom-decent-but-last-hi-map-05",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "小地图看得明白，名次冤了。",
+  "en": "Read the map well. Rank's harsh.",
+  "requires": [
+   "hi:map"
+  ]
+ },
+ {
+  "id": "v2-any-top-solid-hi-dmg-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "伤害稳定，挑不出毛病。",
+  "en": "Steady damage. Nothing to fault.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-top-solid-hi-dmg-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "输出在线，别的也没掉链子。",
+  "en": "Damage was there. Nothing dropped.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-top-solid-hi-dmg-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "该打的伤害都打了。",
+  "en": "Did the damage you should have.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-top-solid-hi-dmg-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "伤害是这把你最好的一项。",
+  "en": "Damage was your best stat today.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-top-solid-hi-dmg-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "火力够用，稳稳一把。",
+  "en": "Enough damage. A steady game.",
+  "requires": [
+   "hi:dmg"
+  ]
+ },
+ {
+  "id": "v2-any-top-solid-hi-tank-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "该扛的扛了，挺稳。",
+  "en": "Tanked your share. Steady.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-any-top-solid-hi-tank-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "前排做得扎实，没毛病。",
+  "en": "Solid frontline. No issues.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-any-top-solid-hi-tank-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "挨打是本职，你做得不错。",
+  "en": "Taking hits is the job. Done well.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-any-top-solid-hi-tank-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "承伤这块最靠谱。",
+  "en": "Tanking was your most reliable part.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-any-top-solid-hi-tank-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "扛得住，打得稳。",
+  "en": "Absorbed hits. Played steady.",
+  "requires": [
+   "hi:tank"
+  ]
+ },
+ {
+  "id": "v2-any-top-solid-hi-support-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "帮队友这块做得扎实。",
+  "en": "Solid work backing the team.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-top-solid-hi-support-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "一直待在队友身边，靠谱。",
+  "en": "Stayed close to the team. Good.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-top-solid-hi-support-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "配合打得不错，稳。",
+  "en": "Good teamwork. Steady.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-top-solid-hi-support-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "辅助队友的活，干得踏实。",
+  "en": "Backed people up properly.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-top-solid-hi-support-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "不抢风头，帮衬到位。",
+  "en": "No spotlight. Good backup.",
+  "requires": [
+   "hi:support"
+  ]
+ },
+ {
+  "id": "v2-any-top-mvp-gen-01",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "mvp",
+  "zh": "这把的高光基本都是你。",
+  "en": "Most of the highlights were yours."
+ },
+ {
+  "id": "v2-any-top-mvp-gen-02",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "mvp",
+  "zh": "赛后复盘，不用看别人。",
+  "en": "Review the replay? Just watch you."
+ },
+ {
+  "id": "v2-any-top-mvp-gen-03",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "mvp",
+  "zh": "分差是你一个人拉开的。",
+  "en": "You opened the gap yourself."
+ },
+ {
+  "id": "v2-any-top-mvp-gen-04",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "mvp",
+  "zh": "这把的主角，没有悬念。",
+  "en": "The lead role. No contest."
+ },
+ {
+  "id": "v2-any-top-mvp-gen-05",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "mvp",
+  "zh": "队友这把跟着你吃饭。",
+  "en": "The team ate off your plate."
+ },
+ {
+  "id": "v2-any-top-mvp-gen-06",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "mvp",
+  "zh": "赢得很有说服力，主要因为你。",
+  "en": "A convincing win, mostly you."
+ },
+ {
+  "id": "v2-any-top-carry-damage-gen-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "carry_damage",
+  "zh": "伤害这块，基本是你一个人在打。",
+  "en": "Most of the damage came from you."
+ },
+ {
+  "id": "v2-any-top-carry-damage-gen-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "carry_damage",
+  "zh": "对面掉的血，大半记你账上。",
+  "en": "Their lost HP? Mostly your tab."
+ },
+ {
+  "id": "v2-any-top-carry-damage-gen-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "carry_damage",
+  "zh": "技能砸下去，对面就得退。",
+  "en": "Your spells landed. They backed off."
+ },
+ {
+  "id": "v2-any-top-carry-damage-gen-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "carry_damage",
+  "zh": "输出位的工资，你领得心安。",
+  "en": "Earned the carry paycheck."
+ },
+ {
+  "id": "v2-any-top-kda-clean-gen-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "kda_clean",
+  "zh": "拿得多，给得少，账算得清。",
+  "en": "Took a lot, gave little. Good math."
+ },
+ {
+  "id": "v2-any-top-kda-clean-gen-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "kda_clean",
+  "zh": "对面这把没在你身上赚到。",
+  "en": "They made no profit off you."
+ },
+ {
+  "id": "v2-any-top-kda-clean-gen-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "kda_clean",
+  "zh": "人头稳稳进账，死亡很少。",
+  "en": "Kills in, deaths rare."
+ },
+ {
+  "id": "v2-any-top-kda-clean-gen-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "kda_clean",
+  "zh": "战绩干干净净，没有虚的。",
+  "en": "Clean numbers, nothing padded."
+ },
+ {
+  "id": "v2-any-top-frontline-gen-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "frontline",
+  "zh": "你在前面站着，对面就过不来。",
+  "en": "You stood there. They couldn't pass."
+ },
+ {
+  "id": "v2-any-top-frontline-gen-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "frontline",
+  "zh": "一身肉装，没白买。",
+  "en": "Tank build, money well spent."
+ },
+ {
+  "id": "v2-any-top-frontline-gen-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "frontline",
+  "zh": "后排能安心，靠你挡着。",
+  "en": "You walled off the backline."
+ },
+ {
+  "id": "v2-any-top-frontline-gen-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "frontline",
+  "zh": "对面想绕过你，没绕过去。",
+  "en": "They tried going around you. Nope."
+ },
+ {
+  "id": "v2-any-top-farm-lead-gen-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "赚钱效率全队第一。",
+  "en": "Best gold rate on the team."
+ },
+ {
+  "id": "v2-any-top-farm-lead-gen-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "发育一路顺风，没卡过装备。",
+  "en": "Smooth farm. Never stuck on items."
+ },
+ {
+  "id": "v2-any-top-farm-lead-gen-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "别人还在凑钱，你已经出完了。",
+  "en": "They were saving up. You'd finished."
+ },
+ {
+  "id": "v2-any-top-farm-lead-gen-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "经济账本上，你是大户。",
+  "en": "Biggest account in the gold ledger."
+ },
+ {
+  "id": "v2-any-top-farm-lead-gen-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "打钱打得很勤快，回报也到了。",
+  "en": "Farmed hard. It paid off."
+ },
+ {
+  "id": "v2-sr-top-roam-gank-gen-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "roam_gank",
+  "zh": "这把对面一直在猜你在哪。",
+  "en": "They kept guessing where you were."
+ },
+ {
+  "id": "v2-sr-top-roam-gank-gen-02",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "roam_gank",
+  "zh": "你去哪路，哪路就热闹。",
+  "en": "Wherever you went, things got loud."
+ },
+ {
+  "id": "v2-any-top-engage-cc-gen-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "engage_cc",
+  "zh": "开团时机挑得准。",
+  "en": "Picked the right moment to engage."
+ },
+ {
+  "id": "v2-any-top-engage-cc-gen-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "engage_cc",
+  "zh": "你一进场，对面就乱了。",
+  "en": "You went in. They scrambled."
+ },
+ {
+  "id": "v2-any-top-engage-cc-gen-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "engage_cc",
+  "zh": "你的控制把对面走位打乱了。",
+  "en": "Your CC wrecked their positioning."
+ },
+ {
+  "id": "v2-any-top-engage-cc-gen-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "engage_cc",
+  "zh": "控住一个，这架就有得打。",
+  "en": "One stun, and the fight was on."
+ },
+ {
+  "id": "v2-sr-top-vision-obj-gen-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "vision_obj",
+  "zh": "小地图被你点得很亮。",
+  "en": "You lit up the minimap."
+ },
+ {
+  "id": "v2-sr-top-vision-obj-gen-02",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "vision_obj",
+  "zh": "资源团大多有你的身影。",
+  "en": "There for most objective fights."
+ },
+ {
+  "id": "v2-any-top-survivor-gen-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "survivor",
+  "zh": "对面的技能，总差你一点。",
+  "en": "Their spells kept just missing you."
+ },
+ {
+  "id": "v2-any-top-survivor-gen-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "survivor",
+  "zh": "一整把没给对面几次机会。",
+  "en": "Gave them few chances all game."
+ },
+ {
+  "id": "v2-any-top-survivor-gen-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "survivor",
+  "zh": "死得少，架照打。",
+  "en": "Rarely died, still fought."
+ },
+ {
+  "id": "v2-any-top-survivor-gen-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "survivor",
+  "zh": "危险的位置，你总能全身而退。",
+  "en": "Got out clean from bad spots."
+ },
+ {
+  "id": "v2-sr-top-lane-win-gen-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "lane_win",
+  "zh": "对面换了几种打法，还是输了线。",
+  "en": "New plans, same result: lost lane."
+ },
+ {
+  "id": "v2-sr-top-lane-win-gen-02",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "lane_win",
+  "zh": "这条线，你说了算。",
+  "en": "That lane ran on your terms."
+ },
+ {
+  "id": "v2-any-top-support-enable-gen-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "support_enable",
+  "zh": "队友打得顺，背后都有你。",
+  "en": "Behind every smooth fight: you."
+ },
+ {
+  "id": "v2-any-top-support-enable-gen-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "support_enable",
+  "zh": "你在的地方，队友就不容易倒。",
+  "en": "Near you, teammates stayed up."
+ },
+ {
+  "id": "v2-any-top-support-enable-gen-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "support_enable",
+  "zh": "保人保得很有耐心。",
+  "en": "Patient, careful peel."
+ },
+ {
+  "id": "v2-any-top-solid-gen-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "交了一份及格以上的答卷。",
+  "en": "Above passing. A clean submission."
+ },
+ {
+  "id": "v2-any-top-solid-gen-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "没什么可挑的，也没什么可吹的。",
+  "en": "Nothing to fix, nothing to brag."
+ },
+ {
+  "id": "v2-any-top-solid-gen-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "这把的你，靠得住。",
+  "en": "Dependable this game."
+ },
+ {
+  "id": "v2-any-top-lost-but-best-gen-01",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "输了，但你这把打得像赢家。",
+  "en": "Lost, but you played like a winner."
+ },
+ {
+  "id": "v2-any-top-lost-but-best-gen-02",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "你那份是赢的，比分是输的。",
+  "en": "You won your part. Not the game."
+ },
+ {
+  "id": "v2-any-top-lost-but-best-gen-03",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "撑到了最后一刻。",
+  "en": "Held on until the very end."
+ },
+ {
+  "id": "v2-any-top-mediocre-gen-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "名次比表现体面一点。",
+  "en": "The placement flatters you a bit."
+ },
+ {
+  "id": "v2-any-top-mediocre-gen-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "中上游的名次，中下游的发挥。",
+  "en": "Upper ranking, lower performance."
+ },
+ {
+  "id": "v2-any-top-mediocre-gen-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "在及格线附近徘徊。",
+  "en": "Hovering around the passing mark."
+ },
+ {
+  "id": "v2-any-top-mediocre-gen-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "不算差，就是不够看。",
+  "en": "Not bad. Just not enough."
+ },
+ {
+  "id": "v2-any-top-mediocre-gen-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "名次在前面，发挥在后面。",
+  "en": "Ranked ahead. Played behind."
+ },
+ {
+  "id": "v2-any-bottom-feed-gen-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "死亡回放看得比谁都熟。",
+  "en": "You know the death recap by heart."
+ },
+ {
+  "id": "v2-any-bottom-no-damage-gen-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_damage",
+  "zh": "伤害数字低到需要放大镜。",
+  "en": "Damage best viewed with a magnifier."
+ },
+ {
+  "id": "v2-any-bottom-no-farm-gen-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "别人在攒装备，你在攒希望。",
+  "en": "They built items. You built hope."
+ },
+ {
+  "id": "v2-any-bottom-no-farm-gen-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "经济比谁都慢一截。",
+  "en": "Gold trailed everyone else's."
+ },
+ {
+  "id": "v2-any-bottom-no-farm-gen-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "发育慢了好几拍。",
+  "en": "Farm ran several beats behind."
+ },
+ {
+  "id": "v2-any-bottom-no-farm-gen-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "钱少，装备也就跟着少。",
+  "en": "Little gold, little gear."
+ },
+ {
+  "id": "v2-any-bottom-absent-gen-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "absent",
+  "zh": "打架的时候，经常数不到你。",
+  "en": "Fights kept starting without you."
+ },
+ {
+  "id": "v2-sr-bottom-no-vision-obj-gen-01",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_vision_obj",
+  "zh": "视野这把交给了运气。",
+  "en": "Left the vision to luck."
+ },
+ {
+  "id": "v2-any-bottom-useless-tank-gen-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "肉是肉了，就是用错了地方。",
+  "en": "Plenty tanky. Wrong place, though."
+ },
+ {
+  "id": "v2-any-bottom-useless-tank-gen-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "坦克装买了，时机没买到。",
+  "en": "Bought tank items. Not the timing."
+ },
+ {
+  "id": "v2-any-bottom-useless-tank-gen-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "对面打你，打得一点都不着急。",
+  "en": "They took their time hitting you."
+ },
+ {
+  "id": "v2-any-bottom-invisible-gen-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "invisible",
+  "zh": "这把你是背景板。",
+  "en": "You were scenery this game."
+ },
+ {
+  "id": "v2-any-bottom-carried-gen-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "胜利到账，付款人不是你。",
+  "en": "Win received. Someone else paid."
+ },
+ {
+  "id": "v2-any-bottom-dragged-down-gen-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "这把的漏洞，你占了不少。",
+  "en": "A lot of the holes were yours."
+ },
+ {
+  "id": "v2-any-bottom-dragged-down-gen-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "这把输，你这儿能找到不少原因。",
+  "en": "Much of this loss traces to you."
+ },
+ {
+  "id": "v2-any-bottom-dragged-down-gen-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "队伍在往下沉，你是配重。",
+  "en": "The team sank. You were ballast."
+ },
+ {
+  "id": "v2-any-bottom-dragged-down-gen-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "这把输了，你得认一部分。",
+  "en": "Lost. Own a share of it."
+ },
+ {
+  "id": "v2-any-bottom-dragged-down-gen-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "拖后腿拖得很稳定。",
+  "en": "Consistently holding the team back."
+ },
+ {
+  "id": "v2-any-bottom-dragged-down-gen-06",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "下把少拖一点，就能赢。",
+  "en": "Drag a little less, maybe win next."
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-gen-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "名次不好看，打得其实还行。",
+  "en": "Bad placement, decent game."
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-gen-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "被队友的发挥挤到了后面。",
+  "en": "Squeezed back by a hot team."
+ },
+ {
+  "id": "v2-any-bottom-decent-but-last-gen-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "排名这事，这把别信。",
+  "en": "Don't trust the ranking this time."
+ },
+ {
+  "id": "v2-any-bottom-afk-like-gen-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "人到了，状态没到。",
+  "en": "You showed up. Your hands didn't."
+ },
+ {
+  "id": "v2-any-bottom-afk-like-gen-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "队友等了一把，没等到你。",
+  "en": "The team waited all game for you."
+ },
+ {
+  "id": "v2-arena-top-arena-first-gen-01",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_first",
+  "zh": "每一轮都打得有底气。",
+  "en": "Confident every round."
+ },
+ {
+  "id": "v2-arena-top-arena-first-gen-02",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_first",
+  "zh": "冠军这把，没靠运气。",
+  "en": "First place, and no luck needed."
+ },
+ {
+  "id": "v2-arena-top-arena-first-gen-03",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_first",
+  "zh": "斗魂的最后一轮，是你们的。",
+  "en": "The final round belonged to you."
+ },
+ {
+  "id": "v2-arena-top-arena-first-gen-04",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_first",
+  "zh": "一路赢上去，没走弯路。",
+  "en": "Climbed straight to the top."
+ },
+ {
+  "id": "v2-arena-top-arena-top-half-gen-01",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_top_half",
+  "zh": "第一没拿到，但名次体面。",
+  "en": "Not first, but a respectable finish."
+ },
+ {
+  "id": "v2-arena-top-arena-top-half-gen-02",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_top_half",
+  "zh": "这一把斗魂，算是有收获。",
+  "en": "This arena run paid off."
+ },
+ {
+  "id": "v2-arena-top-arena-top-half-gen-03",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_top_half",
+  "zh": "不是冠军，但离冠军不远。",
+  "en": "Not the winner. Not far off either."
+ },
+ {
+  "id": "v2-arena-top-arena-top-half-gen-04",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_top_half",
+  "zh": "名次稳在上半，可以接受。",
+  "en": "Upper half. Perfectly acceptable."
+ },
+ {
+  "id": "v2-arena-top-arena-top-half-gen-05",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_top_half",
+  "zh": "出局得晚，没白打。",
+  "en": "Went out late. Worth it."
+ },
+ {
+  "id": "v2-arena-bottom-arena-early-out-gen-01",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_early_out",
+  "zh": "刚进状态，就被请出去了。",
+  "en": "Just warmed up, then shown out."
+ },
+ {
+  "id": "v2-arena-bottom-arena-early-out-gen-02",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_early_out",
+  "zh": "这把斗魂的门票有点贵。",
+  "en": "Pricey ticket for a short show."
+ },
+ {
+  "id": "v2-arena-bottom-arena-early-out-gen-03",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_early_out",
+  "zh": "前几轮就把血交完了。",
+  "en": "HP gone in the early rounds."
+ },
+ {
+  "id": "v2-arena-bottom-arena-early-out-gen-04",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_early_out",
+  "zh": "这把斗魂，短得像试玩。",
+  "en": "An arena run as short as a demo."
+ },
+ {
+  "id": "v2-arena-bottom-arena-passenger-gen-01",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_passenger",
+  "zh": "队友在前面拼，你在后面跟。",
+  "en": "They pushed forward. You followed."
+ },
+ {
+  "id": "v2-arena-bottom-arena-passenger-gen-02",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_passenger",
+  "zh": "名次挺好，主要是队友的。",
+  "en": "Nice placement. Mostly theirs."
+ },
+ {
+  "id": "v2-arena-bottom-arena-passenger-gen-03",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_passenger",
+  "zh": "这把你是随行人员。",
+  "en": "You came along for the ride."
+ },
+ {
+  "id": "v2-arena-bottom-arena-passenger-gen-04",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_passenger",
+  "zh": "好名次上有你的名字，没你的戏份。",
+  "en": "Your name's on it. Not your plays."
  }
 ]
