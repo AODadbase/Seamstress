@@ -86,6 +86,20 @@
     "--team-them": {"range": "格温 / 墨白 = --danger 与 --bg 混 70%；蓝白 = --danger 满色", "use": "敌方队伍（只用实线 / 实色；图形 ≥ 3:1）"},
     "_added_in_look_pr1": "配乐屏两款外观 PR-1（logo N）。George 2026-12-28 05:05 UTC 在 PM 讨论串决定卡上批准（LANDING-PLAN §8.1，约 20 个 token 的一部分；PR-1 只落 logo 用到的 2 个；--stage-hi 随 PR 159 第二轮删线一并撤出，和其余 token 随 PR-4 起各自落地）",
     "--fw-display": {"value": "800", "use": "只给配乐屏舞台大字、歌名、logo 字标、组标签（例外 ④）；其余文字仍只用 400 / 500 / 600"},
-    "--font-stage": {"value": "\"Bahnschrift\",\"Segoe UI Variable Display\",\"Inter Display\",Inter,var(--sans)", "use": "拉丁字和数字的展示字体栈（系统字，不打包；例外 ⑤）：logo 字标、配乐屏舞台大字。中文走 --sans；--display 保留给名人堂和模态标题"}
+    "--font-stage": {"value": "\"Bahnschrift\",\"Segoe UI Variable Display\",\"Inter Display\",Inter,var(--sans)", "use": "拉丁字和数字的展示字体栈（系统字，不打包；例外 ⑤）：logo 字标、配乐屏舞台大字。中文走 --sans；--display 保留给名人堂和模态标题"},
+    "_added_in_look_pr4": "配乐屏外观 PR-4（丝绸静态）。George 2026-12-28 05:05 UTC 在 PM 讨论串决定卡上选「批准，默认丝绸」（LANDING-PLAN §8.1）；只限配乐屏 #stage / #lgroups，其他屏借用要再批。本 PR 落丝绸用到的 13 个；--fs-stage-poster / --fs-song-poster / --slab-1..3 / --sh-hard-lg / --fold 随海报 PR-7，--hdr-h / --sh-hard-sm 丝绸静态没用到，不落",
+    "--fs-stage-silk": {"value": "clamp(64px,23.6cqh,200px)", "use": "丝绸 #stage 场景大字（例外 ①：64–200px，每屏一处，不做缩放动画）；按内容区 #screens 高缩放，1440×900 ≈ 181"},
+    "--fs-song-silk": {"value": "clamp(16px,4.4cqh,40px)", "use": "丝绸 #stage 歌名（1440×900 ≈ 34）"},
+    "--stage-hi": {"range": "格温 #62D4FF / 墨白 #E8D6AE（白金，不带蓝）/ 蓝白 #1F6FD6（暂定，PR-9 定）", "use": "只在配乐屏舞台：已播放的丝带、播放头的光、播放键、眉标状态字、音量填充。全应用的「我的 / 正在生效」仍是 --gwen；图形 ≥ 3:1"},
+    "--stage-hi-lo": {"range": "#2F8BFF / #A88B57 / #14448F（暂定）", "use": "舞台亮色渐变的深端（播放键底、已播放丝带的起点）"},
+    "--stage-bg": {"range": "#0D1847 / #151517 / #E4EAF3（暂定）", "use": "丝绸舞台面（比 --bg 亮一级，幕布里那一块）"},
+    "--stage-glow": {"range": "#1E3A9A / #2E2A23 / #CCD8EC（暂定）", "use": "舞台中心光晕、下半屏地光（静态径向渐变，只作面）"},
+    "--grp-client": {"range": "#A9BEFF / #D9D0BE / #3D5CB8（暂定）", "use": "下半屏「客户端」组色：组标签底、缎带、试听按钮字（深底上 ≥ 4.5）"},
+    "--grp-rift": {"range": "#8FE3C2 / #8FE3C2 / #1E7A58（暂定）", "use": "下半屏「峡谷」组色；「团战」组暂用同色（同属对局内，没有单独批组色）"},
+    "--grp-result": {"range": "#FFD98A / #FFD98A / #86600F（暂定）", "use": "下半屏「对局结算」组色"},
+    "--now-face-1": {"range": "#3D8FE0 / #6E604A / #2F6FD0（暂定）", "use": "丝绸「正在放」垂旗实心面渐变的亮端（顶边一段；字压在 --now-face-2 一侧，正文 ≥ 4.5 按截图取样）"},
+    "--now-face-2": {"range": "#1E4BAE / #3A332A / #1B4FAE（暂定）", "use": "丝绸「正在放」垂旗实心面渐变的深端（字的底）"},
+    "--sh-stage-text": {"value": "0 14px 30px rgba(0,0,10,.5)", "use": "丝绸场景大字的投影（filter:drop-shadow，静态，不做动画）"},
+    "--tail": {"value": "16px", "use": "燕尾缺口深度：组标签 / 眉标缎带取 ½，「正在放」垂旗下沿取 ¾"}
   }
 }

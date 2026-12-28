@@ -217,14 +217,15 @@ def test_first_frame_with_look_builds_skeleton_before_data(env):
 
 # ---------------- 结构、键盘顺序、跳转按钮 ----------------
 def test_keyboard_order_and_every_operation(env):
-    """Tab 顺序 = 眉标 → 播放控制（暂停、换一首）→ 波形 → 各组卡片（名字、试听）；每个操作都能用键盘完成：
+    """Tab 顺序 = 眉标 → 播放控制（暂停、换一首、音量）→ 波形 → 各组卡片（名字、试听）；每个操作都能用键盘完成：
     眉标 Enter = 为这个场景选歌；暂停 / 继续；换一首 = 跳到列表下一首；卡片名字 Enter = 选歌面板（关掉后焦点回到同一张卡）；
     试听 = 换场景；ContextMenu 键 = 管理场景；#skip-play 回车落到 #stage 的暂停键。"""
     S = Stage(env, motion="off")
     order = S.js("""() => { const L = [...document.querySelectorAll('#lkr button, #lkr [tabindex="0"]')].filter(x => !x.closest('[hidden]') && x.getClientRects().length);
         return L.map(x => x.id || x.className + ':' + x.closest('.lg-card')?.dataset.scene); }""")
-    assert order[:4] == ["st-eb", "st-pp", "st-sw", "st-wave"], order
-    cards = [x for x in order[4:]]
+    # round9 PR-4：音量（经典同一个组件，经典功能对照表 A12）搬进播放控制，排在「换一首」后面、波形前面
+    assert order[:6] == ["st-eb", "st-pp", "st-sw", "ms-mute:undefined", "ms-vtr:undefined", "st-wave"], order
+    cards = [x for x in order[6:]]
     assert cards[0] == "lg-name:lobby" and "lg-act:lobby" not in cards          # 正在放的那张没有试听
     assert cards[1:3] == ["lg-name:matchmaking", "lg-act:matchmaking"]
     # 真 Tab 走一遍：从眉标开始，焦点依次落在上面这些控件上
@@ -573,15 +574,24 @@ def test_commit_budget_under_1ms(env):
 
 # ---------------- 音浪数据：沿用 waveSim，这一版不画 ----------------
 def test_wave_data_live_but_not_drawn(env):
-    """full + 放歌：MUSIC._WV.h 每帧在变（waveSim），柱数按 #stage 波形盒的宽度定；#st-cv 一个像素都没画（画法在外观 PR）；
-    STAGE.draw 挂上就拿到同一份数据。lite：不推模拟（PM 裁定 7：新外观 lite 没有装饰帧）。"""
+    """full + 放歌：MUSIC._WV.h 每帧在变（waveSim），柱数按 #stage 波形盒的宽度定；STAGE.draw 挂上就拿到同一份数据
+    （测试钩子优先于外观自己的画法，挂着时 #st-cv 一个像素都不画）。lite：不推模拟（PM 裁定 7：新外观 lite 没有装饰帧）。
+    round9 PR-4：丝绸自己的画法（STAGE.looks.silk.draw → MUSIC.stageDraw，wave_style=auto → 丝带）真的画进 #st-cv。"""
+    S0 = Stage(env, motion="full", w=1440, h=900)
+    S0.P.p.wait_for_function("() => MUSIC._SG.draws > 3")
+    r0 = S0.js("""() => { const c = document.querySelector('#st-cv'), w = document.querySelector('#st-wave');
+        const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let on = 0;
+        for (let i = 3; i < px.length; i += 4) if (px[i] > 0) on++;
+        return {style: MUSIC.stageStyle('silk'), cw: c.width, want: Math.round(w.clientWidth * Math.min(2, devicePixelRatio)), on, all: px.length / 4}; }""")
+    assert r0["style"] == "ribbon" and r0["cw"] == r0["want"] and r0["on"] > r0["all"] * .05, r0
+    S0.close()
     S = Stage(env, motion="full", w=1440, h=900)
-    S.js("() => { window.__drawn = 0; STAGE.draw = (d, o) => { window.__drawn++; window.__d = [d.n, o.live]; }; }")
+    S.js("() => { window.__drawn = 0; window.__sg0 = MUSIC._SG.draws; STAGE.draw = (d, o) => { window.__drawn++; window.__d = [d.n, o.live]; }; }")
     a = S.js("() => Array.from(MUSIC._WV.h).join()")
     S.P.p.wait_for_function("() => window.__drawn > 10")
     b = S.js("() => Array.from(MUSIC._WV.h).join()")
     r = S.js("""() => { const c = document.querySelector('#st-cv'), w = document.querySelector('#st-wave').clientWidth;
-        return {n: MUSIC._WV.n, want: Math.max(8, Math.min(104, Math.floor(w / 6))), d: window.__d, blank: c.width === 300 && !c.getContext('2d').getImageData(0, 0, 300, 150).data.some(v => v)}; }""")
+        return {n: MUSIC._WV.n, want: Math.max(8, Math.min(104, Math.floor(w / 6))), d: window.__d, blank: MUSIC._SG.draws === window.__sg0}; }""")   # 钩子挂着：外观自己的画法一次都没跑
     assert a != b and r["n"] == r["want"] and r["d"] == [r["n"], True] and r["blank"], r
     S.js("() => { SET.general.motion_level = 'lite'; MO.sync(); window.__drawn = 0; }")
     S.P.p.wait_for_timeout(400)

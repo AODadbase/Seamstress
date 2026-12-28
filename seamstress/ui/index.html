@@ -137,6 +137,18 @@
   --chalk-font:"Seamstress Chalk",var(--sans);
   /* George 2026-12-28 批（例外 ⑤）：拉丁字和数字的展示字体栈（系统字，不打包），给 logo 字标和配乐屏舞台大字；中文仍走 --sans。--display 留给名人堂和模态标题 */
   --font-stage:"Bahnschrift","Segoe UI Variable Display","Inter Display",Inter,var(--sans);
+  /* round9 PR-4（丝绸静态）：George 2026-12-28 05:05 UTC 批（LANDING-PLAN §8.1，PM 讨论串决定卡「批准，默认丝绸」）。只限配乐屏 #stage / #lgroups；其他屏借用要再批。
+     字号按内容区（#screens，container-type:size）高缩放：1440×900 下大字 ≈ 184、歌名 ≈ 34。颜色三套主题各有一份（墨白不带蓝，蓝白是 PR-9 前的暂定值） */
+  --fs-stage-silk:clamp(64px,23.6cqh,200px);   /* 丝绸场景大字（例外 ①：每屏一处，不做缩放动画） */
+  --fs-song-silk:clamp(16px,4.4cqh,40px);      /* 丝绸歌名 */
+  --stage-hi:#62D4FF;                  /* 舞台亮青：已播放的丝带、播放头的光、播放键、音量填充。全应用的 --gwen 不动 */
+  --stage-hi-lo:#2F8BFF;               /* 亮青渐变的深端、播放键底 */
+  --stage-bg:#0D1847;                  /* 舞台面（比 --bg 亮一级；丝绸值） */
+  --stage-glow:#1E3A9A;                /* 舞台中心光晕、下半屏地光（静态径向渐变） */
+  --grp-client:#A9BEFF; --grp-rift:#8FE3C2; --grp-result:#FFD98A;   /* 下半屏三组组色（组标签、缎带、试听按钮）；一色一义 */
+  --now-face-1:#3D8FE0; --now-face-2:#1E4BAE;   /* 丝绸「正在放」那格实心面的渐变两端 */
+  --sh-stage-text:0 14px 30px rgba(0,0,10,.5);  /* 丝绸大字的投影（filter:drop-shadow，静态，不做动画） */
+  --tail:16px;                         /* 燕尾缺口深度：组标签 = ½，「正在放」垂旗下沿 = ¾ */
 }
 @supports (transition-timing-function:linear(0,1)){
   :root{--ease-spring:linear(0,.067,.228,.428,.63,.807,.945,1.042,1.099,1.124,1.124,1.109,1.085,1.059,1.035,1.015,1,.991,.985,.984,.985,.988,.991,.994,1)}
@@ -169,6 +181,10 @@ html[data-theme="ink"]{color-scheme:dark;
   --bar-surface-1:var(--surface-1); --bar-surface-2:var(--surface-2); --bar-surface-3:var(--surface-3);
   --bar-gwen:var(--gwen); --bar-gwen-hi:var(--gwen-hi); --bar-ok:var(--ok); --bar-gold:var(--gold); --bar-gold-hi:var(--gold-hi);
   --bar-danger:var(--danger); --bar-warn:var(--warn);
+  /* round9 PR-4：丝绸舞台的墨白值（白金，不带蓝 / 青：test_ink_no_blue；峡谷绿、结算金是内容组色照用） */
+  --stage-hi:#E8D6AE; --stage-hi-lo:#A88B57; --stage-bg:#151517; --stage-glow:#2E2A23;
+  --grp-client:#D9D0BE; --grp-rift:#8FE3C2; --grp-result:#FFD98A;
+  --now-face-1:#6E604A; --now-face-2:#3A332A;
 }
 html[data-theme="blue-white"]{color-scheme:light;
   --bg:#EEF1F5; --bg-deep:#14223F; --surface-1:#F8F9FB; --surface-2:#E7EBF1; --surface-3:#DCE2EA; --surface-1-solid:#F8F9FB;
@@ -192,6 +208,10 @@ html[data-theme="blue-white"]{color-scheme:light;
   --bar-surface-1:#1B2A4A; --bar-surface-2:#213256; --bar-surface-3:#263A61;
   --bar-gwen:#7FA8F0; --bar-gwen-hi:#B4CCFF; --bar-ok:#5ED39A; --bar-gold:#E2B456; --bar-gold-hi:#FFE6A8;
   --bar-danger:#F28885; --bar-warn:#DF9B44;
+  /* round9 PR-4：键集合要和格温 / 墨白一致；蓝白下的两款外观在 PR-9 才做（PM 裁定 3：浅色第二批），这一组是暂定值 */
+  --stage-hi:#1F6FD6; --stage-hi-lo:#14448F; --stage-bg:#E4EAF3; --stage-glow:#CCD8EC;
+  --grp-client:#3D5CB8; --grp-rift:#1E7A58; --grp-result:#86600F;
+  --now-face-1:#2F6FD0; --now-face-2:#1B4FAE;
 }
 @font-face{font-family:"Seamstress Chalk";src:url("assets/fonts/wenkai-subset.ttf") format("truetype");font-display:swap}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -1168,6 +1188,136 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 .lg-cards{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
 .lg-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;max-width:100%;padding:8px;outline:1px dashed var(--line-strong)}
 .lg-card>*{max-width:100%;overflow-wrap:anywhere}
+.st-ph{position:absolute;left:0;top:0;pointer-events:none}
+.st-ctl .ms-vol{position:relative;min-width:0;max-width:100%}
+/* ===== round9 PR-4：丝绸外观（静态；LANDING-PLAN §1.3 / §3.1 / §5.1，定稿 ui-alive/round12-final/silk-final）=====
+   只写 html[data-look="silk"] 开头的规则，经典一条都不命中。只用 :root 里的 token（PR-4 新增的 13 个见 :root 末尾，George 2026-12-28 05:05 UTC 批）。
+   竖排：#stage（幕布 SVG 垫底：眉标缎带 → 场景大字 → 歌名行 → 丝带波形 + 时间 → 音量 / 播放键 / 换一首 · 下一首）+ #lgroups（组标签压在一条渐细的缎带上，
+   卡片两行竖排，每组按卡片数占宽；正在放的那张 = 实心垂旗，抬起 8px）。尺寸全按内容区 #screens 的高（cqh）走：1280 / 1440 / 1920 三档同一套规则，
+   960 / 720 两档在 PR-5。没有任何过渡 / 动画（MOTION-DESIGN §10：静态 PR 只有瞬时状态变化）；卡片宽只和窗口、卡片数有关，和状态无关（§5.1 不跳宽）。 */
+html[data-look="silk"] .lkr{--wh:clamp(40px,14.3cqh,120px);--lbl:26px;--pp:clamp(48px,12cqh,100px);--low:calc(17cqh + 106px);--padx:64px;--card-h:72px;
+  --pen:polygon(0 0,100% 0,100% 100%,50% calc(100% - var(--tail) * .75),0 100%);gap:0;padding:0}
+@container (min-height:740px){html[data-look="silk"] .lkr{--card-h:77px}}
+html[data-look="silk"] .lkr :is(button,[tabindex="0"]):focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+html[data-look="silk"] .stg[data-group=client],html[data-look="silk"] .lg-grp[data-group=client]{--grp:var(--grp-client)}
+html[data-look="silk"] .stg:is([data-group=rift],[data-group=fight]),html[data-look="silk"] .lg-grp:is([data-group=rift],[data-group=fight]){--grp:var(--grp-rift)}
+html[data-look="silk"] .stg[data-group=result],html[data-look="silk"] .lg-grp[data-group=result]{--grp:var(--grp-result)}
+/* 舞台：幕布 SVG（silk.js）在最底下；内容竖排居中，剩下的高度均分在各段之间 */
+html[data-look="silk"] .stg{--grp:var(--grp-client);flex:1 0 auto;isolation:isolate;overflow-x:clip;outline:none;align-items:center;justify-content:space-evenly;gap:0;padding:6px var(--padx) 16px}
+html[data-look="silk"] .sk-cur{position:absolute;left:0;top:0;width:100%;height:calc(100% + 12px);z-index:-1;pointer-events:none;overflow:visible}
+html[data-look="silk"] .sk-face{fill:var(--stage-bg)}
+html[data-look="silk"] .sk-sg{stop-color:var(--stage-glow)}
+html[data-look="silk"] .sk-sd{stop-color:var(--stage-hi-lo)}
+html[data-look="silk"] .sk-drape{fill:url(#sk-drape)}
+html[data-look="silk"] .sk-line{fill:none;stroke:var(--stage-hi);stroke-width:1.2px}
+html[data-look="silk"] .sk-l1{stroke-opacity:.45;stroke-width:1.4px}
+html[data-look="silk"] .sk-l2{stroke-opacity:.16}
+html[data-look="silk"] .sk-l3{stroke-opacity:.1}
+html[data-look="silk"] .sk-lip{stroke-opacity:.55;stroke-width:1.4px}
+html[data-look="silk"] .sk-lip2{stroke-opacity:.14}
+/* 眉标：组缎带（双燕尾，组色）+「正在播放 · 01 / 03」 */
+html[data-look="silk"] .st-eb{order:0;align-self:center;display:flex;align-items:center;gap:14px;max-width:100%;
+  font-size:var(--fs-xl);font-weight:var(--fw-semibold);color:var(--stage-hi);white-space:nowrap;border-radius:var(--r-sm)}
+html[data-look="silk"]:lang(zh) .st-eb{letter-spacing:.1em}
+html[data-look="silk"] .st-eb .st-kk::before{content:none}
+html[data-look="silk"] .st-grp{display:inline-flex;align-items:center;height:28px;padding:0 24px;font-size:var(--fs-lg);font-weight:var(--fw-display);color:var(--bg-deep);background:var(--grp);
+  clip-path:polygon(0 0,100% 0,calc(100% - var(--tail) * .6) 50%,100% 100%,0 100%,calc(var(--tail) * .6) 50%)}
+html[data-look="silk"]:lang(zh) .st-grp{letter-spacing:.14em}
+html[data-look="silk"] .st-grp:empty{display:none}
+html[data-look="silk"] .st-ord{font-variant-numeric:tabular-nums}
+/* 场景大字（例外 ①）：盒子 = 舞台宽（§5.1），字号由 fitTitle 量好；白到 --gwen-hi 的渐变字，投影是元素自己的静态滤镜 */
+html[data-look="silk"] .st-name{order:1;align-self:stretch;text-align:center;font-family:var(--font-stage);font-size:var(--fs-stage-silk);font-weight:var(--fw-display);
+  line-height:var(--fs-stage-silk);color:var(--text);background:linear-gradient(180deg,var(--text) 45%,var(--gwen-hi));-webkit-background-clip:text;background-clip:text;
+  -webkit-text-fill-color:transparent;filter:drop-shadow(var(--sh-stage-text));overflow-x:clip;overflow-y:visible}
+html[data-look="silk"]:lang(zh) .st-name,html[data-look="silk"]:lang(ja) .st-name,html[data-look="silk"]:lang(ko) .st-name{letter-spacing:.06em;text-indent:.06em}
+html[data-look="silk"] .st-fit{filter:none}
+/* 歌名行 */
+html[data-look="silk"] .st-song{order:2;align-self:center;max-width:100%;flex-wrap:nowrap;align-items:baseline;gap:14px;margin-top:2px}
+html[data-look="silk"] .st-title{flex:0 1 auto;min-width:0;font-family:var(--font-stage);font-size:var(--fs-song-silk);font-weight:var(--fw-display);line-height:var(--fs-song-silk);
+  padding-bottom:.16em;margin-bottom:-.16em;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+html[data-look="silk"] .st-meta{flex:none;font-size:var(--fs-lg);font-weight:var(--fw-medium);color:var(--text-2);white-space:nowrap}
+/* 丝带波形 + 时间（播放头 = 白色线结 + --stage-hi 光，例外 ③ 作废后不用粉色） */
+html[data-look="silk"] .st-wave{order:3;align-self:stretch;height:calc(var(--wh) + var(--lbl));margin-top:4px;border-radius:var(--r-sm);outline-offset:6px}
+html[data-look="silk"] .st-cv{height:var(--wh)}
+html[data-look="silk"] .st-tl{font-family:var(--mono);font-size:var(--fs-lg);font-weight:var(--fw-medium);color:var(--text-2)}
+html[data-look="silk"] .st-tp{color:var(--stage-hi);font-weight:var(--fw-semibold)}
+html[data-look="silk"] .st-ph{top:-12px;width:2px;height:calc(var(--wh) + 24px);margin-left:-1px;background:linear-gradient(180deg,transparent,var(--text) 30%,var(--text) 70%,transparent)}
+html[data-look="silk"] .st-ph::before,html[data-look="silk"] .st-ph::after{content:"";position:absolute;left:50%;top:50%;border-radius:var(--r-pill)}
+html[data-look="silk"] .st-ph::before{width:52px;height:52px;margin:-26px 0 0 -26px;
+  background:radial-gradient(closest-side,color-mix(in srgb,var(--stage-hi) 75%,transparent),color-mix(in srgb,var(--stage-hi) 22%,transparent) 55%,transparent)}
+html[data-look="silk"] .st-ph::after{width:16px;height:16px;margin:-8px 0 0 -8px;background:var(--text)}
+/* 播放控制：播放键居中；左 = 音量（经典同一个组件）+ 下一站，右 = 换一首 · 下一首 */
+html[data-look="silk"] .st-ctl{order:4;align-self:stretch;display:grid;grid-template-columns:minmax(0,1fr) var(--pp) minmax(0,1fr);align-items:center;gap:0 28px;margin-top:2px}
+html[data-look="silk"] .st-pp{grid-column:2;grid-row:1;position:relative;width:var(--pp);height:var(--pp);display:grid;place-items:center;border-radius:var(--r-pill);
+  font-size:var(--fs-4xl);color:var(--bg-deep);background:linear-gradient(135deg,color-mix(in srgb,var(--stage-hi) 55%,var(--text)),var(--stage-hi) 50%,var(--stage-hi-lo))}
+html[data-look="silk"] .st-pp::before{content:"";position:absolute;inset:-9px;border-radius:var(--r-pill);border:3px solid color-mix(in srgb,var(--gwen-hi) 22%,transparent);pointer-events:none}
+html[data-look="silk"] .st-pp:focus-visible{outline-offset:10px}
+html[data-look="silk"] .stg[data-state=empty] .st-pp{width:auto;min-width:var(--pp);height:48px;padding:0 28px;font-size:var(--fs-xl);font-weight:var(--fw-semibold);white-space:nowrap}
+html[data-look="silk"] .st-side{grid-column:3;grid-row:1;justify-self:start;display:flex;align-items:center;gap:24px;min-width:0;max-width:100%}
+html[data-look="silk"] .st-sw{flex:none;display:inline-flex;align-items:center;gap:10px;height:44px;padding:0 18px 0 20px;border-radius:var(--r-pill);font-size:var(--fs-xl);font-weight:var(--fw-semibold);
+  color:var(--text);white-space:nowrap;background:color-mix(in srgb,var(--stage-hi) 12%,transparent);border:1.5px solid color-mix(in srgb,var(--stage-hi) 50%,transparent)}
+html[data-look="silk"] .st-sw::after{content:"";width:6px;height:6px;margin-left:-2px;border-top:2px solid currentColor;border-right:2px solid currentColor;transform:rotate(45deg)}
+html[data-look="silk"] .st-nx{flex-direction:column;flex-wrap:nowrap;gap:2px;min-width:0;font-size:var(--fs-lg);color:var(--text-2)}
+html[data-look="silk"] .st-nx>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-look="silk"] .st-nxv{font-size:var(--fs-xl);font-weight:var(--fw-semibold);color:var(--text)}
+html[data-look="silk"] .st-ns{grid-column:1;grid-row:1;justify-self:start;flex-direction:column;flex-wrap:nowrap;gap:2px;max-width:calc(100% - 330px);font-size:var(--fs-md);color:var(--text-2)}
+html[data-look="silk"] .st-nsk,html[data-look="silk"] .st-nsv{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-look="silk"] .st-nsv{font-size:var(--fs-lg);font-weight:var(--fw-semibold);color:var(--text)}
+html[data-look="silk"] .st-ctl .ms-vol{position:relative;grid-column:1;grid-row:1;justify-self:end;width:min(100%,300px);margin:0;gap:10px;color:var(--text-2)}
+html[data-look="silk"] .st-ctl .ms-vcap{font-size:var(--fs-md);color:var(--text-2)}
+html[data-look="silk"] .st-ctl .ms-vpop .ms-vtr{min-width:96px}
+html[data-look="silk"] .st-ctl .ms-vln{background:color-mix(in srgb,var(--gwen-hi) 28%,transparent)}
+html[data-look="silk"] .st-ctl .ms-vfl{background:var(--stage-hi)}
+html[data-look="silk"] .st-ctl .ms-vth{transform:none}
+html[data-look="silk"] .st-ctl .ms-vpct{font-size:var(--fs-lg);color:var(--text)}
+/* 下半屏：每组 = 组标签 + 一条渐细的缎带 + 组色地光；卡片两行竖排，组宽按卡片列数分（:has 数卡片） */
+html[data-look="silk"] .lgs{flex:none;height:var(--low);flex-wrap:nowrap;align-items:flex-start;gap:28px;padding:12px var(--padx) 0;
+  background:radial-gradient(70% 120% at 50% 0%,color-mix(in srgb,var(--stage-glow) 45%,transparent),transparent 72%)}
+html[data-look="silk"] .lg-grp{position:relative;isolation:isolate;flex:1 1 0;max-width:none}
+html[data-look="silk"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(3)){flex-grow:2}
+html[data-look="silk"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(5)){flex-grow:3}
+html[data-look="silk"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(7)){flex-grow:4}
+html[data-look="silk"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(9)){flex-grow:5}
+html[data-look="silk"] .lg-grp::before{content:"";position:absolute;left:12px;right:8px;top:10px;height:6px;pointer-events:none;
+  background:linear-gradient(90deg,var(--grp),color-mix(in srgb,var(--grp) 65%,transparent) 55%,color-mix(in srgb,var(--grp) 20%,transparent));clip-path:polygon(0 0,100% 35%,100% 65%,0 100%)}
+html[data-look="silk"] .lg-grp::after{content:"";position:absolute;left:0;right:0;top:13px;height:calc(var(--card-h) * 2 + 30px);z-index:-1;pointer-events:none;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--grp) 10%,transparent),transparent);
+  -webkit-mask-image:linear-gradient(90deg,transparent,black 10%,black 90%,transparent);mask-image:linear-gradient(90deg,transparent,black 10%,black 90%,transparent)}
+html[data-look="silk"] .lg-gn{position:relative;display:inline-flex;align-items:center;height:26px;padding:0 calc(var(--tail) * .5 + 12px) 0 12px;font-size:var(--fs-lg);font-weight:var(--fw-display);
+  color:var(--bg-deep);background:var(--grp);white-space:nowrap;clip-path:polygon(0 0,100% 0,calc(100% - var(--tail) * .5) 50%,100% 100%,0 100%)}
+html[data-look="silk"]:lang(zh) .lg-gn{letter-spacing:.16em}
+html[data-look="silk"] .lg-cards{display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,var(--card-h));grid-auto-columns:minmax(0,1fr);gap:8px 20px;margin-top:12px}
+html[data-look="silk"] .lg-card{position:relative;isolation:isolate;height:var(--card-h);gap:2px;padding:0;outline:none}
+html[data-look="silk"] .lg-card>*{overflow-wrap:normal}
+html[data-look="silk"] .lg-name{max-width:100%;font-size:var(--fs-2xl);font-weight:var(--fw-semibold);color:var(--text);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:var(--r-sm)}
+@container (min-height:740px){html[data-look="silk"]:is(:lang(zh),:lang(ja),:lang(ko)) .lg-name{font-size:var(--fs-3xl)}}   /* 拉丁文字名字长：一直用 19px，少截断 */
+html[data-look="silk"] :is(.lg-st,.lg-now,.lg-rem){max-width:100%;font-size:var(--fs-md);font-weight:var(--fw-medium);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-look="silk"] .lg-act{position:relative;display:inline-flex;align-items:center;height:24px;margin-top:auto;padding:0 10px;font-size:var(--fs-md);font-weight:var(--fw-semibold);color:var(--grp);white-space:nowrap;
+  background:color-mix(in srgb,var(--grp) 14%,transparent);border:1.5px solid color-mix(in srgb,var(--grp) 55%,transparent);border-radius:var(--r-sm)}
+html[data-look="silk"] .lg-act::after{content:"";position:absolute;inset:2px;border:1px dashed currentColor;border-radius:calc(var(--r-sm) - 2px);opacity:.38;pointer-events:none}
+/* 关掉的场景：删除线（不只靠颜色）；完整的「已关」样子在 PR-5 */
+html[data-look="silk"] .lg-card[data-state=off] .lg-name{color:var(--muted);text-decoration:line-through;text-decoration-thickness:2px}
+/* 没配歌（冻结后遗留 / PM 收口 2）：整张就是添加槽——虚线框、灰标题照留、居中青色「＋ 添加歌曲」，不压暗；点卡上任何地方 = 为它选歌 */
+html[data-look="silk"] .lg-card[data-state=empty]{padding:4px 10px 6px;border:1px dashed color-mix(in srgb,var(--stage-hi) 55%,transparent);border-radius:var(--r-md)}
+html[data-look="silk"] .lg-card[data-state=empty] .lg-name{color:var(--muted)}
+html[data-look="silk"] .lg-card[data-state=empty] .lg-st{display:none}
+html[data-look="silk"] .lg-card[data-state=empty] .lg-act{position:static;align-self:center;margin:auto 0;height:auto;padding:0;background:none;border:0;color:var(--stage-hi);font-size:var(--fs-lg)}
+html[data-look="silk"] .lg-card[data-state=empty] .lg-act::after{inset:0;border:0;border-radius:var(--r-md)}
+html[data-look="silk"] .lg-card[data-state=empty] .lg-act:focus-visible{outline:none}
+html[data-look="silk"] .lg-card[data-state=empty]:has(.lg-act:focus-visible){outline:2px solid var(--gwen-hi);outline-offset:2px}
+/* 正在放的那张：实心垂旗（--now-face 渐变 + 顶边一根亮杆 + 下沿燕尾），比别的卡抬起 8px、不往下伸（不压下一行）；硬投影 = 同形的一块深色错开 6px（clip-path 上不挂阴影，§2.3） */
+html[data-look="silk"] .lg-card[data-state=playing]{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto auto;align-content:start;gap:1px 8px;padding:2px 10px 0;color:var(--text)}
+html[data-look="silk"] .lg-card[data-state=playing]::before,html[data-look="silk"] .lg-card[data-state=playing]::after{content:"";position:absolute;left:-4px;right:-4px;top:-8px;
+  bottom:0;clip-path:var(--pen);z-index:-1;pointer-events:none}
+html[data-look="silk"] .lg-card[data-state=playing]::before{transform:translate(6px,6px);background:color-mix(in srgb,var(--bg-deep) 60%,transparent)}
+html[data-look="silk"] .lg-card[data-state=playing]::after{background:linear-gradient(180deg,var(--lace) 0 4px,var(--now-face-1) 4px,var(--now-face-2) 55%)}
+html[data-look="silk"] .lg-card[data-state=playing] .lg-st{grid-area:1/1/2/3;display:flex;align-items:center;gap:6px;padding-top:2px;font-weight:var(--fw-semibold);color:var(--text)}
+html[data-look="silk"] .lg-card[data-state=playing] .lg-st::before{content:"";flex:none;width:13px;height:12px;
+  background:linear-gradient(currentColor,currentColor) 0 100%/3px 7px no-repeat,linear-gradient(currentColor,currentColor) 5px 100%/3px 12px no-repeat,linear-gradient(currentColor,currentColor) 10px 100%/3px 9px no-repeat}
+html[data-look="silk"] .lg-card[data-state=playing] .lg-name{grid-area:2/1/3/3;color:var(--text)}
+html[data-look="silk"] .lg-card[data-state=playing] .lg-now{grid-area:3/1/4/2;color:var(--text)}
+html[data-look="silk"] .lg-card[data-state=playing] .lg-rem{grid-area:3/2/4/3;color:var(--text);font-variant-numeric:tabular-nums}
+html[data-look="silk"] .lg-card[data-state=waiting] .lg-st{color:var(--stage-hi)}
 /* N-4：旧底色层在 body::before / ::after（z 0）下面，新主题的暗角一开始就压在旧的浅底上（蓝白 → 墨白中下方一块亮斑）。
    过渡开始时把两个伪元素压到 opacity 0，再和底色层一起用 --d-theme 淡入（动效关闭不走这里） */
 body::before,body::after{transition:opacity var(--d-theme) var(--ease-out)}
@@ -1460,6 +1610,8 @@ html[data-theme="ink"] :is(.pt-mem.me .pt-mname b,.pt-st.me .nm,.pt-brow.me .tx,
     <button class="btn ghost dbg" onclick="toggleLog()" id="logbtn"></button>
     <button class="btn ghost dbg" onclick="runDiag()" data-i18n="diag"></button>
     <div class="last dbg" id="last"></div><span class="sp"></span>
+    <!-- round9 PR-4（经典功能对照表 A14）：新外观的「管理场景」在页脚（只在新外观 + 配乐页显示，stage.js footSync）；经典里它在主角条上 -->
+    <button class="btn ghost ft-manage" id="ft-manage" type="button" hidden data-i18n="manage_scenes" data-i18n-title="manage_tip" onclick="if(window.MANAGE)MANAGE.open({how:'button',from:this})"></button>
     <button class="btn ghost" id="tarot-btn" onclick="snipAt(event,'#FFE6A8');openTarot()">☾ <span data-i18n="tarot_title"></span></button>
     <button class="btn ghost" onclick="snipAt(event,'#E8C77A');openSettings()">⚙ <span data-i18n="settings"></span></button>
     <button class="btn ghost" onclick="askQuit(this)" data-i18n="quit"></button>
@@ -2902,7 +3054,7 @@ function renderSettings() {
       (cx, w, h, id, tt) => BGF.preview(cx, w, h, id === 'auto' ? BGF.form() : id, tt, getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#E8C77A'),
       () => MO.level() === 'off' ? t('vis_lock_off') : MO.liteBySystem() ? t('vis_lock_sys') : MO.level() === 'lite' ? t('bg_form_lite') : ''), t('bg_form_d'));
     if (window.MUSIC && MUSIC.wavePreview)
-      row(t('wave_style'), visTiles(MUSIC.WAVE_STYLES.map(k => [k, t('wave_style_' + k)]), g.wave_style || 'bars', v => { setLive('wave_style', v); MUSIC.waveRestyle(); },
+      row(t('wave_style'), visTiles(MUSIC.WAVE_STYLES.map(k => [k, t('wave_style_' + k)]), g.wave_style || 'auto', v => { setLive('wave_style', v); MUSIC.waveRestyle(); },
         (cx, w, h, id, tt) => MUSIC.wavePreview(cx, w, h, id, tt), () => MO.level() === 'off' ? t('vis_lock_off') : ''), t('wave_style_d'));
     row(t('title_frame'), selCtl([['on', t('title_frame_on')], ['ribbon', t('title_frame_ribbon')], ['off', t('title_frame_off')]], g.title_frame || 'on', v => g.title_frame = v), t('title_frame_d'));
     const rw = el('button', 'btn', t('wz_replay_go')); rw.type = 'button';
@@ -3638,6 +3790,7 @@ init();
 <script src="shell.js"></script>
 <script src="music.js"></script>
 <script src="stage.js"></script>   <!-- round9 PR-3：配乐屏新骨架（只在 data-look 不为空时建） -->
+<script src="silk.js"></script>    <!-- round9 PR-4：丝绸外观的幕布 SVG + 波形画法挂钩（样子在 html[data-look="silk"] 规则里） -->
 <script src="picker.js"></script>
 <script src="manage.js"></script>
 <script src="flowset.js"></script>
