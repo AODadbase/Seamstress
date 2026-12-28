@@ -305,7 +305,7 @@ class _Picker:
             cands = [ln for ln in cands if "{place}" not in ln[self.lang]]
         if not cands:
             return "", ""
-        cands = C.fresh(cands, C.recent_ids(self.rep.game_id, HIST + slot))
+        cands = C.fresh(cands, C.recent_ids(self.rep.game_id, HIST + slot, self.rep))
         k = self.n.get(slot, 0)
         self.n[slot] = k + 1
         rng = random.Random(f"{self.rep.game_id}|voice|{slot}|{k}")

@@ -182,9 +182,8 @@ def build_report(match: dict, timeline: dict | None, linked_puuids, language: st
     except Exception:
         log.debug("设置短评 provider 失败", exc_info=True)
     if scope:
-        import hashlib
-        rep.comment_scope = "g" + hashlib.sha256(("|".join(sorted(str(x) for x in scope))).encode()).hexdigest()[:12]
-        rep.channel_only = True                 # 云端只记频道历史（局的散列 + 句子 id），不在服务器上按玩家存东西
+        rep.comment_scope = tuple(sorted({"g" + str(x) for x in scope}))   # 每个服务器一份频道历史；落盘的只有加盐散列
+        rep.channel_only = True                 # 云端只记频道历史（散列 + 句子 id），不在服务器上按玩家存东西
     else:
         rep.no_history = True
     P.assign_titles(rep)

@@ -44,6 +44,13 @@ def test_new_lines_say_only_what_their_trigger_guarantees():
     assert not bad, bad
 
 
+def test_new_lines_make_no_claim_their_trigger_does_not_check():
+    """资源 / 出装 / 开团 / "大半" / 名次因为哪一维……触发词没看过的事，新句子一句都不说（pool_claims.CLAIMS）。"""
+    new = [o for o in C.load_pool() if o["id"].startswith("v2-")]
+    bad = [(o["id"], PC.unguaranteed(o)) for o in new if PC.unguaranteed(o)]
+    assert not bad, bad
+
+
 def test_generic_triggers_now_have_specific_lines():
     p = C.load_pool()
     for trig, facts in (("mediocre", ("hi:dmg", "hi:cc", "hi:support", "hi:tank", "hi:farm", "hi:map", "lo:survive", "lo:kda", "lo:map")),
@@ -100,45 +107,113 @@ def test_every_trigger_has_twelve_usable_lines():
 
 
 # ---------------------------------------------------------------- 可复现 / 存储
-def test_redrawing_an_old_game_gives_the_same_lines(tmp_path):
-    gs = V.games(FX)[:20]                                # 历史里留得住的范围（频道 2 × CHANNEL_GAMES 局）
-    path = tmp_path / "c.jsonl.gz"
-    import gzip
-    with gzip.open(path, "wt", encoding="utf-8") as f:
-        for g in gs:
-            f.write(json.dumps(g) + "\n")
-    first = V.replay(str(path))
-    h = C.History(None)
-    h.data = {}
-    for gi, g in enumerate(first):                       # 同一份频道历史，后来又打了 30 局
-        h.add_channel(gi + 1, "local", [lid for _k, lid in g])
-    before = h.channel(5, "local")
-    assert before == h.channel(5, "local") and set(before) <= {lid for g in first[:4] for _k, lid in g}
-    assert not set(before) & {lid for _k, lid in first[4]} - {lid for g in first[:4] for _k, lid in g}
+def _runner(monkeypatch, gs, scope=None):
+    """按夹具里的第 gi 局真的出一次句（真实的 C.assign），返回 {key: 句子 id}。"""
+    def run(gi):
+        g = gs[gi]
+        ctxs = {r["key"]: dict(r, facts=set(r["facts"]), afk=False, rated=True) for r in g["players"]}
+        ps = [types.SimpleNamespace(key=k, comment="") for k in ctxs]
+        rep = types.SimpleNamespace(game_id=gi + 1, mode="CLASSIC", length=g["mins"] * 60, win=g["win"], sample=False,
+                                    score8={"profile": g["profile"]}, players=ps, comments={})
+        if scope:
+            rep.comment_scope, rep.channel_only = scope, True
+        monkeypatch.setattr(C, "eligible", lambda r: ps)
+        monkeypatch.setattr(C, "player_context", lambda p, r: dict(ctxs[p.key], key=p.key))
+        return dict(C.assign(rep)["ids"])
+    return run
 
 
-def test_reassign_same_game_keeps_its_lines_even_after_more_games(tmp_path, monkeypatch):
+@pytest.mark.parametrize("scope", [None, ("g111", "g222")])
+def test_redrawing_old_games_again_and_again_gives_the_same_lines(tmp_path, monkeypatch, scope):
+    """桌面端（按玩家 + 本机频道）和云端（只按服务器频道）：打了 40 局之后，反复、交替重画早先的局，每次都是当时那一句。"""
+    gs = V.games(FX)[:40]
     C.set_history(str(tmp_path / "h.json"))
     try:
-        gs = V.games(FX)[:12]
-
-        def run(gi):
-            g = gs[gi]
-            ctxs = {r["key"]: dict(r, facts=set(r["facts"]), afk=False, rated=True) for r in g["players"]}
-            ps = [types.SimpleNamespace(key=k, comment="") for k in ctxs]
-            rep = types.SimpleNamespace(game_id=gi + 1, mode="CLASSIC", length=g["mins"] * 60, win=g["win"], sample=False,
-                                        score8={"profile": g["profile"]}, players=ps, comments={})
-            monkeypatch.setattr(C, "eligible", lambda r: ps)
-            monkeypatch.setattr(C, "player_context", lambda p, r: dict(ctxs[p.key], key=p.key))
-            return dict(C.assign(rep)["ids"])
-        first = [run(i) for i in range(12)]
-        assert run(3) == first[3] and run(0) == first[0]                # 编辑消息 / 重出图：同一句
-        data = json.load(open(tmp_path / "h.json", encoding="utf-8"))
-        rows = data[C.chan_key("local")]
-        assert all(len(r) == 2 and len(r[0]) == 12 and r[1] in C.ids_of_pool() for r in rows)   # 只有「局的散列 + 句子 id」
-        assert not any(str(i) == r[0] for r in rows for i in range(1, 13))
+        run = _runner(monkeypatch, gs, scope)
+        first = [run(i) for i in range(40)]
+        for gi in (4, 1, 4, 1, 0, 20, 39, 0, 20, 4):
+            assert run(gi) == first[gi], gi
+        C.set_history(str(tmp_path / "h.json"))         # 重启（重新读文件）之后也一样
+        run = _runner(monkeypatch, gs, scope)
+        assert all(run(gi) == first[gi] for gi in (0, 4, 39))
     finally:
         C.set_history(None)
+
+
+def test_out_of_order_games_do_not_change_an_earlier_draw(tmp_path, monkeypatch):
+    """两局同时出战报、写入顺序和出句顺序相反：之后重画哪一局都不换句。"""
+    gs = V.games(FX)[:3]
+    C.set_history(str(tmp_path / "h.json"))
+    try:
+        run = _runner(monkeypatch, gs)
+        a0 = run(0)
+        h = C._history
+        a, b = run(1), run(2)
+        assert run(1) == a and run(2) == b and run(0) == a0
+        assert len({r[0] for r in h.data["ch:local"]}) == 3
+    finally:
+        C.set_history(None)
+
+
+def test_storage_holds_only_salted_hashes(tmp_path, monkeypatch):
+    gs = V.games(FX)[:12]
+    C.set_history(str(tmp_path / "h.json"))
+    try:
+        run = _runner(monkeypatch, gs, ("g123456789012345678",))
+        for i in range(12):
+            run(i)
+        raw = open(tmp_path / "h.json", encoding="utf-8").read()
+        data = json.loads(raw)
+        salt = data.pop(C.SALT_KEY)
+        assert len(salt) == 32 and len(data) == 1                         # 云端：只有一个频道，没有按玩家的记录
+        (k, rows), = data.items()
+        assert k.startswith("ch:") and "123456789012345678" not in raw   # 服务器 id 不落盘
+        assert all(len(r) == 3 and len(r[0]) == 12 and len(r[2]) == 8 and r[1] in C.ids_of_pool() for r in rows)
+        assert not any(str(i) == r[0] for r in rows for i in range(1, 13))
+        assert not any(pk in raw for g in gs for pk in [r["key"] for r in g["players"]])    # 玩家 key 不落盘
+        other = C.History(None)                                           # 另一台机器：盐不同 → 同一局散列不同
+        assert other.token(1) != C._history.token(1) and other.chan_key("g1") != C._history.chan_key("g1")
+    finally:
+        C.set_history(None)
+
+
+@pytest.mark.parametrize("bad", ['{"ch:local": [["x"]], "p1": 5}', '{"ch:local": [null, ["a", "b", "c", "d"]], "p1": [[1]]}',
+                                 '{"p1": [[true, "x"]], "salt:": 3}', '[1, 2]', '{"ch:local": [[{}, "a"]]}'])
+def test_a_damaged_history_file_never_stops_comments(tmp_path, monkeypatch, bad):
+    (tmp_path / "h.json").write_text(bad, encoding="utf-8")
+    gs = V.games(FX)[:2]
+    C.set_history(str(tmp_path / "h.json"))
+    try:
+        run = _runner(monkeypatch, gs)
+        assert run(0) and run(1)
+        C._history.forget(1, ["p1"])
+        data = json.load(open(tmp_path / "h.json", encoding="utf-8"))
+        assert all(C._row_ok(r) for k, v in data.items() if k != C.SALT_KEY for r in v)   # 写盘一次就修好了
+    finally:
+        C.set_history(None)
+
+
+def test_history_is_safe_across_threads(tmp_path):
+    import threading
+    h = C.History(str(tmp_path / "h.json"))
+    errs = []
+
+    def work(n):
+        try:
+            for i in range(60):
+                gid = n * 1000 + i
+                h.add(gid, {f"p{n}-{i % 7}": "a", f"q{i}": "b"})
+                h.add_channel(gid, ("g1", "g2"), {"x": "a", "y": "b"})
+                h.channel(gid, ("g1",)), h.prior(gid, "g2", ["x"]), h.recent(gid, ["q1"])
+                if i % 5 == 0:
+                    h.forget(gid, ["x"], ("g1",))
+        except Exception as e:                           # noqa: BLE001
+            errs.append(e)
+    ts = [threading.Thread(target=work, args=(n,)) for n in range(4)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert not errs
+    json.load(open(tmp_path / "h.json", encoding="utf-8"))
 
 
 def test_weight_prefers_unused_and_specific_lines():
@@ -150,36 +225,37 @@ def test_weight_prefers_unused_and_specific_lines():
 
 
 def test_forget_also_drops_the_channel_rows():
+    """AI 短评替换了池里那一句：按玩家和频道里这个人的记录都撤回（云端没有按玩家的记录也撤得回）。"""
     h = C.History(None)
-    h.data = {}
     h.add(7, {"p1": "a", "p2": "b"})
-    h.add_channel(7, "local", ["a", "b"])
-    h.forget(7, ["p1"])
-    assert sorted(r[1] for r in h.data[C.chan_key("local")]) == ["b"]
+    h.add_channel(7, ("local", "g9"), {"p1": "a", "p2": "b"})
+    h.forget(7, ["p1"], ("local", "g9"))
+    assert sorted(r[1] for r in h.data["ch:local"]) == ["b"] and sorted(r[1] for r in h.data[h.chan_key("g9")]) == ["b"]
+    assert h.prior(7, "g9", ["p1", "p2"]) == {"p2": "b"}
 
 
 def test_cloud_scope_records_only_the_channel(tmp_path):
-    """云端：按服务器散列成一个频道，只记频道历史（不在服务器上按玩家存东西）；/最近战绩 之类不读不记。"""
+    """云端：每个服务器一份频道历史，只记频道（不在服务器上按玩家存东西）；/最近战绩 之类不读不记。"""
     from tests.test_r212_voice import rift
     rep, rep2 = rift(3), rift(5)                         # 造局时自带的那次出句不算
     C.set_history(str(tmp_path / "h.json"))
     try:
-        rep.game_id, rep.comment_scope, rep.channel_only = 4242, "gabc", True
+        rep.game_id, rep.comment_scope, rep.channel_only = 4242, ("gabc", "gdef"), True
         C.assign(rep)
-        data = json.load(open(tmp_path / "h.json", encoding="utf-8"))
-        assert list(data) == [C.chan_key("gabc")]
+        want = {C.SALT_KEY, C._history.chan_key("gabc"), C._history.chan_key("gdef")}
+        assert set(json.load(open(tmp_path / "h.json", encoding="utf-8"))) == want
         rep2.game_id, rep2.no_history = 4243, True
         C.assign(rep2)
-        assert list(json.load(open(tmp_path / "h.json", encoding="utf-8"))) == [C.chan_key("gabc")]
+        assert set(json.load(open(tmp_path / "h.json", encoding="utf-8"))) == want
     finally:
         C.set_history(None)
 
 
-def test_cloud_adapter_sets_a_hashed_scope():
+def test_cloud_adapter_sets_a_scope_per_server():
     from cloudbot import adapter
     import inspect
     src = inspect.getsource(adapter.build_report)
-    assert "comment_scope" in src and "channel_only" in src and "no_history" in src
+    assert "comment_scope" in src and "channel_only" in src and "no_history" in src and "hashlib" not in src
 
 
 def test_new_lines_never_talk_about_the_score_and_read_like_the_pool():

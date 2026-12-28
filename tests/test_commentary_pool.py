@@ -250,9 +250,10 @@ def test_history_avoids_recent_lines_but_same_game_stays_put(tmp_path):
                     assert v not in seen[k], (gid, k, v)
                 seen[k].add(v)
         data = json.load(open(path, encoding="utf-8"))
-        chan = data.pop(C.chan_key("local"))                              # 频道历史：只存「局的散列 + 句子 id」
+        chan = data.pop("ch:local")                                       # 频道历史：只存加盐散列 + 句子 id
+        data.pop(C.SALT_KEY)
         assert all(len(rows) <= C.HISTORY_N for rows in data.values()) and set(data) == set(first)
-        assert {r[0] for r in chan} == {C.game_token(g) for g in range(1001, 1008)} and all(r[1] in C.ids_of_pool() for r in chan)
+        assert {r[0] for r in chan} == {C._history.token(g) for g in range(1001, 1008)} and all(r[1] in C.ids_of_pool() for r in chan)
         assert not any(str(g) in json.dumps(chan) for g in range(1001, 1008))
         C.set_history(str(tmp_path / "missing" / "x.json"))              # 写不了也不影响出句
         rep.game_id = 2000

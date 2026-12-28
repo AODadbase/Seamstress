@@ -1055,7 +1055,7 @@ def ai_script(rep, lang: str, s: dict, budget_s: float = VS.TARGET_S, deadline: 
     skip = VS.eligible(rep)
     if skip:
         return {"lang": lg, "text": "", "parts": [], "est": 0.0, "ids": {}, "skip": skip, "ai": True}
-    recent = [x for x in C.recent_ids(rep.game_id, HIST_KEY) if isinstance(x, str)][-5:]
+    recent = [x for x in C.recent_ids(rep.game_id, HIST_KEY, rep) if isinstance(x, str)][-5:]
     system, user = prompt(rep, lg, budget_s, recent)
     r = deepseek_chat(s, system, user, deadline)
     if on_tokens is not None:

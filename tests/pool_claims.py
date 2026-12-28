@@ -36,3 +36,24 @@ def allowed(line: dict) -> set:
 def overreach(line: dict) -> set:
     """这条句子提到了、但触发条件不保证的维。空集 = 严谨。"""
     return dims_said(line) - allowed(line)
+
+
+# 触发条件不保证的说法（2026-12-28 内部评审）：说到这些的句子，只有列出的触发词能用（空集 = 谁都不能说）。
+# 地图维里视野占大头、资源团只占约两成，hi:map / lo:map 只能说"地图"；carry_damage 的门槛是 5 人局 30%，不是"大半"；
+# 出装、开团、整局走势、名次因为哪一维，都没有哪条触发词看过。
+CLAIMS = [
+    (r"资源|大龙|小龙|身影", r"\b(objectives?|dragons?|baron)\b", {"vision_obj"}),
+    (r"(?<!显)眼|视野", r"\b(wards?|warding|vision)\b", {"vision_obj", "no_vision_obj"}),
+    (r"大半|大多|基本是你|一个人|拉开", r"\b(most of|mostly|alone|by yourself|gap)\b", {"arena_passenger", "vision_obj"}),
+    (r"装备|出完|出装|肉装", r"\b(items?|build|gear)\b", {"no_farm"}),
+    (r"开团|进场|走位", r"\b(engag\w*|positioning)\b", set()),
+    (r"一路|每一轮|运气|凑巧|全身而退|吃饭", r"\b(every round|luck\w*|fluke|straight to)\b", set()),
+    (r"名次是|名次靠|撑起了名次|撑着|买的|换的|因为你", r"\b(bought the rank|propped|held up the ranking|mostly you)\b", set()),
+]
+CLAIM_RE = [(re.compile(z), re.compile(e, re.I), ok) for z, e, ok in CLAIMS]
+
+
+def unguaranteed(line: dict) -> list:
+    """这条句子里触发条件不保证的说法（正则原文）。空 = 严谨。"""
+    t = line.get("trigger")
+    return [z.pattern for z, e, ok in CLAIM_RE if t not in ok and (z.search(line.get("zh", "")) or e.search(line.get("en", "")))]

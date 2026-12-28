@@ -3647,8 +3647,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "名次靠输出撑着，整体一般。",
-  "en": "Damage propped up the ranking.",
+  "zh": "你这把最好的一项是输出。",
+  "en": "Damage was your best area.",
   "requires": [
    "hi:dmg"
   ]
@@ -3743,8 +3743,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "开团的手感不错，别的一般般。",
-  "en": "Nice engage feel. The rest, average.",
+  "zh": "控制是亮点，别的一般般。",
+  "en": "CC was the highlight. Rest, average.",
   "requires": [
    "hi:cc"
   ]
@@ -3779,8 +3779,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "名次是帮衬出来的。",
-  "en": "The ranking came from helping out.",
+  "zh": "帮的忙比自己的数据好看。",
+  "en": "Your help beat your own stats.",
   "requires": [
    "hi:support"
   ]
@@ -3875,8 +3875,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "承伤撑起了名次。",
-  "en": "Tanking held up the ranking.",
+  "zh": "扛伤是这把最拿得出手的。",
+  "en": "Tanking was the best of it.",
   "requires": [
    "hi:tank"
   ]
@@ -3947,8 +3947,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "装备比人先到位。",
-  "en": "Your items showed up before you did.",
+  "zh": "钱攒得比表现快。",
+  "en": "Gold came faster than results.",
   "requires": [
    "hi:farm"
   ]
@@ -3971,8 +3971,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "刷得挺勤快，名次是钱买的。",
-  "en": "Farmed hard. Gold bought the rank.",
+  "zh": "刷得挺勤快，别的没跟上。",
+  "en": "Farmed hard. The rest lagged.",
   "requires": [
    "hi:farm"
   ]
@@ -3983,8 +3983,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "视野做得还行，别的一般。",
-  "en": "Vision was fine. Little else.",
+  "zh": "地图这块还行，别的一般。",
+  "en": "Map work was fine. Little else.",
   "requires": [
    "hi:map"
   ]
@@ -3995,8 +3995,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "眼插了不少，名次是眼换的。",
-  "en": "Lots of wards. They bought the rank.",
+  "zh": "地图上的活干得最好，别的平平。",
+  "en": "Map work was your best part.",
   "requires": [
    "hi:map"
   ]
@@ -4007,8 +4007,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "资源团常露面，戏份不多。",
-  "en": "Around for objectives. Few lines.",
+  "zh": "地图意识在线，其他还差点。",
+  "en": "Map sense on. The rest, not quite.",
   "requires": [
    "hi:map"
   ]
@@ -4043,8 +4043,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "眼位比你本人有存在感。",
-  "en": "Your wards outshone you.",
+  "zh": "地图上的活做了，别的没跟上。",
+  "en": "Did the map work. The rest lagged.",
   "requires": [
    "hi:map"
   ]
@@ -4163,8 +4163,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "打得还算忙，KDA没跟上。",
-  "en": "Busy game. The KDA didn't keep up.",
+  "zh": "KDA是这把最难看的一栏。",
+  "en": "KDA was the ugliest column.",
   "requires": [
    "lo:kda"
   ]
@@ -4199,7 +4199,7 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "视野这块偏弱，下把补上。",
+  "zh": "地图这块偏弱，下把补上。",
   "en": "Light map game. Fix it next time.",
   "requires": [
    "lo:map"
@@ -4247,8 +4247,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "打架在，地图不在。",
-  "en": "In the fights. Not on the map.",
+  "zh": "地图上的事，这把管得少。",
+  "en": "Not much attention on the map.",
   "requires": [
    "lo:map"
   ]
@@ -4355,8 +4355,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "decent_but_last",
-  "zh": "开团的活干了，排名不认账。",
-  "en": "You engaged. The rank forgot.",
+  "zh": "控制给到位了，排名不认账。",
+  "en": "CC delivered. The rank forgot.",
   "requires": [
    "hi:cc"
   ]
@@ -4379,8 +4379,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "decent_but_last",
-  "zh": "控制在线，名次运气不好。",
-  "en": "CC was there. Placement, unlucky.",
+  "zh": "控制在线，名次偏低。",
+  "en": "CC was there. Placement, low.",
   "requires": [
    "hi:cc"
   ]
@@ -4499,8 +4499,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "decent_but_last",
-  "zh": "KDA是好的，名次是凑巧。",
-  "en": "Good KDA. The ranking's a fluke.",
+  "zh": "KDA站得住，名次不太公道。",
+  "en": "KDA stands up. Placement, unfair.",
   "requires": [
    "hi:kda"
   ]
@@ -4691,8 +4691,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "decent_but_last",
-  "zh": "视野做得细，名次看不出来。",
-  "en": "Careful vision. The rank can't tell.",
+  "zh": "地图上的活做得细，名次看不出来。",
+  "en": "Careful map work. Rank can't tell.",
   "requires": [
    "hi:map"
   ]
@@ -4715,7 +4715,7 @@
   "band": "bottom",
   "result": "any",
   "trigger": "decent_but_last",
-  "zh": "视野资源这块挺上心。",
+  "zh": "地图这块挺上心。",
   "en": "Paid real attention to the map.",
   "requires": [
    "hi:map"
@@ -4931,8 +4931,8 @@
   "band": "top",
   "result": "win",
   "trigger": "mvp",
-  "zh": "这把的高光基本都是你。",
-  "en": "Most of the highlights were yours."
+  "zh": "这把全队数你最好。",
+  "en": "Best on the team this game."
  },
  {
   "id": "v2-any-top-mvp-gen-02",
@@ -4940,8 +4940,8 @@
   "band": "top",
   "result": "win",
   "trigger": "mvp",
-  "zh": "赛后复盘，不用看别人。",
-  "en": "Review the replay? Just watch you."
+  "zh": "赢了，而且你是全队最亮的。",
+  "en": "A win, and you shone brightest."
  },
  {
   "id": "v2-any-top-mvp-gen-03",
@@ -4949,8 +4949,8 @@
   "band": "top",
   "result": "win",
   "trigger": "mvp",
-  "zh": "分差是你一个人拉开的。",
-  "en": "You opened the gap yourself."
+  "zh": "这把的胜利，有你一大份。",
+  "en": "A big piece of this win is yours."
  },
  {
   "id": "v2-any-top-mvp-gen-04",
@@ -4967,8 +4967,8 @@
   "band": "top",
   "result": "win",
   "trigger": "mvp",
-  "zh": "队友这把跟着你吃饭。",
-  "en": "The team ate off your plate."
+  "zh": "赢下来的这局，你出力最多。",
+  "en": "In this win, you pulled the most."
  },
  {
   "id": "v2-any-top-mvp-gen-06",
@@ -4976,8 +4976,8 @@
   "band": "top",
   "result": "win",
   "trigger": "mvp",
-  "zh": "赢得很有说服力，主要因为你。",
-  "en": "A convincing win, mostly you."
+  "zh": "全队最好的数据，配上一场胜利。",
+  "en": "Best numbers on the team, and a win."
  },
  {
   "id": "v2-any-top-carry-damage-gen-01",
@@ -4985,8 +4985,8 @@
   "band": "top",
   "result": "any",
   "trigger": "carry_damage",
-  "zh": "伤害这块，基本是你一个人在打。",
-  "en": "Most of the damage came from you."
+  "zh": "全队的伤害里，你占了一大块。",
+  "en": "A big chunk of team damage: yours."
  },
  {
   "id": "v2-any-top-carry-damage-gen-02",
@@ -4994,8 +4994,8 @@
   "band": "top",
   "result": "any",
   "trigger": "carry_damage",
-  "zh": "对面掉的血，大半记你账上。",
-  "en": "Their lost HP? Mostly your tab."
+  "zh": "对面掉的血，不少记你账上。",
+  "en": "Plenty of their HP is on your tab."
  },
  {
   "id": "v2-any-top-carry-damage-gen-03",
@@ -5003,8 +5003,8 @@
   "band": "top",
   "result": "any",
   "trigger": "carry_damage",
-  "zh": "技能砸下去，对面就得退。",
-  "en": "Your spells landed. They backed off."
+  "zh": "伤害打得足，对面不好受。",
+  "en": "Heavy damage. They felt it."
  },
  {
   "id": "v2-any-top-carry-damage-gen-04",
@@ -5057,8 +5057,8 @@
   "band": "top",
   "result": "any",
   "trigger": "frontline",
-  "zh": "你在前面站着，对面就过不来。",
-  "en": "You stood there. They couldn't pass."
+  "zh": "对面打过来的，不少落在你身上。",
+  "en": "Plenty of their hits landed on you."
  },
  {
   "id": "v2-any-top-frontline-gen-02",
@@ -5066,8 +5066,8 @@
   "band": "top",
   "result": "any",
   "trigger": "frontline",
-  "zh": "一身肉装，没白买。",
-  "en": "Tank build, money well spent."
+  "zh": "对面往你身上砸，你也扛住了。",
+  "en": "They hit you hard. You held."
  },
  {
   "id": "v2-any-top-frontline-gen-03",
@@ -5075,8 +5075,8 @@
   "band": "top",
   "result": "any",
   "trigger": "frontline",
-  "zh": "后排能安心，靠你挡着。",
-  "en": "You walled off the backline."
+  "zh": "前排这活，你干得结实。",
+  "en": "Solid work up front."
  },
  {
   "id": "v2-any-top-frontline-gen-04",
@@ -5084,8 +5084,8 @@
   "band": "top",
   "result": "any",
   "trigger": "frontline",
-  "zh": "对面想绕过你，没绕过去。",
-  "en": "They tried going around you. Nope."
+  "zh": "挨了一大堆打，还没怎么倒。",
+  "en": "Took a beating, rarely went down."
  },
  {
   "id": "v2-any-top-farm-lead-gen-01",
@@ -5093,8 +5093,8 @@
   "band": "top",
   "result": "any",
   "trigger": "farm_lead",
-  "zh": "赚钱效率全队第一。",
-  "en": "Best gold rate on the team."
+  "zh": "全队经济第一。",
+  "en": "Top gold on the team."
  },
  {
   "id": "v2-any-top-farm-lead-gen-02",
@@ -5102,8 +5102,8 @@
   "band": "top",
   "result": "any",
   "trigger": "farm_lead",
-  "zh": "发育一路顺风，没卡过装备。",
-  "en": "Smooth farm. Never stuck on items."
+  "zh": "全队最有钱的就是你。",
+  "en": "Richest player on the team."
  },
  {
   "id": "v2-any-top-farm-lead-gen-03",
@@ -5111,8 +5111,8 @@
   "band": "top",
   "result": "any",
   "trigger": "farm_lead",
-  "zh": "别人还在凑钱，你已经出完了。",
-  "en": "They were saving up. You'd finished."
+  "zh": "钱包这把数你最鼓。",
+  "en": "Fattest wallet on the team."
  },
  {
   "id": "v2-any-top-farm-lead-gen-04",
@@ -5156,8 +5156,8 @@
   "band": "top",
   "result": "any",
   "trigger": "engage_cc",
-  "zh": "开团时机挑得准。",
-  "en": "Picked the right moment to engage."
+  "zh": "控制时间给得很足。",
+  "en": "Plenty of CC time handed out."
  },
  {
   "id": "v2-any-top-engage-cc-gen-02",
@@ -5165,8 +5165,8 @@
   "band": "top",
   "result": "any",
   "trigger": "engage_cc",
-  "zh": "你一进场，对面就乱了。",
-  "en": "You went in. They scrambled."
+  "zh": "控制交得又多又密。",
+  "en": "Lots of CC, and often."
  },
  {
   "id": "v2-any-top-engage-cc-gen-03",
@@ -5174,8 +5174,8 @@
   "band": "top",
   "result": "any",
   "trigger": "engage_cc",
-  "zh": "你的控制把对面走位打乱了。",
-  "en": "Your CC wrecked their positioning."
+  "zh": "控制这块，你是真舍得给。",
+  "en": "You were generous with the CC."
  },
  {
   "id": "v2-any-top-engage-cc-gen-04",
@@ -5183,8 +5183,8 @@
   "band": "top",
   "result": "any",
   "trigger": "engage_cc",
-  "zh": "控住一个，这架就有得打。",
-  "en": "One stun, and the fight was on."
+  "zh": "对面在你的控制里待了不少时间。",
+  "en": "They spent a while in your CC."
  },
  {
   "id": "v2-sr-top-vision-obj-gen-01",
@@ -5210,8 +5210,8 @@
   "band": "top",
   "result": "any",
   "trigger": "survivor",
-  "zh": "对面的技能，总差你一点。",
-  "en": "Their spells kept just missing you."
+  "zh": "对面想抓你，没抓到几次。",
+  "en": "They rarely managed to catch you."
  },
  {
   "id": "v2-any-top-survivor-gen-02",
@@ -5237,8 +5237,8 @@
   "band": "top",
   "result": "any",
   "trigger": "survivor",
-  "zh": "危险的位置，你总能全身而退。",
-  "en": "Got out clean from bad spots."
+  "zh": "命硬，还没闲着。",
+  "en": "Tough to take down, never idle."
  },
  {
   "id": "v2-sr-top-lane-win-gen-01",
@@ -5246,8 +5246,8 @@
   "band": "top",
   "result": "any",
   "trigger": "lane_win",
-  "zh": "对面换了几种打法，还是输了线。",
-  "en": "New plans, same result: lost lane."
+  "zh": "对线这段，你占到了便宜。",
+  "en": "You came out ahead in lane."
  },
  {
   "id": "v2-sr-top-lane-win-gen-02",
@@ -5255,8 +5255,8 @@
   "band": "top",
   "result": "any",
   "trigger": "lane_win",
-  "zh": "这条线，你说了算。",
-  "en": "That lane ran on your terms."
+  "zh": "这条线你压住了。",
+  "en": "You had that lane handled."
  },
  {
   "id": "v2-any-top-support-enable-gen-01",
@@ -5390,8 +5390,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "feed",
-  "zh": "死亡回放看得比谁都熟。",
-  "en": "You know the death recap by heart."
+  "zh": "死亡回放这把看了好几遍。",
+  "en": "Saw the death recap plenty."
  },
  {
   "id": "v2-any-bottom-no-damage-gen-01",
@@ -5453,8 +5453,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "no_vision_obj",
-  "zh": "视野这把交给了运气。",
-  "en": "Left the vision to luck."
+  "zh": "视野这把基本没做。",
+  "en": "Vision barely happened this game."
  },
  {
   "id": "v2-any-bottom-useless-tank-gen-01",
@@ -5471,8 +5471,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "useless_tank",
-  "zh": "坦克装买了，时机没买到。",
-  "en": "Bought tank items. Not the timing."
+  "zh": "装得挺肉，作用没打出来。",
+  "en": "Built tanky. Didn't make it count."
  },
  {
   "id": "v2-any-bottom-useless-tank-gen-03",
@@ -5480,8 +5480,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "useless_tank",
-  "zh": "对面打你，打得一点都不着急。",
-  "en": "They took their time hitting you."
+  "zh": "挨了不少打，没换回什么。",
+  "en": "Took plenty of hits, got little."
  },
  {
   "id": "v2-any-bottom-invisible-gen-01",
@@ -5606,8 +5606,8 @@
   "band": "top",
   "result": "any",
   "trigger": "arena_first",
-  "zh": "每一轮都打得有底气。",
-  "en": "Confident every round."
+  "zh": "冠军到手，先收下再说。",
+  "en": "First place. Take it."
  },
  {
   "id": "v2-arena-top-arena-first-gen-02",
@@ -5615,8 +5615,8 @@
   "band": "top",
   "result": "any",
   "trigger": "arena_first",
-  "zh": "冠军这把，没靠运气。",
-  "en": "First place, and no luck needed."
+  "zh": "斗魂第一，结果最要紧。",
+  "en": "Arena first. Results count."
  },
  {
   "id": "v2-arena-top-arena-first-gen-03",
@@ -5633,8 +5633,8 @@
   "band": "top",
   "result": "any",
   "trigger": "arena_first",
-  "zh": "一路赢上去，没走弯路。",
-  "en": "Climbed straight to the top."
+  "zh": "最后站着的是你们队。",
+  "en": "Your team was last one standing."
  },
  {
   "id": "v2-arena-top-arena-top-half-gen-01",
