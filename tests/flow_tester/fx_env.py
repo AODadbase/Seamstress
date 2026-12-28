@@ -85,9 +85,13 @@ def page(env, w=1440, h=900, lang="zh", official=True, general=None, clip=None, 
           "fame_cloud_view": ok({"enabled": True, "status": "ok", "code": ""}),
           "state": ok({"seq": 0, "logs": []})}
     st.update(stub)
-    P = TS.page(env, w=w, h=h, lang=lang, **st)
-    P.S["official_relay"] = OFFICIAL if official else ""
-    P.S["general"].update({"relay_mode": "official", "party_sync": True, "discord_mode": "webhook", "discord_hooks": [], "discord_report": True})
-    P.S["general"].update(general or {})
+    def init(S):
+        # 打开页面之前就设好（12-28 查明）：原来页面打开后才补 official_relay / relay_mode，页面先读到的设置里没有官方中转，
+        # 「官方中转上线了」这一问被跳过、也没记成问过；点「加入」落盘的回包把 official_relay 带回来，下一次状态轮询就弹这一问，
+        # 约 6ms 后顶掉「已加入」（test_clipboard_relay_offers_join_and_patches 并行加压约 40 次红 3 次）。
+        S["official_relay"] = OFFICIAL if official else ""
+        S["general"].update({"relay_mode": "official", "party_sync": True, "discord_mode": "webhook", "discord_hooks": [], "discord_report": True})
+        S["general"].update(general or {})
+    P = TS.page(env, w=w, h=h, lang=lang, init=init, **st)
     P.state = state
     return P
