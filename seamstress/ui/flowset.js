@@ -759,6 +759,7 @@ function paintOfficial(host, g) {
     chk.append(el('small', 'fx-quiet', t('dcx_not_this_q', {x: g[OFF_KEYS.guild] || '?'})));
     const nb = btn(t('dcx_not_this'), 'ghost', () => unlinkOfficial(nb, 'not_this'));
     chk.append(nb); host.append(chk);
+    if (OFF.reportOn) host.append(el('small', 'fx-quiet fx-report-on', t('dcx_report_on')));
   }
   host.append(channelPicker(g, OFF_KEYS, {
     list: () => OFF.channels, loading: () => OFF.chLoading, err: () => OFF.chErr,
@@ -774,7 +775,7 @@ async function unlinkOfficial(b, to) {
   busy(b, true);
   let r = null; try { r = await api('discord_official_unlink'); } catch (e) {}
   busy(b, false);
-  OFF.channels = null; OFF.status = to || 'idle'; OFF.fresh = false;
+  OFF.channels = null; OFF.status = to || 'idle'; OFF.fresh = false; OFF.reportOn = false;
   if (r && r.general) SET = r;
   ['discord_link_key', OFF_KEYS.id, OFF_KEYS.name, OFF_KEYS.guild, OFF_KEYS.gid].forEach(k => setG(k, ''));
   await flush(); OFF.paint && OFF.paint();
@@ -883,6 +884,10 @@ function linkDone(r) {
   OFF.pend = null;                                   // 后端在 poll 拿到 key 时已经清掉了待办
   OFF.status = 'idle'; OFF.verifier = ''; OFF.channels = r.channels || []; OFF.chErr = ''; OFF.fresh = true;
   setG('discord_link_key', r.key); setG(OFF_KEYS.guild, r.guild_name || ''); setG(OFF_KEYS.gid, r.guild_id || ''); setG('discord_mode', 'official');
+  // 2026-12-28（语音播报第一阶段，PM）：连上官方机器人就是要发战报。「战报」开关默认关，以前连上后不开 → 一局都不交，
+  // 云端也拿不到软件的语音素材。没开就替用户打开，并在连上的提示下面说一句（用户可以再关掉）
+  OFF.reportOn = !genG().discord_report;
+  if (OFF.reportOn) setG('discord_report', true);
   const c = pickChannel(OFF.channels, r.system_channel_id);
   setG(OFF_KEYS.id, c ? c.id : ''); setG(OFF_KEYS.name, c ? c.name : '');
   flush(); OFF.paint && OFF.paint();

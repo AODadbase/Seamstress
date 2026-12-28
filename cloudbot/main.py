@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -41,6 +42,39 @@ POSTED, GUILD_POSTED = "posted", "guild_posted"
 # 方案甲：语音素材的写入时刻早于"对局结束"这么多秒 → 当成伪造（对局中就写好的）不念。结束时刻按最后一次确认还在打算
 # （偏早），富状态有几秒延迟，两台机器的时钟也有差：给 30 秒余量
 VR_EARLY_S = 30
+
+
+def outcome(code: str, queue=0, path: str = "", end_ms=None) -> None:
+    """每一局（每个要念的语音频道）最后一行固定格式的结果（2026-12-28，PM 要求）：
+        播报结果：<原因码> 队列=<队列号> 路径=<match|vr|-> 结束后=<秒|?>
+    只有原因码、队列号和秒数：不写玩家名、puuid、对局号、频道 / 服务器号、密钥。统计：
+        journalctl -u seamstress-cloudbot | grep -oE "播报结果：[a-z0-9_]+" | sort | uniq -c
+    原因码见 OUTCOME_CODES（ok 和 voice.play_in 的结果码之外）。"""
+    log.info("播报结果：%s 队列=%s 路径=%s 结束后=%s", code, int(queue or 0), path or "-", late_s(end_ms) if end_ms else "?")
+
+
+# 「播报结果」里 ok / not_first / busy / no_permission / timeout / connect_failed / no_e2ee / play_failed / no_opus / error 之外的原因码
+OUTCOME_CODES = {
+    "no_listener": "对局结束时这一局绑定的人都不在机器人所在服务器的语音频道里",
+    "riot_error": "Riot 连续 30 分钟出错（多半是密钥过期 / 没权限）",
+    "no_data": "对局详情一直没出来",
+    "no_material": "Riot 不给详情，也没有软件交的语音素材",
+    "unreadable": "对局数据认不出来 / 战报生成出错",
+    "practice": "训练模式 / 新手教程",
+    "remake": "重开局",
+    "vr_early": "语音素材写在对局结束前（不像软件发的）",
+    "vr_bad": "语音素材和云端名单对不上",
+    "no_channel": "语音频道不在机器人缓存里",
+    "empty": "语音频道里没有真人了",
+    "stale": "对局结束超过 VOICE_FRESH_S",
+    "left": "这一局的人都离开了那个语音频道",
+    "next_game": "这一局的人都进了下一局",
+    "voiced": "这个服务器已经用软件交的素材念过",
+    "no_azure": "服务器没配 Azure（只用听得懂的声音）",
+    "no_clear_voice": "只有 espeak-ng，Azure 这次没念成或到了每日字数上限",
+    "tts_failed": "语音合成出错",
+    "skip": "这一局按规则不播（不计分 / 没人 / 模式），细分见 skip_*",
+}
 
 
 def late_s(end_ms) -> str:
@@ -302,6 +336,7 @@ class CloudBot:
         loop = asyncio.get_running_loop()
         out = []
         jobs = self.machine.due(now)
+        self._log_gave_up()                        # 在线状态事件里结束的对局（谁都不在语音里）也在这里写「播报结果」
         for job in [j for j in jobs if j.kind == "vr"] + [j for j in jobs if j.kind != "vr"]:   # 取素材不排在 Riot 请求（可能在等限流）后面
             if job.kind == "vr":                   # 方案甲：问中转，不占 Riot 线程
                 got = await loop.run_in_executor(self.vr_pool, self.fetch_vr, job)
@@ -329,13 +364,22 @@ class CloudBot:
         return out
 
     def _log_gave_up(self) -> None:
+        if self.cfg.voice:
+            for q in self.machine.no_listener:
+                outcome("no_listener", q, "-")
+        self.machine.no_listener.clear()
         for g in self.machine.gave_up:
+            voiced = any(self.machine.was_voiced(g.platform, g.game_id, c[0]) for c in g.channels)
+            if not voiced and self.cfg.voice:
+                code = {"unknown": "riot_error", "no_vr": "no_material"}.get(g.reason, "no_data")
+                for _c in g.channels or [()]:
+                    outcome(code, g.queue_id, "match")
             if g.reason == "unknown":
                 log.warning("对局 %s（队列 %s）：Riot 连续 30 分钟出错（不是 404），放弃这一局", g.game_id or "?", g.queue_id)
             elif g.reason == "no_vr":
                 log.info("对局 %s（队列 %s）：Riot 不给详情，中转里也没有软件交的语音素材（没人开着软件 / 旧版本），这一局不念",
                          g.game_id or "?", g.queue_id)
-            elif any(self.machine.was_voiced(g.platform, g.game_id, c[0]) for c in g.channels):
+            elif voiced:
                 log.warning("对局 %s（队列 %s）对局详情一直没出来，不发文字战报（语音已经用软件交的素材念过）",
                             g.game_id or "?", g.queue_id)
             else:
@@ -467,11 +511,14 @@ class CloudBot:
                                              self.cfg.language)
         except Exception:
             log.warning("对局 %s 的战报生成出错", ready.game.game_id, exc_info=True)
+            self._outcome_all(ready, "unreadable")
             return
         if rep is None:
             log.info("对局 %s 的数据认不出来，不发", ready.game.game_id)
+            self._outcome_all(ready, "unreadable")
             return
         if rep.mode in ("PRACTICETOOL", "TUTORIAL"):
+            self._outcome_all(ready, "practice")
             return
         try:                                                      # 离线称号：只加 rep.fame（整卡胶囊 / 皮肤），出错照发默认卡
             rep.fame = await loop.run_in_executor(self.work_pool, self.fetch_titles, rep)
@@ -489,6 +536,8 @@ class CloudBot:
             log.info("竞技场：对局 %s 玩家离开后 %d 秒数据才到", rep.game_id, int(time.monotonic() - g0.left_at))
         plat = g0.platform
         talk = self.cfg.voice and not remake                      # 建议 9：重开局不念
+        if self.cfg.voice and remake:
+            self._outcome_all(ready, "remake", match_end_ms(ready.match))
         jobs = []
         for (guild_id, channel_id), users in sorted(ready.channels.items()):
             if arena:
@@ -530,7 +579,9 @@ class CloudBot:
                 continue
             # 2026-12-19：客户端（官方机器人模式）已经在这个服务器发过这一局 → 云端不发文字（不会有两份战报），但照样念：
             # 官方模式的客户端自己进不了语音，以前这里一起让路，结果开着软件反而没人念。重复念靠 voice_claim 去重。
-            if (res is True or res in (POSTED, GUILD_POSTED)) and talk:
+            # 2026-12-28：文字战报没发出去、或这个频道已经有人发过，语音也照样念（以前跟着文字一起不念）。
+            # 重复念靠 voice_claim（按 服务器 + 语音频道 + 对局 认领，谁先认领谁念），和文字发没发无关。
+            if talk:
                 # 快速播报：这个服务器已经用软件交的素材念出来了 → 只发文字（在 speak 里拿到锁之后再查一次，防两条路同时到）
                 await say(guild_id, channel_id, users, end_ms)
 
@@ -550,10 +601,13 @@ class CloudBot:
             item = (ready.vr or {}).get(str(guild_id)) or {}
             vr = item.get("vr")
             if not vr:
+                if g.vr_only:                                  # 只能靠素材的模式：这个服务器没人交素材 → 不念（以前不写日志）
+                    outcome("no_material", g.queue_id, "vr", end_ms)
                 continue
             # 审查 S1：对局还没结束就写进来的包不是真软件发的（软件结算后才发）→ 不念。留 VR_EARLY_S 的余量
             if end_ms and item.get("t") and item["t"] < end_ms - VR_EARLY_S * 1000:
                 log.info("对局 %s 的语音素材在对局结束前就写进来了，不念", g.game_id)
+                outcome("vr_early", g.queue_id, "vr", end_ms)
                 continue
             if not g.vr_only and not voice_relay.has_numbers(vr) and self.cfg.ai_on:
                 # 只有第 1 版（旧中转 / 打不出第 2 版）而云端开着 AI 版：不拿经典版顶替，语音照旧交给 match-v5（AI 版）。
@@ -563,11 +617,19 @@ class CloudBot:
             rep, why = voice_relay.rebuild(vr, g.roster, g.game_id, g.queue_id, linked=ready.puuids)
             if rep is None:
                 log.info("对局 %s 的语音素材没通过检查（%s），不念", g.game_id, why)
+                outcome("vr_bad_" + why, g.queue_id, "vr", end_ms)
                 continue
             # 第 2 版素材带了击杀 / 死亡 / 助攻和八维分数 → 和平时一样可以走 AI 版；第 1 版只有编号 → 经典版
             code = await self.speak(rep, guild_id, channel_id, users=users, end_ms=end_ms, classic=not voice_relay.has_numbers(vr))
             if code in ("ok", "not_first") and not g.vr_only:
                 self.machine.mark_voiced(g.platform, g.game_id, guild_id, time.monotonic())
+
+    def _outcome_all(self, ready, code: str, end_ms=None) -> None:
+        """这一局每个要念的语音频道各写一行「播报结果」（deliver 提前结束时用）。"""
+        if not self.cfg.voice:
+            return
+        for _key in sorted((ready.channels or {}) or {(): None}):
+            outcome(code, getattr(ready.game, "queue_id", 0), "match", end_ms)
 
     def squad_users(self, rep, guild_id, users) -> list:
         """斗魂：「人都走了 / 都开了下一局就不念」只看战报里那个小队的人（同一频道里别的小队开了下一局不影响）。
@@ -585,7 +647,7 @@ class CloudBot:
 
     def _post(self, rep, channel_id: str, guild_id: str = "") -> str:
         """一个语音频道发一份（和客户端同一个 bundle；中转按 match_id + 频道去重）。→ POSTED（发出去了）/ GUILD_POSTED（这个服务器里
-        客户端已经发过：不发文字，但调用方照样念）/ ""（没发出去、或这个频道已经有人发过，不念）。
+        客户端已经发过：不发文字，但调用方照样念）/ ""（没发出去、或这个频道已经有人发过；2026-12-28 起调用方也照样念，去重交给 voice_claim）。
         S4：带 guild_id + skip_if_guild_posted：同一服务器里客户端已经发过这一局（中转记了 dg:<服务器>:<局>）→ 中转回
         {ok, dup: true, reason: "guild_posted"}，云端让路（不发文字；语音照常，见 deliver）。客户端结算时立刻发，云端最早结束后 60 秒，时序天然支持。"""
         from seamstress import discord_bot
@@ -639,13 +701,17 @@ class CloudBot:
         from seamstress import discord_bot, voice
         guild = self.client.get_guild(int(guild_id))
         ch = guild.get_channel(int(channel_id)) if guild else None
+        q, path = int(getattr(rep, "queue_id", 0) or 0), ("vr" if classic else "match")
         if ch is None:
+            outcome("no_channel", q, path, end_ms)
             return "no_channel"
         if not any(not getattr(m, "bot", False) for m in getattr(ch, "members", ()) or ()):
+            outcome("empty", q, path, end_ms)
             return "empty"                              # 人都走了：不进去对着空频道念
         why = self.stale(ch, guild_id, users, end_ms)
         if why:
             log.info("对局 %s 不念（%s，结束后 %s 秒）", rep.game_id, why, late_s(end_ms))
+            outcome(why, q, path, end_ms)
             return why
         lock = self.voice_lock.setdefault(str(guild_id), asyncio.Lock())
         loop = asyncio.get_running_loop()
@@ -653,13 +719,16 @@ class CloudBot:
             why = self.stale(ch, guild_id, users, end_ms)   # 等锁 / 合成期间可能过了时限或人走了
             if not why and skip_if is not None and skip_if():
                 log.info("对局 %s 这个服务器已经用软件交的素材念过了，不再念", rep.game_id)
+                outcome("voiced", q, path, end_ms)
                 return "voiced"
             if why:
                 log.info("对局 %s 不念（%s，结束后 %s 秒）", rep.game_id, why, late_s(end_ms))
+                outcome(why, q, path, end_ms)
                 return why
             if getattr(self.cfg, "silent", False):
                 # 只用听得懂的声音而没配 Azure：怎么合成都念不出来 → 合成前就不念（不白让 DeepSeek 写词、不占 AI 每日局数）
                 log.info("对局 %s 不念：没配 Azure，只用听得懂的声音（VOICE_CLEAR_ONLY）", rep.game_id)
+                outcome("no_azure", q, path, end_ms)
                 return "no_voice"
             g = self.cfg.report_settings(channel_id)
             try:
@@ -670,6 +739,7 @@ class CloudBot:
                     script, clip, settle = await loop.run_in_executor(self.work_pool, voice.cloud_clip, g, rep, self.ai_usage())
             except Exception:
                 log.warning("语音合成出错", exc_info=True)
+                outcome("tts_failed", q, path, end_ms)
                 return "tts_failed"
             if (clip is not None and getattr(getattr(clip, "voice", None), "engine", "") == "espeak"
                     and getattr(self.cfg, "voice_clear_only", True)):
@@ -679,10 +749,12 @@ class CloudBot:
                 if clip is None:
                     await loop.run_in_executor(self.work_pool, settle, "skip")
                     log.info("对局 %s 不念：没有能听懂的声音（只有 espeak-ng，Azure 没配或这次没念成）", rep.game_id)
+                    outcome("no_clear_voice", q, path, end_ms)
                     return "no_voice"
             if clip is None:
                 await loop.run_in_executor(self.work_pool, settle, "skip")
                 log.info("这一局不播（%s）", script.get("skip") or "no_clip")
+                outcome("skip_" + re.sub(r"[^a-z0-9_]", "", str(script.get("skip") or "no_clip"))[:24], q, path, end_ms)
                 return "skip"
             mid = adapter.match_id(rep)
 
@@ -697,6 +769,7 @@ class CloudBot:
             ai = script.get("ai") or "classic"
             log.info("语音播报：%s（%s%s，结束后 %s 秒）", code, ai, "，" + script["ai_error"] if script.get("ai_error") else "",
                      late_s(end_ms))
+            outcome(re.sub(r"[^a-z0-9_]", "", str(code))[:24] or "error", q, path, end_ms)
             return code
 
     def azure_clip(self, g: dict, script: dict):

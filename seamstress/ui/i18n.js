@@ -4692,6 +4692,15 @@ const I18N_FLOW_FIX3 = {
        party_st_idle: '아직 파티 없음'},
 };
 for (const k in I18N_FLOW_FIX3) Object.assign(I18N[k], I18N_FLOW_FIX3[k]);
+// 2026-12-28 语音播报第一阶段：连上官方机器人时替用户打开了「战报」开关
+const I18N_VOICE_P1 = {
+  zh: {dcx_report_on: '已帮你打开「每局结束后发送战报到 Discord」，每局打完会自动发到这个服务器。不想发的话，可以在下面关掉。'},
+  en: {dcx_report_on: 'We turned on "Post a report to Discord after every game", so each game is posted to this server when it ends. You can turn it off below.'},
+  es: {dcx_report_on: 'Activamos «Publicar un informe en Discord tras cada partida»: cada partida se publica en este servidor al terminar. Puedes desactivarlo abajo.'},
+  ja: {dcx_report_on: '「毎試合後に Discord へレポートを投稿」をオンにしました。試合が終わるたびにこのサーバーへ送ります。下でオフにできます。'},
+  ko: {dcx_report_on: '"매 게임 후 Discord에 리포트 올리기"를 켜 두었습니다. 게임이 끝날 때마다 이 서버에 올립니다. 아래에서 끌 수 있어요.'},
+};
+for (const k in I18N_VOICE_P1) Object.assign(I18N[k], I18N_VOICE_P1[k]);
 // 2.2 UI 刷新 A（配乐屏 / 选音乐抽屉 / 管理场景，George 2026-12-16）
 const I18N_UIR_A = {
   zh: {now_sewing: '正在播放', ms_paused: '暂停中',
