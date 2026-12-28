@@ -277,6 +277,11 @@ def test_last_frame_equals_static_all_titles(env, motion, trig):
     import io
     P = open_page(env, motion=motion)
     P.js("() => { const s = document.createElement('style'); s.textContent = '#pt .pt-mem.me .pt-av{visibility:hidden!important;transition:none!important;animation:none!important}'; document.head.append(s); }")  # 头像有自己的在线动效，不属于横幅
+    # 横幅底布固定在自己的合成层上（12-28 PR 160 CI：hf_archweaver 播完的帧和静态差 13/255）。
+    # 根因：播放时浏览器把底布提成合成层，播完过一段真实时间又放回去重新光栅化，卡片右下圆角的抗锯齿换了一种算法。
+    # 帧到终点后只要多过约 300ms 真实时间就必现（本地插等待：hf_archweaver、hf_snow_stitch 稳定红）。慢 runner 上就是这样。
+    # 固定合成层后，静态帧和最后一帧走同一条光栅路径，比的只剩横幅本身。容差不变，插等待后全部称号都过。
+    P.js("() => { const s = document.createElement('style'); s.textContent = '#pt .pt-mem.me .tfx-bgw{will-change:transform}'; document.head.append(s); }")
     settle(P)
 
     def shot():
