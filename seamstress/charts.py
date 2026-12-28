@@ -3274,6 +3274,30 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
     gif_budget（③a 期）：动图的字节上限，默认 MAX_BYTES。线上不传；只用来量「上限放宽能换来什么」。
     钻石层的硬线（PM 12-19）：带钻石层的卡如果动图掉出默认档（或出不来），按「开关关着」再出一遍；那一遍的档更好 →
     整张卡用那一遍（info["diamond"] = "dropped"，记日志），所以一张在 main 上留在默认档的卡不会因为钻石层掉档。"""
+    with _diamond_lock_guard():
+        return _render_card(rows, head, lang, curve, layout, info, comments, motion, skin, dims, me_mark, mark, theme, gif_budget)
+
+
+@contextlib.contextmanager
+def _diamond_lock_guard():
+    """render_card 的收尾：这张卡画宗师画布时拿的锁（report_diamond._PAINT_LOCK，同一时间只画一张）不论怎么出去都放开——
+    正常在画完卡底时就放了；这里兜住中途出错、超高返回 None 这些到不了卡底的路。进来之前这条线程已经拿着（外层的
+    render_card 还在画）→ 不动。包没导入 / 这条线程没拿着 → 什么都不调（开关关着时不碰 report_diamond 的函数）。"""
+    name = __package__ + ".report_diamond"
+    rd = sys.modules.get(name)
+    held = rd is not None and getattr(getattr(rd, "_HELD", None), "tid", None) is not None
+    try:
+        yield
+    finally:
+        rd = sys.modules.get(name)
+        if not held and rd is not None and getattr(getattr(rd, "_HELD", None), "tid", None) is not None:
+            rd.paint_release()
+
+
+def _render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | None = None, layout: str = "wide",
+                 info: dict | None = None, comments: bool = True, motion: str = "", skin=None, dims: bool = False,
+                 me_mark: bool = True, mark: bool = True, theme: str | None = None, gif_budget: int | None = None) -> bytes | None:
+    """render_card 的本体（render_card 在外面套上宗师画布锁的收尾）。"""
     if theme:
         with use_theme(theme):
             return render_card(rows, head, lang, curve, layout, info, comments, motion, skin, dims, me_mark, mark,

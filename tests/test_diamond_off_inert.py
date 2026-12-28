@@ -28,7 +28,8 @@ SEEDS = range(900000, 900024)           # 24 组：五种版式、四种模式�
 
 # charts / report_skin 里碰钻石层的函数（按名字；改名或新增时这张表要跟着改，test_watch_list_is_complete 守着）
 CHARTS_HOOKS = ("_layers_off", "_skin_fallback", "_hero_row", "_hero_broken", "_row_hero", "_diamond_pkg", "_row_plan", "_row_under",
-                "_rows_redo", "_row_mark", "_row_rewind", "_row_deco", "_diamond_release", "_diamond_finish", "_without_diamond")
+                "_rows_redo", "_row_mark", "_row_rewind", "_row_deco", "_diamond_release", "_diamond_finish", "_without_diamond",
+                "_diamond_lock_guard")
 # 函数体里提到 report_diamond、但本身是通用画法的大函数：它们里面碰钻石层的分支只经过上面这些钩子（或 cv 上由钩子挂的
 # 属性）才会走到，包装钩子就盯住了；整个包装它们没有意义（每张卡都调，开关关着时也一定改画布）
 GENERAL = {"_card_wide": "ground 出错的退路里 suspended()（skin_fallback 之后）", "_rows_rift": "行底构造 / 行装饰走 _row_under / _row_deco",
@@ -49,6 +50,7 @@ ALLOWED = {
     "charts._rows_redo": "any",
     "charts._row_plan": "ask",
     "charts._diamond_release": "canvas",
+    "charts._diamond_lock_guard": "any",                 # render_card 的收尾：只看一眼这条线程拿没拿着宗师画布锁（关着时永远没拿）
     "report_skin._pilot": "ask",
     "report_skin._base": "ask",
     "report_diamond.enabled": "ask",
