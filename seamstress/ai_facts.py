@@ -126,10 +126,15 @@ _ENEMY_ZH = re.compile(r"对面|敌方|对手|他们|敌人|对方|人家|红色
 _HERE_ZH = re.compile(r"我们|我方|咱们|己方")
 _OWN_ZH = re.compile(r"我们|我方|咱们|己方|这局|这把|本局|这一局|这场|这一把")   # 小句里自己写了主语：不再往前找对面
 _FIGHT_ZH = re.compile(r"团|波|龙|先锋|塔|线|前期|中期|开局|节奏|经济|视野|野区|单杀|对拼|小规模")
-_HEDGE_ZH = re.compile(r"(?:差点|差一点|险些|几乎|要是|如果|假如|万一|本来|本该|以为|就差|说|讲|觉得|认为|想(?!不到|到)|能不能|会不会|没(?!想到)|不(?![过管得到出愧])|别|怕|快要|差不多)[^。！？!?，,]{0,4}$")
+_HEDGE_ZH = re.compile(r"(?:差点|差一点|险些|几乎|要是|如果|假如|万一|本来|本该|以为|就差|想(?!不到|到)|能不能|会不会|没(?!想到)|不(?![过管得到出愧说])|别|怕|快要|差不多)[^。！？!?，,]{0,4}$")
 
 
 # 宾语位置的一方不是主语：「我们打爆了对面」「推平了我们」「被对面」「We crushed the enemy」「beaten by them」
+# 转述：前面有个说话的人（他 / 队友 / 解说 / 对面……说 / 喊 / 觉得）。「说实话」「不得不说」「讲真」「我觉得」是自己下断言，照拦
+_SPEAKER_ZH = re.compile(r"(?:他|她|它|队友|解说|主播|观众|弹幕|大家|别人|有人|路人|网友|对面|敌方|对手|他们|她们|对方|人家|辅助|打野|上单|中单|射手)"
+                         r"(?:们)?(?:都|也|一直|还|就|老|总|在公屏|在聊天框|公屏)?[^，,。！？!?]{0,4}?"
+                         r"(?:说|讲|喊|觉得|认为|以为|嘲讽|嘲笑|打字|打出|打|刷|叫嚣|嘴硬|吹|发)[^，,。！？!?]{0,4}$"
+                         r"|(?:嘲笑|嘲讽|调侃|笑话|阴阳)[^，,。！？!?]{0,4}$")
 _OBJ_ZH = re.compile(r"(?:被|把|和|跟|对|爆|压|赢|打|杀|推|平|穿|育|虐|教|碾压|输给|击败|干掉|带走|拖垮|(?<![不经超有为除到])(?:了|过))$")
 # 「让对面赢了」「给对面」：对面是赢的那一方，不算宾语；「不过我们」「经过我们」「有了我们」里的过 / 了不是谓语
 _OBJ_EN = re.compile(r"(?:\b\w+ed|\bbeat|\bby|\bwith|\bagainst|\bover|\bthan|\bvs\.?|\bpast|\bthrough|\bfought|\boutplayed|\bcrushed|"
@@ -137,11 +142,11 @@ _OBJ_EN = re.compile(r"(?:\b\w+ed|\bbeat|\bby|\bwith|\bagainst|\bover|\bthan|\bv
 
 
 def _side(text: str, enemy, own, obj, which: str) -> str:
-    """这段话里（不算宾语位置的）第一个 / 最后一个提到的是哪一方 → "enemy" / "own" / ""。
-    小句里看最后一个（主语紧挨着谓语：「顶着对面的压力我们赢了」= 我们）；往前一整句看第一个（句首是主语：
-    「对面中单很猛，最后还是赢了」= 对面；「我们打爆了对面，赢了这局」= 我们）。"""
+    """这段话里不在宾语位置、最后（which="last"）/ 最先提到的是哪一方 → "enemy" / "own" / ""。
+    「对面中单很猛，最后还是赢了」= 对面；「我们打爆了对面，赢了这局」= 我们（对面在动词后面，是宾语）；
+    「对面很猛，不过我们最后还是赢了」= 我们。"""
     hits = [(m.start(), "enemy") for m in enemy.finditer(text)
-            if not obj.search(text[:m.start()]) and not re.match(r"[^，,。.!?！？]{0,3}被|[^，,。.!?！？]{0,8}\s+(?:was|were|got)\s+\w+ed\s+by\b", text[m.end():], re.I)]
+            if not obj.search(text[:m.start()]) and not re.match(r"(?:的)?(?:上单|打野|中单|中路|下路|上路|辅助|射手|ADC|AD|野辅|双人组|C位|核心)?被", text[m.end():])]
     # 「对面（打野）被我们打崩了」：对面不是动手的一方
     hits += [(m.start(), "own") for m in own.finditer(text) if not obj.search(text[:m.start()])
              and not re.search("(?:" + enemy.pattern + r")(?:的)?\s*$", text[:m.start()], enemy.flags)]      # 「对面这把」的这把是对面的
@@ -170,7 +175,7 @@ def _zh(text: str, g: Game) -> str:
                     here = True                                                         # 「不过这局还是赢了」算我们；「敌人这局赢了」不算
                 own = here or _side(head, _ENEMY_ZH, _OWN_ZH, _OBJ_ZH, "last") == "own"
                 after = re.split(r"[。！？!?，,；;…]", text[m.end():])[0]
-                if (_HEDGE_ZH.search(text[max(0, st - 6):st]) or _FIGHT_ZH.search(head) or (not here and _side(head, _ENEMY_ZH, _OWN_ZH, _OBJ_ZH, "last") == "enemy")
+                if (_HEDGE_ZH.search(text[max(0, st - 6):st]) or _SPEAKER_ZH.search(sent) or _FIGHT_ZH.search(head) or (not here and _side(head, _ENEMY_ZH, _OWN_ZH, _OBJ_ZH, "last") == "enemy")
                         or re.match(r"的(?:是|人是)?" , after) and _ENEMY_ZH.search(after)
                         or (not own and _side(sent, _ENEMY_ZH, _OWN_ZH, _OBJ_ZH, "last") == "enemy")
                         or (end and end.group(0) in "？?") or re.search(r"(?:谁说|谁讲|难道)[^，,]*$", head)):
@@ -223,7 +228,7 @@ _UNKNOWN_EN = (
     re.compile(r"\bno\s+idea\s+what\s+(?:champion|champ|hero)\b", _I),
 )
 _GAME_EN = r"(?:the|this|that)\s+(?:game|match|one)"
-_TAIL_EN = r"(?=\s*(?:[.!?,;:]|$|" + _GAME_EN + r"\b|in\s+the\s+end\b|after\s+all\b|anyway\b|again\b|easily\b|comfortably\b|today\b|gg\b))"
+_TAIL_EN = r"(?=\s*(?:[.!?,;:]|$|" + _GAME_EN + r"\b|in\s+the\s+end\b|after\s+all\b|to\s+them\b|against\s+them\b|anyway\b|again\b|easily\b|comfortably\b|today\b|gg\b))"
 _WIN_EN = (
     re.compile(r"\b(?:we|we've|we\s+have|our\s+team|my\s+team)\s+(?:finally\s+|easily\s+|still\s+|just\s+|actually\s+|somehow\s+)?(?:won|win|clinched\s+it|took\s+it|got\s+the\s+win|secured\s+the\s+win)" + _TAIL_EN, _I),
     re.compile(r"\b(?:won|took|clinched|secured)\s+" + _GAME_EN + r"\b", _I),
@@ -255,9 +260,9 @@ _LOSS_EN = (
 )
 _ENEMY_EN = re.compile(r"\b(?:they|they've|they'd|their|the\s+enemy|enemy|enemies|opponents?|the\s+other\s+team|red\s+side|blue\s+side)\b", _I)
 _OWN_SUBJ_EN = re.compile(r"\b(?:we|we've|our)\b", _I)
-_FOR_THEM_EN = re.compile(r"^\s*(?:for|to)\s+(?:them|the\s+enemy|their)\b", _I)
+_FOR_THEM_EN = re.compile(r"^\s*for\s+(?:them|the\s+enemy|their)\b", _I)    # 「a defeat for them」；「lost to them」是我们输
 _HEDGE_EN = re.compile(r"\b(?:almost|nearly|could(?:'ve|\s+have)?|would(?:'ve|\s+have)?|should(?:'ve|\s+have)?|might(?:'ve|\s+have)?|if|unless|"
-                       r"didn'?t|did\s+not|never|not|can'?t|cannot|won'?t|wouldn'?t|whether|until|before|when|thought|thinking|figured|feared|afraid|worried|expected|said|says|claimed|claims|thinks|believed|believes|bet)\b[^.!?,]{0,14}$", _I)
+                       r"didn'?t|did\s+not|never|not|can'?t|cannot|won'?t|wouldn'?t|whether|until|before|when|thought|thinking|figured|feared|afraid|worried|expected|said|says|saying|claimed|claims|claiming|joked|joking|typed|typing|insisted|thinks|believed|believes|bet)\b[^.!?,]{0,14}$", _I)
 
 
 def _en(text: str, g: Game) -> str:
