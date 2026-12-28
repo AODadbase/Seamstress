@@ -32,7 +32,7 @@ import urllib.request
 import wave
 import zlib
 
-from . import ai_blocklist, ai_numbers, atomic, tts, voice_script as VS
+from . import ai_blocklist, ai_facts, ai_numbers, atomic, tts, voice_script as VS
 from .version import APP_VERSION
 
 log = logging.getLogger(__name__)
@@ -892,8 +892,8 @@ def prompt(rep, lang: str, budget_s: float = VS.TARGET_S, recent: list | None = 
         lines = [f"模式：{MODE_NAME[lg][prof]}", f"结果：{'赢了' if rep.win else '输了'}" + (f"（小队第 {place}）" if place else ""),
                  f"我们这一队 {len(rows)} 人，按表现从好到差："]
         for i, r in enumerate(rows, 1):
-            bits = ([f"名字：{r['call']}"] if r["call"] != r["champ"] else []) + [
-                f"英雄：{r['champ'] or '未知'}", f"语气：{TONE_NAME['zh'][r['tone']]}", f"击杀/死亡/助攻：{r['kda']}"]
+            bits = ([f"名字：{r['call']}"] if r["call"] != r["champ"] else []) + (
+                [f"英雄：{r['champ']}"] if r["champ"] else []) + [f"语气：{TONE_NAME['zh'][r['tone']]}", f"击杀/死亡/助攻：{r['kda']}"]
             if r["mvp"]:
                 bits.append("本局最佳")
             if r["title"]:
@@ -914,8 +914,8 @@ def prompt(rep, lang: str, budget_s: float = VS.TARGET_S, recent: list | None = 
         lines = [f"Mode: {MODE_NAME[lg][prof]}", f"Result: {'win' if rep.win else 'loss'}" + (f" (squad finished {place})" if place else ""),
                  f"Our team, {len(rows)} players, best to worst:"]
         for i, r in enumerate(rows, 1):
-            bits = ([f"name: {r['call']}"] if r["call"] != r["champ"] else []) + [
-                f"champion: {r['champ'] or 'unknown'}", f"tone: {TONE_NAME['en'][r['tone']]}", f"kills/deaths/assists: {r['kda']}"]
+            bits = ([f"name: {r['call']}"] if r["call"] != r["champ"] else []) + (
+                [f"champion: {r['champ']}"] if r["champ"] else []) + [f"tone: {TONE_NAME['en'][r['tone']]}", f"kills/deaths/assists: {r['kda']}"]
             if r["mvp"]:
                 bits.append("MVP")
             if r["title"]:
@@ -982,13 +982,14 @@ def stat_players(rows: list) -> list:
 
 
 def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: bool = False, card=(), names=(),
-          stats=None) -> str:
+          stats=None, game=None) -> str:
     """模型的输出 → 能念的台词；不合格抛 AIError("bad_output")：
     纯文本（不许列表 / 标题 / 链接 / 标签；加粗记号去掉）、去掉 emoji 和控制字符、语言对得上、不碰评分类的词、没有 AI 腔（`ai_ese`）、
     合这个模式的规矩（profile = sr / aram / arena，和句子池同一套 `mode_ok`）、念得完（超了在句末截，截不出来就不要）。
     card = 卡片上每个人那句短评：原样念了两句以上 → 不要（text_parrot）；names = 每个人的名字 / 英雄：点名册 → 不要（text_rollcall）。
     cut = 模型写到一半被截断：只留完整的句子。
-    stats = 这局每个人的 `ai_numbers.Player`：念到的击杀 / 死亡 / 助攻对不上数据 → 不要（text_numbers）；None = 不核对（测试接通那一句）。"""
+    stats = 这局每个人的 `ai_numbers.Player`：念到的击杀 / 死亡 / 助攻对不上数据 → 不要（text_numbers）；None = 不核对（测试接通那一句）。
+    game = 这局的 `ai_facts.Game`：说我们没有英雄、把「未知」当英雄念、整局输赢说反 → 不要（text_facts）；None = 不查。"""
     from . import commentary as C
     lg = "zh" if lang == "zh" else "en"
     s = _CTRL_RE.sub("", str(text or "")).strip()
@@ -1008,6 +1009,8 @@ def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: b
         raise AIError("bad_output", "text_tone")
     if stats is not None and ai_numbers.check(s, lg, stats, invented=ai_numbers.INVENTED_BLOCKS):
         raise AIError("bad_output", "text_numbers")
+    if ai_facts.contradicts(s, lg, game):
+        raise AIError("bad_output", "text_facts")
     if ai_ese(s):
         raise AIError("bad_output", "text_ai_ese")
     if parrot(s, card) >= 2:
@@ -1062,7 +1065,8 @@ def ai_script(rep, lang: str, s: dict, budget_s: float = VS.TARGET_S, deadline: 
         on_tokens(r["tok_in"], r["tok_out"])
     rows = facts(rep, lg)
     text = clean(r["text"], lg, VS.MAX_S, profile=_profile(rep), cut=r.get("cut", False), card=[x["line"] for x in rows],
-                 names=[x["call"] for x in rows] + [x["champ"] for x in rows], stats=stat_players(rows))
+                 names=[x["call"] for x in rows] + [x["champ"] for x in rows], stats=stat_players(rows),
+                 game=ai_facts.of(rep, _profile(rep)))
     from . import ai_judge                             # 词表拦不住委婉说法：再请 DeepSeek 判一次（失败 / 超时放行，词表兜底）
     if ai_judge.blocks(ai_judge.judge(text, lg, s, deadline, on_tokens=on_tokens)):
         raise AIError("bad_output", "text_judge")
