@@ -1017,11 +1017,23 @@
    "source_url": "",
    "author": "Seamstress (logo N, derived from the r35 hand redraw of Gwen's scissors)",
    "license": "LicenseRef-Riot-Fan-Content-Policy",
-   "sha256": "48b986585e815cc5a904146b1e95d986ba1abe084e0b4990b7e458810ce0c0a4",
+   "sha256": "537659a7fcd53ad4832d8b5cb8d074579227cfbcbf1c390ae3748e29e5727c1b",
    "modified": true,
    "c2pa": false,
-   "notes": "app logo mark (George approved 2026-12-28, LANDING-PLAN PR-1): the r35 small LOD opened 22deg, tip loop + straight blades redrawn, dilated two-tone body, rotated -5deg; static SVG, no scripts. Single source for the top bar (index.html) and the post-game overlay header (overlay.html). Old top-bar logo.png kept for one release as the revert path",
+   "notes": "app logo mark (George approved 2026-12-28, LANDING-PLAN PR-1): the r35 small LOD opened 22deg, tip loop + straight blades redrawn, dilated two-tone body, rotated -5deg; static SVG, no scripts. In-app only (top bar + post-game overlay header, inlined by seamstress/ui/logo.js); never the app / installer icon, README header, bot avatar or website logo (PM 2026-12-28, tests/test_logo_n_scope.py). One-switch fallback: seamstress/ui/assets/logo-n-r33.svg (LOGO_N in logo.js). Old top-bar logo.png kept for one release as the revert path",
    "derived_from": "seamstress/ui/assets/shears/gwen-scissors-r35.svg",
+   "ai_generated": true
+  },
+  {
+   "file": "seamstress/ui/assets/logo-n-r33.svg",
+   "source_url": "",
+   "author": "Seamstress",
+   "license": "LicenseRef-Seamstress-Original",
+   "sha256": "fd20432e1e4fa2342cc3b4123088b23db19e1ea60b85c1f1074a48e3ef8cb3fd",
+   "modified": true,
+   "c2pa": false,
+   "notes": "logo N r3.3 fallback: the original Hallowed shears r3.3 small LOD in the logo N frame (same filters and theme classes, recoloured to the logo palette, scaled .9); the one-switch fallback for logo-n.svg if the Riot fan-content licence is withdrawn (LOGO_N in seamstress/ui/logo.js, same as NAV_SHEARS in shears.js; PM 2026-12-28)",
+   "derived_from": "seamstress/ui/assets/shears/hallowed-shears-r33.svg",
    "ai_generated": true
   },
   {

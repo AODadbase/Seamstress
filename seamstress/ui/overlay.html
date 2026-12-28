@@ -34,7 +34,18 @@ html[data-theme="blue-white"] .card{background:var(--bg-deep);border-color:var(-
 /* logo N 小尺寸版（LANDING-PLAN §6 第 8 行，PR-1）：和顶栏同一个文件 assets/logo-n.svg，只放剪刀，不带字标和线（36px 头条放不下，小窗也不跟外观走）。
    图里含光晕的留白：剪刀本体约 17 × 26px；左右负外边距把留白吃掉，剪刀左缘仍对齐 16px 的内容线。静止，没有任何动画。
    头条窄（西语等）时让位给数据：fitMeta() 判断，放不下就 hidden，不挤掉模式名以外的任何一段 */
-.lgn{width:21px;height:30px;flex:none;margin:0 -2px 0 -3px;pointer-events:none;-webkit-user-drag:none}
+.lgn{display:block;width:21px;height:30px;flex:none;margin:0 -2px 0 -3px;pointer-events:none;-webkit-user-drag:none}
+.lgn[hidden]{display:none}
+.lgn .lgn-svg{display:block;width:100%;height:100%;overflow:visible}
+/* 剪刀的颜色：和顶栏同一组规则（index.html「剪刀的颜色」一段）。墨白里不许有蓝（PM 12-28）；蓝白小窗是深蓝岛，照格温的样子 */
+.lgn-svg .lg{flood-color:var(--stage-hi)}
+html[data-theme="ink"] .lgn-svg .lf{fill:var(--text)}
+html[data-theme="ink"] .lgn-svg .lfs{stroke:var(--text)}
+html[data-theme="ink"] .lgn-svg .lk{stroke:var(--bg-deep)}
+html[data-theme="ink"] .lgn-svg .lp{fill:var(--gwen-lo)}
+html[data-theme="ink"] .lgn-svg .lh{fill:var(--gwen-hi)}
+html[data-theme="ink"] .lgn-svg .lb{flood-color:var(--gwen)}
+html[data-theme="ink"] .lgn-svg .lr{flood-color:var(--bg-deep)}
 .res{font-size:var(--fs-lg);font-weight:var(--fw-semibold);color:var(--text);flex:none}
 :lang(zh) .res{letter-spacing:.08em}
 html[data-theme="blue-white"] .res{color:var(--bar-text)}
@@ -140,7 +151,7 @@ html[data-motion="off"] *,html[data-motion="off"] ::before,html[data-motion="off
 <body>
 <div class="card" id="card" role="dialog" aria-label="Seamstress">
   <div class="hd">
-    <img class="lgn" src="assets/logo-n.svg" alt="" aria-hidden="true" draggable="false"><span class="res" id="res"></span><span class="meta" id="meta"></span><span class="sp"></span>
+    <i class="lgn" data-logo-n aria-hidden="true"></i><span class="res" id="res"></span><span class="meta" id="meta"></span><span class="sp"></span>
     <div class="tabs" id="tabs" role="tablist" hidden></div>
     <span class="left" id="left" aria-hidden="true"><i></i><span id="secs"></span></span>
     <button type="button" class="x" id="x" aria-label="关闭战报 / Close report"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>
@@ -149,6 +160,7 @@ html[data-motion="off"] *,html[data-motion="off"] ::before,html[data-motion="off
   <div class="body" id="body"></div>
   <div class="sr" id="live" aria-live="polite"></div>
 </div>
+<script src="logo.js"></script>   <!-- logo N：和顶栏同一个入口，内联进头条的 [data-logo-n] -->
 <script>
 (() => {
 const $ = s => document.querySelector(s);

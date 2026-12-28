@@ -85,7 +85,7 @@
     "--team-us": {"range": "格温 / 墨白 = --gwen 与 --bg 混 70%；蓝白 = --gwen 满色", "use": "我方队伍（只用实线 / 实色；图形 ≥ 3:1）"},
     "--team-them": {"range": "格温 / 墨白 = --danger 与 --bg 混 70%；蓝白 = --danger 满色", "use": "敌方队伍（只用实线 / 实色；图形 ≥ 3:1）"},
     "_added_in_look_pr1": "配乐屏两款外观 PR-1（logo N）。George 2026-12-28 05:05 UTC 在 PM 讨论串决定卡上批准（LANDING-PLAN §8.1，约 20 个 token 的一部分；PR-1 只落 logo 用到的 3 个，其余随 PR-4 起各自落地）",
-    "--stage-hi": {"range": "#62D4FF / #62D4FF（暂同格温，墨白舞台值 PR-4 定）/ #62D4FF（暂同格温，蓝白舞台第二批 PR-9 定）", "use": "配乐屏舞台亮青：已播放的波形、播放头、播放环；logo N 托字的线（顶栏，三套主题都是深底，图形 ≥ 3:1）。不替代 --gwen，别的屏借用要再批"},
+    "--stage-hi": {"range": "#62D4FF / #EDE7D9（墨白骨白：墨白里不许有蓝，青也算，PM 12-28 裁定 PR 159）/ #62D4FF（暂同格温，蓝白舞台第二批 PR-9 定）", "use": "配乐屏舞台亮色（格温 / 蓝白 = 亮青，墨白 = 骨白）：已播放的波形、播放头、播放环；logo N 托字的线和剪刀的光晕（顶栏，三套主题都是深底，图形 ≥ 3:1）。不替代 --gwen，别的屏借用要再批"},
     "--fw-display": {"value": "800", "use": "只给配乐屏舞台大字、歌名、logo 字标、组标签（例外 ④）；其余文字仍只用 400 / 500 / 600"},
     "--font-stage": {"value": "\"Bahnschrift\",\"Segoe UI Variable Display\",\"Inter Display\",Inter,var(--sans)", "use": "拉丁字和数字的展示字体栈（系统字，不打包；例外 ⑤）：logo 字标、配乐屏舞台大字。中文走 --sans；--display 保留给名人堂和模态标题"}
   }

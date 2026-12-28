@@ -156,7 +156,7 @@ html[data-theme="ink"]{color-scheme:dark;
   --gwen:#D6CAB2; --gwen-hi:#EADFC8; --gwen-lo:#6B604E; --bow:color-mix(in srgb,var(--gwen-lo) 55%,var(--bg-deep));
   --mist:var(--text); --lace:var(--text-2); --lavender:var(--gwen-hi); --silver:var(--text-2); --silver-lo:var(--muted);
   --stitch-pink:#F4A9C8; --ribbon2:#FFB3CF;
-  --stage-hi:#62D4FF;                  /* 暂同格温：墨白的舞台值在 PR-4 定；logo N 的线 = 品牌色，三套主题同色 */
+  --stage-hi:#EDE7D9;                  /* 墨白自己的舞台亮色 = 骨白（R7 PALETTE 墨白表的骨白布签色；PM 12-28：墨白里不许有蓝，青也算蓝）。logo N 的线、光晕在墨白下跟着变骨白 */
   --gold:#E5BF6D; --gold-hi:#FFE6A8; --gold-lo:#9C7430;
   --ok:#5EC386; --warn:#DF9B44; --danger:#F28885; --off:#8E2A35;
   --metal-silver-hi:var(--text);
@@ -221,6 +221,17 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;ba
 .brand{display:flex;align-items:center;gap:12px;position:relative}
 .lgn{position:relative;width:42px;height:50px;flex:none}
 .lgn-mark{position:absolute;left:-4px;top:-13px;width:46px;height:67px;pointer-events:none;-webkit-user-drag:none}
+.lgn-mark .lgn-svg{display:block;width:100%;height:100%;overflow:visible}
+/* 剪刀的颜色（PM 12-28）：logo.js 把 SVG 内联进来，表现属性里的颜色 = 格温 / 蓝白（深蓝岛）的样子；光晕三套主题都跟 --stage-hi。
+   墨白里不许有蓝：剪刀换成骨白刀面 + 白金刀身 + 墨色描边（只用墨白已有的 token，墨白 --stage-hi 也是骨白）。规则写在 CSS 里，不在 SVG 属性里写 var()（Safari 16.4） */
+.lgn-svg .lg{flood-color:var(--stage-hi)}
+html[data-theme="ink"] .lgn-svg .lf{fill:var(--text)}
+html[data-theme="ink"] .lgn-svg .lfs{stroke:var(--text)}
+html[data-theme="ink"] .lgn-svg .lk{stroke:var(--bg-deep)}
+html[data-theme="ink"] .lgn-svg .lp{fill:var(--gwen-lo)}
+html[data-theme="ink"] .lgn-svg .lh{fill:var(--gwen-hi)}
+html[data-theme="ink"] .lgn-svg .lb{flood-color:var(--gwen)}
+html[data-theme="ink"] .lgn-svg .lr{flood-color:var(--bg-deep)}
 /* 线：从下刀尖（.brand 坐标 x 32.8 / y 45.8）落下，横着托住字标，在字标末字前 16px 打结（不伸到页签下面，免得读成页签下划线）。
    横向按字标宽度拉伸（字体随平台变宽变窄），线宽不跟着拉（non-scaling-stroke）；线结单独一个圆点，不被拉扁 */
 .lgn-thread{position:absolute;left:30px;top:40px;width:calc(100% - 46px);height:14px;overflow:visible;pointer-events:none}
@@ -1316,7 +1327,7 @@ html[data-theme="ink"] :is(.pt-mem.me .pt-mname b,.pt-st.me .nm,.pt-brow.me .tx,
   <div class="wc mac" id="wc-mac"><button onclick="winCtl('close')" data-i18n-title="win_close">×</button><button onclick="winCtl('min')" data-i18n-title="win_min">–</button><button onclick="winCtl('max')" data-i18n-title="win_max">+</button></div>
   <div class="brand">
     <svg class="lgn-thread" viewBox="0 0 240 14" preserveAspectRatio="none" aria-hidden="true"><path d="M2.8 5.8C4 8.6 8 9.9 22 9.9C70 9.9 150 9.6 240 9"/></svg><i class="lgn-knot" aria-hidden="true"></i>
-    <div class="lgn"><img class="lgn-mark" src="assets/logo-n.svg" alt="" draggable="false"></div>
+    <div class="lgn"><i class="lgn-mark" data-logo-n aria-hidden="true"></i></div>
     <div><h1 aria-label="Seamstress">SEAMSTRESS</h1></div>
   </div>
   <!-- R-007 B1（V4.1 顶栏）：配乐 / 组排两个页签 = 组排入口。点击走 NAV.go（和接缝把手同一条路）；下划线是一块滑动的布条（SKILL §5.5） -->
@@ -1331,6 +1342,7 @@ html[data-theme="ink"] :is(.pt-mem.me .pt-mname b,.pt-st.me .nm,.pt-brow.me .tx,
   </div>
   <div class="wc win" id="wc-win"><button onclick="winCtl('min')" data-i18n-title="win_min">—</button><button onclick="winCtl('max')" data-i18n-title="win_max">▢</button><button class="x" onclick="winCtl('close')" data-i18n-title="win_close">✕</button></div>
 </header>
+<script src="logo.js"></script>   <!-- logo N：内联进顶栏的 [data-logo-n]（墨白用 CSS 换色；许可后备只改 logo.js 一行） -->
 <div id="upd"><span class="m" id="upd-m"></span>
   <button class="btn ghost" id="upd-rel" onclick="updRelClick()" data-i18n="open_release"></button>
   <button class="btn fill" id="upd-go" onclick="installUpdate()" data-i18n="update_btn"></button>

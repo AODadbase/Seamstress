@@ -2,10 +2,12 @@
 
 在墨白主题下打开主要页面（配乐 / 组排 / 名人堂侧栏与衣橱整页 / 设置三栏 / 组队战报 / 针织成就 / 押注小窗 / 战报小窗），
 扫所有可见元素（含 ::before / ::after）的计算样式：颜色、边框、描边、填充、accent-color、背景图、阴影里出现的每一个颜色，
-色相 200°–255°、饱和度 ≥ 0.30、不透明度 ≥ 0.06 的都算"蓝"。
+色相 170°–260°、饱和度 ≥ 0.30、不透明度 ≥ 0.06 的都算"蓝"。青也算蓝（PM 12-28，PR 159：原来 200° 起，
+logo N 的 #62D4FF 约 196°、#3FD8E8 约 185° 都漏过去了）。SVG 滤镜 / 渐变里的颜色（flood-color、stop-color、lighting-color）也扫：
+<defs> / <filter> 里的节点没有盒子，按所在 <svg> 是否可见算（logo N 的刀身、描边、光晕都是滤镜里的 feFlood）。
 
 内容色不算（三套主题共用，蓝是它们自己的身份）：
-- 元素或祖先在 style 上带 --c / --dc：场景卡颜色、类别色（JS 按内容写上去的）。分组缎带（--g）墨白下统一白金，不豁免。
+- 元素或祖先在 style 上带 --c / --dc / --th：场景卡颜色、类别色、战报玩家线色（JS 按内容写上去的）。分组缎带（--g）墨白下统一白金，不豁免。
 - CONTENT_SEL：段位徽记（钻石蓝）、双冠押注的棱彩、称号特效、Discord 品牌色、玩家身份色。
 
 本地跑（同 tests/ui 其余文件：CI 的 Tests 步不装 Playwright，importorskip 跳过）。
@@ -35,17 +37,25 @@ CONTENT_SEL = ", ".join([
     "[class*=discord]",               # Discord 品牌色
 ])
 PROBE = """() => {
-  const PROPS = ['color','background-color','border-top-color','border-right-color','border-bottom-color','border-left-color','outline-color','text-decoration-color','fill','stroke','accent-color','caret-color','column-rule-color'];
+  const PROPS = ['color','background-color','border-top-color','border-right-color','border-bottom-color','border-left-color','outline-color','text-decoration-color','fill','stroke','accent-color','caret-color','column-rule-color',
+                 'flood-color','stop-color','lighting-color'];
+  const SVG_PAINT = ['fill','stroke','flood-color','stop-color','lighting-color'];
   const MULTI = ['background-image','box-shadow','text-shadow','filter','border-image-source','mask-image'];
   const parse = s => { const out = []; const re = /rgba?\\(([^)]+)\\)|color\\(srgb ([^)]+)\\)/g; let m;
     while ((m = re.exec(s))) { if (m[1]) { const p = m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number); out.push([p[0], p[1], p[2], p.length > 3 ? p[3] : 1]); }
       else { const p = m[2].split(/[ \\/]+/).filter(Boolean).map(Number); out.push([p[0]*255, p[1]*255, p[2]*255, p.length > 3 ? p[3] : 1]); } } return out; };
   const hsl = ([r,g,b]) => { r/=255; g/=255; b/=255; const mx = Math.max(r,g,b), mn = Math.min(r,g,b), l = (mx+mn)/2, d = mx-mn;
     if (!d) return [0,0,l]; const s = d / (1 - Math.abs(2*l - 1)); let h = mx === r ? ((g-b)/d) % 6 : mx === g ? (b-r)/d + 2 : (r-g)/d + 4; h *= 60; if (h < 0) h += 360; return [h,s,l]; };
-  const blue = c => { if (c[3] < 0.06) return false; const [h,s,l] = hsl(c); return h >= 200 && h <= 255 && s >= 0.30 && l > 0.06; };
-  const path = e => { const p = []; for (let n = e; n && n.nodeType === 1 && p.length < 4; n = n.parentElement) p.unshift(n.tagName.toLowerCase() + (n.id ? '#' + n.id : '') + (typeof n.className === 'string' && n.className ? '.' + n.className.trim().split(/\\s+/).slice(0,2).join('.') : '')); return p.join('>'); };
-  const vis = e => { const r = e.getBoundingClientRect(); if (!r.width || !r.height) return false; const cs = getComputedStyle(e); return cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0; };
-  const CONTENT = ['--c', '--dc'];   // 场景 / 类别色：JS 按内容写在元素 style 上（分组 --g 不豁免：墨白缎带统一白金）
+  const blue = c => { if (c[3] < 0.06) return false; const [h,s,l] = hsl(c); return h >= 170 && h <= 260 && s >= 0.30 && l > 0.06; };   // 170°：青也算蓝
+  const path = e => { const p = []; for (let n = e; n && n.nodeType === 1 && p.length < 4; n = n.parentElement) p.unshift(n.tagName.toLowerCase() + (n.id ? '#' + n.id : '') + ((cn => cn ? '.' + cn.trim().split(/\\s+/).slice(0,2).join('.') : '')(typeof n.className === 'string' ? n.className : (n.className && n.className.baseVal) || ''))); return p.join('>'); };
+  const vis0 = e => { const r = e.getBoundingClientRect(); if (!r.width || !r.height) return false; const cs = getComputedStyle(e); return cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0; };
+  // 滤镜 / 渐变 / 遮罩 / 图案里的节点不画在自己的盒子里：看它所在的那张 <svg> 可不可见
+  const PAINT_SERVER = 'defs, filter, linearGradient, radialGradient, mask, pattern, clipPath, marker, symbol';
+  const vis = e => { if (e instanceof SVGElement && e.closest(PAINT_SERVER)) { const s = e.ownerSVGElement && e.closest('svg'); return !!s && vis0(s); } return vis0(e); };
+  // 场景 / 类别色：JS 按内容写在元素 style 上（分组 --g 不豁免：墨白缎带统一白金）。
+  // --th = 战报里每个玩家的线色（debrief.js thr() → --p-1…--p-5，按分路分配的玩家身份色，三套主题共用）：
+  // 青也算蓝之后（PM 12-28）辅助位的 --p-1 #9CE1FF（约 198°）才露出来，它是内容色，不是墨白的强调色
+  const CONTENT = ['--c', '--dc', '--th'];
   const content = e => { for (let n = e; n && n.nodeType === 1; n = n.parentElement) if (n.style && CONTENT.some(k => n.style.getPropertyValue(k))) return true; return false; };
   const ALLOW = ALLOW_SEL;
   const hits = [];
@@ -57,7 +67,11 @@ PROBE = """() => {
         if (k === 'color' && !e.textContent.trim() && !ps) continue;
         if (/^border-.*-color$/.test(k) && parseFloat(cs.getPropertyValue(k.replace('-color','-width'))) === 0) continue;
         if (k === 'outline-color' && (cs.outlineStyle === 'none' || parseFloat(cs.outlineWidth) === 0)) continue;
-        if ((k === 'fill' || k === 'stroke') && !(e instanceof SVGElement)) continue;
+        if (SVG_PAINT.includes(k) && !(e instanceof SVGElement)) continue;
+        if (k === 'flood-color' && !/^fe(Flood|DropShadow)$/.test(e.tagName)) continue;
+        if (k === 'stop-color' && e.tagName !== 'stop') continue;
+        if (k === 'lighting-color' && !/^fe(Diffuse|Specular)Lighting$/.test(e.tagName)) continue;
+        if ((k === 'fill' || k === 'stroke') && e.closest('filter')) continue;
         if (k === 'accent-color' && !(e.tagName === 'INPUT')) continue;
         if (['text-decoration-color','caret-color','column-rule-color'].includes(k)) continue;
         const bad = parse(v).filter(blue); if (bad.length && !content(e) && !e.closest(ALLOW)) hits.push({sel: path(e) + (ps || ''), prop: k, val: v.slice(0, 140)}); } } }
@@ -67,6 +81,7 @@ PROBE = """() => {
 
 
 def _ink(P):
+    P.p.wait_for_function("() => window.LOGO_N && document.querySelector('header [data-logo-n] .lgn-svg')")   # 顶栏 logo N 已内联（扫得到它的颜色）
     P.js("() => THEME.apply('ink', {instant: true})")
     assert P.js("() => document.documentElement.dataset.theme") == "ink"
     P.p.wait_for_timeout(200)
@@ -157,6 +172,7 @@ def test_ink_overlay_has_no_blue_accent(browser):
     try:
         P = OE.Page(browser, port, OE.state(theme="ink"))
         P.settle()
+        P.p.wait_for_function("() => document.querySelector('.hd [data-logo-n] .lgn-svg')")   # 头条 logo N 已内联
         hits = P.p.evaluate(PROBE)
         P.p.context.close()
         assert not hits, f"墨白战报小窗还有 {len(hits)} 处蓝色：\n{_fmt(hits)}"
@@ -172,5 +188,33 @@ def test_probe_catches_old_blue(env):
         P.p.add_style_tag(content='html[data-theme="ink"]{--gwen:#609EFA;--gwen-hi:#ABCDFE}')
         P.p.wait_for_timeout(100)
         assert P.p.evaluate(PROBE), "旧蓝没有被扫出来：探针失效"
+    finally:
+        P.ctx.close()
+
+
+def test_probe_catches_cyan_stage_hi(env):
+    """变异检查（PM 12-28）：墨白 --stage-hi 改回格温的青 #62D4FF（色相约 196°），顶栏 logo 的线和光晕必须被扫出来。"""
+    P = _main_page(env, "music")
+    try:
+        _ink(P)
+        assert not P.p.evaluate(PROBE)
+        P.p.add_style_tag(content='html[data-theme="ink"]{--stage-hi:#62D4FF}')
+        P.p.wait_for_timeout(100)
+        hits = P.p.evaluate(PROBE)
+        sels = " ".join(h["sel"] for h in hits)
+        assert "lgn-thread" in sels and ".lg" in sels, _fmt(hits)
+    finally:
+        P.ctx.close()
+
+
+def test_probe_catches_cyan_logo_body(env):
+    """变异检查：墨白下 logo N 的刀身（滤镜里的 feFlood）回到格温的青 #3FD8E8（约 185°），必须被扫出来。"""
+    P = _main_page(env, "music")
+    try:
+        _ink(P)
+        P.p.add_style_tag(content='html[data-theme="ink"] .lgn-svg .lb{flood-color:#3FD8E8}')
+        P.p.wait_for_timeout(100)
+        hits = P.p.evaluate(PROBE)
+        assert any("feflood.lb" in h["sel"] and h["prop"] == "flood-color" for h in hits), _fmt(hits)
     finally:
         P.ctx.close()
