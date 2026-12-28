@@ -68,3 +68,23 @@ def test_reject_waits_for_request_body(port, path, origin, code):
 def test_own_origin_still_answers(port):
     early, status = _late_body(port, "/api/state", f"http://127.0.0.1:{port}")
     assert early is None and status.split(" ")[1] == "200", status
+
+
+def test_reject_does_not_wait_forever_for_missing_body(port):
+    """报了长度却一直不发体：最多等 2 秒就照样回 403 并关连接，不让这种请求一直占着服务线程。"""
+    s = socket.create_connection(("127.0.0.1", port), timeout=8)
+    try:
+        s.sendall(b"POST /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://evil.example\r\n"
+                  b"Content-Type: application/json\r\nContent-Length: 100\r\n\r\n")
+        t0 = time.monotonic()
+        got = b""
+        while True:
+            d = s.recv(4096)
+            if not d:
+                break
+            got += d
+        dt = time.monotonic() - t0
+    finally:
+        s.close()
+    assert got.split(b"\r\n")[0].split(b" ")[1] == b"403", got[:60]
+    assert 1.5 < dt < 5, dt
