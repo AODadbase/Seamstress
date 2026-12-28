@@ -123,13 +123,15 @@ _LOSS_ZH = _LOSS_ZH + (
     re.compile(r"(?:遗憾|惜|又|再次|最终|最后|这把|这局|本局|我们|一场)(?:地)?(?:落败|败北|失利|告负)|(?:又是|又一场|一场)(?:失利|败仗|惨败)"),
 )
 _ENEMY_ZH = re.compile(r"对面|敌方|对手|他们|敌人|对方|人家|红色方|蓝色方|红方|蓝方")
+_HERE_ZH = re.compile(r"我们|我方|咱们|己方")
 _OWN_ZH = re.compile(r"我们|我方|咱们|己方|这局|这把|本局|这一局|这场|这一把")   # 小句里自己写了主语：不再往前找对面
 _FIGHT_ZH = re.compile(r"团|波|龙|先锋|塔|线|前期|中期|开局|节奏|经济|视野|野区|单杀|对拼|小规模")
-_HEDGE_ZH = re.compile(r"(?:差点|差一点|险些|几乎|要是|如果|假如|万一|本来|本该|以为|就差|想(?!不到|到)|能不能|会不会|没(?!想到)|不(?![过管得到出愧])|别|怕|快要|差不多)[^。！？!?，,]{0,4}$")
+_HEDGE_ZH = re.compile(r"(?:差点|差一点|险些|几乎|要是|如果|假如|万一|本来|本该|以为|就差|说|讲|觉得|认为|想(?!不到|到)|能不能|会不会|没(?!想到)|不(?![过管得到出愧])|别|怕|快要|差不多)[^。！？!?，,]{0,4}$")
 
 
 # 宾语位置的一方不是主语：「我们打爆了对面」「推平了我们」「被对面」「We crushed the enemy」「beaten by them」
-_OBJ_ZH = re.compile(r"(?:被|给|让|把|和|跟|对|了|爆|压|过|赢|打|杀|推|平|穿|育|虐|教|碾压|输给|击败|干掉|带走|拖垮)$")
+_OBJ_ZH = re.compile(r"(?:被|把|和|跟|对|爆|压|赢|打|杀|推|平|穿|育|虐|教|碾压|输给|击败|干掉|带走|拖垮|(?<![不经超有为除到])(?:了|过))$")
+# 「让对面赢了」「给对面」：对面是赢的那一方，不算宾语；「不过我们」「经过我们」「有了我们」里的过 / 了不是谓语
 _OBJ_EN = re.compile(r"(?:\b\w+ed|\bbeat|\bby|\bwith|\bagainst|\bover|\bthan|\bvs\.?|\bpast|\bthrough|\bfought|\boutplayed|\bcrushed|"
                      r"\bsmashed|\bstomped|\bgave|\bto|\bfor|\bat|\bof)\s+$", re.I)
 
@@ -139,8 +141,10 @@ def _side(text: str, enemy, own, obj, which: str) -> str:
     小句里看最后一个（主语紧挨着谓语：「顶着对面的压力我们赢了」= 我们）；往前一整句看第一个（句首是主语：
     「对面中单很猛，最后还是赢了」= 对面；「我们打爆了对面，赢了这局」= 我们）。"""
     hits = [(m.start(), "enemy") for m in enemy.finditer(text)
-            if not obj.search(text[:m.start()]) and not text.startswith("被", m.end())]     # 「对面被我们打崩了」：对面不是动手的一方
-    hits += [(m.start(), "own") for m in own.finditer(text) if not obj.search(text[:m.start()])]
+            if not obj.search(text[:m.start()]) and not re.match(r"[^，,。.!?！？]{0,3}被|[^，,。.!?！？]{0,8}\s+(?:was|were|got)\s+\w+ed\s+by\b", text[m.end():], re.I)]
+    # 「对面（打野）被我们打崩了」：对面不是动手的一方
+    hits += [(m.start(), "own") for m in own.finditer(text) if not obj.search(text[:m.start()])
+             and not re.search("(?:" + enemy.pattern + r")(?:的)?\s*$", text[:m.start()], enemy.flags)]      # 「对面这把」的这把是对面的
     if not hits:
         return ""
     hits.sort()
@@ -161,11 +165,14 @@ def _zh(text: str, g: Game) -> str:
                 head = re.split(r"[。！？!?，,；;…]", text[:st])[-1]     # 同一小句里前面的话
                 sent = re.split(r"[。！？!?]", text[:st])[-1]           # 这一整句前面的话
                 end = re.search(r"[。！？!?]", text[m.end():])
-                own = _side(head, _ENEMY_ZH, _OWN_ZH, _OBJ_ZH, "last") == "own" or _OWN_ZH.match(text, st)   # 主语是我们 / 这局（宾语里的不算）
+                here = _HERE_ZH.match(text, st)                                         # 这一处就以我们起头：「对面很强但我们赢了」
+                if not here and _OWN_ZH.match(text, st) and _side(head, _ENEMY_ZH, _OWN_ZH, _OBJ_ZH, "last") != "enemy":
+                    here = True                                                         # 「不过这局还是赢了」算我们；「敌人这局赢了」不算
+                own = here or _side(head, _ENEMY_ZH, _OWN_ZH, _OBJ_ZH, "last") == "own"
                 after = re.split(r"[。！？!?，,；;…]", text[m.end():])[0]
-                if (_HEDGE_ZH.search(text[max(0, st - 6):st]) or _FIGHT_ZH.search(head) or _side(head, _ENEMY_ZH, _OWN_ZH, _OBJ_ZH, "last") == "enemy"
+                if (_HEDGE_ZH.search(text[max(0, st - 6):st]) or _FIGHT_ZH.search(head) or (not here and _side(head, _ENEMY_ZH, _OWN_ZH, _OBJ_ZH, "last") == "enemy")
                         or re.match(r"的(?:是|人是)?" , after) and _ENEMY_ZH.search(after)
-                        or (not own and _side(sent, _ENEMY_ZH, _OWN_ZH, _OBJ_ZH, "first") == "enemy")
+                        or (not own and _side(sent, _ENEMY_ZH, _OWN_ZH, _OBJ_ZH, "last") == "enemy")
                         or (end and end.group(0) in "？?") or re.search(r"(?:谁说|谁讲|难道)[^，,]*$", head)):
                     continue                    # 「差点就输了」「小龙团我们赢了」「对面中单很猛，最后还是赢了」「谁说这局我们输了？」不算
                 return "result"
@@ -267,9 +274,10 @@ def _en(text: str, g: Game) -> str:
                 tail = re.split(r"[.!?;,]", text[m.end():])[0]
                 sent = re.split(r"[.!?;]", text[:m.start()])[-1]
                 end = re.search(r"[.!?]", text[m.end():])
-                own = _side(head, _ENEMY_EN, _OWN_SUBJ_EN, _OBJ_EN, "last") == "own" or re.match(r"(?:we|we've|our)\b", m.group(0), re.I) or re.search(r"\b(?:us|our|ours)\b", m.group(0), re.I)
-                if (_HEDGE_EN.search(text[max(0, m.start() - 24):m.start()]) or _side(head, _ENEMY_EN, _OWN_SUBJ_EN, _OBJ_EN, "last") == "enemy" or _FOR_THEM_EN.search(tail)
-                        or (not own and _side(sent, _ENEMY_EN, _OWN_SUBJ_EN, _OBJ_EN, "first") == "enemy")
+                here = re.match(r"(?:we|we've|our)\b", m.group(0), re.I) or re.search(r"\b(?:us|our|ours)\b", m.group(0), re.I)
+                own = here or _side(head, _ENEMY_EN, _OWN_SUBJ_EN, _OBJ_EN, "last") == "own"
+                if (_HEDGE_EN.search(text[max(0, m.start() - 24):m.start()]) or (not here and _side(head, _ENEMY_EN, _OWN_SUBJ_EN, _OBJ_EN, "last") == "enemy") or _FOR_THEM_EN.search(tail)
+                        or (not own and _side(sent, _ENEMY_EN, _OWN_SUBJ_EN, _OBJ_EN, "last") == "enemy")
                         or (end and end.group(0) == "?") or re.search(r"\bwho\s+said\b", head, re.I)):
                     continue                    # 「almost lost」「The enemy took the L」「a defeat for them」不算我们的整局输赢
                 return "result"
