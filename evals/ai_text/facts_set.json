@@ -8058,6 +8058,94 @@
    "expect": "block",
    "kind": "result",
    "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面打野刷得很快但我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面打出了优势但我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面射手打出来了但我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面上单打出了伤害但我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打野刷得很快我们还是输了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打出了优势我们还是输了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打字说我们输了，结果被翻盘。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面一直刷我们赢了，其实是他们推了水晶。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面发弹幕说我们输了，结果被翻。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面公屏吹牛说我们输了，结果被翻。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面刷屏说我们输了，最后被我们推平。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-7"
   }
  ],
  "known_miss": [
