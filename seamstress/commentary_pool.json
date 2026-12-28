@@ -3218,7 +3218,7 @@
   "result": "any",
   "trigger": "decent_but_last",
   "zh": "打得不差，只是队友更狠。",
-  "en": "Played fine. The others went harder."
+  "en": "Played fine. Someone went harder."
  },
  {
   "id": "any-bot-decent-but-last-02",
@@ -5318,7 +5318,7 @@
   "result": "any",
   "trigger": "support_enable",
   "zh": "队友身边，你帮了不少忙。",
-  "en": "You backed your teammates plenty."
+  "en": "You backed your team plenty."
  },
  {
   "id": "v2-any-top-support-enable-gen-02",
@@ -5327,7 +5327,7 @@
   "result": "any",
   "trigger": "support_enable",
   "zh": "队友身边，你靠得住。",
-  "en": "Reliable to have beside you."
+  "en": "Reliable at your team's side."
  },
  {
   "id": "v2-any-top-support-enable-gen-03",
@@ -5696,7 +5696,7 @@
   "result": "any",
   "trigger": "arena_first",
   "zh": "最后站着的是你们队。",
-  "en": "Your team was last one standing."
+  "en": "Your team was the last one standing."
  },
  {
   "id": "v2-arena-top-arena-top-half-gen-01",
@@ -6002,7 +6002,7 @@
   "result": "loss",
   "trigger": "dragged_down",
   "zh": "队友在拼，你在拖。",
-  "en": "They pushed. You dragged."
+  "en": "The team pushed. You dragged."
  },
  {
   "id": "v2-arena-top-mediocre-gen-06",

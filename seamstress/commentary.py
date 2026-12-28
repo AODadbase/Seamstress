@@ -88,7 +88,7 @@ FALLBACK = (
     {"id": "fb_bottom", "mode": "any", "band": "bottom", "result": "any", "trigger": "invisible", "zh": "这局没找到你的镜头。",
      "en": "No highlights found this game."},
     {"id": "fb_bottom2", "mode": "any", "band": "bottom", "result": "any", "trigger": "decent_but_last",
-     "zh": "打得不差，只是队友更猛。", "en": "Played fine. Teammates were better."},
+     "zh": "打得不差，只是有人更猛。", "en": "Played fine. Someone was better."},
 )
 
 
