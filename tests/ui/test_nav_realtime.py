@@ -93,8 +93,10 @@ def test_realtime_click_and_wheel_cut_hold_then_reveal(app, how):
     else:
         x, y = _mid_point(a)
         a.p.mouse.move(x, y)
-        for _ in range(4):
-            a.p.mouse.wheel(-40, 0)
+        # 一下横扫 -120（>= 100 就切）。原来分 4 次各 -40：累计要求相邻两下间隔 <= --d-wheel-gap（160ms），
+        # 而每次 mouse.wheel 都是一次 Playwright 往返，慢 runner 上间隔超过 160ms，累计清零，根本不切（12-28 PR 164 CI）。
+        # 累计 / 冷却由 test_nav 的 test_wheel_accumulates_100px_then_cooldown_700ms 在手动时钟下测；这里只测真实时间下的剪 → 停 → 揭示。
+        a.p.mouse.wheel(-120, 0)
     a.p.wait_for_function("() => NAV.busy()", timeout=2000)
     assert a.js("() => NAV.lastTier") == "full"
     _check_full_reveal(a, t)
