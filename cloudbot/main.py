@@ -53,6 +53,9 @@ def outcome(code: str, queue=0, path: str = "", end_ms=None) -> None:
     log.info("播报结果：%s 队列=%s 路径=%s 结束后=%s", code, int(queue or 0), path or "-", late_s(end_ms) if end_ms else "?")
 
 
+_log_outcome = outcome                 # _speak 里同名的局部函数要调到它
+
+
 # 「播报结果」里 ok / not_first / busy / no_permission / timeout / connect_failed / no_e2ee / play_failed / no_opus / error 之外的原因码
 OUTCOME_CODES = {
     "no_listener": "对局结束时这一局绑定的人都不在机器人所在服务器的语音频道里",
@@ -367,13 +370,17 @@ class CloudBot:
         if self.cfg.voice:
             for q in self.machine.no_listener:
                 outcome("no_listener", q, "-")
+            for q in self.machine.no_material:
+                outcome("no_material", q, "vr")
         self.machine.no_listener.clear()
+        self.machine.no_material.clear()
         for g in self.machine.gave_up:
             voiced = any(self.machine.was_voiced(g.platform, g.game_id, c[0]) for c in g.channels)
-            if not voiced and self.cfg.voice:
+            if self.cfg.voice:
                 code = {"unknown": "riot_error", "no_vr": "no_material"}.get(g.reason, "no_data")
-                for _c in g.channels or [()]:
-                    outcome(code, g.queue_id, "match")
+                for c in (g.channels or {(): None}):           # 按频道：有的服务器用素材念过（那边写过结果），其余照写
+                    if not (c and self.machine.was_voiced(g.platform, g.game_id, c[0])):
+                        outcome(code, g.queue_id, "vr" if g.reason == "no_vr" else "match")
             if g.reason == "unknown":
                 log.warning("对局 %s（队列 %s）：Riot 连续 30 分钟出错（不是 404），放弃这一局", g.game_id or "?", g.queue_id)
             elif g.reason == "no_vr":
@@ -551,6 +558,8 @@ class CloudBot:
             return lambda: self.machine.was_voiced(plat, rep.game_id, gid)
 
         async def say(guild_id, channel_id, users, end_ms):
+            if skip(guild_id)():
+                return                                            # 快速播报已经用软件素材念过（那一路写过「播报结果」）：不再念、不再写
             try:                                                  # 语音出什么错都不能挡文字战报
                 await self.speak(rep, guild_id, channel_id, users=users, end_ms=end_ms, skip_if=skip(guild_id))
             except Exception:
@@ -607,7 +616,8 @@ class CloudBot:
             # 审查 S1：对局还没结束就写进来的包不是真软件发的（软件结算后才发）→ 不念。留 VR_EARLY_S 的余量
             if end_ms and item.get("t") and item["t"] < end_ms - VR_EARLY_S * 1000:
                 log.info("对局 %s 的语音素材在对局结束前就写进来了，不念", g.game_id)
-                outcome("vr_early", g.queue_id, "vr", end_ms)
+                if g.vr_only:                                  # 不是只靠素材的模式：后面还有对局详情，不算结局
+                    outcome("vr_early", g.queue_id, "vr", end_ms)
                 continue
             if not g.vr_only and not voice_relay.has_numbers(vr) and self.cfg.ai_on:
                 # 只有第 1 版（旧中转 / 打不出第 2 版）而云端开着 AI 版：不拿经典版顶替，语音照旧交给 match-v5（AI 版）。
@@ -617,10 +627,12 @@ class CloudBot:
             rep, why = voice_relay.rebuild(vr, g.roster, g.game_id, g.queue_id, linked=ready.puuids)
             if rep is None:
                 log.info("对局 %s 的语音素材没通过检查（%s），不念", g.game_id, why)
-                outcome("vr_bad_" + why, g.queue_id, "vr", end_ms)
+                if g.vr_only:
+                    outcome("vr_bad_" + why, g.queue_id, "vr", end_ms)
                 continue
             # 第 2 版素材带了击杀 / 死亡 / 助攻和八维分数 → 和平时一样可以走 AI 版；第 1 版只有编号 → 经典版
-            code = await self.speak(rep, guild_id, channel_id, users=users, end_ms=end_ms, classic=not voice_relay.has_numbers(vr))
+            code = await self.speak(rep, guild_id, channel_id, users=users, end_ms=end_ms, classic=not voice_relay.has_numbers(vr),
+                                    path="vr", emit=g.vr_only)
             if code in ("ok", "not_first") and not g.vr_only:
                 self.machine.mark_voiced(g.platform, g.game_id, guild_id, time.monotonic())
 
@@ -693,7 +705,22 @@ class CloudBot:
             return "next_game"
         return ""
 
-    async def speak(self, rep, guild_id, channel_id, users=None, end_ms=None, classic=False, skip_if=None) -> str:
+    async def speak(self, rep, guild_id, channel_id, users=None, end_ms=None, classic=False, skip_if=None,
+                    path: str = "match", emit: bool = True) -> str:
+        """见 _speak。外面这层保证每次调用最多一行「播报结果」：emit=False（快速播报那一路，后面还有对局详情兜底）时
+        只有念出来了（ok / not_first）才写；里面抛异常 → 写 error 再往外抛。"""
+        box = {"done": False, "emit": emit, "path": path}
+        try:
+            code = await self._speak(rep, guild_id, channel_id, users=users, end_ms=end_ms, classic=classic, skip_if=skip_if, box=box)
+        except Exception:
+            if emit and not box["done"]:
+                outcome("error", getattr(rep, "queue_id", 0), path, end_ms)
+            raise
+        if not emit and code in ("ok", "not_first"):
+            outcome(code, getattr(rep, "queue_id", 0), path, end_ms)
+        return code
+
+    async def _speak(self, rep, guild_id, channel_id, users=None, end_ms=None, classic=False, skip_if=None, box=None) -> str:
         """语音播报：用这条常驻网关连接进频道念完离开（voice.play_in）。同一服务器同一时间只播一个。
         env 里填了 DeepSeek / Azure 密钥 → AI 版（voice.cloud_clip；出错这一局退回经典版），否则经典版（espeak-ng）。
         users / end_ms（可选）：这一局在这个频道里的成员、对局结束的 epoch 毫秒 → 合成前和进频道前各查一次 `stale`。
@@ -701,7 +728,13 @@ class CloudBot:
         from seamstress import discord_bot, voice
         guild = self.client.get_guild(int(guild_id))
         ch = guild.get_channel(int(channel_id)) if guild else None
-        q, path = int(getattr(rep, "queue_id", 0) or 0), ("vr" if classic else "match")
+        box = box if box is not None else {"done": False, "emit": True, "path": "match"}
+        q, path = int(getattr(rep, "queue_id", 0) or 0), box["path"]
+
+        def outcome(code, q_, path_, end_):                      # 只在这一层：记下已经写过，emit=False 时不写
+            box["done"] = True
+            if box["emit"]:
+                _log_outcome(code, q_, path_, end_)
         if ch is None:
             outcome("no_channel", q, path, end_ms)
             return "no_channel"
@@ -719,8 +752,7 @@ class CloudBot:
             why = self.stale(ch, guild_id, users, end_ms)   # 等锁 / 合成期间可能过了时限或人走了
             if not why and skip_if is not None and skip_if():
                 log.info("对局 %s 这个服务器已经用软件交的素材念过了，不再念", rep.game_id)
-                outcome("voiced", q, path, end_ms)
-                return "voiced"
+                return "voiced"                                 # 那一路已经写过「播报结果」
             if why:
                 log.info("对局 %s 不念（%s，结束后 %s 秒）", rep.game_id, why, late_s(end_ms))
                 outcome(why, q, path, end_ms)

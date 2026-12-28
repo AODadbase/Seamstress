@@ -260,3 +260,100 @@ def test_pack_why_codes():
         p.tag, p.puuid = "", "short"
     why = []
     assert VR.pack(rep, why) is None and why == ["no_id"]
+
+
+# ======================================================================= reviewer / 测试员第 1 轮找到的问题（复现测试）
+def test_mvp_pushed_into_the_bottom_two_by_a_drop_is_rejected():
+    """5 人、MVP 第 3 名（合规）；第 5 名对不上名单被丢 → 4 人里 MVP 第 3 = 倒数第 2：会被同时夸和点名垫底 → 整份不念。"""
+    roster = {f"P{i}".ljust(78, "x"): {"champ": 1, "team": 100, "name": f"N{i}#NA1"} for i in range(1, 6)}
+    ps = [{"u": VR.rid_key(f"N{i}", "NA1"), "r": i, "m": 1 if i == 3 else 0} for i in range(1, 6)]
+    del roster["P5".ljust(78, "x")]
+    assert VR.match_roster(ps, roster) == ([], "mvp_rank")
+    del roster["P4".ljust(78, "x")]
+    roster["P5".ljust(78, "x")] = {"champ": 1, "team": 100, "name": "N5#NA1"}
+    out, why = VR.match_roster(ps, roster)                                  # 丢的是第 4 名：4 人里 MVP 还是第 3（倒数第 2）
+    assert why == "mvp_rank"
+    ps2 = [dict(p, m=1 if p["r"] == 1 else 0) for p in ps]
+    out, why = VR.match_roster(ps2, roster)
+    assert why == "" and [p["r"] for p in out] == [1, 2, 3, 4]
+
+
+def test_exception_inside_speak_still_writes_one_line(monkeypatch, cap):
+    bot, posted, log, claims = CP._bot(monkeypatch, M.POSTED)
+
+    async def boom(*a, **k):
+        raise RuntimeError("discord blew up")
+    monkeypatch.setattr(V, "play_in", boom)
+    monkeypatch.setattr(bot, "speak", M.CloudBot.speak.__get__(bot))
+    CP._deliver(bot)
+    assert outcomes(cap) == ["error"]
+
+
+def test_fast_path_then_match_writes_one_line(monkeypatch, cap):
+    """快速播报那一路已经念了（mark_voiced）→ 对局详情那一路不再进 speak、不再写第二行。"""
+    bot, posted, log, claims = CP._bot(monkeypatch, M.GUILD_POSTED)
+    bot.machine.mark_voiced("na1", GAME, str(TM.G), time.monotonic())
+    CP._deliver(bot)
+    assert outcomes(cap) == [] and log == []
+
+
+def test_fast_path_failure_is_not_a_result_when_match_follows(cap):
+    """不是只靠素材的模式：素材对不上 / 太早不算结局（后面还有对局详情），不写行。"""
+    import test_hextech_voice_relay as HX
+    bot = _bot(**PMC.AZ)
+    vr = VR.parse(HX._good())
+    asyncio.run(bot.deliver_vr(_vr_ready({str(TM.G): {"vr": vr, "t": 0}}, vr_only=False, roster={})))
+    asyncio.run(bot.deliver_vr(_vr_ready({str(TM.G): {"vr": vr, "t": 1}}, vr_only=False)))
+    assert outcomes(cap) == []
+
+
+def test_vr_path_is_labelled_vr(monkeypatch, cap):
+    import test_hextech_voice_relay as HX
+    bot = _bot(VOICE_CLEAR_ONLY="0")
+
+    async def speak(*a, **k):
+        M.outcome("ok", 2400, k.get("path"), None)
+        return "ok"
+    monkeypatch.setattr(bot, "speak", speak)
+    vr = VR.parse(HX._good())
+    asyncio.run(bot.deliver_vr(_vr_ready({str(TM.G): {"vr": vr, "t": 0}}, roster=HX.roster())))
+    assert [r.getMessage() for r in cap.records if r.getMessage().startswith("播报结果")][0].split()[2] == "路径=vr"
+
+
+def test_gave_up_writes_lines_only_for_guilds_not_voiced(cap):
+    bot = _bot()
+    G2 = 999999999999999999
+    g = types.SimpleNamespace(reason="no_match", queue_id=450, game_id=GAME, platform="na1",
+                              channels={(str(TM.G), str(TM.VC)): [], (str(G2), "1"): []})
+    bot.machine.mark_voiced("na1", GAME, str(TM.G), time.monotonic())
+    bot.machine.gave_up.append(g)
+    bot._log_gave_up()
+    assert outcomes(cap) == ["no_data"]
+
+
+def test_no_listener_once_per_game():
+    m = PR.Machine()
+    for _ in range(2):                                            # 两个队友各自的 Game、同一局
+        g = PR.Game(key=("na1", object()), platform="na1", game_id=GAME, queue_id=420, mode="rich")
+        m.games[g.key] = g
+        m._end(g, time.monotonic())
+    assert m.no_listener == [420]
+
+
+def test_settings_key_for_the_one_time_auto_enable():
+    from seamstress import config
+    assert config.DEFAULT_GENERAL["discord_report_auto"] is False and "discord_report_auto" in config.SETTINGS_GENERAL_KEYS
+
+
+def test_client_drops_only_a_teammate_without_tag():
+    import test_voice_phase1 as P1
+    from seamstress import voice_script as VS
+    rep = P1.lcu_rep()
+    mvp = VS.cast(rep)["mvp"]
+    other = next(p for p in rep.players if p.mine and p is not mvp)
+    other.tag = ""
+    d = VR.pack(rep)
+    assert d is not None and len(d["p"]) == 4 and [p["r"] for p in d["p"]] == [1, 2, 3, 4]
+    mvp.tag = ""
+    why = []
+    assert VR.pack(rep, why) is None and why == ["no_id"]

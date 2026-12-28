@@ -135,10 +135,13 @@ def pack(rep, why: list | None = None) -> dict | None:
         ids = cm.get("ids") or {}
         meta = cm.get("meta") or {}
         out = []
-        for i, p in enumerate(team):
+        for p in team:
             u = player_uid(p)
             if not u:
-                return no("no_id")               # 既没有 Riot ID 也没有 puuid：云端对不上名单，整份不发
+                if p is cs["mvp"]:
+                    return no("no_id")           # MVP 既没有 Riot ID 也没有 puuid：云端对不上，整份不发
+                continue                         # 别人缺 tag：只少这一个（2026-12-28），名次往前补
+            i = len(out)
             m = meta.get(p.key) or {}
             band = str(m.get("band") or "")
             trig = str(m.get("trigger") or "")
@@ -278,6 +281,10 @@ def match_roster(ps: list, roster: dict) -> tuple:
         return [], "not_in_roster"
     for i, p in enumerate(out):
         p["r"] = i + 1
+    n = len(out)
+    mvp = next((p for p in out if p["m"]), None)
+    if mvp is not None and n >= 2 and mvp["r"] > max(1, n - 2):
+        return [], "mvp_rank"                # 丢人以后 MVP 落进最后两名：会被同时夸和点名垫底（和 parse 同一条规则）
     return out, ""
 
 

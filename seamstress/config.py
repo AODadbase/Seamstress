@@ -96,6 +96,7 @@ DEFAULT_GENERAL = {
     "relay_off_asked": "",
     # ---- 赛后战报 ----
     "discord_report": False,      # 每局结束后把战报（伤害/承伤/治疗 + 称号 + 成就）发到 Discord
+    "discord_report_auto": False, # 2026-12-28：连上官方机器人时替用户打开过 discord_report（只开一次；之后用户关掉就不再动）
     "discord_webhook": "",        # 旧版：只有一个 Webhook（会自动迁移到 discord_hooks）
     "discord_hooks": [],          # 多个 Discord 频道：[{"name": "开黑群", "url": "https://discord.com/api/webhooks/..."}]
     "discord_target": "",         # 战报发到哪一个（名字）；空 = 第一个
@@ -220,6 +221,7 @@ BG_FORMS = ("auto", "flow", "ripple", "wrap")
 WAVE_STYLES = ("bars", "line", "cross", "matte")
 NEW_GENERAL_KEYS_2_4_1 = ("music_volume_ext",)   # 2.4.1 播放器音量滑条接外部播放器
 NEW_GENERAL_KEYS_OVERLAY_SIZE = ("overlay_w", "overlay_h")   # 赛后小窗四边四角拖动缩放（2026-12-27）
+NEW_GENERAL_KEYS_VOICE_P1 = ("discord_report_auto",)          # 语音播报第一阶段（2026-12-28）
 UI_THEMES = ("", "ink", "blue-white")
 # R-007 PR A（PM 12-19）：2.4.0 起新装默认墨白；老用户保持 ""（格温深蓝），界面里给一次提示（theme_hint_v）。
 # 新装默认只写在这一处：George 不同意时把它改回 "" 即可（新装就和老用户一样是格温，提示也不会再对新装出现）。
@@ -288,7 +290,7 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
     + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1 \
     + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4 + NEW_GENERAL_KEYS_2_2 + NEW_GENERAL_KEYS_AI_COMMENTS \
     + NEW_GENERAL_KEYS_UI_THEME + NEW_GENERAL_KEYS_BETS_MINI + NEW_GENERAL_KEYS_FAME_CLOUD + NEW_GENERAL_KEYS_BG_WAVE \
-    + NEW_GENERAL_KEYS_2_4_1 + NEW_GENERAL_KEYS_OVERLAY_SIZE
+    + NEW_GENERAL_KEYS_2_4_1 + NEW_GENERAL_KEYS_OVERLAY_SIZE + NEW_GENERAL_KEYS_VOICE_P1
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {

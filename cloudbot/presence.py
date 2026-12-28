@@ -252,6 +252,8 @@ class Machine:
         self.games: dict = {}
         self.gave_up: list = []                 # 放弃的对局（调用方写日志；Game.reason）
         self.no_listener: list = []             # 结束时谁都不在语音里、这一局不发的对局的队列号（调用方写「播报结果：no_listener」）
+        self.no_material: list = []             # 只靠素材的对局里没等到素材的频道（每个一项：队列号；调用方写「播报结果：no_material」）
+        self._unheard: dict = {}                # (平台, 对局) → 时刻：同一局几个人的 Game 只记一次 no_listener
         self.delivered: dict = {}               # (平台, gameId) → 交出 Ready 的时刻（同一局只交一次）
         self._seq = itertools.count(1)
 
@@ -602,7 +604,14 @@ class Machine:
         g.channels = chans
         if not chans:                                        # 谁都不在语音里：不查、不发
             self.games.pop(g.key, None)
-            self.no_listener.append(int(g.queue_id or 0))
+            k = (str(g.platform).lower(), int(g.game_id or 0))
+            for kk, t in list(self._unheard.items()):
+                if now - t > DELIVERED_KEEP_S:
+                    self._unheard.pop(kk, None)
+            if not k[1] or k not in self._unheard:         # 同一局（队友各自的 Game）只记一次
+                if k[1]:
+                    self._unheard[k] = now
+                self.no_listener.append(int(g.queue_id or 0))
         elif self.vr_on and g.queue_id in self.vr_queues and g.game_id and g.roster:
             g.vr, g.vr_only, g.next_fetch = True, True, None # 方案甲：已知 Riot 不给详情的模式，不等 match-v5
             g.next_vr = now if g.hinted is not None else now + VR_FIRST_S
@@ -745,7 +754,10 @@ class Machine:
         if not g.vr_only:
             return ready                                     # 快速播报没等到：match-v5 照常（next_fetch 一直在走）
         if g.vr_done:
-            self.games.pop(g.key, None)                      # 有的服务器念了，其余的没等到：安静结束
+            self.games.pop(g.key, None)                      # 有的服务器念了，其余的没等到：结束（没等到的频道各写一行 no_material）
+            for c in g.channels:
+                if not self.was_voiced(g.platform, g.game_id, c[0]):
+                    self.no_material.append(int(g.queue_id or 0))
             self._release(g, now)
         else:
             self._give_up(g, now, "no_vr")
