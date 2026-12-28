@@ -142,8 +142,11 @@ def test_evaluate_js_is_coalesced_while_one_is_in_flight(mw, made):
     for i in range(20):
         mw._js(f"push({i})")
     assert threading.active_count() - before <= 1
-    assert F.wait_until(lambda: made[0].js and made[0].js[-1] == "push(19)", timeout=2.0)
-    assert made[0].js == ["push(0)", "push(19)"]
+    # 只看 push：加载后尺寸自检（_fit）过 FIT_WAIT 会直接 evaluate_js 量一次可见区，那一句不走 _js 合并，
+    # 它和 push(19) 谁先到取决于机器快慢（12-28 PR 164 macOS CI：量可见区那句排到了 push(0) 和 push(19) 中间）
+    pushes = lambda: [s for s in made[0].js if s.startswith("push(")]   # noqa: E731
+    assert F.wait_until(lambda: pushes()[-1:] == ["push(19)"], timeout=2.0)
+    assert pushes() == ["push(0)", "push(19)"]
 
 
 def test_watch_loop_stops_when_the_window_goes_away(mw):
