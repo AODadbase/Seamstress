@@ -326,6 +326,16 @@ def test_ink_header_logo_has_no_blue_or_cyan(env):
         im = Image.open(io.BytesIO(P.p.screenshot(clip=box))).convert("RGB")
         px = im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata()
         blue_px = [c for c in set(px) if _blueish(c) and _hue_sat(c)[1] >= .45 and max(c) > 60]
+        if blue_px:
+            bs = set(blue_px)
+            pos = [(x, y) for y in range(im.height) for x in range(im.width) if im.getpixel((x, y)) in bs]
+            xs, ys = [p[0] for p in pos], [p[1] for p in pos]
+            info = P.js("""([pts]) => pts.map(([x, y]) => [x, y, document.elementsFromPoint(x, y).slice(0, 6).map(e => e.tagName + '#' + e.id + '.' + (e.getAttribute('class') || '') + ' fill=' + getComputedStyle(e).fill + ' bg=' + getComputedStyle(e).backgroundColor + ' fl=' + getComputedStyle(e).floodColor + ' filt=' + getComputedStyle(e).filter)])""", [pos[::max(1, len(pos) // 6)][:6]])
+            import base64
+            print("DIAG", len(pos), min(xs), max(xs), min(ys), max(ys), info, P.js("() => document.documentElement.outerHTML.length"), P.js("() => document.querySelector('header').outerHTML.slice(0, 1500)"))
+            print("DIAGPNG", base64.b64encode(P.p.screenshot(clip=box)).decode())
+            print("DIAGSVG", P.js("() => document.querySelector('header .lgn-mark').innerHTML.slice(0, 600)"))
+            print("DIAGUA", P.js("() => navigator.userAgent"), P.js("() => [devicePixelRatio, matchMedia('(prefers-reduced-motion: reduce)').matches, document.documentElement.dataset.theme, getComputedStyle(document.documentElement).getPropertyValue('--gwen'), getComputedStyle(document.documentElement).getPropertyValue('--bg-deep')]"))
         assert not blue_px, blue_px[:10]
     finally:
         P.close()
