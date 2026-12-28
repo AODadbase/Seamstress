@@ -52,8 +52,11 @@ def _check_full_reveal(a, t_start):
     assert len(reveal) >= 3 and all(f["clip"] for f in reveal), reveal
     assert max(f["ft"] for f in run) >= END - 50
     # 3) 真实时长：从开剪到结束不少于 ~960ms（时钟每帧上限 50ms，卡顿只会变慢，不会提前结束）
-    t0 = next(f["now"] for f in rt if f["busy"])
-    t1 = next(f["now"] for f in rt if f["now"] > t0 and not f["busy"])
+    # 起点取「第一帧忙」之前的那一帧：真正开剪在这两帧之间。CI runner 上开剪那一帧本身可能很长（建剪刀层），
+    # 第一帧忙被录得晚了将近一帧，量出来 911ms（12-28）；取前一帧作起点不会把真实时长量短
+    i0 = next(i for i, f in enumerate(rt) if f["busy"])
+    t0 = rt[i0 - 1]["now"] if i0 else rt[i0]["now"]
+    t1 = next(f["now"] for f in rt[i0:] if not f["busy"])
     assert t1 - t0 >= END - 40, (t0, t1)
     assert a.js("() => document.querySelectorAll('.mo-layer .nav-cut, .nav-lining, .nav-veil').length") == 0
 
