@@ -70,7 +70,7 @@ def test_expand_fans_14_face_down_in_same_row_then_collapse(env):
     # 用键盘展开（聚焦封面按 Enter，和点封面同一个 toggleSuit），不移动真实指针：P.p.click 会把指针留在封面上，展开时卡片从指针下滑过 / 滑进，
     # 浏览器按悬停起 .tcard 的 transform、.sheen 的 opacity 过渡（离开一张 + 进入一张 = 6 个）。悬停在真实帧里才更新，
     # CI runner 慢时落在手动时钟推进完之后，被当成「展开动画没收尾」（12-28 CI 上 assert 6 == 0，本地把指针挪到落点能复现同样 6 个）。
-    # 这里只量扇形自己的动画；悬停反馈另有用例
+    # 这里只量扇形自己的动画（悬停过渡是浏览器对指针的正常反馈，几百毫秒后自然结束）
     P.p.focus(".tsuit[data-su='1']"); P.p.keyboard.press("Enter")
     P.adv(16)
     assert P.js("() => document.querySelectorAll('.tfan .tfs').length") == 14
