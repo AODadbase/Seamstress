@@ -16,6 +16,12 @@ import sw_env as E  # noqa: E402
 pw_api = pytest.importorskip("playwright.sync_api")
 
 RUNNING = "() => document.getAnimations().filter(a => a.playState === 'running').length"
+# 断言失败时列出还在播的动画（12-28：CI 上展开扇形、推进 460ms 后仍有 6 个在播，本地复现不了，靠这份清单在 CI 上定位）
+RUNNING_WHO = r"""() => document.getAnimations().filter(a => a.playState === 'running').map(a => { const t = a.effect && a.effect.target;
+  const c = t ? (t.className && t.className.baseVal !== undefined ? t.className.baseVal : t.className) : '';
+  const tm = a.effect ? a.effect.getComputedTiming() : {};
+  return [a.constructor.name, a.animationName || a.transitionProperty || (a.effect && a.effect.getKeyframes().flatMap(k => Object.keys(k)).filter(x => !['offset', 'easing', 'composite', 'computedOffset'].includes(x)).join('+')),
+          t ? t.tagName.toLowerCase() + '.' + String(c).trim().split(/\s+/).join('.') : '?', Math.round(a.currentTime), Math.round(tm.endTime || 0), a.startTime == null ? 'nostart' : Math.round(a.startTime), MO.now()].join(' | '); })"""
 
 
 @pytest.fixture(scope="module")
@@ -73,7 +79,7 @@ def test_expand_fans_14_face_down_in_same_row_then_collapse(env):
     d = P.js("() => [MO.D.fan, MO.D.fold]")
     assert d == [320, 120] and f"{d[1]}:{d[0]}" in props[1] and len(props[1]) == 2       # transform 320 / opacity 128，同一 delay
     P.adv(460)
-    assert P.js(RUNNING) == 0
+    assert P.js(RUNNING) == 0, P.js(RUNNING_WHO)
     g1 = geom(P)
     assert g1["open"] == ["false", "true", "false", "false"]
     assert g1["row"] == g0["row"] and g1["tray"] == g0["tray"]                        # 整行高度不变，托盘不跳
@@ -87,7 +93,7 @@ def test_expand_fans_14_face_down_in_same_row_then_collapse(env):
     P.adv(16)
     assert P.js("() => document.querySelectorAll('.tfan').length") == 1
     P.adv(240)
-    assert P.js("() => document.querySelectorAll('.tfan').length") == 0 and P.js(RUNNING) == 0
+    assert P.js("() => document.querySelectorAll('.tfan').length") == 0 and P.js(RUNNING) == 0, P.js(RUNNING_WHO)
     assert geom(P)["covers"] == g0["covers"]
     P.close()
 
