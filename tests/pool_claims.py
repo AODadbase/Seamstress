@@ -69,7 +69,7 @@ def _arena(ln):
 
 _NOT_FIRST = re.compile(r"没拿到|没摸到|差一口气|不是冠军|not first|short of first|out of reach|not the winner", re.I)
 PLACE_CLAIMS = (
-    ("队内垫底", r"垫底|最后一名|末位|倒数|最沉", r"\blast\b(?! ones? standing)|dragged most",
+    ("队内垫底", r"垫底|最后一名|末位|倒数|最沉|最凡", r"\blast\b(?! ones? standing)|dragged most|most mortal",
      lambda ln: not re.search(r"经济|gold", ln["zh"] + ln["en"], re.I), lambda c: c["pos"] == c["n"] - 1),
     ("换队能排中间（现在在中间以下）", r"中间|中游", r"mid-table|\bmiddle\b",
      lambda ln: True, lambda c: 2 * c["pos"] > c["n"] - 1),
@@ -91,9 +91,12 @@ PLACE_CLAIMS = (
      _arena, lambda c: 1 <= c["place"] <= max(1, c["teams"] // 2)),
     ("五人队", r"四打五|一带四|四个人|五个人|三条路", r"four-on-five|carried four|all five|three lanes|four players",
      lambda ln: True, lambda c: c["n"] == 5 and c["profile"] == "sr"),
-    ("队里有人比你高", r"(?<!身后的)队友更|别人做得更多|只是队友|队里有狠人|挤到了后面", r"others did\b(?!n)|went harder|just went off|shone brighter|were better|had a monster|hot team",
+    ("队里有人比你高", r"(?<!身后的)队友更|搭档更|别人做得更多|只是队友|队里有狠人|挤到了后面", r"others did\b(?!n)|went harder|just went off|shone brighter|were better|had a monster|hot team|teammate just shone",
      lambda ln: True, lambda c: c["pos"] >= 1),
     ("队里有人比你低", r"身后的队友", r"ones below you", lambda ln: True, lambda c: c["pos"] < c["n"] - 1),
+    # 通用句（mode any）里的"名次 / 排名"指队内名次；斗魂读者会当成斗魂名次读，所以斗魂里一句都不能出
+    ("通用句说名次（斗魂里会被读成斗魂名次）", r"名次|排名|位置|半区|上半|前半", r"placement|\brank|finish|\bhalf\b",
+     lambda ln: ln.get("mode") == "any", lambda c: c["profile"] != "arena"),
 )
 PLACE_RE = [(name, re.compile(z), re.compile(e, re.I), scope, cond) for name, z, e, scope, cond in PLACE_CLAIMS]
 
@@ -121,6 +124,7 @@ GUARANTEES = {
     "五人队": dict(requires="team:5"),
     "队里有人比你高": dict(bottom=True),
     "队里有人比你低": dict(requires="place:has_below"),
+    "通用句说名次（斗魂里会被读成斗魂名次）": dict(arena_ban=True),
 }
 
 
@@ -135,4 +139,55 @@ def guaranteed_by(line: dict, name: str) -> str:
         return f"触发词 {line['trigger']} 的条件"
     if g.get("bottom") and line.get("band") == "bottom":
         return "后段档位（前面一定有人）"
+    if g.get("arena_ban"):
+        return "斗魂里不用（commentary.usable 的 ARENA_PLACE_RE）"
     return ""
+
+
+# 兜底探测：句子里出现最高级 / 名次 / 人数 / 全体之类的词，却不落在上面任何一类 → 必须是人工核过、确认不说名次 / 人数
+# 事实的句子（下面的名单，写明为什么没问题）。新句子换个说法（"全队伤害最高就是你"）就会被这里拦下，逼着归类或挂事实。
+SUPER_ZH = re.compile(r"最高|最多|最少|最低|最好|最强|最富|最穷|最能|最亮|最沉|最冤|最快|最凡|第一|第二|第[几三四五]|垫底|倒数|末位"
+                      r"|中间|中游|一个人|所有人|谁都|比谁|全队|全场|就你|只有你|四打五|一带四|三条路|五个|四个|少一个|上半|下半"
+                      r"|前半|后半|冠军|登顶|榜")
+SUPER_EN = re.compile(r"highest|lowest|\bmost\b|\bleast\b|\bbest\b|\bworst\b|\btop\b|\bfirst\b|\bsecond\b|\blast\b|\bmiddle\b"
+                      r"|mid-table|whole team|everyone|nobody|\balone\b|only one|\bfour\b|\bfive\b|three lanes|\bhalf\b|\bchart\b"
+                      r"|a player short|\w+est\b", re.I)
+REVIEWED_NO_PLACE = {
+    # 说的是本人这几维里哪一维最好 / 最差（hi: / lo: 事实保证），不是队内名次
+    **{i: "本人维度里的最好 / 最差（hi: / lo:）" for i in (
+        "v2-any-top-mediocre-hi-dmg-01", "v2-any-top-mediocre-hi-dmg-03", "v2-any-top-mediocre-hi-dmg-06",
+        "v2-any-top-mediocre-hi-cc-01", "v2-any-top-mediocre-hi-cc-02", "v2-any-top-mediocre-hi-cc-06",
+        "v2-any-top-mediocre-hi-support-01", "v2-any-top-mediocre-hi-support-02", "v2-any-top-mediocre-hi-support-04",
+        "v2-any-top-mediocre-hi-support-06", "v2-any-top-mediocre-hi-tank-01", "v2-any-top-mediocre-hi-tank-04",
+        "v2-any-top-mediocre-hi-farm-05", "v2-sr-top-mediocre-hi-map-02", "v2-sr-top-mediocre-hi-map-03",
+        "v2-sr-top-mediocre-hi-map-06", "v2-any-top-mediocre-lo-kda-03", "v2-any-top-mediocre-lo-kda-04",
+        "v2-any-top-mediocre-lo-kda-06", "v2-any-top-solid-hi-dmg-04", "v2-any-top-solid-hi-tank-04")},
+    # 队内第 1（mvp / lost_but_best 都要求 pos == 0）的人说"别人陪跑""剩下看队友""主角"
+    **{i: "触发词要求队内第 1" for i in ("any-top-mvp-04", "any-top-mvp-07", "v2-any-top-mvp-gen-04", "any-top-lost-but-best-06")},
+    # "first" 是时间先后（先进场、先到、第一个技能），不是名次
+    **{i: "时间先后，不是名次" for i in ("sr-top-frontline-01", "sr-top-roam-gank-09", "sr-top-engage-cc-01")},
+    # 份额 / 经济的说法，触发条件保证（carry_damage 占比门槛、farm_lead 经济第一、vision_obj 资源和视野都高）
+    **{i: "触发条件保证的份额" for i in ("v2-any-top-carry-damage-gen-01", "v2-any-top-farm-lead-gen-04", "v2-sr-top-vision-obj-gen-02")},
+    # 前段的人（有人在你后面）说"不是最差""矮子里拔出来的一个"；斗魂前段说"队里还行"
+    **{i: "前段档位：后面有人" for i in ("any-top-mediocre-01", "any-top-mediocre-03", "v2-arena-top-mediocre-gen-01",
+                                          "v2-arena-top-mediocre-gen-02", "v2-arena-top-mediocre-gen-05")},
+    # 斗魂上半区 / 决赛：触发词 arena_top_half / arena_first 保证
+    **{i: "斗魂名次由触发词保证" for i in ("arena-top-arena-top-half-01", "arena-top-arena-first-07")},
+    # 夸张修辞，说的是对面 / 本人的行为，不是名次人数
+    **{i: "修辞，不涉及名次人数" for i in (
+        "aram-top-carry-damage-01", "any-bot-useless-tank-02", "any-bot-useless-tank-07", "aram-bot-absent-01",
+        "sr-bot-no-vision-obj-07", "any-bot-decent-but-last-06", "aram-bot-afk-like-03", "aram-bot-invisible-01",
+        "v2-any-bottom-no-damage-gen-01", "any-top-lost-but-best-02", "v2-arena-bottom-decent-but-last-gen-02")},
+    # 后段、输、分低（dragged_down）：队里比你强的人一定存在；"一个人的努力"是修辞
+    **{i: "后段档位：前面有人" for i in ("any-bot-dragged-down-02", "any-bot-dragged-down-09", "any-bot-dragged-down-12")},
+    # no_damage：伤害占比 ≤ 0.6 / n，在队里伤害表上靠后
+    "any-bot-no-damage-06": "触发条件：伤害占比低",
+    # afk_like：几乎没参与 = 等于少一个人
+    "any-bot-afk-like-09": "触发条件：几乎没参与",
+}
+
+
+def unrecognized_claims(lines) -> list:
+    """带最高级 / 名次 / 人数词、又不属于任何一类、也不在人工核过名单里的句子。"""
+    return [ln["id"] for ln in lines if (SUPER_ZH.search(ln.get("zh", "")) or SUPER_EN.search(ln.get("en", "")))
+            and not place_claims(ln) and ln["id"] not in REVIEWED_NO_PLACE]

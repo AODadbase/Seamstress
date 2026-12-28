@@ -1310,8 +1310,8 @@
   "band": "top",
   "result": "loss",
   "trigger": "lost_but_best",
-  "zh": "输了，但只有你在打。",
-  "en": "Lost, but you were the one playing."
+  "zh": "输了，但你是真在打。",
+  "en": "Lost, but you showed up to play."
  },
  {
   "id": "any-top-lost-but-best-03",
@@ -1430,8 +1430,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "矮子里拔出来的。",
-  "en": "Tallest of a short bunch."
+  "zh": "矮子里拔出来的一个。",
+  "en": "One of the taller in a short bunch."
  },
  {
   "id": "any-top-mediocre-02",
@@ -1625,8 +1625,8 @@
   "band": "top",
   "result": "any",
   "trigger": "arena_first",
-  "zh": "决赛轮打得比前面还轻松。",
-  "en": "The final was the easiest round."
+  "zh": "决赛轮也拿下了。",
+  "en": "Took the final round too."
  },
  {
   "id": "arena-top-arena-first-08",
@@ -2831,8 +2831,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "invisible",
-  "zh": "桥上挤了那么多人，就你透明。",
-  "en": "Crowded bridge. You were invisible."
+  "zh": "桥上挤了那么多人，你很透明。",
+  "en": "Packed bridge. You were see-through."
  },
  {
   "id": "aram-bot-invisible-02",
@@ -3275,7 +3275,10 @@
   "result": "win",
   "trigger": "decent_but_last",
   "zh": "神仙打架，你是最凡的神仙。",
-  "en": "Among gods, the most mortal one."
+  "en": "Among gods, the most mortal one.",
+  "requires": [
+   "place:last"
+  ]
  },
  {
   "id": "any-bot-decent-but-last-09",
@@ -3311,7 +3314,10 @@
   "result": "any",
   "trigger": "decent_but_last",
   "zh": "队里有狠人，你是正常人。",
-  "en": "Team had a monster. You were normal."
+  "en": "Team had a monster. You were normal.",
+  "requires": [
+   "has_carry"
+  ]
  },
  {
   "id": "aram-bot-decent-but-last-02",
@@ -3484,8 +3490,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "afk_like",
-  "zh": "桥上最安静的那个。",
-  "en": "The quietest player on the bridge."
+  "zh": "桥上安静得像不在。",
+  "en": "Quiet on the bridge. Barely there."
  },
  {
   "id": "any-bot-afk-like-11",
@@ -5811,5 +5817,122 @@
   "trigger": "arena_passenger",
   "zh": "好名次上有你的名字，没你的戏份。",
   "en": "Your name's on it. Not your plays."
+ },
+ {
+  "id": "v2-arena-top-solid-gen-01",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "斗魂这把，你打得稳当。",
+  "en": "A steady arena game from you."
+ },
+ {
+  "id": "v2-arena-top-mediocre-gen-01",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "队里还行，放全场偏低。",
+  "en": "OK for the team. Low for the lobby."
+ },
+ {
+  "id": "v2-arena-top-mediocre-gen-02",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "矮子里拔将军，你算一个。",
+  "en": "Best of a short bunch, kind of."
+ },
+ {
+  "id": "v2-arena-top-mediocre-gen-03",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "撑场面撑得有点勉强。",
+  "en": "Held things up. Barely."
+ },
+ {
+  "id": "v2-arena-top-mediocre-gen-04",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "斗魂里这表现，只能算凑合。",
+  "en": "For arena, this was just passable."
+ },
+ {
+  "id": "v2-arena-top-mediocre-gen-05",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "全场平均线以下，队里还算能看。",
+  "en": "Under lobby bar. OK on your team."
+ },
+ {
+  "id": "v2-arena-bottom-decent-but-last-gen-01",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "打得不差，队友更猛一点。",
+  "en": "Played fine. A teammate went harder."
+ },
+ {
+  "id": "v2-arena-bottom-decent-but-last-gen-02",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "放在全场看，你这把不算差。",
+  "en": "Lobby-wide, this wasn't bad at all."
+ },
+ {
+  "id": "v2-arena-top-frontline-gen-01",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "frontline",
+  "zh": "斗魂里扛在前面，扛得住。",
+  "en": "Took the front in arena. Held."
+ },
+ {
+  "id": "v2-arena-top-engage-cc-gen-01",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "engage_cc",
+  "zh": "控制交得准，对面跑不掉。",
+  "en": "Clean CC. They couldn't run."
+ },
+ {
+  "id": "v2-arena-top-survivor-gen-01",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "survivor",
+  "zh": "斗魂这把，命挺硬。",
+  "en": "Hard to take down this arena."
+ },
+ {
+  "id": "v2-arena-bottom-carried-gen-01",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "这把是队友把你带过去的。",
+  "en": "Your teammate brought you through."
+ },
+ {
+  "id": "v2-arena-bottom-decent-but-last-gen-03",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "你不差，只是搭档更出彩。",
+  "en": "Not bad. Your teammate just shone."
  }
 ]

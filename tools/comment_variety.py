@@ -53,7 +53,8 @@ def dump(src: str, dst: str) -> int:
 
 
 def games(path: str) -> list:
-    """夹具的每一局。早期夹具没存伤害名次：按同队每人的 damage 现算（名次事实 dmg:top 要用）。"""
+    """夹具的每一局。早期夹具没存伤害名次：按夹具里这一队每人的 damage 现算（名次事实 dmg:top 要用）。
+    夹具只存了参与评分的人，挂机 / 人机不在里面，所以这个名次可能比真实数据（全队算）靠前一点——只影响重放统计，不影响线上。"""
     out = []
     for x in gzip.open(path, "rt", encoding="utf-8"):
         g = json.loads(x)

@@ -444,6 +444,8 @@ def _shape_contexts(prof, n, teams, per=60):
                 totals = sorted((float(rnd.randint(5, 90)) for _ in range(n)), reverse=True)
                 if n >= 3 and gi % 5 == 0:
                     totals[n - 3:] = [totals[n - 3]] * 3        # 带边上并列：后段的人和前段同分 → 也算前段（bands 的规则）
+                elif n == 2 and gi % 5 == 0:
+                    totals[1] = totals[0]
                 avg = float(rnd.randint(35, 60))
                 gold = list(range(1, n + 1)); rnd.shuffle(gold)
                 dmg = list(range(1, n + 1)); rnd.shuffle(dmg)
@@ -467,7 +469,8 @@ def _shape_contexts(prof, n, teams, per=60):
                     c["kda"] = (c["k"] + c["a"]) / max(1, c["d"])
                     best, worst = max(dims, key=dims.get), min(dims, key=dims.get)
                     c["facts"] = ({f"hi:{best}"} if dims[best] >= C.DIM_HI else set()) | (
-                        {f"lo:{worst}"} if dims[worst] <= C.DIM_LO else set()) | {"has_carry", "role_laner", "role_in_lane"}
+                        {f"lo:{worst}"} if dims[worst] <= C.DIM_LO else set()) | ({"has_carry"} if rnd.random() < 0.5 else set()) | (
+                        {"role_laner", "role_in_lane"} if rnd.random() < 0.5 else set())
                     c["triggers"] = C.triggers_for(c)
                     if c["triggers"]:
                         c["trigger"] = c["triggers"][0]
@@ -510,3 +513,30 @@ def test_every_rank_or_team_claim_names_its_guarantee():
     missing = [(name, ln["id"], ln["zh"]) for ln in list(C.load_pool()) + list(C.FALLBACK)
                for name, _c in PC.place_claims(ln) if not PC.guaranteed_by(ln, name)]
     assert not missing, missing
+
+
+def test_no_unreviewed_superlative_or_count_wording():
+    """换一种说法也躲不过：带"最高 / 第一 / 全队 / 四个 / highest / whole team…"之类词的句子，要么落在名次说法的某一类
+    （有条件核），要么在人工核过的名单里（pool_claims.REVIEWED_NO_PLACE，写明为什么不涉及名次人数）。"""
+    pool = list(C.load_pool()) + list(C.FALLBACK)
+    assert not PC.unrecognized_claims(pool), PC.unrecognized_claims(pool)
+    ids = {ln["id"] for ln in pool}
+    assert not set(PC.REVIEWED_NO_PLACE) - ids, "名单里的句子已经不在池里了：" + str(set(PC.REVIEWED_NO_PLACE) - ids)
+
+
+def test_pick_only_returns_lines_of_triggers_that_hold():
+    """选不到句子时只退回保底句，不借别的触发词的句子（那些句子说的事这个人不一定成立）。"""
+    c = dict(key="k", profile="sr", band="bottom", pos=4, n=5, win=False, triggers=["feed"], trigger="feed", facts=set(),
+             k=0, d=12, a=1, kda=0.1, share=0.05, tshare=0.1, kp=0.1, cs=1, dead=200, heal=0, cc=0, mins=30, damage=3000)
+    feed = {ln["id"] for ln in C.load_pool() if ln["trigger"] == "feed"}
+    g = {"lang": "zh", "game_id": 1, "profile": "sr", "used": set(feed), "used_triggers": set(), "history": {},
+         "channel": {}, "prior": {}}
+    ln = C.TemplateProvider().pick(g, c)
+    assert ln["id"] in {f["id"] for f in C.FALLBACK}, ln
+
+
+def test_generic_lines_never_name_a_mode():
+    """mode = any 的句子三种模式都会出，不许点名某个模式（"斗魂打得不错"会出现在峡谷战报里，也会被读成斗魂名次）。"""
+    r = re.compile(r"斗魂|大乱斗|峡谷|竞技场|\barena\b|\baram\b|\brift\b", re.I)
+    bad = [(o["id"], o["zh"]) for o in C.load_pool() if o["mode"] == "any" and r.search(o["zh"] + " " + o["en"])]
+    assert not bad, bad

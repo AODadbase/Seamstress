@@ -166,7 +166,12 @@ def usable(line: dict, profile: str, result: str) -> bool:
         return False
     if profile == "arena" and any(w in line["zh"] or w in line["en"].lower() for w in ARENA_BAN):
         return False
+    if profile == "arena" and line["mode"] == "any" and ARENA_PLACE_RE.search(line["zh"] + " " + line["en"]):
+        return False            # 通用句里的"名次 / 排名"指队内名次；斗魂里读者会当成斗魂名次（第 1 名的人被说"名次不好看"）
     return True
+
+
+ARENA_PLACE_RE = re.compile(r"名次|排名|位置|半区|上半|前半|placement|\brank|\bfinish|\bhalf\b", re.I)
 
 
 LAST_RE = re.compile(r"垫底|最后一名|末位|倒数|\blast\b", re.I)
@@ -842,15 +847,8 @@ class TemplateProvider(Provider):
             if chosen:
                 break
         if chosen is None:
-            # 这个人成立的触发词在池里都没有可用的句子（池子不全 / 全被用掉）：同档里最中性的触发词，再不行用保底句
-            for t in (("decent_but_last", "invisible") if band == "bottom" and "decent_but_last" in trigs else
-                      ("invisible", "carried", "dragged_down") if band == "bottom" else
-                      ("mediocre", "solid") if "mediocre" in trigs else ("solid", "mediocre")):
-                cands = [ln for ln in free(t, False)] if t in reachable(prof) and t in trigs else []
-                if cands:
-                    chosen = draw(cands)
-                    break
-        if chosen is None:
+            # 这个人成立的触发词在池里都没有可用的句子（池子不全 / 全被用掉）：保底句。不借别的触发词的句子——
+            # 那些句子说的事这个人不一定成立
             fb = [ln for ln in FALLBACK if ln["band"] == band]
             want = "decent_but_last" if "decent_but_last" in trigs else "mediocre" if "mediocre" in trigs else ""
             chosen = dict(next((ln for ln in fb if ln["trigger"] == want), fb[0]))
