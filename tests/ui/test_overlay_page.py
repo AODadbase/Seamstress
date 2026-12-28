@@ -430,8 +430,9 @@ def _meta_ok(r):
 
 @pytest.mark.parametrize("lang", LANGS)
 def test_mode_name_is_whole_or_hidden(env, lang):
-    """模式名要么完整显示，要么连同间隔点整段藏起来，不出「S…」（PM 审 D2 ⑨-1 → ⑩ 推广到整条 meta）。窗口变宽后要重新放出来。"""
-    P = page(env, lang, "ink", motion="off", left=120, total=120)
+    """meta 每段要么完整显示，要么连同间隔点整段藏起来，不出「S…」（PM 审 D2 ⑨-1 → ⑩ 推广到整条 meta）。窗口变宽后要重新放出来。
+    在八维页签上看（模式名在那里照常显示，PR 159 PM 裁定）；排名卡图页签上模式名不显示见下一条。"""
+    P = page(env, lang, "ink", motion="off", left=120, total=120, tab="radar")
     try:
         _meta_ok(P.p.evaluate(META_FIT))
         P.p.set_viewport_size({"width": 1000, "height": P.p.viewport_size["height"]})
@@ -439,6 +440,56 @@ def test_mode_name_is_whole_or_hidden(env, lang):
         r = P.p.evaluate(META_FIT)
         _meta_ok(r)
         assert all(g["shown"] for g in r["segs"]), r                       # 放得下就全部显示
+        assert any(g["p"] == 5 for g in r["segs"]), r                      # 模式名那一段（p = 5）在
+    finally:
+        P.close()
+
+
+MODE_VIS = """() => { const g = document.querySelector('#meta .seg[data-p="5"]');
+  return {mode: g ? g.textContent.replace(/^\\u00a0· /, '') : null, shown: !!g && getComputedStyle(g).display !== 'none',
+          tab: (document.querySelector('.tab[aria-selected="true"]') || {}).dataset?.k || null, text: document.getElementById('meta').innerText}; }"""
+
+
+@pytest.mark.parametrize("width", [436, 1000], ids=["base", "wide"])
+@pytest.mark.parametrize("lang", LANGS)
+def test_mode_name_hidden_only_on_the_card_tab(env, lang, width):
+    """PR 159 PM 裁定：模式名不能在八维 / 走势页签上消失；只在排名卡图页签上不显示（卡图第一行已经写了「召唤师峡谷」，避免重复）。
+    逐个页签点过去（排名 → 八维 → 走势 → 排名），每一步 meta 照常整段藏、不截（五种语言；窄的 436 宽和放宽的 1000 宽两档）。
+    宽的那档放得下：八维 / 走势上模式名一定显示，排名上一定不显示。"""
+    mode = E.state(lang, "ink", False, "off")["head"]["mode"]
+    assert mode                                                            # 夹具里有模式名
+    P = page(env, lang, "ink", motion="off", left=120, total=120, tab="card")
+    try:
+        if width != 436:
+            P.p.set_viewport_size({"width": width, "height": P.p.viewport_size["height"]})
+            P.frame()
+        for k in ("card", "radar", "trends", "card"):
+            if k != "card" or P.p.evaluate(MODE_VIS)["tab"] != "card":
+                P.p.click(f'#tabs .tab[data-k="{k}"]')
+                P.p.mouse.move(0, 0)
+                P.frame()
+            r, m = P.p.evaluate(MODE_VIS), P.p.evaluate(META_FIT)
+            assert r["tab"] == k and r["mode"] and mode in r["mode"], (k, r)   # 段一直在 DOM 里，只是藏不藏
+            _meta_ok(m)
+            if k == "card":
+                assert not r["shown"] and mode not in r["text"], (k, r)
+            elif width > 436:
+                assert r["shown"] and mode in r["text"], (k, r)
+                assert all(g["shown"] for g in m["segs"]), (k, m)
+    finally:
+        P.close()
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_mode_name_shows_when_there_is_no_card_image(env, lang):
+    """没有排名卡图（只有八维 / 走势）时模式名照常显示：只有卡图里已经写了才省掉。"""
+    P = page(env, lang, "ink", motion="off", left=120, total=120, keys=("radar", "trends"))
+    try:
+        P.p.set_viewport_size({"width": 1000, "height": P.p.viewport_size["height"]})
+        P.frame()
+        r = P.p.evaluate(MODE_VIS)
+        assert r["mode"] and r["shown"] and r["mode"] in r["text"], r
+        _meta_ok(P.p.evaluate(META_FIT))
     finally:
         P.close()
 

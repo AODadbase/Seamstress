@@ -24,6 +24,12 @@ DRAW = """([w, h, t, a]) => {
 def page(env, **kw):
     P = M.open_page(env, state=M.playing_state(), **kw)
     P.js("() => { window.__flowHold = true; }")          # 停掉 index.html 的 rAF，由测试自己调 BGF.draw
+    # 也停掉轮询对 MUSIC 状态的改写：index.html 每 250ms 轮询一次，回包（桩里 pos=40、未暂停）经 MUSIC.onState 覆盖测试刚设的
+    # MUSIC._S（pos / dur / at / paused）并重画音浪。12-28 CI 上两种偶发红都是它：
+    #   test_no_rotation_near_song_edges[190]：reset_rot 设好 pos=190（结尾 15 秒内不许换形态），轮询把 pos 改回 40 → 换成了别的形态；
+    #   test_paused_every_style_is_calm：设好暂停画了平静短针，轮询把 paused 改回 false 并重画 → 音浪高度超过 40%。
+    # 机器忙时测试两步之间更容易夹进一次轮询。同 test_c_motion 的 OWN：入口换成空函数，测试自己设状态
+    P.js("() => { if (!window.__os) { window.__os = MUSIC.onState; MUSIC.onState = () => {}; } }")
     return P
 
 

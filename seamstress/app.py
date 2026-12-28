@@ -1800,13 +1800,31 @@ class App:
                 with open(full, "rb") as f:
                     self._send(200, f.read(), ctype)
 
+            def _reject(self, code: int):
+                # 拒绝之前先把请求体读掉（最多 1MB）：不读就回包、关连接，请求体若在关之后才到（客户端常把头和体分两次发），
+                # 本机会回 RST；Windows 收到 RST 会丢掉已经收到的回包，客户端读到的是 WinError 10053 而不是 403 / 404
+                # （12-28 查明：押注小窗那组接口测试在 Windows CI 上第三次偶发 ConnectionAbortedError 的根因）。
+                # 超过 1MB 的不读（不让外来请求拖着本程序收大文件），照旧直接关。
+                # 读最多等 2 秒：报了长度却不发体的请求不能一直占着这个线程，到点照样回 403 / 404 并关连接。
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    n = 0
+                if 0 < n <= 1 << 20:
+                    try:
+                        self.connection.settimeout(2.0)
+                        self.rfile.read(n)
+                    except OSError:                                   # socket.timeout 也是 OSError
+                        pass
+                return self._send(code, b"", "text/plain")
+
             def do_POST(self):
                 if not self.path.startswith("/api/"):
-                    return self._send(404, b"", "text/plain")
+                    return self._reject(404)
                 # 只接受本程序自己页面发来的请求
                 origin = self.headers.get("Origin")
                 if origin and origin != f"http://127.0.0.1:{self.server.server_address[1]}":
-                    return self._send(403, b"", "text/plain")
+                    return self._reject(403)
                 n = int(self.headers.get("Content-Length") or 0)
                 if self.path.startswith("/api/upload"):
                     # 导入本地音频：请求体就是文件本身，文件名 / 类型 / 时长放在网址参数里

@@ -694,8 +694,9 @@ def test_queue_rows_current_and_fixed_row_height(env):
     assert on == ["n150", "true", True], on
     assert P.js("() => document.querySelector('.ms-ql').classList.contains('more')")
     P.js("() => { const l = document.querySelector('.ms-ql'); l.scrollTop = l.scrollHeight; }")
-    P.p.wait_for_timeout(100)
-    assert not P.js("() => document.querySelector('.ms-ql').classList.contains('more')")
+    # 渐隐由列表的 scroll 事件去掉；scroll 事件在下一个渲染帧才派发。原来固定等 100ms，CI runner 慢时这 100ms 里还没轮到渲染帧（12-28 PR 161 CI）。
+    # 等到去掉为止（3 秒上限，永远不去掉照样红）
+    P.p.wait_for_function("() => !document.querySelector('.ms-ql').classList.contains('more')", timeout=3000)
     P.close()
 
 
