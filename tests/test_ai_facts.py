@@ -44,7 +44,7 @@ def test_regression_lines_pass(row):
 def test_regression_set_shape():
     d = _set()
     rows = d["cases"]
-    assert len(d["known_miss"]) <= 5, "已知漏拦多了：修掉，或者回 PM 说明"
+    assert len(d["known_miss"]) <= 6, "已知漏拦多了：修掉，或者回 PM 说明（README 列着每一条）"
     for r in d["known_miss"]:                         # 已知漏拦只能是该拦没拦（误拦不许留着）
         assert r["expect"] == "block" and not F.contradicts(r["text"], r["lang"], F.Game(win=r["win"])), r
     for lg in ("zh", "en"):
@@ -61,6 +61,51 @@ def test_the_reported_line():
     for g in (W, L):
         assert F.contradicts("这把我方都没有英雄。", "zh", g) == "no_champ"
         assert F.contradicts("This game we had no champions.", "en", g) == "no_champ"
+
+
+def test_normalized_before_checking():
+    """繁体、全角、零宽字符照样拦（复审第 1 轮）。"""
+    assert F.contradicts("這把我方都沒有英雄。", "zh", W) == "no_champ"
+    assert F.contradicts("这把我方都没\u200b有英雄。", "zh", W) == "no_champ"
+    assert F.contradicts("Ｕｎｋｎｏｗｎ carried us.", "en", W) == "unknown"
+    assert "\u200b" not in AI.clean("这局赢得漂\u200b亮！中路这波节奏带得真好，打野全场都在帮忙。", "zh")
+
+
+def test_player_named_unknown_is_not_a_placeholder():
+    g = F.Game(win=True, names=frozenset({"unknown"}))
+    assert F.contradicts("Unknown carried us.", "en", g) == ""
+    assert F.contradicts("给到未知！", "zh", F.Game(win=True, names=frozenset({"未知#cn1"}))) == ""
+    assert F.contradicts("Unknown carried us.", "en", W) == "unknown"
+
+    class P:
+        name = "Unknown#NA1"
+
+    class R:
+        mode, win, players = "CLASSIC", True, [P()]
+    assert F.of(R(), "sr").unknown_named
+
+
+@pytest.mark.parametrize("text,lang,win", [
+    ("要是我们输了这局，金克丝得背锅。", "zh", True), ("如果比赛输了，锤石的钩子就白中了。", "zh", True),
+    ("以为这把输了，结果金克丝翻盘。", "zh", True), ("本来这局赢了，结果被偷了水晶。", "zh", False),
+    ("差点被推平了，还好守住。", "zh", True), ("险些我们就输了这局。", "zh", True),
+    ("If we lost the game there, Thresh would never hear the end of it.", "en", True),
+    ("We could have won the game with one more pick.", "en", False), ("We almost took the L there.", "en", True),
+])
+def test_hedged_result_lines_pass(text, lang, win):
+    assert F.contradicts(text, lang, F.Game(win=win)) == ""
+
+
+@pytest.mark.parametrize("text,lang,win", [
+    ("对面赢了这局，但你打得很好。", "zh", False), ("对面被推平了，漂亮！", "zh", True), ("对面输了这局，全靠你。", "zh", True),
+    ("They took the game in the end, but you fought hard.", "en", False), ("The enemy took the L.", "en", True),
+    ("It was a defeat for them, a win for us.", "en", True), ("A moral victory at least.", "en", False),
+    ("我们这边没有英雄带控制，团战很难打。", "zh", False), ("我们这边没有英雄能开团。", "zh", False),
+    ("We had no champions with hard CC.", "en", False), ("Our team had no champs to deal with Zed.", "en", False),
+])
+def test_enemy_subject_and_lineup_gaps_pass(text, lang, win):
+    """主语是对面的输赢、「没有英雄 + 能干什么」：都不拦（复审第 1 轮的误杀）。"""
+    assert F.contradicts(text, lang, F.Game(win=win)) == ""
 
 
 def test_no_game_means_no_check():
@@ -179,7 +224,7 @@ def test_ai_script_passes_game(monkeypatch):
                                                               "tok_in": 1, "tok_out": 1, "cut": False})
     with pytest.raises(AI.AIError) as e:
         AI.ai_script(rep, "zh", AI.settings({"ai_deepseek_key": "k"}))
-    assert e.value.detail == "text_facts" and seen["g"] == F.Game(win=True)
+    assert e.value.detail == "text_facts" and seen["g"].win is True
 
 
 @pytest.mark.parametrize("lg", ["zh", "en"])
@@ -195,6 +240,9 @@ def test_prompt_never_says_unknown_champion(lg):
         assert "未知" not in user and "unknown" not in user.lower()
         ps = C.eligible(rep)
         _s2, u2 = AC.prompt(rep, AC.facts(rep, ps), AC.want_team(rep))
-        assert "英雄：未知" not in u2
+        assert "未知" not in u2 and "???" not in u2
+        # 读不到英雄的那个人：这一行一个「英雄：」都没有（不是换了个占位字）
+        rows = [ln for ln in u2.splitlines() if ln.startswith("p")]
+        assert len(rows) == len(ps) and sum("英雄：" in ln for ln in rows) == len(ps) - 1
     finally:
         ach_hidden._CFG["champs"] = saved

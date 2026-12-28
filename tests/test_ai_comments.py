@@ -940,3 +940,31 @@ def test_comment_tone_check_masks_player_names():
     assert AC.check("Sb2 carried the whole game.", "en", 80, "Sb2", own=own, team=[own])
     with pytest.raises(AC._Bad):
         AC.check("Sb2 played like a dick.", "en", 80, "Sb2", own=own, team=[own])
+
+
+# ---------------------------------------------------------------- 和这局数据矛盾（ai_facts）：这个人 / 全队那一句退回句子池
+def test_contradicting_line_falls_back_for_that_player(ds, usage):
+    rep = rift(3, win=True)
+    rep.win = True
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    r = good_reply(rep)
+    r["p2"] = {"zh": "这局输了不怪你", "en": "Not your fault we lost."}
+    ds.reply = r
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]
+    assert rep.comments["zh"][ps[0].key] == ZH[0]
+
+
+def test_contradicting_team_line_keeps_pool_team_line(ds, usage):
+    rep = loss_with_team()
+    r = good_reply(rep)
+    r["team"] = {"zh": "这把我方都没有英雄", "en": "We had no champions this game."}
+    ds.reply = r
+    AC.apply(rep, gen(), usage)
+    assert rep.team_comment["zh"] == "全队一起摆烂" and rep.team_comment["id"] == "team_x"
+    r["team"] = {"zh": "全队集体梦游了", "en": "Whole team sleepwalked."}         # 对照：不矛盾的那句照用
+    rep = loss_with_team()
+    ds.reply = r
+    AC.apply(rep, gen(), usage)
+    assert rep.team_comment["zh"] == "全队集体梦游了"
