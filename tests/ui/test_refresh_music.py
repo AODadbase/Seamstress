@@ -270,9 +270,7 @@ def test_strip_hides_after_stop_and_goes_quiet(env, motion):
     r = P.js(STRIP)
     assert r["inert"] and r["aria"] == "true" and r["h"] == 0 and abs(r["top"] - top_on) < .5, r
     assert P.js("() => document.querySelector('#rail').classList.contains('playing')") is False
-    P.p.mouse.move(2, 600)
-    P.p.wait_for_timeout(3200)
-    assert P.js(I.IDLE) == I.QUIET
+    assert I.idle(P, 3200) == I.QUIET          # 按共享时钟等够 3.2s（见 test_idle_f3.idle）
     st["data"].update(playing="lobby")
     P.p.wait_for_function("() => !document.querySelector('#mstrip').hidden && !document.querySelector('#mstrip').inert")
     P.p.wait_for_timeout(700)
@@ -507,9 +505,7 @@ def test_scene_change_handoff_still_runs(env):
 def test_music_screen_quiet_when_paused(env, motion):
     import test_idle_f3 as I
     P = open_page(env, motion=motion, state=playing_state(paused=True))
-    P.p.mouse.move(2, 600)
-    P.p.wait_for_timeout(3200)
-    assert P.js(I.IDLE) == I.QUIET
+    assert I.idle(P, 3200) == I.QUIET          # 按共享时钟等够 3.2s（见 test_idle_f3.idle）
     P.close()
 
 

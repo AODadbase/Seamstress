@@ -35,7 +35,8 @@ def _mid_point(a):
 def _check_full_reveal(a, t_start):
     """转场从 t_start（真实时间）起：时钟不跳、停顿 / 揭示的中间帧都在、按时长走完。"""
     a.p.wait_for_function("() => !NAV.busy()", timeout=5000)
-    a.p.wait_for_timeout(50)
+    # 等录像器真的录到一帧「不忙」：原来固定等 50ms，CI runner 慢时一帧就超过 50ms，录像里还没有结束后的那一帧，取 t1 时 StopIteration（12-28）
+    a.p.wait_for_function("() => __rt.length && !__rt[__rt.length - 1].busy", timeout=5000)
     rt = [f for f in a.js("() => __rt") if f["now"] >= t_start - 1]
     run = [f for f in rt if f["busy"] and f["ft"] is not None]
     assert run, rt[:5]

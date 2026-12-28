@@ -349,11 +349,12 @@ def test_wizard_every_page_can_be_skipped(env, step, how):
     else:
         P.p.keyboard.press("Escape")
     P.p.wait_for_function("() => !document.querySelector('#wizard').classList.contains('on')")
-    P.p.wait_for_timeout(50)
+    # skipWizard 先收起向导，再 await settings_save、用回包更新 SET；原来固定等 50ms 再查，CI runner 慢时回包还没回来（12-28）。
+    # 等到 SET 真的更新（跳过 = 看过，下次启动不再弹）；产品不更新就超时红
+    P.p.wait_for_function("() => wizardNeeded(SET) === false", timeout=5000)
     saves = calls(P, "settings_save")[n0:]
     assert saves and saves[-1]["general"]["player_confirmed"] is True
     assert set(saves[-1]["general"]) == {"player_confirmed", "language"}   # 跳过不写 onboard_v：跳过不算完成
-    assert P.js("() => wizardNeeded(SET)") is False                      # 跳过 = 看过，下次启动不再弹
     P.close()
 
 

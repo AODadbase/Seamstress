@@ -669,7 +669,10 @@ def test_touch_stroke_switches_and_screens_allow_only_vertical_pan(browser, serv
     a.p.wait_for_timeout(100)
     assert a.js("() => __pc") == 0
     assert a.js("() => NAV.page") == "party" and a.js("() => NAV.lastVerdict.ok")
+    # 剪开的转场按共享时钟走（每帧最多 50ms）：CI runner 慢时 1.2s 墙上时间不够走完（12-28）。等共享时钟也走够 1.2s 再查
+    t0 = a.js("() => MO.now()")
     a.p.wait_for_timeout(1200)
+    a.p.wait_for_function("t => MO.now() >= t", arg=t0 + 1200, timeout=30000)
     assert not a.state()["busy"]
     a.close()
 
