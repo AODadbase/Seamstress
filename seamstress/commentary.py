@@ -174,6 +174,25 @@ def says_last(line: dict) -> bool:
         LAST_RE.search(line.get("zh", "")) or LAST_RE.search(line.get("en", "")))
 
 
+MID_RE = re.compile(r"中间|中游|mid-table|\bmiddle\b", re.I)
+
+
+def says_mid(line: dict) -> bool:
+    """这句话说"换个队伍能排中间"之类：暗含"你现在排在中间以下"（只看名次句 decent_but_last）。"""
+    return line.get("band") == "bottom" and line.get("trigger") == "decent_but_last" and bool(
+        MID_RE.search(line.get("zh", "")) or MID_RE.search(line.get("en", "")))
+
+
+def place_ok(line: dict, pos: int, n: int) -> bool:
+    """句子里说到的队内名次和这个人的真实名次对得上：写"垫底 / 最后一名"的只给真的最后一名；写"能排中间"的只给排在
+    中间以下的人（3 人队的第 2 名本来就在中间，不能说）。"""
+    if says_last(line) and pos < n - 1:
+        return False
+    if says_mid(line) and not 2 * pos > n - 1:
+        return False
+    return True
+
+
 def reachable(profile: str) -> dict:
     """{触发词: (可能的胜负…)}：这种模式下 `triggers_for` 可能给出的全部触发词（覆盖率测试按它查池子）。"""
     out = {}
@@ -758,8 +777,8 @@ class TemplateProvider(Provider):
         facts = set(c.get("facts") or ())
         pool = [ln for ln in load_pool() if ln["band"] == band and usable(ln, prof, result)
                 and set(ln.get("requires") or ()) <= facts]
-        if band == "bottom" and int(c.get("pos", 0)) < int(c.get("n", 1)) - 1:
-            pool = [ln for ln in pool if not says_last(ln)]      # 倒数第二不是垫底：写着"垫底 / 最后一名"的句子只给真的最后一名
+        pos, n = int(c.get("pos", 0)), int(c.get("n", 1))
+        pool = [ln for ln in pool if place_ok(ln, pos, n)]      # 句子里说的队内名次要和真实名次对得上（垫底 / 能排中间）
         by_t: dict = {}
         for ln in pool:
             by_t.setdefault(ln["trigger"], []).append(ln)

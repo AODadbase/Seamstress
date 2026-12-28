@@ -389,3 +389,37 @@ def test_aram_and_arena_picks_on_synthetic_games(prof):
             assert ln["trigger"] not in C.SR_ONLY and (prof != "arena" or ln["trigger"] not in C.NOT_ARENA), ln["id"]
             assert not SR_WORDS.search(ln["zh"]) and not SR_WORDS_EN.search(ln["en"]), (ln["id"], ln["zh"], ln["en"])
     assert len(seen) >= 60, len(seen)
+
+
+# ---------------------------------------------------------------- 和数据矛盾的评语（必过）
+def _claims_place(ln):
+    """独立于实现的判定：这句话对队内名次说了什么。"""
+    t = ln["zh"] + " " + ln["en"]
+    last = ln["trigger"] == "decent_but_last" and re.search(r"垫底|最后一名|末位|倒数|\blast\b", t, re.I)
+    mid = ln["trigger"] == "decent_but_last" and re.search(r"中间|中游|mid-table|\bmiddle\b", t, re.I)
+    return bool(last), bool(mid)
+
+
+@pytest.mark.parametrize("n", [2, 3, 4, 5])
+def test_no_line_contradicts_the_players_team_place(n):
+    """队内名次的说法和真实名次一致：后段每个位置、每种队伍人数，池里所有能被挑到的句子都核一遍。"""
+    for prof in ("sr", "aram", "arena"):
+        for pos in range(n):
+            for ln in C.load_pool():
+                if ln["band"] != "bottom" or not C.place_ok(ln, pos, n):
+                    continue
+                last, mid = _claims_place(ln)
+                assert not last or pos == n - 1, (n, pos, ln["id"], ln["zh"])
+                assert not mid or 2 * pos > n - 1, (n, pos, ln["id"], ln["zh"])
+
+
+def test_arena_middle_player_is_never_told_they_could_rank_middle():
+    """George 2026-12-28 的战报：斗魂 3 人队里排第 2 的人拿到了「换个队伍，你能排中间」。反复抽 300 次，一次都不能再出。"""
+    for seed in range(300):
+        c = dict(key=f"k{seed}", profile="arena", band="bottom", pos=1, n=3, win=True, triggers=["decent_but_last"],
+                 trigger="decent_but_last", facts=set(), k=8, d=2, a=10, kda=9.0, share=0.3, tshare=0.3, kp=0.6,
+                 cs=1, dead=20, heal=0, cc=20, mins=30, damage=30000)
+        g = {"lang": "zh", "game_id": seed, "profile": "arena", "used": set(), "used_triggers": set(),
+             "history": {}, "channel": {}, "prior": {}}
+        ln = C.TemplateProvider().pick(g, c)
+        assert ln["id"] != "any-bot-decent-but-last-12" and not _claims_place(ln)[1], ln
