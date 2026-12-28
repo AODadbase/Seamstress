@@ -1815,8 +1815,11 @@ function frame(now, once) {
   if (gate === 'wait') { last = now; flowRaf = requestAnimationFrame(frame); return; }
   const lite = MO.level() === 'lite';
   if (!once && lite) {                            // lite：rAF 照排（停 / 走由同一个门管），只每 1/12 秒画一帧
-    if (now - liteAt < 1000 / LITE_FPS - 16) { flowNext(true); return; }   // rAF 的时间戳是帧开始，可能早于等待到点那一刻：留一帧余量
-    liteAt = now;
+    // 用 performance.now() 比，不用 rAF 的时间戳：时间戳是帧开始，机器忙时能比 setTimeout 到点那一刻早出几十毫秒，
+    // 原来按时间戳比 + 一帧余量，忙时一帧要多排一到两轮 setTimeout + rAF（CI -n 4 下 2 秒排到 31–46 个 rAF，超过 12fps 的上限）
+    const wall = performance.now();
+    if (wall - liteAt < 1000 / LITE_FPS - 16) { flowNext(true); return; }   // 不是 flowNext 排的帧（flowKick 直接排的）：不比 12fps 快
+    liteAt = wall;
   }
   frameModal = false;
   if (!once && !lite) {
