@@ -166,6 +166,8 @@ DEFAULT_GENERAL = {
     # ---- 界面主题（reviewer 1219 先登记键名，设置页由界面线做）----
     "ui_theme": "",               # "" = 格温深蓝（现状）/ "ink" 墨白 / "blue-white" 蓝白（浅色，赛后小窗的图暂出格温深蓝）；旧值 "A" 读成 ink
                                   # 这里的 "" 是老用户（升级上来）的值；新装的默认见 UI_THEME_NEW_INSTALL（只写在那一处）
+    "ui_look": "",                # 配乐屏外观（round9 LANDING-PLAN §2，PR-2 骨架）："" = 经典（现状）/ "silk" 丝绸 / "poster" 海报；
+                                  # PR-2 起只登记键、不迁移、没有设置入口；未知值读成 ""。新装默认与老用户迁移在 PR-10
     "theme_hint_v": 0,            # R-007 PR A：看过的"新主题墨白"一次性提示版本（0 = 还没看过 → 老用户出一次；新装首次启动直接记 1，不出）
     "manage_hint_v": 0,           # 看过的"下次可以直接在配乐屏上画个圈"一次性提示版本（0 = 还没看过；第 2 次用按钮进入管理场景时出现一次）
     # ---- 2.1.4（R214）：AI 赛后语音（可切换；key 只存在本机设置里，不进预设、不进日志）----
@@ -211,6 +213,8 @@ NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key"
 NEW_GENERAL_KEYS_AI_COMMENTS = ("report_ai_comments",)
 # 界面主题（V4 墨白 / 蓝白；赛后小窗的图跟着换底色，overlay.theme_setting 读）
 NEW_GENERAL_KEYS_UI_THEME = ("ui_theme", "theme_hint_v")
+# 配乐屏外观（round9 PR-2；显示偏好，不进预设）
+NEW_GENERAL_KEYS_UI_LOOK = ("ui_look",)
 # 押注小窗（R-007 PR D1）：开关 + 记住的位置（不进预设：位置是这台电脑的，开关跟着真机检查走）
 NEW_GENERAL_KEYS_BETS_MINI = ("bets_mini", "bets_mini_x", "bets_mini_y")
 # 2.5.0 离线称号（设置 › 战报 › 战报内容）
@@ -230,6 +234,8 @@ UI_THEME_ALIASES = {"a": "ink", "inkwhite": "ink", "b": "blue-white", "gwen": ""
 # 原生窗口底色（app.py create_window）= 各主题的 --bg（index.html :root / html[data-theme=…]；tests/test_theme_switch.py 核对同值）。
 # 页面加载前 WebView 先画这一色，不同主题各给各的，启动时不先闪一帧格温深蓝
 UI_THEME_WINDOW_BG = {"": "#0D1430", "ink": "#0C0D0F", "blue-white": "#EEF1F5"}
+# 配乐屏外观（round9 LANDING-PLAN §2）：<html data-look>。"" = 经典（data-look 为空 → 旧配乐屏）。和 ui_theme 互相独立
+UI_LOOKS = ("", "silk", "poster")
 RELAY_MODES = ("official", "custom")
 DISCORD_MODES = ("webhook", "bot", "official")
 
@@ -289,7 +295,7 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "overlay", "overlay_secs", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
     + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1 \
     + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4 + NEW_GENERAL_KEYS_2_2 + NEW_GENERAL_KEYS_AI_COMMENTS \
-    + NEW_GENERAL_KEYS_UI_THEME + NEW_GENERAL_KEYS_BETS_MINI + NEW_GENERAL_KEYS_FAME_CLOUD + NEW_GENERAL_KEYS_BG_WAVE \
+    + NEW_GENERAL_KEYS_UI_THEME + NEW_GENERAL_KEYS_UI_LOOK + NEW_GENERAL_KEYS_BETS_MINI + NEW_GENERAL_KEYS_FAME_CLOUD + NEW_GENERAL_KEYS_BG_WAVE \
     + NEW_GENERAL_KEYS_2_4_1 + NEW_GENERAL_KEYS_OVERLAY_SIZE + NEW_GENERAL_KEYS_VOICE_P1
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
@@ -628,6 +634,9 @@ def _clean_general(k: str, v):
         t = str(v or "").strip().lower()
         t = UI_THEME_ALIASES.get(t, t)
         return t if t in UI_THEMES else ""
+    if k == "ui_look":                                    # round9 PR-2：未知值 / 旧值一律读成 ""（经典），迁移到 silk 在 PR-10
+        t = str(v or "").strip().lower()
+        return t if t in UI_LOOKS else ""
     if k in ("manage_hint_v", "theme_hint_v"):            # 2.2 / R-007 PR A：一次性提示版本号（非负整数）
         try:
             return max(0, min(99, int(v)))

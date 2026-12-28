@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Seamstress</title>
 <script>try { const q = new URLSearchParams(location.search).get('theme'); const t = q != null ? q : localStorage.getItem('ui_theme'); if (t === 'ink' || t === 'blue-white') document.documentElement.dataset.theme = t; } catch (e) {}</script>   <!-- R-007 PR A：首帧先套主题（启动不闪）：窗口地址上的 ?theme=（app.py 按设置带上；打包版 WebView 不一定保留 localStorage）优先，浏览器模式退回上次存的；init() 再按设置对齐 -->
+<script>try { const q = new URLSearchParams(location.search).get('look'); const v = q != null ? q : localStorage.getItem('ui_look'); if (v === 'silk' || v === 'poster') document.documentElement.dataset.look = v; } catch (e) {}</script>   <!-- round9 PR-2：首帧先套配乐屏外观（和上面的主题同一做法）：?look=（app.py 按设置 ui_look 带上）优先，浏览器模式退回 localStorage；空 / 未知 = 经典（不带 data-look）；init() 再按设置对齐 -->
 <style>
 @property --ang { syntax:'<angle>'; inherits:false; initial-value:0deg; }
 :root{
@@ -1154,6 +1155,9 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
    以前 z-index:0 盖在非定位的内容上，内容发白再淡入、顶栏却是瞬切）。只有一层合成层，帧成本和以前一样 */
 .theme-veil{position:fixed;inset:0;z-index:-1;pointer-events:none;will-change:opacity;transition:opacity var(--d-theme) var(--ease-out)}
 .theme-veil.go{opacity:0}
+/* round9 PR-2：换配乐屏外观的遮罩（LOOK.mask；LANDING-PLAN §3.3 / MOTION-DESIGN §5.7 lite 版：--bg-deep 一层 --d-instant 淡入 → 同一帧换 data-look → --d-lite 淡出；
+   只动 opacity，由 JS 在共享时钟上写；不挡指针、读屏看不见；动效关闭 / 配乐屏不在前台时不出这一层，直接瞬切） */
+.look-mask{position:absolute;inset:0;z-index:62;background:var(--bg-deep);opacity:0;pointer-events:none}
 /* N-4：旧底色层在 body::before / ::after（z 0）下面，新主题的暗角一开始就压在旧的浅底上（蓝白 → 墨白中下方一块亮斑）。
    过渡开始时把两个伪元素压到 opacity 0，再和底色层一起用 --d-theme 淡入（动效关闭不走这里） */
 body::before,body::after{transition:opacity var(--d-theme) var(--ease-out)}
@@ -1646,6 +1650,64 @@ const THEME = window.THEME = {
     h.firstChild.animate([{opacity: 1}, {opacity: 0}], {duration: dur, easing: MO.EC.exit, fill: 'forwards'});
     setTimeout(done, dur);
   },
+};
+// ---------- round9 PR-2：配乐屏外观（config.py ui_look：'' = 经典 / 'silk' 丝绸 / 'poster' 海报；LANDING-PLAN §1.4 / §2 / §3.3）----------
+// <html data-look> 只有丝绸 / 海报才有，经典 = 没有这个属性（旧配乐屏原样）。和 data-theme 互相独立（外观管骨架，主题管颜色）。
+// 首帧：<head> 里的第二个脚本按 ?look=（app.py 按设置带上）或 localStorage 先套一次；init() / 自动保存回来后 LOOK.sync() 按 SET 对齐。
+// 换外观：data-look 在同一帧换好；焦点留在原来的控件上，那个控件在新外观里看不见了就落到 #stage 的第一个按钮（PR-3 才有 #stage）。
+// 过场：配乐屏在前台、没被弹窗盖住、动效不是关闭时，LOOK.transition（默认 = LOOK.mask，lite 版遮罩 80 + 150ms）；
+// full 档的剪开 / 缝上在动效 PR（MOTION-DESIGN §10 M-11）里替换 LOOK.transition，这里不做。再次 apply 会先把进行中的过场跳到终态。
+const LOOKS = ['', 'silk', 'poster'];
+const LOOK = window.LOOK = {
+  cur: () => document.documentElement.dataset.look || '',
+  norm: v => (LOOKS.includes(v) ? v : ''),
+  // 看得见、能聚焦：连着文档、不在 inert / hidden 里、有盒子、visibility 不是 hidden
+  usable: e => !!(e && e.isConnected && !e.closest('[inert],[hidden]') && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && !e.disabled),
+  fallback() {
+    for (const b of document.querySelectorAll('#stage :is(button,[tabindex="0"])')) if (LOOK.usable(b)) return b;
+    return null;
+  },
+  // 同一帧：换 data-look、记住、改地址、保焦点。返回值无意义
+  commit(v) {
+    const h = document.documentElement, a = document.activeElement;
+    if (v) h.dataset.look = v; else delete h.dataset.look;
+    try { localStorage.setItem('ui_look', v); } catch (_) {}
+    try {                                                              // 窗口地址上带了 ?look=（app.py）：跟着改，页面重载时首帧也对
+      if (/[?&]look=/.test(location.search)) { const u = new URL(location.href); u.searchParams.set('look', v); history.replaceState(history.state, '', u); }
+    } catch (_) {}
+    if (a && a !== document.body && a.isConnected && !LOOK.usable(a)) { const f = LOOK.fallback(); if (f) f.focus({preventScroll: true}); }
+    try { document.dispatchEvent(new CustomEvent('look:change', {detail: {look: v}})); } catch (_) {}
+  },
+  // 要不要过场：配乐屏在前台（不 inert）、没有弹窗 / 向导盖着、页面可见、动效不是关闭
+  showsMask() {
+    const m = document.getElementById('scr-music');
+    return MO.level() !== 'off' && !document.hidden && !!m && !m.inert && !document.querySelector('.modal.on, #wizard.on') && !!window.MO.tween;
+  },
+  _gen: 0, _x: null,
+  // 进行中的过场跳到终态（目标外观已提交、遮罩拿掉）
+  finish() { const x = LOOK._x; if (!x) return; LOOK._x = null; LOOK._gen++; if (!x.done) LOOK.commit(x.v); x.m.remove(); },
+  apply(v, o = {}) {
+    v = LOOK.norm(v);
+    LOOK.finish();
+    if (v === LOOK.cur()) return null;
+    if (o.instant || !LOOK.showsMask()) { LOOK.commit(v); return null; }
+    return LOOK.transition(v);
+  },
+  // lite 版过场（也是 full 档在 M-11 之前的过场）：--bg-deep 一层 --d-instant 淡入 → 换 → --d-lite 淡出；只动 opacity，跑在共享时钟上
+  transition: v => LOOK.mask(v),
+  mask(v) {
+    const host = document.getElementById('screens') || document.body;
+    const m = el('div', 'look-mask'); m.setAttribute('aria-hidden', 'true');
+    host.append(m);
+    const my = ++LOOK._gen, x = LOOK._x = {v, m, done: false};
+    return MO.tween(MO.D.instant, k => { if (my === LOOK._gen) m.style.opacity = k; }, MO.E.out).then(() => {
+      if (my !== LOOK._gen) return;
+      x.done = true; LOOK.commit(v);
+      return MO.tween(MO.D.lite, k => { if (my === LOOK._gen) m.style.opacity = 1 - k; }, MO.E.out);
+    }).then(() => { if (my !== LOOK._gen) return; LOOK._x = null; m.remove(); });
+  },
+  // 按 SET 对齐（启动、自动保存回来之后）。SET 里没有 ui_look（老后端）就不动
+  sync(o = {}) { const g = SET && SET.general; if (g && 'ui_look' in g) LOOK.apply(g.ui_look, o); },
 };
 setTimeout(() => { const sp = document.getElementById('splash'); if (sp) sp.remove(); document.documentElement.classList.remove('unboot'); }, MO.reduced() ? 0 : tokMs('--d-splash'));
 // 显形：.boot → .unboot（压住过渡，见 CSS html.unboot）；幕布完全分开、启动画面移除时再撤 .unboot（那一次全量样式计算放到幕布动完之后）
@@ -3542,7 +3604,7 @@ async function init() {
   try { SET = await api('settings_get'); } catch (e) { SET = null; }
   LANG = (SET && SET.general.language) || sysLang(navLangs());   // 首开到向导再到主界面是同一种语言（基线 bug #2）
   try { renderDc(); } catch (e) {}                   // 先定语言再画战报芯片（英文界面里原来是"战报 关"，gate U4 备注）
-  applyI18n(); toggleLog(true); applyDebug(); MO.sync(); THEME.sync({instant: true});
+  applyI18n(); toggleLog(true); applyDebug(); MO.sync(); THEME.sync({instant: true}); LOOK.sync({instant: true});
   if (window.NAV) { NAV.restore(SET && SET.general.nav_page); NAV.hintMaybe(); }   // E.13：启动时回到上次的主屏（首次 = 配乐）；N1：一次性提示布片
   THEME.promptMaybe();                               // R-007 PR A：老用户的「新主题墨白」一次性提示（同一种布片，等切屏提示先出完）
   if (window.pywebview) setupWindow(); else window.addEventListener('pywebviewready', setupWindow);
