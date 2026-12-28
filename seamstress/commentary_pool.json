@@ -3743,8 +3743,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "控制是亮点，别的一般般。",
-  "en": "CC was the highlight. Rest, average.",
+  "zh": "控制挺像样，可惜就这一样。",
+  "en": "Decent CC. Only that, sadly.",
   "requires": [
    "hi:cc"
   ]
@@ -3779,8 +3779,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "帮的忙比自己的数据好看。",
-  "en": "Your help beat your own stats.",
+  "zh": "帮人是你这把最强的一项。",
+  "en": "Helping was your strongest suit.",
   "requires": [
    "hi:support"
   ]
@@ -3971,8 +3971,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "刷得挺勤快，别的没跟上。",
-  "en": "Farmed hard. The rest lagged.",
+  "zh": "钱刷得勤，用处一般。",
+  "en": "Busy farming. So-so payoff.",
   "requires": [
    "hi:farm"
   ]
@@ -3983,8 +3983,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "地图这块还行，别的一般。",
-  "en": "Map work was fine. Little else.",
+  "zh": "小地图看得明白，打得一般。",
+  "en": "Read the map fine. Played so-so.",
   "requires": [
    "hi:map"
   ]
@@ -4043,8 +4043,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "地图上的活做了，别的没跟上。",
-  "en": "Did the map work. The rest lagged.",
+  "zh": "地图这块做得最认真。",
+  "en": "The map got your best effort.",
   "requires": [
    "hi:map"
   ]
@@ -4103,8 +4103,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "复活读秒是这把的常客。",
-  "en": "The respawn timer saw you often.",
+  "zh": "生存是这把最弱的一环。",
+  "en": "Staying alive was the weak link.",
   "requires": [
    "lo:survive"
   ]
@@ -4499,8 +4499,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "decent_but_last",
-  "zh": "KDA站得住，名次不太公道。",
-  "en": "KDA stands up. Placement, unfair.",
+  "zh": "KDA站得住，排名别太当真。",
+  "en": "KDA stands up. Don't mind the rank.",
   "requires": [
    "hi:kda"
   ]
@@ -5066,8 +5066,8 @@
   "band": "top",
   "result": "any",
   "trigger": "frontline",
-  "zh": "对面往你身上砸，你也扛住了。",
-  "en": "They hit you hard. You held."
+  "zh": "前排顶在那，挨打不含糊。",
+  "en": "Up front, taking hits without fuss."
  },
  {
   "id": "v2-any-top-frontline-gen-03",
@@ -5084,8 +5084,8 @@
   "band": "top",
   "result": "any",
   "trigger": "frontline",
-  "zh": "挨了一大堆打，还没怎么倒。",
-  "en": "Took a beating, rarely went down."
+  "zh": "这把你是挨打的主力之一。",
+  "en": "One of the main punching bags."
  },
  {
   "id": "v2-any-top-farm-lead-gen-01",
@@ -5111,8 +5111,8 @@
   "band": "top",
   "result": "any",
   "trigger": "farm_lead",
-  "zh": "钱包这把数你最鼓。",
-  "en": "Fattest wallet on the team."
+  "zh": "刷钱这事，全队你最在行。",
+  "en": "Nobody on the team farmed better."
  },
  {
   "id": "v2-any-top-farm-lead-gen-04",
@@ -5165,8 +5165,8 @@
   "band": "top",
   "result": "any",
   "trigger": "engage_cc",
-  "zh": "控制交得又多又密。",
-  "en": "Lots of CC, and often."
+  "zh": "控制给得不吝啬。",
+  "en": "No shortage of CC from you."
  },
  {
   "id": "v2-any-top-engage-cc-gen-03",
@@ -5237,8 +5237,8 @@
   "band": "top",
   "result": "any",
   "trigger": "survivor",
-  "zh": "命硬，还没闲着。",
-  "en": "Tough to take down, never idle."
+  "zh": "命挺硬，这把很少倒下。",
+  "en": "Tough to take down this game."
  },
  {
   "id": "v2-sr-top-lane-win-gen-01",
@@ -5264,8 +5264,8 @@
   "band": "top",
   "result": "any",
   "trigger": "support_enable",
-  "zh": "队友打得顺，背后都有你。",
-  "en": "Behind every smooth fight: you."
+  "zh": "你的助攻，队友都记着。",
+  "en": "Your assists didn't go unnoticed."
  },
  {
   "id": "v2-any-top-support-enable-gen-02",
@@ -5408,8 +5408,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "no_farm",
-  "zh": "别人在攒装备，你在攒希望。",
-  "en": "They built items. You built hope."
+  "zh": "别人在攒钱，你在攒希望。",
+  "en": "They saved gold. You saved hope."
  },
  {
   "id": "v2-any-bottom-no-farm-gen-02",
@@ -5417,8 +5417,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "no_farm",
-  "zh": "经济比谁都慢一截。",
-  "en": "Gold trailed everyone else's."
+  "zh": "经济是全队最少的。",
+  "en": "Least gold on the team."
  },
  {
   "id": "v2-any-bottom-no-farm-gen-03",
@@ -5471,8 +5471,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "useless_tank",
-  "zh": "装得挺肉，作用没打出来。",
-  "en": "Built tanky. Didn't make it count."
+  "zh": "挺能挨，作用没打出来。",
+  "en": "Plenty sturdy. Didn't make it count."
  },
  {
   "id": "v2-any-bottom-useless-tank-gen-03",

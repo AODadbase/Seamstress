@@ -48,6 +48,7 @@ CLAIMS = [
     (r"装备|出完|出装|肉装", r"\b(items?|build|gear)\b", {"no_farm"}),
     (r"开团|进场|走位", r"\b(engag\w*|positioning)\b", set()),
     (r"一路|每一轮|运气|凑巧|全身而退|吃饭", r"\b(every round|luck\w*|fluke|straight to)\b", set()),
+    (r"装得|又多又密|没怎么倒|没闲着|比谁都", r"\b(built|often|rarely went down|never idle)\b", set()),
     (r"名次是|名次靠|撑起了名次|撑着|买的|换的|因为你", r"\b(bought the rank|propped|held up the ranking|mostly you)\b", set()),
 ]
 CLAIM_RE = [(re.compile(z), re.compile(e, re.I), ok) for z, e, ok in CLAIMS]

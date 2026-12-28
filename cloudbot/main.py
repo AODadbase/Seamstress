@@ -803,6 +803,10 @@ def warn_voice(cfg) -> bool:
     return False
 
 
+COMMENT_KEEP = 30                       # 短评频道历史：每个服务器留几局
+COMMENT_SERVERS = 1000                  # 最多记多少个服务器
+
+
 def main() -> int:
     cfg = config_mod.load()
     scrub_env()
@@ -825,10 +829,13 @@ def main() -> int:
     except Exception:
         log.warning("语音组件检查失败", exc_info=True)
     warn_voice(cfg)
-    try:                                                    # 短评的频道历史（只存局的散列 + 句子 id）：服务数据目录，重启后保留
+    try:                                                    # 短评的频道历史（只存加盐散列 + 句子 id）：服务数据目录，重启后保留
         from seamstress import commentary
         d = (os.environ.get("STATE_DIRECTORY") or os.environ.get("HOME") or "/tmp").split(":")[0]
-        commentary.set_history(os.path.join(d, "commentary_history.json"))
+        # 每个服务器留 COMMENT_KEEP 局（云端重画只发生在刚发出的战报上），最多 COMMENT_SERVERS 个服务器，超过按最久没出战报的
+        # 先忘：文件最多约 1000 × 30 × 5 行 ≈ 7 MB。盐可以放进 secret（SEAMSTRESS_COMMENT_SALT），不和数据存在一起。
+        commentary.set_history(os.path.join(d, "commentary_history.json"), keep=COMMENT_KEEP, keys_max=COMMENT_SERVERS,
+                               salt=os.environ.get("SEAMSTRESS_COMMENT_SALT") or None)
     except Exception:
         log.warning("短评历史文件设置失败，这次不避重复", exc_info=True)
     CloudBot(cfg).run()

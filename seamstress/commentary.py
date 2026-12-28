@@ -452,8 +452,10 @@ def render(line: dict, c: dict, lang: str) -> str:
 
 
 # ---------------------------------------------------------------- 最近用过的句子（本机）
-CHANNEL_KEEP = 200                     # 频道历史留这么多局：这些局重画时直接沿用当时挑的那一句
-SALT_KEY = "salt:"                     # 本机 / 本服务器自己的随机盐：频道历史里的散列没有它就反推不出是哪一局、哪个服务器
+CHANNEL_KEEP = 200                     # 频道历史留这么多局（桌面端）：这些局重画时直接沿用当时挑的那一句
+SALT_KEY = "salt:"                     # 每个安装自己的随机盐。盐默认和数据存在同一个文件：别人拿不到这个文件就没法把散列对上
+                                       # 公开的对局号 / 服务器 id、也没法跨安装关联；文件本身泄露时，对局号可以枚举反推。
+                                       # 云端可以用环境变量 SEAMSTRESS_COMMENT_SALT 把盐放进 secret，那样文件里就不存盐。
 
 
 def _row_ok(r) -> bool:
@@ -469,7 +471,7 @@ def _clean(d) -> dict:
         if not isinstance(k, str):
             continue
         if k == SALT_KEY:
-            if isinstance(v, str) and len(v) >= 16:
+            if isinstance(v, str) and 16 <= len(v) <= 256:
                 out[k] = v
             continue
         if isinstance(v, list):
@@ -487,22 +489,30 @@ class History:
     同一局重画：已经记过的人直接沿用当时那一句（`prior`）；其余的人只看这一局之前的记录。读写都在锁里、失败都不影响出句。"""
     KEYS_MAX = 300
 
-    def __init__(self, path: str | None = None):
+    def __init__(self, path: str | None = None, keep: int = CHANNEL_KEEP, keys_max: int | None = None,
+                 salt: str | None = None):
+        """keep = 每个频道留几局；keys_max = 最多记多少个键（玩家 + 频道），超过按最久没用的先裁；salt = 外部给的盐
+        （云端从 secret 读）：给了就不写进文件。"""
         self.path = path
+        self.keep = max(CHANNEL_GAMES, int(keep))
+        self.keys_max = int(keys_max or self.KEYS_MAX)
+        self.ext_salt = bool(salt)
         self.data: dict = {}
         self.lock = threading.RLock()           # 云端机器人在线程池里出战报：所有读写串行
         if path:
             try:
                 with open(path, encoding="utf-8") as f:
                     self.data = _clean(json.load(f))
-            except (OSError, ValueError):
+            except (OSError, ValueError, RecursionError):
                 self.data = {}
-        self.salt = self.data.pop(SALT_KEY, None) or os.urandom(16).hex()
+        stored = self.data.pop(SALT_KEY, None)
+        self.salt = str(salt) if salt else stored or os.urandom(16).hex()
+        self.key = hashlib.sha256(self.salt.encode("utf-8", "replace")).digest()   # 盐多长、什么字符都行：散列成 32 字节当密钥
 
     # 散列（加盐）
     def _h(self, *parts, n: int = 12) -> str:
         msg = "|".join(str(x) for x in parts).encode()
-        return hashlib.blake2b(msg, key=self.salt.encode(), digest_size=16).hexdigest()[:n]
+        return hashlib.blake2b(msg, key=self.key, digest_size=16).hexdigest()[:n]
 
     def token(self, game_id) -> str:
         return self._h("game", game_id)
@@ -532,8 +542,11 @@ class History:
         with self.lock:
             for k, lid in ids.items():
                 rows = self.data.pop(k, [])
-                if not any(str(r[0]) == gid for r in rows):
+                i = next((i for i, r in enumerate(rows) if str(r[0]) == gid), None)
+                if i is None:
                     rows = rows + [[gid, lid]]
+                else:
+                    rows[i] = [rows[i][0], lid]                          # 重画时改抽了（当时那句不成立了）：原地改，不挪位置
                 self.data[k] = rows[-HISTORY_N:]                         # pop + 重新放 = 最近用的键排最后（裁键时先裁久没出现的人）
             self._trim()
             self._save()
@@ -582,8 +595,11 @@ class History:
             for sc in _scopes(scopes):
                 k = self.chan_key(sc)
                 rows = self.data.pop(k, [])
-                have = {r[2] for r in rows if r[0] == tok and len(r) == 3}
-                add = [[tok, lid, w] for w, lid in ((self._who(sc, key, game_id), lid) for key, lid in ids.items()) if w not in have]
+                mine = {self._who(sc, key, game_id): lid for key, lid in ids.items()}
+                for r in rows:
+                    if r[0] == tok and len(r) == 3 and r[2] in mine:
+                        r[1] = mine.pop(r[2])                            # 这一局已经记过的人：原地改成这次的句子（通常就是同一句）
+                add = [[tok, lid, w] for w, lid in mine.items()]
                 if add:
                     at = max((i for i, r in enumerate(rows) if r[0] == tok), default=len(rows) - 1) + 1
                     rows = rows[:at] + add + rows[at:]                  # 同一局补记的人放在这一局的记录里，不排到后来的局后面
@@ -591,13 +607,13 @@ class History:
                 for r in rows:
                     if not toks or toks[-1] != r[0]:
                         toks.append(r[0])
-                keep = set(toks[-CHANNEL_KEEP:])
+                keep = set(toks[-self.keep:])
                 self.data[k] = [r for r in rows if r[0] in keep]
             self._trim()
             self._save()
 
     def _trim(self) -> None:
-        while len(self.data) > self.KEYS_MAX:
+        while len(self.data) > self.keys_max:
             self.data.pop(next(iter(self.data)))
 
     def forget(self, game_id, keys, scopes="local") -> None:
@@ -635,7 +651,7 @@ class History:
                 try:
                     tmp = self.path + ".tmp"
                     with open(tmp, "w", encoding="utf-8") as f:
-                        json.dump({SALT_KEY: self.salt, **self.data}, f, ensure_ascii=False, separators=(",", ":"))
+                        json.dump(self.data if self.ext_salt else {SALT_KEY: self.salt, **self.data}, f, ensure_ascii=False, separators=(",", ":"))
                     os.replace(tmp, self.path)
                 except (OSError, TypeError, ValueError):
                     log.debug("短评历史写不了", exc_info=True)
@@ -710,10 +726,10 @@ def forget(rep, keys) -> None:
         _history.forget(rep.game_id, list(keys), scope_of(rep))
 
 
-def set_history(path: str | None) -> None:
-    """PostGame 启动时给一个本机文件；None = 不记（测试 / 示例）。"""
+def set_history(path: str | None, **kw) -> None:
+    """PostGame 启动时给一个本机文件；None = 不记（测试 / 示例）。kw → History（云端：keep / keys_max / salt）。"""
     global _history
-    _history = History(path) if path else None
+    _history = History(path, **kw) if path else None
 
 
 class Provider:
@@ -750,7 +766,8 @@ class TemplateProvider(Provider):
 
         def free(t: str, skip_hist: bool, skip_chan: bool = False) -> list:
             # 中英两句都得放得下：这样两种语言挑到的是同一条（同一个种子、同一批候选）
-            return [ln for ln in by_t.get(t, []) if ln["id"] not in used and not (skip_hist and ln["id"] in hist)
+            return [ln for ln in by_t.get(t, []) if ln["id"] not in used and ln["id"] not in held
+                    and not (skip_hist and ln["id"] in hist)
                     and not (skip_chan and ln["id"] in chan)
                     and all(0 < len(render(ln, c, lg)) <= MAX_LEN[lg] for lg in ("zh", "en"))]
 
@@ -765,7 +782,9 @@ class TemplateProvider(Provider):
             return cands[-1]
 
         chosen = None
-        was = (g.get("prior") or {}).get(c.get("key"))
+        prior = g.get("prior") or {}
+        was = prior.get(c.get("key"))
+        held = set(prior.values()) - {was}           # 别人这一局当时的句子先留给他们（排在前面、没有记录的人不抢）
         if was:
             # 重画同一局：当时挑的那一句只要现在还成立（触发词还在、事实还满足、本局没被别人用掉），就原样沿用
             chosen = next((ln for t in trigs for ln in free(t, False) if ln["id"] == was), None)

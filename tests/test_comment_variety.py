@@ -193,6 +193,88 @@ def test_a_damaged_history_file_never_stops_comments(tmp_path, monkeypatch, bad)
         C.set_history(None)
 
 
+@pytest.mark.parametrize("salt", ["z" * 80, "很长的中文盐" * 20, "a" * 16])
+def test_any_stored_salt_works(tmp_path, monkeypatch, salt):
+    (tmp_path / "h.json").write_text(json.dumps({"salt:": salt}), encoding="utf-8")
+    gs = V.games(FX)[:2]
+    C.set_history(str(tmp_path / "h.json"))
+    try:
+        run = _runner(monkeypatch, gs)
+        assert run(0) and run(1) and C._history.salt == salt
+    finally:
+        C.set_history(None)
+
+
+def test_salt_from_a_secret_is_never_written(tmp_path, monkeypatch):
+    gs = V.games(FX)[:3]
+    C.set_history(str(tmp_path / "h.json"), keep=15, keys_max=5, salt="from-the-secret-123456")
+    try:
+        run = _runner(monkeypatch, gs, ("g1",))
+        first = [run(i) for i in range(3)]
+        raw = open(tmp_path / "h.json", encoding="utf-8").read()
+        assert "from-the-secret" not in raw and C.SALT_KEY not in json.loads(raw)
+        C.set_history(str(tmp_path / "h.json"), keep=15, keys_max=5, salt="from-the-secret-123456")
+        run = _runner(monkeypatch, gs, ("g1",))
+        assert [run(i) for i in range(3)] == first                       # 重启后同一个盐：重画同一句
+    finally:
+        C.set_history(None)
+
+
+def test_channel_keeps_only_its_cap_of_games():
+    h = C.History(None, keep=20)
+    for g in range(50):
+        h.add_channel(g, "g7", {"a": "x", "b": "y"})
+    assert len({r[0] for r in h.data[h.chan_key("g7")]}) == 20
+
+
+def test_redraw_reselects_when_the_old_line_no_longer_holds(tmp_path, monkeypatch):
+    """沿用的那一句不成立了（事实变了）→ 改抽，记录原地改成新的那一句；之后再重画就稳定在新句上。中英两轮始终是同一条。"""
+    gs = V.games(FX)[:6]
+    C.set_history(str(tmp_path / "h.json"))
+    try:
+        run = _runner(monkeypatch, gs)
+        first = [run(i) for i in range(6)]
+        g = gs[2]
+        for r in g["players"]:
+            r["facts"] = []                              # 事实全没了：带 requires 的具体句不再成立
+        again = run(2)
+        pool = {o["id"]: o for o in C.load_pool()}
+        assert all(set(pool[lid].get("requires") or ()) <= set() for lid in again.values() if lid in pool)
+        assert run(2) == again and len(set(again.values())) == len(again)
+        changed = [k for k in again if again[k] != first[2][k]]
+        assert changed                                   # 真的改抽了
+        h = C._history
+        assert all(h.prior(3, "local", [k])[k] == again[k] for k in changed)
+        assert [run(i) for i in (0, 1, 3, 4, 5)] == [first[i] for i in (0, 1, 3, 4, 5)]
+    finally:
+        C.set_history(None)
+
+
+def test_both_languages_get_the_same_line_on_redraw(tmp_path, monkeypatch):
+    gs = V.games(FX)[:8]
+    C.set_history(str(tmp_path / "h.json"))
+    try:
+        run = _runner(monkeypatch, gs)
+        for i in range(8):
+            run(i)
+        seen = []
+        real = C.TemplateProvider.pick
+
+        def spy(self, g, c):
+            ln = real(self, g, c)
+            seen.append((g["lang"], c["key"], ln["id"]))
+            return ln
+        monkeypatch.setattr(C.TemplateProvider, "pick", spy)
+        for i in (0, 3, 7):
+            seen.clear()
+            ids = run(i)
+            zh = {k: lid for lg, k, lid in seen if lg == "zh"}
+            en = {k: lid for lg, k, lid in seen if lg == "en"}
+            assert zh == en == ids and ids
+    finally:
+        C.set_history(None)
+
+
 def test_history_is_safe_across_threads(tmp_path):
     import threading
     h = C.History(str(tmp_path / "h.json"))
