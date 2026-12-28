@@ -382,7 +382,7 @@ def build(rep, lang: str = "zh", budget_s: float = TARGET_S, speed: float = 1.0,
     add("open", 0, "open", "open", place=place)
     # R212 fix S3：毒舌串场词只给真的打得差的人；垫底但打得不差（decent_but_last、斗魂名次靠前…）→ 不骂人的串场词。
     # R212 fix S4：后 2 名都打得差 → 两个都点名：最后一名必念；倒数第二（不是 MVP）用一句短串场词（also），放得下再加他那句短评
-    # （都是档 1：放得下就念，排在称号 / 收尾 / 心疼 MVP 的短评之前）。
+    # （点名那句档 0 必念——两个都打得差就两个都点名；他那句短评档 1，放得下才念，且只跟在点名后面念）。
     worst_slot = "roast" if poor(rep, worst) else "weak"
     second = worst2 is not None and worst2 is not mvp and worst2 is not worst and poor(rep, worst2)
     if result == "win":
@@ -390,14 +390,14 @@ def build(rep, lang: str = "zh", budget_s: float = TARGET_S, speed: float = 1.0,
         if worst is not None:
             person("roast", worst_slot, worst, 0, "worst", title_rank=2)
         if second:
-            person("roast2", "also" if worst_slot == "roast" else "roast", worst2, 1, "worst2", line_rank=1)
+            person("roast2", "also" if worst_slot == "roast" else "roast", worst2, 0, "worst2", line_rank=1)
     else:
         if team_line:
             add("team", 0, "team", "team", line=_ensure_end(team_line, lang))
         if worst is not None:
             person("roast", worst_slot, worst, 0, "worst", title_rank=2)
         if second:
-            person("roast2", "also" if worst_slot == "roast" else "roast", worst2, 1, "worst2", line_rank=1)
+            person("roast2", "also" if worst_slot == "roast" else "roast", worst2, 0, "worst2", line_rank=1)
         if mvp is not None and mvp is not worst:
             if team_line:
                 person("dragged", "dragged", mvp, 2, "dragged")
@@ -413,6 +413,8 @@ def build(rep, lang: str = "zh", budget_s: float = TARGET_S, speed: float = 1.0,
     keep = {s[3] for s in segs if s[2] == 0}
     for rank in (1, 2):
         for g in dict.fromkeys(s[3] for s in segs if s[2] == rank):
+            if g[-2:] in ("_l", "_t") and g[:-2] not in keep:
+                continue                          # 单独成组的短评 / 称号跟着点名的那句走：没念名字就不念他的短评（不然听不出在说谁）
             if est(keep | {g}) <= budget_s:
                 keep.add(g)
     for g in dict.fromkeys(s[3] for s in segs if s[2] == 3):

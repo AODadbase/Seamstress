@@ -257,7 +257,7 @@ REVIEWED_TEXT = {
     "any-top-mediocre-03": "f8c27317",
     "v2-arena-top-mediocre-gen-01": "2e26f7e7",
     "v2-arena-top-mediocre-gen-02": "a11b5abb",
-    "v2-arena-top-mediocre-gen-05": "3f5df1cd",
+    "v2-arena-top-mediocre-gen-05": "62c57187",
     "arena-top-arena-top-half-01": "8fe7e293",
     "arena-top-arena-first-07": "e305f4fe",
     "aram-top-carry-damage-01": "75471125",

@@ -5891,8 +5891,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "全场平均线以下，队里还算能看。",
-  "en": "Under lobby bar. OK on your team."
+  "zh": "队里还算能看，放全场就一般。",
+  "en": "OK on your team. Meh in the lobby."
  },
  {
   "id": "v2-arena-bottom-decent-but-last-gen-01",
@@ -6035,8 +6035,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "平均线以下，这把没什么亮点。",
-  "en": "Below average. Not much to show."
+  "zh": "这把没什么亮点。",
+  "en": "Not much to show this game."
  },
  {
   "id": "v2-any-top-mediocre-gen-08",
@@ -6053,7 +6053,7 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "比平均差一点，下把再来。",
-  "en": "A bit below par. Go again."
+  "zh": "还差点意思，下把再来。",
+  "en": "Not quite there. Go again."
  }
 ]
