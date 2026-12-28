@@ -489,6 +489,7 @@ Seamstress 附带的第三方素材（由 `tools/gen_credits.py` 从 `assets/man
 - Eric Chadwick / Wayfair LLC (Khronos glTF-Sample-Assets: SheenChair)：[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)，来源 <https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SheenChair>（`seamstress/ui/assets/tex/nap.png`, `seamstress/ui/assets/tex/weave.png`）
 - Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)：公有领域，来源 <https://www.npmjs.com/package/@cometpisces/tarot-kit-images>（`seamstress/ui/tarot/*.jpg` ×78）
 - Seamstress (hand redraw of Riot Games' design of Gwen's scissors)：[Riot Games「Legal Jibber Jabber」粉丝作品政策](https://www.riotgames.com/en/legal)（`seamstress/ui/assets/shears/gwen-scissors-r35.svg`）
+- Seamstress (logo N, derived from the r35 hand redraw of Gwen's scissors)：[Riot Games「Legal Jibber Jabber」粉丝作品政策](https://www.riotgames.com/en/legal)（`seamstress/ui/assets/logo-n.svg`）
 - 格温插画（应用图标与 logo）：用户提供，作者未知（`assets/Seamstress.icns`, `assets/Seamstress.ico`, `assets/icon-source.jpg`, `assets/icon-1024.png`, `assets/icon-128.png`, `assets/icon-256.png`, `seamstress/ui/logo.png`）
 - Adobe; Google (Noto Sans SC)：[SIL Open Font License 1.1](https://openfontlicense.org/)，来源 <https://github.com/notofonts/noto-cjk>（`seamstress/ui/assets/fonts/report-sans-400.ttf`）
 - Adobe; Google (Noto Serif SC)：[SIL Open Font License 1.1](https://openfontlicense.org/)，来源 <https://github.com/notofonts/noto-cjk>（`seamstress/ui/assets/fonts/report-serif.otf`）

@@ -195,6 +195,7 @@ function head(s) {
   // 每段一个 span，data-p 越大越先藏；p=0（K/D/A）不藏。间隔点算在后面那段里，藏的时候一起走
   const segs = [[0, `${h.k}/${h.d}/${h.a}`, 1], [1, clock(h.len), 1]];
   if (!s.radar && h.total != null) segs.push([2, h.champion, 0], [3, String(h.total), 1], [4, tr('rank', {r: h.trank, n: h.n_all}), 1]);
+  // 模式名：只在排名卡图页签上不显示（卡图第一行就是「召唤师峡谷 · 时长 · 人头」，写两遍是重复）；八维 / 走势上照常显示（PR 159 PM 裁定）
   if (h.mode) segs.push([5, h.mode, 0]);
   segs.filter(g => g[1]).forEach(([p, text, num], i) => {
     const g = document.createElement('span'); g.className = 'seg'; g.dataset.p = p;
@@ -231,9 +232,12 @@ function fit() {
 addEventListener('resize', () => { if (!fitRaf) fitRaf = requestAnimationFrame(fit); });
 // 先全部放出来，再按优先级从低到高一段一段藏，直到 meta 不溢出（同一帧里同步做完，不会闪）
 if (document.fonts) document.fonts.ready.then(fitMeta);
+let tabNow = '';                                          // 当前显示的那张图（页头的模式名看它决定藏不藏；tabs() 的 show 里设）
 function fitMeta() {
-  const meta = $('#meta'), segs = [...meta.querySelectorAll('.seg')];
-  segs.forEach(g => { g.hidden = false; });
+  const meta = $('#meta'), all = [...meta.querySelectorAll('.seg')];
+  const dup = g => g.dataset.p === '5' && tabNow === 'card';    // 排名卡图页签：模式名卡图里已经有了，不进这一轮
+  all.forEach(g => { g.hidden = dup(g); });
+  const segs = all.filter(g => !dup(g));
   const order = segs.filter(g => +g.dataset.p > 0).sort((a, b) => b.dataset.p - a.dataset.p);
   // 用小数宽度比，不用 scrollWidth / clientWidth（它们取整，会漏掉不到 1px 的截断）
   const fits = () => { const last = segs.filter(g => !g.hidden).pop(); return !last || last.getBoundingClientRect().right <= meta.getBoundingClientRect().right + 0.01; };
@@ -244,6 +248,7 @@ function fitMeta() {
 }
 function figs(s) {
   const body = $('#body'); body.textContent = '';
+  tabNow = '';
   const out = [];
   if (s.state !== 'report') {
     const f = document.createElement('div'); f.className = 'fig ph';
@@ -329,7 +334,8 @@ function tabs(keys, fig) {
   const panes = {};
   fig.querySelectorAll('.pane').forEach(p => { panes[p.dataset.k] = p; });
   const show = (k, instant) => {
-    const was = cur; cur = k;
+    const was = cur; cur = k; tabNow = k;
+    fitMeta();
     Object.values(panes).forEach(p => { const off = p.dataset.k !== k; p.setAttribute('aria-hidden', off); p.inert = off; });
     box.querySelectorAll('.tab').forEach(b => { const on = b.dataset.k === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
     inkTo(!!instant);

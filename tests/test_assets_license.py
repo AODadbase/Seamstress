@@ -30,7 +30,10 @@ USER_SUPPLIED_DERIVED = {"assets/icon-1024.png", "assets/icon-256.png", "assets/
 # Amendment 8d（PM 裁定 2026-12-07）：格温剪刀 r3.5 是按 Riot 粉丝作品政策登记的手绘重绘，只放行这一个文件。
 # r3.3 原创剪刀（LicenseRef-Seamstress-Original）是一键换回的后备。
 RIOT_FAN = "LicenseRef-Riot-Fan-Content-Policy"
-RIOT_FAN_ALLOW = {"seamstress/ui/assets/shears/gwen-scissors-r35.svg"}
+RIOT_FAN_ALLOW = {"seamstress/ui/assets/shears/gwen-scissors-r35.svg",
+                  # 配乐屏两款外观 PR-1（George 2026-12-28 批 logo N）：logo N 的剪刀从 r35 小尺寸版改出来，按同一许可登记，derived_from = r35
+                  "seamstress/ui/assets/logo-n.svg"}
+RIOT_FAN_DERIVED = {"seamstress/ui/assets/logo-n.svg"}      # 由 r35 改出来的（modified = true，必须写 derived_from = r35）
 RIOT_HOSTS = ("riotgames.com", "leagueoflegends.com", "communitydragon.org", "ddragon.leagueoflegends.com")
 BANNED_SOURCE = ("communitydragon", "ddragon.leagueoflegends.com")
 BANNED_SOURCE_CI = ("communitydragon", "ddragon")          # test_10 用：小写后做子串匹配
@@ -318,7 +321,11 @@ def test_riot_fan_content_only_for_the_shears(entries, manifest):
     assert RIOT_FAN not in ALLOWED                                  # 不是一般白名单，只按文件放行
     for e in entries:
         if e["license"] == RIOT_FAN:
-            assert e["source_url"] == "" and not e["modified"], e["file"]   # 手绘重绘，没有可下载的原件
+            assert e["source_url"] == "", e["file"]                         # 手绘重绘，没有可下载的原件
+            if e["file"] in RIOT_FAN_DERIVED:                                # 从 r35 改出来的：如实写 modified，并指回 r35
+                assert e["modified"] and e.get("derived_from") == "seamstress/ui/assets/shears/gwen-scissors-r35.svg", e["file"]
+            else:
+                assert not e["modified"], e["file"]
     has = bool(got)
     assert gen_credits.has_riot_fan(manifest) == has
     for name in ("README.md", "README.zh-CN.md"):

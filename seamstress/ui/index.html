@@ -121,6 +121,7 @@
   /* 字阶 · 字重 · 阴影（R-007 v0 草案 2026-12-18；定稿后冻结，改值或新增要 George 同意，见 seamstress-ui-skill 开头冻结规则） */
   --fs-xs:11px; --fs-sm:12px; --fs-md:13px; --fs-lg:14px; --fs-xl:16px; --fs-2xl:19px; --fs-3xl:22px; --fs-4xl:28px;
   --fw-regular:400; --fw-medium:500; --fw-semibold:600;
+  --fw-display:800;                     /* George 2026-12-28 批（例外 ④）：只给配乐屏舞台大字、歌名、logo 字标、组标签 */
   --sh-2:0 8px 24px rgba(0,0,0,.36);
   --ring-2:inset 0 0 0 1px var(--line-strong); --r-pill:999px;
   /* 间距、圆角 */
@@ -133,6 +134,8 @@
   --display:"Cinzel","Trajan Pro","Times New Roman",serif;
   --mono:ui-monospace,"SF Mono",Menlo,"Cascadia Mono",Consolas,monospace;   /* 等宽信息条里的数字与数字标点（visual-language §2.4）；中文与 · 仍走 --sans */
   --chalk-font:"Seamstress Chalk",var(--sans);
+  /* George 2026-12-28 批（例外 ⑤）：拉丁字和数字的展示字体栈（系统字，不打包），给 logo 字标和配乐屏舞台大字；中文仍走 --sans。--display 留给名人堂和模态标题 */
+  --font-stage:"Bahnschrift","Segoe UI Variable Display","Inter Display",Inter,var(--sans);
 }
 @supports (transition-timing-function:linear(0,1)){
   :root{--ease-spring:linear(0,.067,.228,.428,.63,.807,.945,1.042,1.099,1.124,1.124,1.109,1.085,1.059,1.035,1.015,1,.991,.985,.984,.985,.988,.991,.994,1)}
@@ -209,17 +212,36 @@ header{display:flex;align-items:center;gap:22px;padding:14px 26px;background:lin
   backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 /* gate U1 第 8 条（U3）：顶栏彩虹扫光删除（分镜 0.2：空闲零循环；G.1：彩虹取消）。下缘蕾丝花边见下面"顶栏下缘"一段 */
 header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--line-strong)}
+/* 左上 logo N（George 2026-12-28 批，LANDING-PLAN §6 第 1 行 / PR-1）：剪刀 = assets/logo-n.svg（唯一的源，logo.js 内联）+ 字标。全部静止：不做滤镜动画、不跟节拍，三档动效一样。
+   PR 159 并排盲比第二轮（ui-critic landing-pr1-sxs）：剪刀去掉光晕、剪影加粗、开口收小（1x 下读成剪刀，不读成发光的「X」）；
+   托字的线和粉色线结删掉（5/5 读成进度条 / 滑块，3/5 和「配乐」页签下划线混淆；粉色不在体系里）。
+   只占原来 50px 高的内容框：剪刀图比框高（67px），绝对定位、上下各伸出一截，不撑高顶栏。 */
 .brand{display:flex;align-items:center;gap:12px}
-.brand .logo{width:50px;height:50px;border-radius:50%;filter:drop-shadow(0 0 10px #4FD8FF);transition:filter .6s;position:relative;z-index:1}
-.aura{position:relative;width:50px;height:50px;flex:none;margin-right:14px}   /* 基线 bug #13：光环（svg 向右伸出约 22px）压住品牌字首字母 S：头像框和字标之间留出光环的宽度 */
-.aura svg{position:absolute;left:-20px;top:-20px;width:90px;height:90px;overflow:visible;pointer-events:none}
-.aura .w{fill:none;stroke-linecap:round;stroke:url(#auraG);filter:blur(.6px);transform-origin:45px 45px}
-/* gate U1 第 8 条（U3）：.aura 的三道旋转光环和两颗闪光不再循环，静止成一圈雾（分镜 0.2） */
-.aura .w1{stroke-width:2.4}
-.aura .w2{stroke-width:1.6;opacity:.75}
-.aura .w3{stroke-width:3.5;opacity:.35;filter:blur(3px)}
-.aura .sp{fill:var(--mist);opacity:.6}
-.brand h1{font-family:var(--display);font-size:var(--fs-3xl);letter-spacing:.24em;font-weight:700;color:var(--text)}   /* U3：品牌字彩虹 slide 删除 */
+.lgn{position:relative;width:42px;height:50px;flex:none}
+.lgn-mark{position:absolute;left:-3px;top:-10px;width:44px;height:67px;pointer-events:none;-webkit-user-drag:none}
+.lgn-mark .lgn-svg{display:block;width:100%;height:100%;overflow:visible}
+/* 剪刀的颜色跟主题走（PM 12-28 / sxs 第 3 条）：三套主题都用 CSS 换色，SVG 表现属性里的颜色只是 CSS 没到时的后备。
+   格温深蓝（默认，<html> 没有 data-theme）：刀面 = 主题自己的淡蓝 --gwen-hi（和「配乐」页签下划线 .hdr-ink 同一个 token），
+   外轮廓（滤镜里的刀身）= --gwen，比刀面暗、饱和低；不再用 SVG 原样的高饱和青（PR 159 复比 landing-pr1b-sxs：4/5 读成霓虹 / 外挂图标）。
+   墨白：骨白刀面（--gwen-hi）+ 白金刀身（--gwen）+ 墨色描边，没有蓝也没有青；蓝白：深蓝岛里换成岛上的白 + 柔蓝（--bar-text / --bar-gwen，经岛里的别名），和格温分开。
+   三套都只用主题已有的 token；规则写在 CSS 里，不在 SVG 属性里写 var()（Safari 16.4） */
+html:not([data-theme]) .lgn-svg .lf{fill:var(--gwen-hi)}
+html:not([data-theme]) .lgn-svg .lfs{stroke:var(--gwen-hi)}
+html:not([data-theme]) .lgn-svg .lk{stroke:var(--bg-deep)}
+html:not([data-theme]) .lgn-svg .lp{fill:var(--gwen-lo)}
+html:not([data-theme]) .lgn-svg .lh{fill:var(--gwen-hi)}
+html:not([data-theme]) .lgn-svg .lb{flood-color:var(--gwen)}
+html:not([data-theme]) .lgn-svg .lr{flood-color:var(--bg-deep)}
+html[data-theme="ink"] .lgn-svg .lf{fill:var(--gwen-hi)}
+html[data-theme="ink"] .lgn-svg .lfs{stroke:var(--gwen-hi)}
+html[data-theme="blue-white"] .lgn-svg .lf{fill:var(--text)}
+html[data-theme="blue-white"] .lgn-svg .lfs{stroke:var(--text)}
+:is(html[data-theme="ink"],html[data-theme="blue-white"]) .lgn-svg .lk{stroke:var(--bg-deep)}
+:is(html[data-theme="ink"],html[data-theme="blue-white"]) .lgn-svg .lp{fill:var(--gwen-lo)}
+:is(html[data-theme="ink"],html[data-theme="blue-white"]) .lgn-svg .lh{fill:var(--gwen-hi)}
+:is(html[data-theme="ink"],html[data-theme="blue-white"]) .lgn-svg .lb{flood-color:var(--gwen)}
+:is(html[data-theme="ink"],html[data-theme="blue-white"]) .lgn-svg .lr{flood-color:var(--bg-deep)}
+.brand h1{font-family:var(--font-stage);font-size:var(--fs-4xl);letter-spacing:.14em;font-weight:var(--fw-display);font-style:normal;font-synthesis:none;color:var(--text);white-space:nowrap}
 #c-phase:has(#phase:empty){display:none}                       /* 没连上客户端时阶段芯片没有字：不留一颗空灯 */
 .chips{display:flex;gap:8px;flex-wrap:wrap}
 .chip{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:var(--fs-sm);border-radius:20px;
@@ -1306,15 +1328,8 @@ html[data-theme="ink"] :is(.pt-mem.me .pt-mname b,.pt-st.me .nm,.pt-brow.me .tx,
   <button class="skip-play" id="skip-play" type="button" data-i18n="skip_player" hidden></button>
   <div class="wc mac" id="wc-mac"><button onclick="winCtl('close')" data-i18n-title="win_close">×</button><button onclick="winCtl('min')" data-i18n-title="win_min">–</button><button onclick="winCtl('max')" data-i18n-title="win_max">+</button></div>
   <div class="brand">
-    <div class="aura"><svg viewBox="0 0 90 90" aria-hidden="true">
-      <defs><linearGradient id="auraG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5FF2FF" stop-opacity="0"/><stop offset=".5" stop-color="#9FF8FF"/><stop offset="1" stop-color="#7A6BFF" stop-opacity="0"/></linearGradient></defs>
-      <path class="w w3" d="M8,52 C4,22 34,4 58,10 C78,16 88,36 82,56"/>
-      <path class="w w1" d="M10,50 C6,24 34,6 58,12 C76,17 86,36 80,54"/>
-      <path class="w w2" d="M84,40 C88,66 60,88 34,82 C18,78 6,66 6,52"/>
-      <path class="sp" d="M78,14 l2,6 6,2 -6,2 -2,6 -2,-6 -6,-2 6,-2z"/>
-      <path class="sp" d="M10,76 l1.5,4.5 4.5,1.5 -4.5,1.5 -1.5,4.5 -1.5,-4.5 -4.5,-1.5 4.5,-1.5z"/>
-    </svg><img src="logo.png" alt="" class="logo"></div>
-    <div><h1>SEAMSTRESS</h1></div>
+    <div class="lgn"><i class="lgn-mark" data-logo-n aria-hidden="true"></i></div>
+    <div><h1 aria-label="Seamstress">SEAMSTRESS</h1></div>
   </div>
   <!-- R-007 B1（V4.1 顶栏）：配乐 / 组排两个页签 = 组排入口。点击走 NAV.go（和接缝把手同一条路）；下划线是一块滑动的布条（SKILL §5.5） -->
   <nav class="hdr-tabs" id="hdr-tabs" data-i18n-aria="hdr_nav"><button class="hdr-tab on" type="button" data-to="music" aria-current="page" data-i18n="nav_music"></button><button class="hdr-tab" type="button" data-to="party" data-i18n="nav_party"></button><i class="hdr-ink" aria-hidden="true"></i></nav>
@@ -1328,6 +1343,7 @@ html[data-theme="ink"] :is(.pt-mem.me .pt-mname b,.pt-st.me .nm,.pt-brow.me .tx,
   </div>
   <div class="wc win" id="wc-win"><button onclick="winCtl('min')" data-i18n-title="win_min">—</button><button onclick="winCtl('max')" data-i18n-title="win_max">▢</button><button class="x" onclick="winCtl('close')" data-i18n-title="win_close">✕</button></div>
 </header>
+<script src="logo.js"></script>   <!-- logo N：内联进顶栏的 [data-logo-n]（墨白用 CSS 换色；许可后备只改 logo.js 一行） -->
 <div id="upd"><span class="m" id="upd-m"></span>
   <button class="btn ghost" id="upd-rel" onclick="updRelClick()" data-i18n="open_release"></button>
   <button class="btn fill" id="upd-go" onclick="installUpdate()" data-i18n="update_btn"></button>
