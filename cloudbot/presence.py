@@ -61,6 +61,7 @@ MATCH_RETRY_S = 60.0           # 查 match-v5 时 Riot 出错：隔这么久再�
 REPORT_WINDOW_S = 10 * 60.0    # 结束前这么久之内还在语音里的人才算"在语音里打的"
 LAST_CHANNEL_TTL_S = 15 * 60.0 # 离开语音超过这么久：忘掉他最后待过的频道
 DELIVERED_KEEP_S = 6 * 3600.0  # 同一局只交出一次 Ready
+NL_WAIT_S = 90.0         # 没人听的对局：等这么久看队友那份有没有人听，再写「播报结果：no_listener」
 # 方案甲（2026-12-19）：Riot 不给对局详情的模式（海克斯大乱斗 403）→ 去中转取客户端交的语音素材（vr）。
 # 时间线（PM 条件 3）：发现结束（富状态 = 当场；轮询 ≤ FAST_S）→ +VR_FIRST_S 第一次取 → 之后每 VR_RETRY_S 再取，共 VR_TRIES 次
 # （最后一次在发现结束后 85 秒）→ 合成 + 进频道几秒。客户端结算后几秒到几十秒内发战报，所以一般第一、二次就取到；
@@ -254,6 +255,7 @@ class Machine:
         self.no_listener: list = []             # 结束时谁都不在语音里、这一局不发的对局的队列号（调用方写「播报结果：no_listener」）
         self.no_material: list = []             # 只靠素材的对局里没等到素材的频道（每个一项：队列号；调用方写「播报结果：no_material」）
         self._unheard: dict = {}                # (平台, 对局) → 时刻：同一局几个人的 Game 只记一次 no_listener
+        self._nl_wait: dict = {}                # (平台, 对局) → (时刻, 队列号)：没人听、等队友那份有没有人听再写 no_listener
         self.delivered: dict = {}               # (平台, gameId) → 交出 Ready 的时刻（同一局只交一次）
         self._seq = itertools.count(1)
 
@@ -374,7 +376,20 @@ class Machine:
         return platform_of(m.link.get("region"), self.default_region)
 
     # ---------------------------------------------------------------- 输出：要做的 Riot 请求
+    def _flush_unheard(self, now: float) -> None:
+        """没人听的对局：等 NL_WAIT_S，同一局再没有别的 Game 在跟（队友那份）→ 交出过就不写，没交出过就写 no_listener。"""
+        if not self._nl_wait:
+            return
+        live = {(str(g.platform).lower(), int(g.game_id or 0)) for g in self.games.values() if g.game_id}
+        for k, (t, q) in list(self._nl_wait.items()):
+            if now - t < NL_WAIT_S or (k in live and now - t < DELIVERED_KEEP_S):
+                continue
+            self._nl_wait.pop(k, None)
+            if k not in self.delivered:
+                self.no_listener.append(q)
+
     def due(self, now: float) -> list:
+        self._flush_unheard(now)
         jobs: list = []
         asked: set = set()
         pending_chans: set = set()
@@ -608,10 +623,13 @@ class Machine:
             for kk, t in list(self._unheard.items()):
                 if now - t > DELIVERED_KEEP_S:
                     self._unheard.pop(kk, None)
-            if not k[1] or k not in self._unheard:         # 同一局（队友各自的 Game）只记一次
-                if k[1]:
-                    self._unheard[k] = now
+            if not k[1]:
                 self.no_listener.append(int(g.queue_id or 0))
+            elif k not in self._unheard:                   # 同一局（队友各自的 Game）只记一次
+                # 先不写：队友的 Game 可能还有人在听、正在等对局详情（第 2 轮 reviewer 小意见）。
+                # _flush_unheard：同一局没人再跟、也没交出过 → 才写 no_listener；交出过（有人听到了）→ 不写
+                self._unheard[k] = now
+                self._nl_wait[k] = (now, int(g.queue_id or 0))
         elif self.vr_on and g.queue_id in self.vr_queues and g.game_id and g.roster:
             g.vr, g.vr_only, g.next_fetch = True, True, None # 方案甲：已知 Riot 不给详情的模式，不等 match-v5
             g.next_vr = now if g.hinted is not None else now + VR_FIRST_S

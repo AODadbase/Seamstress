@@ -276,6 +276,8 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
    ```
    `ok` 是念出来了；其他原因码的意思见 `cloudbot/main.py` 的 `OUTCOME_CODES`（例如 `no_azure` = 没配 Azure、`left` = 人走了、
    `no_listener` = 结束时谁都不在机器人所在服务器的语音里、`vr_bad_not_in_roster` = 软件交的素材和名单对不上）。
+   素材里只有 MVP 对不上名单（比如他刚改了名）时：只靠素材的模式（海克斯大乱斗）念不点 MVP 的经典版，日志里多一行
+   `MVP 对不上名单，念不点 MVP 的经典版`；普通队列交给对局详情念。
 
 **出问题先看这几条：**
 

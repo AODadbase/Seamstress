@@ -171,6 +171,7 @@ class CloudBot:
                                                    match_delays=getattr(cfg, "match_delays", ()) or None)
         self.riot_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="riot")      # 一条线程：限流好算
         self.work_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="report")
+        self._my_claims: dict = {}               # (服务器, 语音频道, 对局) → 时刻：这台云端自己认领过的（快速通道念失败后，对局详情那条还能念）
         self.vr_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vr")      # 方案甲：取素材不和合成抢线程
         self.poster = poster or self._post
         # /最近对战：中转经 WebSocket 推任务，Riot 请求和自动战报共用 riot_pool + 限流器（recent.py 说明了让路规则）
@@ -630,9 +631,17 @@ class CloudBot:
                 if g.vr_only:
                     outcome("vr_bad_" + why, g.queue_id, "vr", end_ms)
                 continue
-            # 第 2 版素材带了击杀 / 死亡 / 助攻和八维分数 → 和平时一样可以走 AI 版；第 1 版只有编号 → 经典版
+            no_mvp = bool((rep.score8 or {}).get("no_mvp"))
+            if no_mvp and not g.vr_only:
+                # MVP 对不上名单（PM 复核 1）：后面还有对局详情，那边名单全、MVP 准 → 交给它，不念缺 MVP 的版本
+                log.info("对局 %s 的语音素材里 MVP 对不上名单，交给对局详情", g.game_id)
+                continue
+            if no_mvp:
+                log.info("对局 %s 的语音素材里 MVP 对不上名单，念不点 MVP 的经典版", g.game_id)
+            # 第 2 版素材带了击杀 / 死亡 / 助攻和八维分数 → 和平时一样可以走 AI 版；第 1 版只有编号 → 经典版；MVP 对不上 → 经典版
             try:                                           # 一个服务器出错不挡其余服务器（speak 已经写过 error）
-                code = await self.speak(rep, guild_id, channel_id, users=users, end_ms=end_ms, classic=not voice_relay.has_numbers(vr),
+                code = await self.speak(rep, guild_id, channel_id, users=users, end_ms=end_ms,
+                                        classic=no_mvp or not voice_relay.has_numbers(vr),
                                         path="vr", emit=g.vr_only)
             except Exception:
                 log.warning("对局 %s 的语音播报出错", g.game_id, exc_info=True)
@@ -798,7 +807,19 @@ class CloudBot:
             mid = adapter.match_id(rep)
 
             def claim(ch_id, gid=""):
-                return discord_bot.voice_claim(self.cfg.relay_url, self.cfg.discord_token, ch_id, mid, guild_id=gid)
+                # 第 2 轮 reviewer 小意见：快速通道认领了、但没念成（TTS / 进频道失败）→ 对局详情那条再来时，中转说「已经有人认领」，
+                # 其实是自己。自己认领过的直接算自己的（只在这台云端的内存里，2 小时后忘掉）
+                k = (str(gid or guild_id), str(ch_id), str(mid))
+                now = time.monotonic()
+                for kk, t in list(self._my_claims.items()):
+                    if now - t > 7200:
+                        self._my_claims.pop(kk, None)
+                if k in self._my_claims:
+                    return True
+                ok = discord_bot.voice_claim(self.cfg.relay_url, self.cfg.discord_token, ch_id, mid, guild_id=gid)
+                if ok:
+                    self._my_claims[k] = now
+                return ok
             code = "error"
             try:
                 code = await voice.play_in(self.lib, guild, ch, self.client.user.id, clip.pcm, clip.seconds,

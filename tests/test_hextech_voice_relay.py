@@ -166,7 +166,10 @@ def test_rebuild_plausibility_checks():
     vr = VR.parse(_good())
     full = roster()
     mvp = next(p["u"] for p in vr["p"] if p["m"])
-    assert VR.rebuild(vr, {k: v for k, v in full.items() if k != mvp}, GAME, 2400, [PA])[1] == "not_in_roster"
+    # MVP 对不上名单（PM 复核 1）：只丢他，剩下的人照念，但这一局不点 MVP（不拿第一个人顶替）
+    rep, why = VR.rebuild(vr, {k: v for k, v in full.items() if k != mvp}, GAME, 2400, [PA])
+    assert why == "" and rep.score8.get("no_mvp") and not any(p.mvp for p in rep.players)
+    assert VS.cast(rep)["mvp"] is None and VS.eligible(rep) == ""
     # 不是 MVP 的人对不上名单：只丢他一个（2026-12-28），其余照念、名次往前补
     other = next(p["u"] for p in vr["p"] if not p["m"] and p["u"] != PA)
     rep, why = VR.rebuild(vr, {k: v for k, v in full.items() if k != other}, GAME, 2400, [PA])
