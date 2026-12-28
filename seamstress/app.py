@@ -533,6 +533,13 @@ def window_theme(cfg) -> tuple[str, str]:
     return "?theme=" + t, config_mod.UI_THEME_WINDOW_BG.get(t, config_mod.UI_THEME_WINDOW_BG[""])
 
 
+def window_look(cfg) -> str:
+    """round9 PR-2：建窗口时地址上的 "&look=…"（接在 window_theme 的 "?theme=…" 后面），按设置里的 ui_look。经典也带上空值，
+    这样 <head> 的首帧脚本不会被 localStorage 里别的旧值带偏（和主题同一做法）。"""
+    v = config_mod._clean_general("ui_look", (getattr(cfg, "general", None) or {}).get("ui_look", ""))
+    return "&look=" + v
+
+
 def ui_dir() -> str:
     return os.path.join(config_mod.resource_dir(), "seamstress", "ui")
 
@@ -2118,7 +2125,9 @@ class App:
                 # 无边框窗口：不要系统的白色标题栏，顶栏由界面自己画（可拖动，带最小化 / 最大化 / 关闭按钮）
                 # R-007 PR A：首帧按设置里的主题画（打包版 WebView 不一定保留 localStorage）：窗口底色 = 该主题的 --bg，
                 # 地址带上 ?theme=，index.html <head> 里的脚本在第一帧之前就套上 data-theme
+                # round9 PR-2：再带上 &look=（配乐屏外观），首帧就套好 data-look
                 url_t, bg = window_theme(self.cfg)
+                url_t += window_look(self.cfg)
                 self.window = webview.create_window("Seamstress", url + url_t, width=1180, height=860,
                                                     min_size=(960, 680), background_color=bg,
                                                     frameless=True, easy_drag=False)
