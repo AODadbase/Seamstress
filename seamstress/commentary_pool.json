@@ -1440,7 +1440,10 @@
   "result": "any",
   "trigger": "mediocre",
   "zh": "排名靠前，全靠同行衬托。",
-  "en": "Ranked high. Thank the competition."
+  "en": "Ranked high. Thank the competition.",
+  "requires": [
+   "place:upper"
+  ]
  },
  {
   "id": "any-top-mediocre-03",
@@ -1467,7 +1470,10 @@
   "result": "any",
   "trigger": "mediocre",
   "zh": "表现一般，位置倒是不低。",
-  "en": "Average game, generous placement."
+  "en": "Average game, generous placement.",
+  "requires": [
+   "place:upper"
+  ]
  },
  {
   "id": "any-top-mediocre-06",
@@ -1503,7 +1509,10 @@
   "result": "loss",
   "trigger": "mediocre",
   "zh": "排前面，不代表没责任。",
-  "en": "Top half doesn't mean blameless."
+  "en": "Top half doesn't mean blameless.",
+  "requires": [
+   "place:upper"
+  ]
  },
  {
   "id": "any-top-mediocre-10",
@@ -3217,7 +3226,7 @@
   "band": "bottom",
   "result": "any",
   "trigger": "decent_but_last",
-  "zh": "打得不差，只是队友更狠。",
+  "zh": "打得不差，只是有人更狠。",
   "en": "Played fine. Someone went harder."
  },
  {
@@ -4162,7 +4171,8 @@
   "zh": "名次在前，死亡数也不低。",
   "en": "Ranked up there. So did the deaths.",
   "requires": [
-   "lo:survive"
+   "lo:survive",
+   "place:upper"
   ]
  },
  {
@@ -5408,7 +5418,10 @@
   "result": "any",
   "trigger": "mediocre",
   "zh": "中上游的名次，中下游的发挥。",
-  "en": "Upper ranking, lower performance."
+  "en": "Upper ranking, lower performance.",
+  "requires": [
+   "place:upper"
+  ]
  },
  {
   "id": "v2-any-top-mediocre-gen-03",
@@ -5435,7 +5448,10 @@
   "result": "any",
   "trigger": "mediocre",
   "zh": "名次在前面，发挥在后面。",
-  "en": "Ranked ahead. Played behind."
+  "en": "Ranked ahead. Played behind.",
+  "requires": [
+   "place:upper"
+  ]
  },
  {
   "id": "v2-any-bottom-feed-gen-01",
@@ -6012,5 +6028,32 @@
   "trigger": "mediocre",
   "zh": "斗魂里这把，打得平平。",
   "en": "A flat arena game from you."
+ },
+ {
+  "id": "v2-any-top-mediocre-gen-07",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "平均线以下，这把没什么亮点。",
+  "en": "Below average. Not much to show."
+ },
+ {
+  "id": "v2-any-top-mediocre-gen-08",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "这把打得不咸不淡。",
+  "en": "A bland, forgettable game."
+ },
+ {
+  "id": "v2-any-top-mediocre-gen-09",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "比平均差一点，下把再来。",
+  "en": "A bit below par. Go again."
  }
 ]

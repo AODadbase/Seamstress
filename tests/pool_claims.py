@@ -69,7 +69,7 @@ def _arena(ln):
 
 _NOT_FIRST = re.compile(r"没拿到|没摸到|差一口气|不是冠军|not first|short of first|out of reach|not the winner", re.I)
 PLACE_CLAIMS = (
-    ("队内垫底", r"垫底|最后一名|末位|倒数|最沉|最凡|老末|吊车尾", r"\blast\b(?! ones? standing)|dragged most|most mortal|\brear\b|bottom of|the others went|others were better",
+    ("队内垫底", r"垫底|最后一名|末位|倒数|最沉|最凡|老末|吊车尾", r"\blast\b(?! ones? standing)|dragged most|most mortal|\brear\b|bottom of|the others went|others were better|the others did better|the rest did better",
      lambda ln: not re.search(r"经济|gold", ln["zh"] + ln["en"], re.I), lambda c: c["pos"] == c["n"] - 1),
     ("换队能排中间（现在在中间以下）", r"中间|中游|当中", r"mid-table|mid-pack|\bmiddle\b",
      lambda ln: True, lambda c: 2 * c["pos"] > c["n"] - 1),
@@ -94,6 +94,9 @@ PLACE_CLAIMS = (
     ("队里有人比你高", r"(?<!身后的)队友更|搭档更|别人做得更多|只是队友|队里有狠人|挤到了后面", r"others did\b(?!n)|went harder|just went off|shone brighter|were better|had a monster|hot team|teammate just shone",
      lambda ln: True, lambda c: c["pos"] >= 1),
     ("队里有人比你低", r"身后的队友", r"ones below you", lambda ln: True, lambda c: c["pos"] < c["n"] - 1),
+    ("队内上半", r"排名靠前|名次在前|名次靠前|中上游|排前面|位置倒是不低|名次不低",
+     r"ranked high|upper ranking|ranked ahead|ranked up there|top half|generous placement",
+     lambda ln: ln.get("mode") != "arena", lambda c: c["n"] == 1 or 2 * c["pos"] < c["n"] - 1),
     # 通用句（mode any）里的"名次 / 排名"指队内名次；斗魂读者会当成斗魂名次读，所以斗魂里一句都不能出
     ("通用句说名次（斗魂里会被读成斗魂名次）", r"名次|排名|位置[倒不]|半区|上半|前半|垫底|倒数|末位|最后一名|中间|中游|出局|淘汰|早早",
      r"placement|\brank|(?<!to )\bfinish|(top|bottom|upper|lower) half|\blast\b|\bmiddle\b|mid-table|went out|out early|knocked out",
@@ -125,6 +128,7 @@ GUARANTEES = {
     "五人队": dict(requires="team:5"),
     "队里有人比你高": dict(bottom=True),
     "队里有人比你低": dict(requires="place:has_below"),
+    "队内上半": dict(requires="place:upper"),
     "通用句说名次（斗魂里会被读成斗魂名次）": dict(arena_ban=True),
 }
 
@@ -193,12 +197,16 @@ REVIEWED_REASONS = {
     "any-bot-no-damage-06": "触发条件：伤害占比低",
     # afk_like：几乎没参与 = 等于少一个人
     "any-bot-afk-like-09": "触发条件：几乎没参与",
+    "any-bot-no-farm-05": "half 说的是装备半成品（no_farm 保证经济全队最少），不是名次",
 }
 
 
 def _reviewed():
     """人工核过的名单：{id: (核过时的文字指纹, 理由)}。指纹见 REVIEWED_TEXT；文字改了指纹就对不上，得重新核。"""
     return {i: (REVIEWED_TEXT.get(i, ""), why) for i, why in REVIEWED_REASONS.items()}
+
+
+GENERIC_ARENA = "通用句说名次（斗魂里会被读成斗魂名次）"   # 这一类只管斗魂，不算"已归类"：带序数 / 人数词的照样要核
 
 
 def text_key(line: dict) -> str:
@@ -210,7 +218,7 @@ def text_key(line: dict) -> str:
 def unrecognized_claims(lines) -> list:
     """带最高级 / 名次 / 人数词、又不属于任何一类、也不在人工核过名单里（id 和文字指纹都对上）的句子。"""
     return [(ln["id"], text_key(ln)) for ln in lines if (SUPER_ZH.search(ln.get("zh", "")) or SUPER_EN.search(ln.get("en", "")))
-            and not place_claims(ln) and REVIEWED_NO_PLACE.get(ln["id"], ("", ""))[0] != text_key(ln)]
+            and not [n for n, _c in place_claims(ln) if n != GENERIC_ARENA] and REVIEWED_NO_PLACE.get(ln["id"], ("", ""))[0] != text_key(ln)]
 
 
 # 核过时每句的文字指纹（text_key）。改了文字 → 指纹对不上 → 兜底探测重新拦下，得重新核再更新这里。
@@ -282,5 +290,6 @@ REVIEWED_TEXT = {
     "v2-any-top-frontline-gen-04": "b4ae423c",
     "any-bot-no-damage-06": "c2a21062",
     "any-bot-afk-like-09": "6e2c9750",
+    "any-bot-no-farm-05": "d5cfb2ce",
 }
 REVIEWED_NO_PLACE = _reviewed()

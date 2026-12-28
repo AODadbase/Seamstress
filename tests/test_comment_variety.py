@@ -548,3 +548,16 @@ def test_arena_lines_do_not_assume_team_size():
     r = re.compile(r"\b(your|the|my) teammates?\b|\bteammate'?s\b|^teammates?\b|\b(both|two) (of )?(your )?teammates\b", re.I)
     bad = [(o["id"], o["en"]) for o in C.load_pool() if o["mode"] == "arena" and r.search(o["en"])]
     assert not bad, bad
+
+
+def test_runtime_rank_words_cover_the_oracle():
+    """选句时的名次核对（commentary.LAST_RE / MID_RE）认得测试判定里"垫底 / 中间"那几类的说法：判定说是垫底的
+    decent_but_last 句子，要么 place_ok 能认出来，要么句子挂了 place:last。"""
+    for ln in C.load_pool():
+        if ln["trigger"] != "decent_but_last":
+            continue
+        for name, _c in PC.place_claims(ln):
+            if name == "队内垫底":
+                assert C.says_last(ln) or "place:last" in (ln.get("requires") or ()), ln["id"]
+            if name.startswith("换队能排中间"):
+                assert C.says_mid(ln), ln["id"]

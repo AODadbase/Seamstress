@@ -72,7 +72,7 @@ ARENA_BAN = ("你们俩", "duo", "双人")                 # 斗魂每队人数�
 # 这一句。has_carry = 队里（除了他自己）确实有人明显高于全场平均；role_* = 峡谷里的位置（读不到位置 = 不成立）。
 # 名次 / 人数事实（`place_facts` 选句时按真实数据现算）：句子说到"队里垫底""伤害榜第一""差一口气登顶""四个人"之类，
 # 而触发条件本身不保证时，句子用 requires 挂上对应的事实
-PLACE_FACTS = ("place:last", "place:has_below", "dmg:top", "arena:2nd", "team:5")
+PLACE_FACTS = ("place:last", "place:upper", "place:has_below", "dmg:top", "arena:2nd", "team:5")
 FACTS = ("has_carry", "role_jungle", "role_laner", "role_in_lane") + tuple(f"{h}:{d}" for h in ("hi", "lo") for d in DIM_ORDER) \
     + PLACE_FACTS
 DIM_FACT_RE = re.compile(r"^(hi|lo):")
@@ -211,6 +211,8 @@ def place_facts(c: dict) -> set:
         out.add("place:last")
     if pos < n - 1:
         out.add("place:has_below")
+    if n == 1 or 2 * pos < n - 1:
+        out.add("place:upper")             # 队里上半（5 人队前 2、3 人队第 1、2 人队第 1）：说"排名靠前""中上游"要它
     if n >= 2 and int(c.get("dmg_rank", 0) or 0) == 1:
         out.add("dmg:top")
     if c.get("profile") == "arena" and int(c.get("place", 0) or 0) == 2:
