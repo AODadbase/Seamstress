@@ -67,7 +67,11 @@ def test_four_covers_collapsed_by_default_with_real_progress(env):
 def test_expand_fans_14_face_down_in_same_row_then_collapse(env):
     P = page(env)
     g0 = geom(P)
-    P.p.click(".tsuit[data-su='1'] .tcard")
+    # 用键盘展开（聚焦封面按 Enter，和点封面同一个 toggleSuit），不移动真实指针：P.p.click 会把指针留在封面上，展开时卡片从指针下滑过 / 滑进，
+    # 浏览器按悬停起 .tcard 的 transform、.sheen 的 opacity 过渡（离开一张 + 进入一张 = 6 个）。悬停在真实帧里才更新，
+    # CI runner 慢时落在手动时钟推进完之后，被当成「展开动画没收尾」（12-28 CI 上 assert 6 == 0，本地把指针挪到落点能复现同样 6 个）。
+    # 这里只量扇形自己的动画；悬停反馈另有用例
+    P.p.focus(".tsuit[data-su='1']"); P.p.keyboard.press("Enter")
     P.adv(16)
     assert P.js("() => document.querySelectorAll('.tfan .tfs').length") == 14
     assert P.js("() => document.querySelectorAll('.tfan .tcard.down').length") == 13         # 1 张已在场景上 = 正面
@@ -89,7 +93,7 @@ def test_expand_fans_14_face_down_in_same_row_then_collapse(env):
     assert g1["fan"][0][0] > sel[2] and all(f[3] <= g1["row"][3] for f in g1["fan"])  # 扇形在选中封面右边、不出这一行
     assert g1["fan"][-1][2] <= g1["row"][2] + 1
     # 再点一次收起：--d-fan-out 后扇形移除、封面回到四等分
-    P.p.click(".tsuit[data-su='1'] .tcard")
+    P.p.focus(".tsuit[data-su='1']"); P.p.keyboard.press("Enter")
     P.adv(16)
     assert P.js("() => document.querySelectorAll('.tfan').length") == 1
     P.adv(240)
