@@ -19,7 +19,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 KEEP = ("band", "profile", "win", "triggers", "trigger", "facts", "pos", "n", "k", "d", "a", "kda", "share", "kp", "cs", "dead",
-        "heal", "tshare", "cc", "mins", "damage", "dims", "best", "worst")
+        "heal", "tshare", "cc", "mins", "damage", "dims", "best", "worst", "dmg_rank", "place", "teams")
 
 
 def dump(src: str, dst: str) -> int:
@@ -53,7 +53,14 @@ def dump(src: str, dst: str) -> int:
 
 
 def games(path: str) -> list:
-    return [json.loads(x) for x in gzip.open(path, "rt", encoding="utf-8")]
+    """夹具的每一局。早期夹具没存伤害名次：按同队每人的 damage 现算（名次事实 dmg:top 要用）。"""
+    out = []
+    for x in gzip.open(path, "rt", encoding="utf-8"):
+        g = json.loads(x)
+        for r in g["players"]:
+            r.setdefault("dmg_rank", 1 + sum(1 for q in g["players"] if q["damage"] > r["damage"]))
+        out.append(g)
+    return out
 
 
 def replay(path: str, history: bool = True) -> list:

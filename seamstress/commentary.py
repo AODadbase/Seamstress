@@ -70,7 +70,11 @@ SR_WORDS_EN = re.compile(r"\b(jungl\w*|lan(?:e|es|ing|er|ers)|dragons?|drakes?|b
 ARENA_BAN = ("你们俩", "duo", "双人")                 # 斗魂每队人数按数据，句子里不许写死两个人
 # 句子的 `requires`（可选）：句子里写了只在某种情况下才成立的事（"带你的人""漏炮车"）→ 列出必须成立的事实；本局不成立就不用
 # 这一句。has_carry = 队里（除了他自己）确实有人明显高于全场平均；role_* = 峡谷里的位置（读不到位置 = 不成立）。
-FACTS = ("has_carry", "role_jungle", "role_laner", "role_in_lane") + tuple(f"{h}:{d}" for h in ("hi", "lo") for d in DIM_ORDER)
+# 名次 / 人数事实（`place_facts` 选句时按真实数据现算）：句子说到"队里垫底""伤害榜第一""差一口气登顶""四个人"之类，
+# 而触发条件本身不保证时，句子用 requires 挂上对应的事实
+PLACE_FACTS = ("place:last", "place:has_below", "dmg:top", "arena:2nd", "team:5")
+FACTS = ("has_carry", "role_jungle", "role_laner", "role_in_lane") + tuple(f"{h}:{d}" for h in ("hi", "lo") for d in DIM_ORDER) \
+    + PLACE_FACTS
 DIM_FACT_RE = re.compile(r"^(hi|lo):")
 CARRY_GAP = 6.0                        # "明显高于全场平均"：内部分（显示约 0.8）
 PLACEHOLDERS = ("k", "d", "a", "kda", "share", "kp", "cs", "dead", "tshare", "cc", "min", "dmgk", "heal")
@@ -191,6 +195,23 @@ def place_ok(line: dict, pos: int, n: int) -> bool:
     if says_mid(line) and not 2 * pos > n - 1:
         return False
     return True
+
+
+def place_facts(c: dict) -> set:
+    """这名玩家本局成立的名次 / 人数事实（见 PLACE_FACTS）。只看队内名次、队伍人数、伤害名次、斗魂名次。"""
+    pos, n = int(c.get("pos", 0)), int(c.get("n", 1))
+    out = set()
+    if n >= 2 and pos == n - 1:
+        out.add("place:last")
+    if pos < n - 1:
+        out.add("place:has_below")
+    if n >= 2 and int(c.get("dmg_rank", 0) or 0) == 1:
+        out.add("dmg:top")
+    if c.get("profile") == "arena" and int(c.get("place", 0) or 0) == 2:
+        out.add("arena:2nd")
+    if n == 5:
+        out.add("team:5")
+    return out
 
 
 def reachable(profile: str) -> dict:
@@ -774,7 +795,7 @@ class TemplateProvider(Provider):
         hist = (g.get("history") or {}).get(c.get("key")) or set()
         chan = g.get("channel") or {}
         rng = random.Random(f"{g.get('game_id')}|{c.get('key')}")
-        facts = set(c.get("facts") or ())
+        facts = set(c.get("facts") or ()) | place_facts(c)
         pool = [ln for ln in load_pool() if ln["band"] == band and usable(ln, prof, result)
                 and set(ln.get("requires") or ()) <= facts]
         pos, n = int(c.get("pos", 0)), int(c.get("n", 1))
@@ -825,7 +846,7 @@ class TemplateProvider(Provider):
             for t in (("decent_but_last", "invisible") if band == "bottom" and "decent_but_last" in trigs else
                       ("invisible", "carried", "dragged_down") if band == "bottom" else
                       ("mediocre", "solid") if "mediocre" in trigs else ("solid", "mediocre")):
-                cands = [ln for ln in free(t, False)] if t in reachable(prof) else []
+                cands = [ln for ln in free(t, False)] if t in reachable(prof) and t in trigs else []
                 if cands:
                     chosen = draw(cands)
                     break

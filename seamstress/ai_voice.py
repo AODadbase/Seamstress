@@ -532,7 +532,7 @@ STYLE = (
     ("roast", "any", "先手把自己开没了。", "Engaged. Deleted yourself."),
     ("roast", "any", "查无此人。", "Player not found."),
     ("roast", "sr", "对面打野抓你抓出了感情。", "Their jungler misses you already."),
-    ("roast", "aram", "冲得比小兵还快，倒得也是。", "Beat the minions in. Died first."),
+    ("roast", "aram", "冲得比小兵还快，倒得也快。", "Beat the minions in. Died as fast."),
     ("roast", "arena", "队友负责打，你负责鼓掌。", "They did the fighting. You clapped."),
     ("team", "any", "比烂大赛，全员进决赛。", "Race to the bottom. Everyone won."),
     ("team", "any", "你们是来打架还是来上供的。", "Here to fight, or to pay tribute?"),

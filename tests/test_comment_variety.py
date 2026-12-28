@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import comment_variety as V  # noqa: E402
 import pool_claims as PC  # noqa: E402
 from seamstress import commentary as C  # noqa: E402
+from seamstress import score8  # noqa: E402
 
 FX = os.path.join(HERE, "fixtures", "comment_contexts.jsonl.gz")
 
@@ -70,7 +71,7 @@ def test_every_fact_a_picked_line_states_holds_on_real_games(picks, ctx_by_game)
             o, c = P.get(lid), ctx[key]
             if o is None:
                 continue
-            if not set(o["requires"]) <= set(c["facts"]):
+            if not set(o["requires"]) <= set(c["facts"]) | C.place_facts(c):
                 bad.append((lid, "requires", key))
             if o["trigger"] not in c["triggers"] or o["band"] != c["band"]:
                 bad.append((lid, "trigger/band", key))
@@ -423,3 +424,89 @@ def test_arena_middle_player_is_never_told_they_could_rank_middle():
              "history": {}, "channel": {}, "prior": {}}
         ln = C.TemplateProvider().pick(g, c)
         assert ln["id"] != "any-bot-decent-but-last-12" and not _claims_place(ln)[1], ln
+
+
+# ---------------------------------------------------------------- 名次 / 人数 / 队伍的说法：所有队列形态（必过，PM 2026-12-28 第二轮）
+# (模式, 每队人数, 队伍数)：召唤师峡谷 5v5、海克斯大乱斗 5v5、斗魂 2 人队 × 8、斗魂 3 人队 × 6（George 截图那种），
+# 外加峡谷自定义 3v3（人数不是 5 的峡谷局：说"四打五""一带四"的句子不能出）
+SHAPES = [("sr", 5, 2), ("aram", 5, 2), ("arena", 2, 8), ("arena", 3, 6), ("sr", 3, 2)]
+
+
+def _shape_contexts(prof, n, teams, per=60):
+    """合成的整队：总分从高到低排好（pos = 队内名次），档位按 commentary.bands 的规则，经济 / 伤害名次随机打乱，
+    斗魂名次 1..teams 每个都跑到。每个位置 × 胜负 × 名次都有 per 局。"""
+    import random as R
+    rnd = R.Random(f"shape-{prof}-{n}-{teams}")
+    places = range(1, teams + 1) if prof == "arena" else [0]
+    for place in places:
+        for win in ((place <= teams // 2) if prof == "arena" else w for w in (True, False)):
+            for gi in range(per):
+                totals = sorted((float(rnd.randint(5, 90)) for _ in range(n)), reverse=True)
+                if n >= 3 and gi % 5 == 0:
+                    totals[n - 3:] = [totals[n - 3]] * 3        # 带边上并列：后段的人和前段同分 → 也算前段（bands 的规则）
+                avg = float(rnd.randint(35, 60))
+                gold = list(range(1, n + 1)); rnd.shuffle(gold)
+                dmg = list(range(1, n + 1)); rnd.shuffle(dmg)
+                bands = ["bottom" if (pos >= n - 2 if n >= 3 else pos == 1 and totals[1] < avg) else "top" for pos in range(n)]
+                shown = {score8.disp(t) for t, b in zip(totals, bands) if b == "top"}
+                bands = ["top" if b == "bottom" and score8.disp(t) in shown else b for t, b in zip(totals, bands)]
+                for pos in range(n):
+                    band = bands[pos]
+                    dims = {k: rnd.randint(10, 90) for k in C.DIM_ORDER}
+                    d = rnd.randint(0, 20)
+                    c = dict(key=f"p{pos}", name="P", role=rnd.choice(["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"]) if prof == "sr" else "",
+                             profile=prof, win=win, afk=False, rated=True, total=totals[pos], n=n, pos=pos, lobby_avg=avg,
+                             med_deaths=float(rnd.randint(3, 12)), k=rnd.randint(0, 25), d=d, a=rnd.randint(0, 30), dims=dims,
+                             share=rnd.random() * 0.7, tshare=rnd.random() * 0.7, mshare=rnd.random() * 0.7, kp=rnd.random(),
+                             team_kills=rnd.randint(5, 60), cs=6.0, dead=float(d) * 20, mins=float(rnd.randint(12, 40)),
+                             damage=20000.0, heal=float(rnd.randint(0, 30000)), cc=float(rnd.randint(0, 120)),
+                             gold_rank=gold[pos], gold_last=gold[pos] == n, dmg_rank=dmg[pos], taken_rank=rnd.randint(1, n),
+                             lane_cs=rnd.choice([None, -40, 0, 40]), lane_adv=rnd.choice([None, -2000, 0, 2000]),
+                             obj=rnd.choice([None, 0.2, 0.8]), vis=rnd.choice([None, 0.1, 0.8]), ganks=rnd.randint(0, 8),
+                             place=place, teams=teams, band=band, grank=0, mvp=False)
+                    c["kda"] = (c["k"] + c["a"]) / max(1, c["d"])
+                    best, worst = max(dims, key=dims.get), min(dims, key=dims.get)
+                    c["facts"] = ({f"hi:{best}"} if dims[best] >= C.DIM_HI else set()) | (
+                        {f"lo:{worst}"} if dims[worst] <= C.DIM_LO else set()) | {"has_carry", "role_laner", "role_in_lane"}
+                    c["triggers"] = C.triggers_for(c)
+                    if c["triggers"]:
+                        c["trigger"] = c["triggers"][0]
+                        yield gi, c
+
+
+def _could_pick(c):
+    """池里这名玩家这一局可能被挑到的全部句子（和 TemplateProvider.pick 的筛选一致：档位、模式、胜负、requires、
+    名次文字核对、触发词成立、中英都放得下），外加保底句。"""
+    facts = set(c["facts"]) | C.place_facts(c)
+    res = "win" if c["win"] else "loss"
+    out = [ln for ln in C.load_pool() if ln["band"] == c["band"] and C.usable(ln, c["profile"], res)
+           and set(ln.get("requires") or ()) <= facts and C.place_ok(ln, c["pos"], c["n"]) and ln["trigger"] in c["triggers"]
+           and all(0 < len(C.render(ln, c, lg)) <= C.MAX_LEN[lg] for lg in ("zh", "en"))]
+    return out + [ln for ln in C.FALLBACK if ln["band"] == c["band"]]
+
+
+@pytest.mark.parametrize("prof,n,teams", SHAPES)
+def test_no_line_can_contradict_rank_team_size_or_placement(prof, n, teams):
+    """所有队列形态、每个队内名次、每个斗魂名次、胜负：池里每条可能被挑到的句子，它说的名次 / 人数 / 队伍事实都要对
+    （判定条件在 tests/pool_claims.py，只读本局数据，和选句实现无关）。实际抽到的句子也再核一遍。"""
+    bad, said = [], set()
+    for gi, c in _shape_contexts(prof, n, teams):
+        for ln in _could_pick(c):
+            for name, cond in PC.place_claims(ln):
+                said.add(ln["id"])
+                if not cond(c):
+                    bad.append((name, ln["id"], ln["zh"], c["pos"], c["n"], c["place"], c["gold_rank"], c["dmg_rank"]))
+        g = {"lang": "zh", "game_id": f"{prof}{n}-{gi}", "profile": prof, "used": set(), "used_triggers": set(),
+             "history": {}, "channel": {}, "prior": {}}
+        ln = C.TemplateProvider().pick(g, c)
+        assert all(cond(c) for _n, cond in PC.place_claims(ln)), (ln["id"], ln["zh"], c["pos"], c["n"], c["place"])
+    assert not bad, bad[:10]
+    assert said, "这种队列形态一条带名次说法的句子都没跑到，测试没起作用"
+
+
+def test_every_rank_or_team_claim_names_its_guarantee():
+    """静态核对：池里每条说到名次 / 人数 / 队伍的句子，都能指出是哪条规则保证的（触发条件、requires 名次事实、选句时
+    的名次文字核对、后段档位）。"""
+    missing = [(name, ln["id"], ln["zh"]) for ln in list(C.load_pool()) + list(C.FALLBACK)
+               for name, _c in PC.place_claims(ln) if not PC.guaranteed_by(ln, name)]
+    assert not missing, missing

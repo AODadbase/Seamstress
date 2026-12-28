@@ -77,8 +77,8 @@
   "band": "top",
   "result": "win",
   "trigger": "mvp",
-  "zh": "一个人打出了一支队伍的量。",
-  "en": "One player, a whole team's output."
+  "zh": "这把赢下来，你出力最多。",
+  "en": "Most of this win came from you."
  },
  {
   "id": "any-top-mvp-09",
@@ -131,8 +131,11 @@
   "band": "top",
   "result": "any",
   "trigger": "carry_damage",
-  "zh": "伤害你包了，队友负责看。",
-  "en": "You dealt it. They watched."
+  "zh": "伤害榜你领跑，队友跟在后面。",
+  "en": "Led the team's damage. Rest trailed.",
+  "requires": [
+   "dmg:top"
+  ]
  },
  {
   "id": "any-top-carry-damage-02",
@@ -158,8 +161,8 @@
   "band": "top",
   "result": "win",
   "trigger": "carry_damage",
-  "zh": "对面血条是你一个人清的。",
-  "en": "You cleared their HP bars solo."
+  "zh": "这把赢在你的伤害上。",
+  "en": "This win ran on your damage."
  },
  {
   "id": "any-top-carry-damage-05",
@@ -212,8 +215,11 @@
   "band": "top",
   "result": "any",
   "trigger": "carry_damage",
-  "zh": "伤害榜上你一骑绝尘。",
-  "en": "Top of the damage chart, by a mile."
+  "zh": "伤害榜上你排第一。",
+  "en": "Top of the team's damage chart.",
+  "requires": [
+   "dmg:top"
+  ]
  },
  {
   "id": "any-top-carry-damage-09",
@@ -232,6 +238,15 @@
   "trigger": "carry_damage",
   "zh": "输出位该有的样子。",
   "en": "This is what a carry looks like."
+ },
+ {
+  "id": "any-top-carry-damage-11",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "carry_damage",
+  "zh": "伤害交得足，这份算你的。",
+  "en": "The damage was there. That's yours."
  },
  {
   "id": "any-top-kda-clean-01",
@@ -383,8 +398,8 @@
   "band": "top",
   "result": "loss",
   "trigger": "frontline",
-  "zh": "该扛的都扛了，后面没接上。",
-  "en": "You held the line. Nobody followed."
+  "zh": "该扛的都扛了，这把没扛住。",
+  "en": "You held the line. The game didn't."
  },
  {
   "id": "sr-top-frontline-01",
@@ -392,8 +407,8 @@
   "band": "top",
   "result": "any",
   "trigger": "frontline",
-  "zh": "团战你先进，最后一个出来。",
-  "en": "First into the fight, last one out."
+  "zh": "团战你先进，伤害你先吃。",
+  "en": "First in, first to eat the damage."
  },
  {
   "id": "aram-top-frontline-01",
@@ -437,8 +452,8 @@
   "band": "top",
   "result": "win",
   "trigger": "frontline",
-  "zh": "你站在那，后排就是安全的。",
-  "en": "With you there, the backline lived."
+  "zh": "你站在前面，后排才有空间。",
+  "en": "Up front, so the backline had room."
  },
  {
   "id": "sr-top-farm-lead-01",
@@ -518,8 +533,8 @@
   "band": "top",
   "result": "any",
   "trigger": "farm_lead",
-  "zh": "钱赚得比谁都快。",
-  "en": "Nobody made gold faster."
+  "zh": "全队数你钱赚得最快。",
+  "en": "Fastest gold on the team."
  },
  {
   "id": "any-top-farm-lead-04",
@@ -545,8 +560,8 @@
   "band": "top",
   "result": "any",
   "trigger": "farm_lead",
-  "zh": "桥上经济第一，装备好看。",
-  "en": "Top gold on the bridge. Nice build."
+  "zh": "队里经济第一，装备好看。",
+  "en": "Top gold on the team. Nice build."
  },
  {
   "id": "aram-top-farm-lead-03",
@@ -716,8 +731,8 @@
   "band": "top",
   "result": "loss",
   "trigger": "engage_cc",
-  "zh": "人你留住了，队友没杀掉。",
-  "en": "You held them down. Nobody finished."
+  "zh": "人你留住了，这把还是没赢。",
+  "en": "You held them down. Still lost."
  },
  {
   "id": "sr-top-engage-cc-01",
@@ -815,8 +830,8 @@
   "band": "top",
   "result": "loss",
   "trigger": "vision_obj",
-  "zh": "视野给足了，队友没看小地图。",
-  "en": "Vision was there. Nobody looked."
+  "zh": "视野资源都做了，没赢下来。",
+  "en": "Vision and objectives done. Lost."
  },
  {
   "id": "sr-top-vision-obj-08",
@@ -1013,8 +1028,8 @@
   "band": "top",
   "result": "loss",
   "trigger": "lane_win",
-  "zh": "你这路是赢的，别的路不归你管。",
-  "en": "You won your lane. Others didn't."
+  "zh": "你这路是赢的，这条算你的。",
+  "en": "You won your lane. That one's yours."
  },
  {
   "id": "sr-top-lane-win-08",
@@ -1103,8 +1118,8 @@
   "band": "top",
   "result": "win",
   "trigger": "support_enable",
-  "zh": "输出位打得舒服，功劳有你一半。",
-  "en": "Carry ate well. You get half credit."
+  "zh": "赢下来，你帮的忙占一大份。",
+  "en": "The win owes a lot to your help."
  },
  {
   "id": "any-top-support-enable-07",
@@ -1121,8 +1136,8 @@
   "band": "top",
   "result": "any",
   "trigger": "support_enable",
-  "zh": "保排做得细，后排没被切。",
-  "en": "Peel was tight. Backline untouched."
+  "zh": "保护队友这活，做得细。",
+  "en": "Careful work protecting the team."
  },
  {
   "id": "aram-top-support-enable-01",
@@ -1157,8 +1172,8 @@
   "band": "top",
   "result": "any",
   "trigger": "support_enable",
-  "zh": "队友的血条是你在管。",
-  "en": "You managed everyone's HP bars."
+  "zh": "队友这把被你照顾得不错。",
+  "en": "Your team was well looked after."
  },
  {
   "id": "any-top-solid-01",
@@ -1350,7 +1365,10 @@
   "result": "loss",
   "trigger": "lost_but_best",
   "zh": "一个人守不住三条路。",
-  "en": "One player can't hold three lanes."
+  "en": "One player can't hold three lanes.",
+  "requires": [
+   "team:5"
+  ]
  },
  {
   "id": "sr-top-lost-but-best-02",
@@ -1358,8 +1376,8 @@
   "band": "top",
   "result": "loss",
   "trigger": "lost_but_best",
-  "zh": "你赢了自己那份，别的份没人管。",
-  "en": "Won your share. Nobody won theirs."
+  "zh": "你是这队最能打的，可惜输了。",
+  "en": "Best on this team. Still a loss."
  },
  {
   "id": "aram-top-lost-but-best-01",
@@ -1367,8 +1385,8 @@
   "band": "top",
   "result": "loss",
   "trigger": "lost_but_best",
-  "zh": "桥上就你一个人在认真打。",
-  "en": "The only one trying on the bridge."
+  "zh": "桥上你最能打，可惜带不动。",
+  "en": "Your team's best. Not enough."
  },
  {
   "id": "aram-top-lost-but-best-02",
@@ -1541,8 +1559,11 @@
   "band": "top",
   "result": "any",
   "trigger": "mediocre",
-  "zh": "队友太拉，才显得你还行。",
-  "en": "Looked okay next to that team."
+  "zh": "身后的队友更拉，才显得你还行。",
+  "en": "Okay, next to the ones below you.",
+  "requires": [
+   "place:has_below"
+  ]
  },
  {
   "id": "arena-top-arena-first-01",
@@ -1632,7 +1653,10 @@
   "result": "any",
   "trigger": "arena_top_half",
   "zh": "差一口气登顶，可以了。",
-  "en": "A step short of first. Still good."
+  "en": "A step short of first. Still good.",
+  "requires": [
+   "arena:2nd"
+  ]
  },
  {
   "id": "arena-top-arena-top-half-03",
@@ -1685,8 +1709,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "feed",
-  "zh": "对面的经济，你出了大头。",
-  "en": "You bankrolled their whole build."
+  "zh": "对面的人头，你没少送。",
+  "en": "You fed them plenty of kills."
  },
  {
   "id": "any-bot-feed-02",
@@ -1826,8 +1850,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "feed",
-  "zh": "冲得比小兵还快，倒得也是。",
-  "en": "Beat the minions in. Died first."
+  "zh": "冲得比小兵还快，倒得也快。",
+  "en": "Beat the minions in. Died as fast."
  },
  {
   "id": "any-bot-feed-11",
@@ -2132,8 +2156,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "no_farm",
-  "zh": "桥上人人有钱，除了你。",
-  "en": "Whole bridge got rich. Except you."
+  "zh": "大乱斗也能穷成这样。",
+  "en": "Broke, in ARAM of all modes."
  },
  {
   "id": "aram-bot-no-farm-02",
@@ -2231,8 +2255,8 @@
   "band": "bottom",
   "result": "loss",
   "trigger": "absent",
-  "zh": "队友一直少打多，输得合理。",
-  "en": "They fought short-handed. Fair loss."
+  "zh": "团战经常少你一个，输得合理。",
+  "en": "Fights kept missing you. Fair loss."
  },
  {
   "id": "any-bot-absent-10",
@@ -2270,8 +2294,11 @@
   "band": "bottom",
   "result": "any",
   "trigger": "absent",
-  "zh": "队友这把一直在四打五。",
-  "en": "Team played four-versus-five."
+  "zh": "队友这把经常四打五。",
+  "en": "Your team often fought four-on-five.",
+  "requires": [
+   "team:5"
+  ]
  },
  {
   "id": "aram-bot-absent-01",
@@ -2396,8 +2423,8 @@
   "band": "bottom",
   "result": "loss",
   "trigger": "lane_lost",
-  "zh": "对面这路养出来，谁都挡不住。",
-  "en": "Your lane grew a monster."
+  "zh": "对线把对面养肥了。",
+  "en": "Your lane opponent ate well."
  },
  {
   "id": "sr-bot-lane-lost-11",
@@ -2603,8 +2630,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "useless_tank",
-  "zh": "你进场，队友还在路上。",
-  "en": "You went in. Team was still walking."
+  "zh": "站在前面挨打，没打出效果。",
+  "en": "Took hits up front. Changed nothing."
  },
  {
   "id": "any-bot-useless-tank-07",
@@ -2630,8 +2657,8 @@
   "band": "bottom",
   "result": "loss",
   "trigger": "useless_tank",
-  "zh": "前排先倒，后面就不用打了。",
-  "en": "Frontline fell first. Fight over."
+  "zh": "前排没顶住，这把就难了。",
+  "en": "Frontline didn't hold. Game over."
  },
  {
   "id": "any-bot-useless-tank-10",
@@ -2648,8 +2675,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "useless_tank",
-  "zh": "开团开在对面五个人中间。",
-  "en": "Engaged into all five. Alone."
+  "zh": "冲得很勇，收益很少。",
+  "en": "Charged in bravely. Little return."
  },
  {
   "id": "sr-bot-useless-tank-02",
@@ -2684,8 +2711,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "useless_tank",
-  "zh": "顶在前面只是为了先倒。",
-  "en": "Stood in front just to die first."
+  "zh": "顶在前面，没顶出效果。",
+  "en": "Stood in front. Did nothing there."
  },
  {
   "id": "any-bot-useless-tank-11",
@@ -2930,8 +2957,8 @@
   "band": "bottom",
   "result": "win",
   "trigger": "carried",
-  "zh": "四个人把你抬过了终点线。",
-  "en": "Four players carried you home."
+  "zh": "队友把你抬过了终点线。",
+  "en": "The team carried you home."
  },
  {
   "id": "sr-bot-carried-02",
@@ -2993,8 +3020,8 @@
   "band": "bottom",
   "result": "loss",
   "trigger": "dragged_down",
-  "zh": "这把的锅，你背大头。",
-  "en": "Most of this loss is yours to carry."
+  "zh": "这把的锅，你得背一份。",
+  "en": "A share of this loss is yours."
  },
  {
   "id": "any-bot-dragged-down-02",
@@ -3101,7 +3128,9 @@
   "zh": "一带四里最沉的那个四。",
   "en": "One carried four. You dragged most.",
   "requires": [
-   "has_carry"
+   "has_carry",
+   "place:last",
+   "team:5"
   ]
  },
  {
@@ -3263,8 +3292,8 @@
   "band": "bottom",
   "result": "loss",
   "trigger": "decent_but_last",
-  "zh": "都打得不差，总要排个末位。",
-  "en": "All decent. Somebody ranks last."
+  "zh": "你打得不差，总得有人排末位。",
+  "en": "Played fine. Someone has to be last."
  },
  {
   "id": "sr-bot-decent-but-last-01",
@@ -3281,8 +3310,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "decent_but_last",
-  "zh": "桥上都是狠人，你是正常人。",
-  "en": "A normal player on a cracked team."
+  "zh": "队里有狠人，你是正常人。",
+  "en": "Team had a monster. You were normal."
  },
  {
   "id": "aram-bot-decent-but-last-02",
@@ -3426,7 +3455,10 @@
   "result": "any",
   "trigger": "afk_like",
   "zh": "这把像四打五加一个吉祥物。",
-  "en": "Four versus five, plus a mascot."
+  "en": "Four versus five, plus a mascot.",
+  "requires": [
+   "team:5"
+  ]
  },
  {
   "id": "aram-bot-afk-like-01",
@@ -3605,8 +3637,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "arena_passenger",
-  "zh": "斗魂场的挂件，稳稳挂到最后。",
-  "en": "An arena backpack, to the very end."
+  "zh": "斗魂场的挂件，挂得很稳。",
+  "en": "An arena backpack, firmly attached."
  },
  {
   "id": "arena-bot-arena-passenger-08",
@@ -5016,6 +5048,15 @@
   "en": "Earned the carry paycheck."
  },
  {
+  "id": "v2-any-top-carry-damage-gen-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "carry_damage",
+  "zh": "伤害这块，你没让人失望。",
+  "en": "On damage, you didn't disappoint."
+ },
+ {
   "id": "v2-any-top-kda-clean-gen-01",
   "mode": "any",
   "band": "top",
@@ -5273,8 +5314,8 @@
   "band": "top",
   "result": "any",
   "trigger": "support_enable",
-  "zh": "你在的地方，队友就不容易倒。",
-  "en": "Near you, teammates stayed up."
+  "zh": "队友身边，你是靠得住的那个。",
+  "en": "Next to your team: the reliable one."
  },
  {
   "id": "v2-any-top-support-enable-gen-03",
@@ -5446,6 +5487,15 @@
   "trigger": "absent",
   "zh": "打架的时候，经常数不到你。",
   "en": "Fights kept starting without you."
+ },
+ {
+  "id": "v2-any-bottom-absent-gen-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "absent",
+  "zh": "打架的名单上，很少有你。",
+  "en": "Fight roster: rarely featuring you."
  },
  {
   "id": "v2-sr-bottom-no-vision-obj-gen-01",
@@ -5680,6 +5730,15 @@
   "trigger": "arena_top_half",
   "zh": "出局得晚，没白打。",
   "en": "Went out late. Worth it."
+ },
+ {
+  "id": "v2-arena-top-arena-top-half-gen-07",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_top_half",
+  "zh": "上半区站稳了，这名次不虚。",
+  "en": "Upper half, and it's earned."
  },
  {
   "id": "v2-arena-bottom-arena-early-out-gen-01",

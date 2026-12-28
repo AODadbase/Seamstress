@@ -58,3 +58,81 @@ def unguaranteed(line: dict) -> list:
     """这条句子里触发条件不保证的说法（正则原文）。空 = 严谨。"""
     t = line.get("trigger")
     return [z.pattern for z, e, ok in CLAIM_RE if t not in ok and (z.search(line.get("zh", "")) or e.search(line.get("en", "")))]
+
+
+# ---------------------------------------------------------------- 名次 / 人数 / 队伍的说法（PM 2026-12-28 第二轮）
+# 每一类：(名字, 中文正则, 英文正则, 适用于哪些句子, 成立条件)。条件只读本局数据（队内名次 pos / 人数 n / 斗魂名次 place
+# / 队伍数 teams / 伤害名次 dmg_rank / 经济名次 gold_rank / gold_last / 模式），和选句实现无关。
+def _arena(ln):
+    return ln.get("mode") == "arena"
+
+
+_NOT_FIRST = re.compile(r"没拿到|没摸到|差一口气|不是冠军|not first|short of first|out of reach|not the winner", re.I)
+PLACE_CLAIMS = (
+    ("队内垫底", r"垫底|最后一名|末位|倒数|最沉", r"\blast\b(?! ones? standing)|dragged most",
+     lambda ln: not re.search(r"经济|gold", ln["zh"] + ln["en"], re.I), lambda c: c["pos"] == c["n"] - 1),
+    ("换队能排中间（现在在中间以下）", r"中间|中游", r"mid-table|\bmiddle\b",
+     lambda ln: True, lambda c: 2 * c["pos"] > c["n"] - 1),
+    ("队内第一", r"队内最佳|全队数你最好|全队最亮|最亮的|全队最好|最能打|输得最冤|出力最多",
+     r"best on (the|this) team|best numbers on the team|shone brightest|team's best|deserved this loss less|most of this win",
+     lambda ln: True, lambda c: c["pos"] == 0),
+    ("队内经济第一", r"全队最富|最有钱|经济第一|全队你最在行|钱赚得最快", r"richest|top gold|farmed better|fastest gold",
+     lambda ln: True, lambda c: c["gold_rank"] == 1),
+    ("队内经济最少", r"全队最穷|经济是全队最少|经济垫底", r"poorest|least gold|bottom gold",
+     lambda ln: True, lambda c: c["gold_last"]),
+    ("队内伤害第一", r"伤害榜上你排第一|伤害榜你领跑", r"damage chart|led the team's damage",
+     lambda ln: True, lambda c: c["dmg_rank"] == 1),
+    ("斗魂第一", r"第一名|登顶|冠军|斗魂第一|最后站着|打穿|最后一轮",
+     r"first place|took first|arena first|last ones? standing|final round|ran the whole lobby",
+     lambda ln: _arena(ln) and not _NOT_FIRST.search(ln["zh"] + ln["en"]), lambda c: c["place"] == 1),
+    ("斗魂第二", r"差一口气", r"a step short", _arena, lambda c: c["place"] == 2),
+    ("斗魂上半区", r"上半|前排|离冠军不远|名次挺好|名次体面|名次过得去|打到后面|没拿到|没摸到",
+     r"upper half|not far off|nice placement|respectable|decent finish|lasted deep|not first|out of reach",
+     _arena, lambda c: 1 <= c["place"] <= max(1, c["teams"] // 2)),
+    ("五人队", r"四打五|一带四|四个人|五个人|三条路", r"four-on-five|carried four|all five|three lanes|four players",
+     lambda ln: True, lambda c: c["n"] == 5 and c["profile"] == "sr"),
+    ("队里有人比你高", r"(?<!身后的)队友更|别人做得更多|只是队友|队里有狠人|挤到了后面", r"others did\b(?!n)|went harder|just went off|shone brighter|were better|had a monster|hot team",
+     lambda ln: True, lambda c: c["pos"] >= 1),
+    ("队里有人比你低", r"身后的队友", r"ones below you", lambda ln: True, lambda c: c["pos"] < c["n"] - 1),
+)
+PLACE_RE = [(name, re.compile(z), re.compile(e, re.I), scope, cond) for name, z, e, scope, cond in PLACE_CLAIMS]
+
+
+def place_claims(line: dict) -> list:
+    """[(说法名, 成立条件)]：这条句子说到的名次 / 人数 / 队伍事实。"""
+    return [(name, cond) for name, z, e, scope, cond in PLACE_RE
+            if scope(line) and (z.search(line.get("zh", "")) or e.search(line.get("en", "")))]
+
+
+# 每一类说法由什么保证（静态核对：每条说到的句子都得落在其中一种）：
+#   triggers = 触发条件本身保证（commentary._top_triggers / _bottom_triggers 里的条件）；requires = 句子挂的名次事实
+#   （commentary.place_facts 按真实数据现算）；runtime = 选句时 commentary.place_ok 按句子文字现查；bottom = 后段档位本身
+#   （≥ 2 人的队伍里后段前面一定有人）。
+GUARANTEES = {
+    "队内垫底": dict(runtime=("decent_but_last",), requires="place:last"),
+    "换队能排中间（现在在中间以下）": dict(runtime=("decent_but_last",)),
+    "队内第一": dict(triggers=("mvp", "lost_but_best")),            # 都要求 pos == 0
+    "队内经济第一": dict(triggers=("farm_lead",)),                   # gold_rank == 1
+    "队内经济最少": dict(triggers=("no_farm",)),                     # gold_last
+    "队内伤害第一": dict(requires="dmg:top"),
+    "斗魂第一": dict(triggers=("arena_first",)),                     # place == 1
+    "斗魂第二": dict(requires="arena:2nd"),
+    "斗魂上半区": dict(triggers=("arena_top_half", "arena_passenger", "arena_first")),   # 1 ≤ place ≤ teams // 2
+    "五人队": dict(requires="team:5"),
+    "队里有人比你高": dict(bottom=True),
+    "队里有人比你低": dict(requires="place:has_below"),
+}
+
+
+def guaranteed_by(line: dict, name: str) -> str:
+    """这条句子的这项说法由哪条规则保证；不保证 → ""。"""
+    g = GUARANTEES[name]
+    if line.get("trigger") in g.get("runtime", ()):
+        return "选句时按文字核名次（place_ok）"
+    if g.get("requires") and g["requires"] in (line.get("requires") or ()):
+        return f"句子挂了 {g['requires']}"
+    if line.get("trigger") in g.get("triggers", ()):
+        return f"触发词 {line['trigger']} 的条件"
+    if g.get("bottom") and line.get("band") == "bottom":
+        return "后段档位（前面一定有人）"
+    return ""
