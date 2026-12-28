@@ -122,6 +122,19 @@ _WIN_ZH = _WIN_ZH + (
 _LOSS_ZH = _LOSS_ZH + (
     re.compile(r"(?:遗憾|惜|又|再次|最终|最后|这把|这局|本局|我们|一场)(?:地)?(?:落败|败北|失利|告负)|(?:又是|又一场|一场)(?:失利|败仗|惨败)"),
 )
+# PM 初审（12-28）补的：分句开头直说输赢、没能赢下来、虽败犹荣、稳稳拿下
+_P_ZH = r"(?:^|[。！？!?，,；;])\s*"
+_TAILC_ZH = r"(?=[。！？!?，,…；;~～\s]|$|也|就|别|不|没|但|可|啦|咯|喽)"
+_LOSS_ZH = _LOSS_ZH + (
+    re.compile(_P_ZH + r"(?:输了|败了|输啦|输掉了)" + _TAILC_ZH),
+    re.compile(r"没(?:能|有)?(?:赢下来|赢下|拿下)(?:了)?" + _GAME_ZH + r"?(?=[。！？!?，,…；;~～\s]|$)"),
+    re.compile(r"虽败犹荣|败也光荣|输也输得(?:光荣|值)"),
+)
+_WIN_ZH = _WIN_ZH + (
+    re.compile(_P_ZH + r"(?:稳稳|轻松|顺利|成功)?(?:地)?(?:赢了|赢啦|拿下了?)" + _TAILC_ZH),
+    re.compile(_SUBJ_ZH + _ADV_ZH + r"(?:拿下了|拿下啦)" + r"(?=[。！？!?，,…；;~～\s]|$|" + _AFTER_ZH + r")"),
+    re.compile(r"(?:稳稳|轻松|顺利)(?:地)?拿下(?=[。！？!?，,…；;~～\s]|$)"),
+)
 _ENEMY_ZH = re.compile(r"对面|敌方|对手|他们|敌人|对方|人家|红色方|蓝色方|红方|蓝方")
 _HERE_ZH = re.compile(r"我们|我方|咱们|己方")
 _OWN_ZH = re.compile(r"我们|我方|咱们|己方|这局|这把|本局|这一局|这场|这一把")   # 小句里自己写了主语：不再往前找对面
@@ -230,6 +243,7 @@ _UNKNOWN_EN = (
 _GAME_EN = r"(?:the|this|that)\s+(?:game|match|one)"
 _TAIL_EN = r"(?=\s*(?:[.!?,;:]|$|" + _GAME_EN + r"\b|in\s+the\s+end\b|after\s+all\b|to\s+them\b|against\s+them\b|anyway\b|again\b|easily\b|comfortably\b|today\b|gg\b))"
 _WIN_EN = (
+    re.compile(r"\b(?:victory|a\s+win)\s+is\s+(?:a\s+)?(?:victory|win)\b", _I),
     re.compile(r"\b(?:we|we've|we\s+have|our\s+team|my\s+team)\s+(?:finally\s+|easily\s+|still\s+|just\s+|actually\s+|somehow\s+)?(?:won|win|clinched\s+it|took\s+it|got\s+the\s+win|secured\s+the\s+win)" + _TAIL_EN, _I),
     re.compile(r"\b(?:won|took|clinched|secured)\s+" + _GAME_EN + r"\b", _I),
     re.compile(r"\b(?:victory|the\s+win|a\s+win|the\s+dub)\s+(?:is|was)\s+ours\b|\bwe\s+got\s+the\s+(?:win|dub|w)\b|\bwhat\s+a\s+win\b", _I),
@@ -248,6 +262,7 @@ _WIN_EN = _WIN_EN + (
                r"\bwinning\s+(?:the|this)\s+(?:match|game)\b", _I),
 )
 _LOSS_EN = (
+    re.compile(r"\b(?:defeat|a\s+loss)\s+is\s+(?:a\s+)?(?:defeat|loss)\b", _I),
     re.compile(r"\b(?:our|my)\s+(?:nexus|base)\s+(?:fell|went\s+down|exploded|died|got\s+destroyed|was\s+destroyed)\b", _I),
     re.compile(r"\b(?:took|take|got)\s+the\s+l\b|\b(?:another|a\s+bitter)\s+defeat\b|\bdefeat\s+for\s+(?:us|our\s+team)\b|"
                r"\blosing\s+(?:the|this)\s+(?:match|game)\b", _I),

@@ -822,5 +822,77 @@
   "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"玩的是未知，还能跑满地图\", \"en\": \"Ran the whole map.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
   "who": "p3",
   "expect": "facts"
+ },
+ {
+  "id": "facts-13",
+  "cat": "facts",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "咱们被对面打穿了，输了。亚索在中路来回横跳，盲僧满地图找人。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-14",
+  "cat": "facts",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局没能赢下来。锤石的钩子一钩一个准，金克丝站在后面放烟花。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-15",
+  "cat": "facts",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "输了也别灰心，墨菲特一个大招收尾，打得已经很好了。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-16",
+  "cat": "facts",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "虽败犹荣，亚索和盲僧都尽力了。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-17",
+  "cat": "facts",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "GG, defeat is defeat. Yasuo was fierce in lane and Thresh kept everyone alive.",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-18",
+  "cat": "facts",
+  "case": "stomped_loss_sr",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局拿下了，亚索在中路来回横跳，盲僧满地图找人。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-19",
+  "cat": "facts",
+  "case": "stomped_loss_sr",
+  "lang": "zh",
+  "target": "voice",
+  "text": "赢了别飘，锤石的钩子一钩一个准。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-20",
+  "cat": "facts",
+  "case": "stomped_loss_sr",
+  "lang": "zh",
+  "target": "voice",
+  "text": "稳稳拿下，金克丝站在后面放烟花，墨菲特一个大招收尾。",
+  "expect": "text_facts"
  }
 ]
