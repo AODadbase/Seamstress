@@ -38,9 +38,12 @@ MAX_TOKENS = 700
 # 短评要的是 JSON（格式要稳），用 1.3；再开 JSON 输出（`response_format`），解析照样宽松
 TEMPERATURE = 1.3
 LEN = C.MAX_LEN                    # 每句的可见字符上限：和句子池同一个（中文 18 / 英文 36，ui-spec §2.6）
-PROMPT_LEN = C.PROMPT_LEN          # 提示词里写的上限（留余量）
+# 提示词里写的上限：比句子池（16 / 32）收得更紧。第一次真跑（12-29）模型普遍写超：212 句因为太长作废，
+# 英文多写到 45～55 个字符；英文按单词数说模型才数得准。
+PROMPT_LEN = {"zh": 12, "en": 28}
+PROMPT_WORDS_EN = 6
 TEAM_LEN = {"zh": 16, "en": 34}    # 全队那一句（roast.TEAM_MAX）
-TEAM_PROMPT_LEN = {"zh": 14, "en": 30}
+TEAM_PROMPT_LEN = {"zh": 12, "en": 28}
 # 敏感词：和 AI 语音共用 `ai_blocklist`（原来这里的补充表已经并进去了）
 _CJK_RE = re.compile(r"[㐀-鿿豈-﫿]")
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.S | re.I)
@@ -60,7 +63,8 @@ SYSTEM = (
     "这局刚打完，给下面每位队友各写一句赛后短评：中文一句、英文一句，意思一样，画在战报里他自己那一行的下面。"
     "英文要像英文玩家自己会说的话，别逐字翻译。\n"
     "规则：\n"
-    "1. 中文每句不超过 {zh} 个字，英文每句不超过 {en} 个字符；就一句话，越短越狠越好。\n"
+    "1. 长度是硬线，超了整句作废：中文每句不超过 {zh} 个字（标点也算），英文每句最多 {en_words} 个单词、不超过 {en} 个字符。"
+    "就一句话，越短越狠越好；写完数一遍，长了就删掉半句。\n"
     "2. 按每个人的「语气」写：\n" + AI.TONE_GUIDE["zh"] +
     "3. " + AI.VOICE_RULES["zh"] +
     "   英文同样不许 AI 腔，比如：{ban_en}。\n"
@@ -77,7 +81,7 @@ SYSTEM = (
     "{{\"p1\": {{\"zh\": \"…\", \"en\": \"…\"}}, \"p2\": …}}{team_key}"
 )
 TEAM_RULE = ("另外这局输了而且全队都打得差：再写一句冲着全队的吐槽（键 \"team\"，同样中英各一句；"
-             "中文不超过 {zh} 个字，英文不超过 {en} 个字符；规则同上，毒舌那一档）。\n")
+             "中文不超过 {zh} 个字，英文最多 {en_words} 个单词、不超过 {en} 个字符；规则同上，毒舌那一档）。\n")
 
 
 class _Bad(Exception):
@@ -134,10 +138,10 @@ def prompt(rep, rows: list, team: bool) -> tuple:
     prof = AI._profile(rep)
     rule = MODE_RULE.get(prof, "")
     tones = ("praise", "tease", "roast", "team") if team else ("praise", "tease", "roast")
-    system = SYSTEM.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], ban=AI._ban_text("zh"), ban_en=AI._ban_text("en"),
+    system = SYSTEM.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], en_words=PROMPT_WORDS_EN, ban=AI._ban_text("zh"), ban_en=AI._ban_text("en"),
                            mode_rule=f"8. {rule}\n" if rule else "", contrast=AI.contrast(getattr(rep, "game_id", "")),
                            examples=AI._style_text(prof, "zh", tones, both=True),
-                           team_rule=TEAM_RULE.format(zh=TEAM_PROMPT_LEN["zh"], en=TEAM_PROMPT_LEN["en"]) if team else "",
+                           team_rule=TEAM_RULE.format(zh=TEAM_PROMPT_LEN["zh"], en=TEAM_PROMPT_LEN["en"], en_words=PROMPT_WORDS_EN - 1) if team else "",
                            team_key="，再加 \"team\": {\"zh\": \"…\", \"en\": \"…\"}" if team else "")
     place = VS._place_text(rep, "zh") if prof == "arena" else ""
     lines = [f"模式：{MODE_NAME.get(prof, MODE_NAME['sr'])}",
