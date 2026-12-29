@@ -1012,6 +1012,7 @@ def test_rewrite_asks_once_only_for_bad_players_and_uses_the_fix(ds, usage):
     assert u2.startswith(u1)                                                       # 只在原来的输入后面加原因
     extra = u2[len(u1):]
     assert "p2" in extra and "太长" in extra and "p1" not in extra and "p3" not in extra
+    assert "上一版中文 23 个字、英文 9 个字符" in extra
     assert not any(p.name and p.name.split("#")[0] in extra for p in ps)          # 不带新的玩家信息
     assert rep.comments["zh"][ps[1].key] == "锤石这把真能扛"
     assert rep.comments["zh"][ps[0].key] == first["p1"]["zh"]                    # 合格的那几位不被重写结果覆盖
