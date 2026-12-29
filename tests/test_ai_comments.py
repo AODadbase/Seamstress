@@ -984,10 +984,11 @@ def test_score_words_only_mean_scoring():
     """评分口径的词照拦；「标准主炮」「scoreboard」不是评分意思，放行（第一次真跑误拦）。"""
     from seamstress import voice_script as VS
     for t in ("评分很高", "标准分", "基准线以上", "百分之八十", "great score", "rated 9", "his rating", "kill weight is high",
-              "weights for KDA", "scored 82", "thirty points of help"):
+              "weights for KDA", "scored 82", "thirty points of help", "points for that", "nobody scored", "he got 9 points"):
         assert VS.has_score_words(t), t
     for t in ("五杀五死，标准主炮数据", "AWOL on every scoreboard", "the scoreboards are public", "your scorecard says passenger",
-              "Jinx, solidly dead weight.", "assists carrying way more weight than his record", "he never pulled his weight"):
+              "Jinx, solidly dead weight.", "assists carrying way more weight than his record", "he never pulled his weight",
+              "at some point the plane flies itself", "Hung on way past the point it mattered", "a worse scoreline"):
         assert not VS.has_score_words(t), t
 
 
