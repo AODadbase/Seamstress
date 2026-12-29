@@ -222,7 +222,16 @@ function fitTitle(text, k = .74) {
   const base = parseFloat(getComputedStyle(e.fit).fontSize) || 16, w = e.fit.getBoundingClientRect().width;
   let r = {size: 0, clip: false};
   if (avail > 0 && w > avail + .5) {
-    const min = Math.max(14, base * k), want = Math.floor(base * avail / w * 2) / 2;
+    const min = Math.max(14, base * k);
+    let want = Math.floor(base * avail / w * 2) / 2;
+    // 按比例算出的字号不一定真放得下：字距里有固定 px、字形宽度随字号取整（不同 Chromium 版本差 3–4px，PR-5 CI 日文大字）。
+    // 用这个字号量一次，大了就按量到的宽度再按比例缩（至少退 0.5px），最多 6 轮
+    for (let i = 0; i < 6 && want >= min; i++) {
+      e.fit.style.fontSize = want + 'px'; const w2 = e.fit.getBoundingClientRect().width;
+      if (w2 <= avail) break;
+      want = Math.min(want - .5, Math.floor(want * avail / w2 * 2) / 2);
+    }
+    e.fit.style.fontSize = '';
     r = want >= min ? {size: want, clip: false} : {size: min, clip: true};
   }
   ST.fit = {key, r};
