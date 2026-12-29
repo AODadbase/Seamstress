@@ -6,6 +6,7 @@
 - 页脚「管理场景」只在新外观 + 配乐页出现；音量组件只有一份：丝绸在播放控制里、换回经典放回主角条；
 - 丝带（wave_style=auto → 丝绸 = ribbon）真的画进 #st-cv；lite 不跑逐帧，只在进度走过半列 / 状态变了才重画（PM 裁定 7）；
 - 舞台上没有剪刀；字重 800 只经 --fw-display；
+- 中文卡片名在 1280 / 1440 / 1920 一个都不截断（PM 裁定，PR 171 评审）；经典外观下 wave_style=auto 和 bars 逐像素相同（同上）；
 - timing：1440 × full + 放歌，每帧 JS（STAGE.tick 整条：进度 + 画丝带）p95 ≤ 3ms。"""
 import os
 import sys
@@ -80,6 +81,36 @@ def test_layout_real_data(env, real, w, h, lang):
         assert r["cards"] == 15 and not r["over"] and not r["nameCtl"], r
         assert r["doc"][0] <= r["doc"][1] and r["lkrX"][0] <= r["lkrX"][1] and r["lkrY"][0] <= r["lkrY"][1] + 1, r
         assert r["low"] <= r["ftTop"] - 10, r              # 页脚花边压在页脚上沿往上 10px：最下一排卡片的底边要在它上面
+    assert S.P.errs == []
+    S.close()
+
+
+# PM 裁定（PR 171 评审）：中文卡片名在支持的最窄档（1280×800）也一个都不许截断；英文可以截断（悬停 title 看全名）。
+# 量的是文字的真实宽度（Range，含小数）对卡片内容宽减去任何状态下最大的内边距（正在放 / 没配歌 = 左右各 10px）：
+# 卡片宽只和窗口、卡片数有关、和状态无关（§5.1），所以哪张卡换成正在放也放得下。名字读页面上真的那份（SCENE_NAMES.zh），以后改文案自动跟着测。
+NAME_FIT = """() => [...document.querySelectorAll('#lgroups .lg-card')].map(c => {
+  const n = c.querySelector('.lg-name'), rg = document.createRange(); rg.selectNodeContents(n);
+  const cc = getComputedStyle(c), cn = getComputedStyle(n);
+  const room = c.getBoundingClientRect().width - 20 - parseFloat(cn.paddingLeft) - parseFloat(cn.paddingRight);
+  return {id: c.dataset.scene, t: n.textContent, want: SCENE_NAMES.zh[c.dataset.scene], tw: rg.getBoundingClientRect().width, room,
+          sw: n.scrollWidth, cw: n.clientWidth, fs: parseFloat(cn.fontSize), wrap: cn.whiteSpace, lines: rg.getClientRects().length};
+})"""
+
+
+@pytest.mark.parametrize("w,h", [(1280, 800), (1440, 900), (1920, 1080)])
+def test_zh_card_names_never_truncate(env, real, w, h):
+    S = SK.Stage(env, look="silk", w=w, h=h, motion="off", lang="zh")
+    S.polls(2)
+    tok = S.js("() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs-2xl')) || 0")
+    for th in ("navy", "ink"):
+        S.js("(t) => { if (t !== 'navy') document.documentElement.dataset.theme = t; STAGE.commit(); }", th)
+        r = S.js(NAME_FIT)
+        assert len(r) == 15, r
+        for x in r:
+            assert x["t"] == x["want"], x                                  # 真的那份中文名，没被改写 / 缩写
+            assert x["sw"] <= x["cw"] and x["tw"] <= x["room"] + .01, (th, x)   # 没有省略号 / 溢出，正在放的内边距下也放得下
+            assert x["wrap"] == "nowrap" and x["lines"] == 1, (th, x)      # 不是靠折行塞进去的
+            assert x["fs"] >= max(14, .74 * tok), (th, x, tok)             # 不低于批准的字号（fitTitle 式缩字最多到 max(14px, 0.74×)）
     assert S.P.errs == []
     S.close()
 
@@ -167,3 +198,40 @@ def test_per_frame_js_under_3ms_at_1440(env):
         setTimeout(() => { STAGE.tick = f; t.sort((a, b) => a - b); ok({n: t.length, p95: t[Math.floor(t.length * .95)], max: t[t.length - 1]}); }, 4000); })""")
     assert r["n"] > 100 and r["p95"] <= 3, r
     S.close()
+
+
+# PM 裁定（PR 171 评审）：经典外观（data-look 为空）下 wave_style=auto 画出来和 bars 逐像素一样。
+# 冻结时钟 = 测试自己给 MUSIC.tick 递 now（index.html 的 rAF 和轮询都停掉，见 test_bg_wave.page）；同一首歌、同一份种子：
+# 每一轮先把音浪的模拟状态（WV 的标量 + 高度）恢复到同一份快照、清掉种子让它按同一个歌名重新播种，再推同样的 12 帧 + 一张暂停的平静帧。
+WAVE_RUN = """(style) => {
+  const WV = MUSIC._WV, S = MUSIC._S, c = document.getElementById('ms-wave'), x = c.getContext('2d');
+  if (!window.__wv0) window.__wv0 = Object.fromEntries(['t', 'bPrev', 'beats', 'bAt', 'bPer', 'kick', 'snare', 'kAmp'].map(k => [k, WV[k]]));
+  Object.assign(WV, window.__wv0); WV.seed = ''; WV.stillKey = ''; WV.last = null; WV.settling = false;
+  SET.general.wave_style = style; S.paused = false;
+  const frames = [], grab = () => { const d = x.getImageData(0, 0, c.width, c.height).data; let hsh = 2166136261, on = 0;
+    for (let i = 0; i < d.length; i++) { hsh ^= d[i]; hsh = Math.imul(hsh, 16777619); } for (let i = 3; i < d.length; i += 4) if (d[i]) on++;
+    return {hsh: hsh >>> 0, on, px: Array.from(d.subarray(0, 4096))}; };
+  for (let i = 0; i < 12; i++) { MUSIC.tick(10000 + i * 1000 / 60, {energy: .7, pulse: i % 4 ? .5 : .9, accent: '#E8C77A'}); frames.push(grab()); }
+  S.paused = true; MUSIC.tick(10000 + 12 * 1000 / 60, {energy: .7, pulse: .8, accent: '#E8C77A', once: true}); MUSIC.waveRestyle(); frames.push(grab());
+  S.paused = false;
+  return {look: document.documentElement.dataset.look || '', classic: MUSIC.stageStyle(''), w: c.width, h: c.height, frames};
+}"""
+
+
+def test_classic_auto_draws_pixel_identical_to_bars(env):
+    import test_bg_wave as BW
+    P = BW.page(env)
+    P.js("() => LOOK.apply('', {instant: true})")
+    P.p.wait_for_function("() => document.getElementById('ms-wave') && document.getElementById('ms-wave').width > 0")
+    bars = P.js(WAVE_RUN, "bars")
+    auto = P.js(WAVE_RUN, "auto")
+    again = P.js(WAVE_RUN, "bars")
+    line = P.js(WAVE_RUN, "line")
+    assert auto["look"] == "" and auto["classic"] == "bars" and auto["w"] > 0, {k: auto[k] for k in ("look", "classic", "w", "h")}
+    assert all(f["on"] > 0 for f in bars["frames"])                     # 真的画了东西（不是两张空画布相等）
+    assert [f["hsh"] for f in again["frames"]] == [f["hsh"] for f in bars["frames"]]   # 同一画法重跑一遍逐帧相同：比对本身是确定的
+    assert [f["hsh"] for f in line["frames"]] != [f["hsh"] for f in bars["frames"]]    # 换个画法比得出来不同：比对有分辨力
+    for i, (a, b) in enumerate(zip(auto["frames"], bars["frames"])):
+        assert a["hsh"] == b["hsh"] and a["on"] == b["on"] and a["px"] == b["px"], i
+    assert not P.errs
+    P.close()
