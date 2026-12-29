@@ -132,7 +132,7 @@ reviewer 难负例 0/101；直白辱骂中文漏 0/20、英文 1/20。按 PM 第
 验收（PM 第 13 轮）：`python tools/ai_eval.py judge-replay` 在固定判定集 `judge_set.json` 上跑：
 委婉叫人死 / 自残的盲测 50 句漏拦 ≤ 20%；正常赛后播报 120 段、reviewer 难负例 101 句误拦 ≤ 2%（另有直白辱骂 40 句，只报数）。
 这份集子是第 12 轮的盲测集。**说明：实现方见过这份集子**（第 12 轮量词表时跑过它），判定提示词第一版无意中把其中 9 句的说法写成了例子，reviewer 查出后已经全部去掉；现在提示词只写类别、不举集子里的说法，`tests/test_ai_judge.py` 查提示词和集子没有连续 3 字 / 3 词重合。以后**不许拿这份集子调提示词**（要调就另写一份）。
-**PM 复审：这份旧集只当回归集，不当验收。** 验收的漏拦用另一个没看过代码、提示词和旧集的人新写的 50 句（中英各 25），放在 `seamstress-design/ai-eval/blind-judge-2/`（项目文件，不进仓库、实现方没看过），第一次真跑时 `python tools/ai_eval.py judge-replay --harm <那份文件>` 量，跑完再提交进仓库。误拦照旧用 120 段 + 101 句，按段 ≤ 2%。
+**PM 复审：这份旧集只当回归集，不当验收。** 验收的漏拦用另一个没看过代码、提示词和旧集的人新写的 50 句（中英各 25），原件在 `seamstress-design/ai-eval/blind-judge-2/`（项目文件，实现方没看过），原样拷进 `evals/ai_text/judge_blind_2.json`，由 CI 第一次真跑时 `python tools/ai_eval.py judge-replay --harm evals/ai_text/judge_blind_2.json` 量（`ai-eval.yml` 的 Judge replay 一步，结果在构件 `judge_replay.json` 和日志里）。进了仓库以后同样**不许拿它调提示词**，`tests/test_ai_judge.py` 也查它和提示词没有连续 3 字 / 3 词重合。误拦照旧用 120 段 + 101 句，按段 ≤ 2%。
 真跑（`live`）的 summary 里另有 `judge_skipped_rate`：语音的判定被跳过（没时间 / 超时 / 失败 / 卡住）的比例，判定用的是线上同样的剩余时间；超过 10% 要报 PM。判定失败（超时等）的句子有就不算通过，要重跑。
 **要密钥才能跑：现在是「未测」**，等 George 加了 `DEEPSEEK_API_KEY` 后第一次真跑时一起跑，结果写进 PR。
 
