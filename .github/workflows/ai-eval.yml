@@ -82,7 +82,7 @@ jobs:
           extra=""
           if [ "$TTS" = "true" ]; then extra="--tts --listen 8"; fi
           set +e
-          python tools/ai_eval.py live -n "$SAMPLES" --max-requests "$MAX_REQUESTS" --out "$RUNNER_TEMP/ai-eval-run" $extra
+          python tools/ai_eval.py live -n "$SAMPLES" --max-requests "$MAX_REQUESTS" --out "$RUNNER_TEMP/ai-eval-run" --rewrite $extra
           code=$?
           set -e
           echo "ran=true" >> "$GITHUB_OUTPUT"

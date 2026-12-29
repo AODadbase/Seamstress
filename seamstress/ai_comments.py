@@ -175,6 +175,29 @@ def prompt(rep, rows: list, team: bool) -> tuple:
     return system, "\n".join(lines)
 
 
+# 带原因重写（PM 12-29：先在评测里量，每局多几个请求 / 多少耗时和花费，量完再定线上要不要）
+_WHY = {"length": "太长：中文不超过 {zh} 个字，英文最多 {w} 个单词、不超过 {en} 个字符",
+        "numbers": "写的击杀 / 死亡 / 助攻和他的数据对不上：数字只能照给出的写，拿不准就别写数字",
+        "score_words": "用了评分类的词（评分、分数、标准分、score、rating……）",
+        "sandwich": "语气是夸 / 毒舌却用了转折，一句里先夸后损或先损后夸",
+        "tag_word": "英文句尾补了一个单词的评语（Respect. / Cute. 这种）",
+        "batch_question": "整批问号太多，最多一句用问号",
+        "facts": "和这局的数据矛盾（输赢、有没有英雄）",
+        "lang": "中文那句要是中文、英文那句要是英文",
+        "copied": "照抄了提示词里的例句"}
+
+
+def rewrite_prompt(system: str, user: str, bad: dict) -> tuple:
+    """第一版里作废的那几句（编号 → 原因码）→ 再问一次的 (system, user)：只重写这几位，原因写给模型。"""
+    lines = []
+    for k, why in bad.items():
+        t = _WHY.get(why, "不合规矩（" + why + "）")
+        lines.append(f"{k}：" + t.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], w=PROMPT_WORDS_EN))
+    keys = "、".join(bad)
+    return system, (user + "\n\n上一版里这几句不能用：\n" + "\n".join(lines) +
+                    f"\n只重写 {keys}（键照旧、规则照旧），只输出这几个键的 JSON，别的都不要。")
+
+
 # ---------------------------------------------------------------- 输出检查
 def parse(text) -> dict:
     """模型的回复 → dict。宽松：代码块、前后多了几句话都行（取第一个 { 到最后一个 }）；JSON 模式偶尔回空 → 坏 JSON。"""
