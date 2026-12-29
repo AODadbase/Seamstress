@@ -575,7 +575,10 @@ document.addEventListener('keydown', ev => {
 document.addEventListener('pointerdown', ev => {
   if (!ST.pop || !ST.el) return;
   const t = ev.target; if (ST.el.pop.contains(t) || ST.el.ql.contains(t) || ST.el.gl.contains(t)) return;
+  const b = ST.pop === 'q' ? ST.el.ql : ST.el.gl, back = ST.el.pop.contains(document.activeElement);
   popOpen('');
+  // popOpen 已经把焦点还给按钮，但紧跟着的 mousedown 点在空白处会把焦点清到 body：等这次按下处理完再看一眼，掉到 body 才拉回按钮（点在别的控件上 = 焦点归那个控件，不抢）
+  if (back) setTimeout(() => { const a = document.activeElement; if ((!a || a === document.body) && b.isConnected && !b.hidden) b.focus({preventScroll: true}); }, 0);
 }, true);
 
 // ---------- 外观切换：只在 data-look 不为空时有新骨架 ----------

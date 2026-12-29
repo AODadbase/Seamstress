@@ -297,6 +297,131 @@ def test_no_popover_buttons_when_not_playing(env, real, state):
     S.close()
 
 
+# ---------------- 弹层的各条关闭路径（PM 变异测试补洞：Esc / 点外面 / 再点按钮 / 换页 / 状态变了 / 换回经典） ----------------
+# 节点放回经典主角条原处：#ms-game、#ms-queue 都在 #mstrip .ms-in 里，次序 = 经典的「… 音量 → 本局 → 播放列表」（播放列表在最后，本局紧挨在它前面）
+HOME = """() => { const q = document.querySelector('#ms-queue'), g = document.querySelector('#ms-game'), inn = document.querySelector('#mstrip .ms-in'),
+    p = document.querySelector('#st-pop'), ql = document.querySelector('#st-ql'), gl = document.querySelector('#st-gl');
+  return {open: p ? !p.hidden : null, pop: STAGE._ST.pop, exp: ql ? [ql.getAttribute('aria-expanded'), gl.getAttribute('aria-expanded')] : null,
+          home: [!!q && q.parentNode === inn, !!g && g.parentNode === inn], order: !!inn && inn.lastElementChild === q && !!q && q.previousElementSibling === g}; }"""
+CLOSED = {"open": False, "pop": "", "exp": ["false", "false"], "home": [True, True], "order": True}
+BTN = {"q": "#st-ql", "g": "#st-gl"}
+NODE = {"q": "#ms-queue", "g": "#ms-game"}
+
+
+def _open_pop(S, k):
+    """在团战（小龙）里放着：两个按钮都在；点开 k 那个弹层，等节点搬进 #st-pop。"""
+    S.P.p.wait_for_function("() => !document.querySelector('#st-ql').hidden && !document.querySelector('#st-gl').hidden")
+    S.P.p.click(BTN[k])
+    S.P.p.wait_for_function("(n) => !document.querySelector('#st-pop').hidden && document.querySelector('#st-pop').contains(document.querySelector(n))", arg=NODE[k])
+    assert S.js("(b) => document.querySelector(b).getAttribute('aria-expanded')", BTN[k]) == "true"
+
+
+@pytest.mark.parametrize("k", ["q", "g"])
+@pytest.mark.parametrize("how", ["esc", "outside", "button"])
+def test_popover_close_paths_focus_and_home(env, real, k, how):
+    """三条手动关闭的路：Esc（焦点在弹层里）、点弹层外的空白、再点一次按钮。关上以后焦点回到打开它的按钮（不掉到 body），
+    aria-expanded 回 false，节点放回经典主角条原处、次序不变；再点按钮照常打开。"""
+    S = SK.Stage(env, look="silk", w=1440, h=900, motion="off", lang="zh", playing="dragon")
+    _open_pop(S, k)
+    assert S.js("() => document.querySelector('#st-pop').contains(document.activeElement)")   # 打开时焦点在弹层里
+    if how == "esc":
+        S.P.p.keyboard.press("Escape")
+    elif how == "outside":
+        S.P.p.mouse.click(5, 895)                                          # 页面最左下角：不是按钮、不是弹层
+    else:
+        S.P.p.click(BTN[k])
+    S.P.p.wait_for_function("() => document.querySelector('#st-pop').hidden")
+    S.P.p.wait_for_function("(b) => document.activeElement === document.querySelector(b)", arg=BTN[k], timeout=2000)   # 点空白：按下处理完才拉回（stage.js pointerdown）
+    assert S.js(HOME) == CLOSED
+    _open_pop(S, k)                                                        # 关过以后照常再开
+    S.close()
+
+
+@pytest.mark.parametrize("k", ["q", "g"])
+def test_popover_closes_on_page_switch(env, real, k):
+    """弹层开着时换到组排页再回来：弹层关着、两个按钮 aria-expanded = false，节点在经典主角条原处；再换回经典，两份都在、次序对。"""
+    S = SK.Stage(env, look="silk", w=1440, h=900, motion="off", lang="zh", playing="dragon")
+    _open_pop(S, k)
+    S.js("() => NAV.go('party', 'click')")
+    S.P.p.wait_for_function("() => NAV.page === 'party' && document.querySelector('#scr-music').inert")
+    S.js("() => NAV.go('music', 'click')")
+    S.P.p.wait_for_function("() => NAV.page === 'music' && !document.querySelector('#scr-music').inert")
+    assert S.js(HOME) == CLOSED
+    S.js("() => LOOK.apply('', {instant: true})")
+    r = S.js(HOME)
+    assert r["home"] == [True, True] and r["order"], r
+    _classic_home_ok(S)
+    S.close()
+
+
+def _classic_home_ok(S):
+    """经典主角条里两份都看得见，音量在本局前面（经典原来的次序）。"""
+    S.P.p.wait_for_function("() => document.querySelector('#mstrip')?.dataset.state === 'play'")
+    r = S.js("""() => { const vis = n => !!n && !n.hidden && !n.closest('[hidden]') && n.getClientRects().length > 0;
+        const q = document.querySelector('#mstrip #ms-queue'), g = document.querySelector('#mstrip #ms-game');
+        return [vis(q), vis(g), !!g && g.previousElementSibling === document.querySelector('#mstrip .ms-vol'), !document.querySelector('#stage')]; }""")
+    assert r == [True, True, True, True], r
+
+
+@pytest.mark.parametrize("k", ["q", "g"])
+def test_popover_closes_when_its_button_goes(env, real, k):
+    """弹层开着时轮询报来「没在放」（比赛结束、播放停了）：按钮藏起来，弹层跟着关，节点放回经典主角条原处。"""
+    S = SK.Stage(env, look="silk", w=1440, h=900, motion="off", lang="zh", playing="dragon")
+    _open_pop(S, k)
+    S.cur.update(playing="", song="")
+    S.P.p.wait_for_function("(b) => document.querySelector(b).hidden && STAGE._ST.last.state === 'idle'", arg=BTN[k])
+    assert S.js(HOME) == CLOSED
+    S.close()
+
+
+@pytest.mark.parametrize("k", ["q", "g"])
+def test_popover_open_then_back_to_classic(env, real, k):
+    """两个弹层各开过一次、最后开着 k 时换回经典：#ms-queue / #ms-game 都在经典主角条里、看得见、次序对；
+    再换回丝绸，两个按钮照常打开（不残留上一副骨架的弹层状态）。"""
+    S = SK.Stage(env, look="silk", w=1440, h=900, motion="off", lang="zh", playing="dragon")
+    for x in ("g", "q") if k == "q" else ("q", "g"):
+        _open_pop(S, x)
+    S.js("() => LOOK.apply('', {instant: true})")
+    _classic_home_ok(S)
+    r = S.js(HOME)
+    assert r["home"] == [True, True] and r["order"] and r["pop"] == "", r
+    S.js("() => LOOK.apply('silk', {instant: true})")
+    S.wait_scene("dragon")
+    for x in ("q", "g"):
+        _open_pop(S, x)
+        S.P.p.keyboard.press("Escape")
+        S.P.p.wait_for_function("() => document.querySelector('#st-pop').hidden")
+        assert S.js(HOME) == CLOSED
+    S.close()
+
+
+# ---------------- 场景表读取：先发后到的那次不算（onLoad 的序号） ----------------
+HOLD = """() => { const real = window.__realApi || (window.__realApi = window.api); window.__mq = [];
+  window.api = (n, a) => n === 'moments' ? new Promise((res, rej) => window.__mq.push({res, rej})) : real(n, a);
+  loadMoments().catch(() => {}); loadMoments().catch(() => {}); return window.__mq.length; }"""
+SETTLE = """async ([i, ok, data]) => { const d = window.__mq[i]; if (ok) d.res(data); else d.rej(new ApiError('timeout', null, 'timeout'));
+  for (let k = 0; k < 3; k++) await new Promise(r => setTimeout(r, 0));
+  return [STAGE._ST.last.state, document.querySelector('#stage').dataset.state]; }"""
+
+
+@pytest.mark.parametrize("late", ["fail", "ok"])
+def test_late_load_reply_does_not_win(env, real, late):
+    """连着读两次场景表（换语言、设场景后的重读），第一次的回复晚到：
+    late=fail：第二次先成功，第一次晚到的失败不能把舞台改成「读不出」；late=ok：第二次先失败（读不出），第一次晚到的成功不能把它盖回正常。"""
+    S = SK.Stage(env, look="silk", w=960, h=680, motion="off", lang="zh", playing="")
+    S.P.p.wait_for_function("() => STAGE._ST.last && STAGE._ST.last.state === 'idle'")
+    data = SK.moments()
+    want = "idle" if late == "fail" else "error"
+    assert S.js(HOLD) == 2
+    assert S.js(SETTLE, [1, late == "fail", data]) == [want, want]       # 第二次先回来
+    assert S.js(SETTLE, [0, late == "ok", data]) == [want, want]         # 第一次晚到：不算
+    S.js("() => { window.api = window.__realApi; }")
+    if late == "ok":
+        S.P.p.click("#st-retry")                                           # 重试照常
+        S.P.p.wait_for_function("() => STAGE._ST.last.state === 'idle'")
+    S.close()
+
+
 # ---------------- 管理场景的三个入口（经典功能对照表 D3） ----------------
 def test_manage_entries_in_silk(env, real):
     S = SK.Stage(env, look="silk", w=1440, h=900, motion="off", lang="zh")
