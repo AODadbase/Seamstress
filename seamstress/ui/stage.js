@@ -396,15 +396,27 @@ function fitText() {
   for (const x of [...els, e.title]) if (x.style.fontSize) x.style.fontSize = '';
   e.title.classList.remove('st-clip');
   for (const c of e.lg.querySelectorAll('.lg-norem')) c.classList.remove('lg-norem');
+  e.ctl.classList.remove('st-vnc', 'st-nsx');
+  e.nsw.classList.remove('st-wrap');
   if (!look()) return;
+  // 最小字号：主文字 max(14px, 0.74×)；本来就小于 14px 的小字（垂旗上的歌名）最小到 0.86×，不低于 --fs-sm
+  const floor = b => (b >= 14 ? Math.max(14, .74 * b) : Math.max(12, .86 * b)), over = x => x.scrollWidth > x.clientWidth && x.clientWidth > 0;
+  // round9 PR-5：下一站第三行（为什么 / 跳过了谁）缩到最小字号也放不下：先让音量条窄一档给它让宽（.st-nsx），还不够才缩字 / 折行
+  if (over(e.nsw)) { const b = parseFloat(getComputedStyle(e.nsw).fontSize); if (b * e.nsw.clientWidth / e.nsw.scrollWidth < floor(b)) e.ctl.classList.add('st-nsx'); }
+  // round9 PR-5：音量条（左格靠右，宽度随左格）放不下喇叭 +「音量」+ 滑轨（≥ 96）+ 百分比：先收「音量」小字
+  const vol = e.ctl.querySelector('.ms-vol'), vtr = vol && vol.querySelector('.ms-vtr'), vpc = vol && vol.querySelector('.ms-vpct');
+  if (vtr && vpc && vol.offsetWidth > 60) {
+    const vr = vol.getBoundingClientRect(), tr = vtr.getBoundingClientRect(), pr = vpc.getBoundingClientRect();
+    if (pr.right > vr.right + .5 || tr.right > pr.left + .5 || tr.width < 96) e.ctl.classList.add('st-vnc');
+  }
   // 垂旗第二行（歌名 · 还剩 m:ss）放不下：先收掉「还剩」（舞台上的时间读数还在），歌名占整行
   const pn = e.lg.querySelector('.lg-card[data-state=playing] .lg-now');
   if (pn && !pn.hidden && pn.scrollWidth > pn.clientWidth) pn.closest('.lg-card').classList.add('lg-norem');
-  // 最小字号：主文字 max(14px, 0.74×)；本来就小于 14px 的小字（垂旗上的歌名）最小到 0.86×，不低于 --fs-sm
-  const floor = b => (b >= 14 ? Math.max(14, .74 * b) : Math.max(12, .86 * b)), out = [];
+  const out = [];
   for (const x of els) {
     const cw = x.clientWidth, sw = x.scrollWidth; if (!(cw > 0) || sw <= cw) continue;
-    const b = parseFloat(getComputedStyle(x).fontSize); out.push([x, Math.max(floor(b), Math.floor(b * cw / sw * 2) / 2)]);
+    const b = parseFloat(getComputedStyle(x).fontSize), f = Math.floor(b * cw / sw * 2) / 2; out.push([x, Math.max(floor(b), f)]);
+    if (x === e.nsw && f < floor(b)) x.classList.add('st-wrap');        // 下一站第三行（原因）不省略：缩到最小还放不下才折行
   }
   // round9 PR-5：下半屏整行放不下（列宽按最宽的名字定，日文长名字 / 960 / 720 档）：所有卡片名一起按比例缩，最小到同一条 floor；
   // 每轮先写字号再量一次整行（最多 4 轮；只在 key 变了时走）。缩到底还放不下才轮到下面单张的省略

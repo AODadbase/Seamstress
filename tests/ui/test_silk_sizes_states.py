@@ -333,3 +333,53 @@ def test_narrow_tiers_layout(env, real, w, h):
     else:
         assert not r["l1"] and r["lip"] and not r["nx"] and r["swTitle"] == "下一首 · Glass Harbor · 2:51" and not r["st"] and r["cardH"] <= 26 and r["act"] >= 24, r
     S.close()
+
+
+@pytest.mark.parametrize("w,h", [(1100, 700), (1200, 750), (1280, 800), (1360, 850), (1440, 900), (1920, 1080)])
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+def test_volume_parts_do_not_overlap(env, real, w, h, lang):
+    """给「下一站」让宽时音量条不能被挤坏：喇叭、「音量」小字、滑轨、百分比在音量组件里依次排开、互不相交（PR-5 自查时出现过百分比压在滑轨上）。"""
+    S = SK.Stage(env, look="silk", w=w, h=h, motion="off", lang=lang)
+    r = S.js("""() => { const R = s => { const r = document.querySelector('#st-ctl ' + s).getBoundingClientRect(); return [r.left, r.right]; };
+        const cap = document.querySelector('#st-ctl .ms-vcap'), vis = getComputedStyle(cap).display !== 'none';
+        return [R('.ms-vol'), R('.ms-mute'), ...(vis ? [R('.ms-vcap')] : []), R('.ms-vtr'), R('.ms-vpct')]; }""")
+    vol, parts = r[0], r[1:]
+    assert parts[-2][1] - parts[-2][0] >= 96, r                                    # 滑轨本身不能被挤成一小截
+    for a, b in zip(parts, parts[1:]):
+        assert a[1] <= b[0] + .5, r
+    assert parts[0][0] >= vol[0] - .5 and parts[-1][1] <= vol[1] + .5, r
+    S.close()
+
+
+@pytest.mark.parametrize("w,h", [(960, 680), (1280, 800), (1440, 900)])
+def test_next_stop_reason_shrinks_then_wraps(env, real, w, h):
+    """下一站第三行（原因）不省略：先让音量条让宽（≥ 1100），再缩字到最小，还放不下才折行；折了也留在「下一站」那一栏里、不碰音量条（真实文案在常见尺寸下不折行，见 test_silk_static 幕布线检查）。"""
+    S = SK.Stage(env, look="silk", w=w, h=h, motion="off", lang="zh")
+    S.cur.update(playing="champ_select", song=SK.sid("champ_select", 0), paused=False)
+    S.polls(2)
+    r = S.js("""() => { I18N.zh.st_unset_stay = '那里还没配歌，所以这一站不换歌，继续放现在这首，等下一个配了歌的场景'; STAGE.commit();
+        const g = s => document.querySelector(s), R = e => e.getBoundingClientRect(), w = g('#st-ns .st-nsw'), ns = R(g('#st-ns')), pp = R(g('#st-pp')), v = g('#st-ctl .ms-vol');
+        const vr = v.getClientRects().length ? R(v) : null, wr = R(w);
+        return {t: w.textContent, wrap: w.classList.contains('st-wrap'), ws: getComputedStyle(w).whiteSpace, sw: w.scrollWidth, cw: w.clientWidth, fs: parseFloat(getComputedStyle(w).fontSize),
+                nsx: g('#st-ctl').classList.contains('st-nsx'), w: [wr.left, wr.right, wr.top, wr.bottom], ns: [ns.left, ns.right], ppB: pp.bottom, vol: vr && [vr.left, vr.right]}; }""")
+    assert "等下一个配了歌的场景" in r["t"] and r["wrap"] and r["ws"] == "normal" and r["sw"] <= r["cw"] and r["fs"] >= 12, r
+    assert r["w"][1] <= r["ns"][1] + .5, r
+    if r["vol"]:
+        assert r["w"][1] <= r["vol"][0], r
+    if w >= 1100:
+        assert r["nsx"], r
+    S.close()
+
+
+@pytest.mark.parametrize("state", ["pause", "idle", "error", "load"])
+def test_play_button_keeps_play_glyph(env, real, state):
+    """载入中 / 载入失败时播放键是禁用的，但圆钮里仍画 ▶（不是一个空圆：PR-5 自查截图里出现过空圆钮）。"""
+    S = _state_page(env, "error" if state == "load" else state, 1440, 900, "zh")
+    if state == "load":                                                    # 失败后重试、请求挂着 → 过了 400ms 停在「载入中」
+        S.P.stub["moments"] = None
+        S.js("() => { loadMoments().catch(() => {}); }")
+        S.P.p.wait_for_function("() => STAGE._ST.last.state === 'load'", timeout=3000)
+    r = S.js("""() => { const s = getComputedStyle(document.querySelector('#st-pp'), '::after');
+        return {state: STAGE._ST.last.state, w: parseFloat(s.width), h: parseFloat(s.height), clip: s.clipPath, bg: s.backgroundColor}; }""")
+    assert r["state"] == state and r["w"] > 10 and r["h"] > 10 and r["clip"] != "none" and r["bg"] not in ("rgba(0, 0, 0, 0)", "transparent"), r
+    S.close()
