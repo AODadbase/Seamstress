@@ -2761,7 +2761,7 @@ function renderSync() {
   const bar = $('#sync-p').parentElement;
   if (s.total > 0) {
     bar.classList.remove('ind'); $('#sync-p').style.width = Math.round(s.done * 100 / s.total) + '%';
-    $('#sync-n').textContent = s.name ? t('sync_n', {a: s.done, b: s.total}) : `${s.done} / ${s.total}`;
+    $('#sync-n').textContent = s.name ? t('sync_n', {a: s.done, b: s.total, n: s.total}) : `${s.done} / ${s.total}`;
   } else { bar.classList.add('ind'); $('#sync-n').textContent = t('sync_fetch'); }
 }
 async function onSyncDone(s) {

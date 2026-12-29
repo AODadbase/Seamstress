@@ -204,22 +204,22 @@ ko: {
 },
 };
 
-// 场景名（Still here 在所有语言里保持英文）
+// 场景名（last_alive：英文界面叫 Still here；其他语言用各自的说法——PM 12-29：中文界面不留英文）
 const SCENE_NAMES = {
   zh: {lobby:'大厅', matchmaking:'匹配中', champ_select:'BP / 载入', rift:'峡谷常态', first_blood:'第一滴血', dragon:'小龙',
-       voidgrubs:'虚空巢虫', baron:'大龙', elder_dragon:'远古龙', last_alive:'Still here', ally_wipe:'己方团灭',
+       voidgrubs:'虚空巢虫', baron:'大龙', elder_dragon:'远古龙', last_alive:'孤身奋战', ally_wipe:'己方团灭',
        enemy_wipe:'对方团灭', solo_kill:'单杀', double_kill:'双杀', triple_kill:'三杀', quadra_kill:'四杀', pentakill:'五杀', victory:'胜利结算', defeat:'战败结算'},
   en: {lobby:'Lobby', matchmaking:'Matchmaking', champ_select:'Draft / Loading', rift:'On the Rift', first_blood:'First Blood',
        dragon:'Dragon', voidgrubs:'Voidgrubs', baron:'Baron', elder_dragon:'Elder Dragon', last_alive:'Still here',
        ally_wipe:'Team wiped', enemy_wipe:'Enemy wiped', solo_kill:'Solo kill', double_kill:'Double kill', triple_kill:'Triple kill', quadra_kill:'Quadra kill', pentakill:'Pentakill', victory:'Victory', defeat:'Defeat'},
   es: {lobby:'Sala', matchmaking:'Buscando partida', champ_select:'Selección / Carga', rift:'En la Grieta', first_blood:'Primera sangre',
-       dragon:'Dragón', voidgrubs:'Larvas del Vacío', baron:'Barón', elder_dragon:'Dragón Ancestral', last_alive:'Still here',
+       dragon:'Dragón', voidgrubs:'Larvas del Vacío', baron:'Barón', elder_dragon:'Dragón Ancestral', last_alive:'Último en pie',
        ally_wipe:'Equipo aniquilado', enemy_wipe:'Enemigos aniquilados', solo_kill:'Asesinato en solitario', double_kill:'Doble asesinato', triple_kill:'Triple asesinato', quadra_kill:'Cuádruple asesinato', pentakill:'Pentakill', victory:'Victoria', defeat:'Derrota'},
   ja: {lobby:'ロビー', matchmaking:'マッチング中', champ_select:'ピック / ロード', rift:'リフト', first_blood:'ファーストブラッド',
-       dragon:'ドラゴン', voidgrubs:'ヴォイドグラブ', baron:'バロン', elder_dragon:'エルダードラゴン', last_alive:'Still here',
+       dragon:'ドラゴン', voidgrubs:'ヴォイドグラブ', baron:'バロン', elder_dragon:'エルダードラゴン', last_alive:'最後の一人',
        ally_wipe:'味方全滅', enemy_wipe:'敵全滅', solo_kill:'ソロキル', double_kill:'ダブルキル', triple_kill:'トリプルキル', quadra_kill:'クアドラキル', pentakill:'ペンタキル', victory:'勝利', defeat:'敗北'},
   ko: {lobby:'로비', matchmaking:'매칭 중', champ_select:'밴픽 / 로딩', rift:'협곡', first_blood:'첫 번째 킬',
-       dragon:'드래곤', voidgrubs:'공허 유충', baron:'바론', elder_dragon:'장로 드래곤', last_alive:'Still here',
+       dragon:'드래곤', voidgrubs:'공허 유충', baron:'바론', elder_dragon:'장로 드래곤', last_alive:'최후의 생존자',
        ally_wipe:'아군 전멸', enemy_wipe:'적군 전멸', solo_kill:'솔로 킬', double_kill:'더블 킬', triple_kill:'트리플 킬', quadra_kill:'쿼드라 킬', pentakill:'펜타킬', victory:'승리', defeat:'패배'},
 };
 
@@ -246,6 +246,8 @@ const PLAYER_NAMES = {
 
 let LANG = 'zh';
 function t(key, vars) {
+  // 单复数（PM 12-29「1 songs」）：vars.n === 1 且有 key + '_1' 就用它（en / es 是单数说法，zh / ja / ko 和复数同一句）。q_count_1 是同一个约定
+  if (vars && +vars.n === 1 && ((I18N[LANG] && I18N[LANG][key + '_1']) || I18N.en[key + '_1'])) key += '_1';
   let s = (I18N[LANG] && I18N[LANG][key]) || (LANG === 'zh' ? '' : I18N.en[key]) || I18N.zh[key] || key;   // es / ja / ko 缺键回退英文（F.1）
   if (vars) for (const k in vars) s = s.split('{' + k + '}').join(vars[k]);
   return s;
@@ -5265,3 +5267,24 @@ const I18N_STAGE = {
        st_card_now: '{s}, 「{x}」 재생 중. 눌러서 음악 고르기', st_card_l: '{s}, {st}. 눌러서 음악 고르기', st_add: '+ 음악 고르기', st_preview_l: '「{s}」 미리 듣기'},
 };
 for (const k in I18N_STAGE) Object.assign(I18N[k], I18N_STAGE[k]);
+
+// PM 12-29「1 songs」：数到 1 首时的单数说法（t() 在 vars.n === 1 时自动取 key + '_1'）。zh / ja / ko 没有单复数，和原句一样；
+// sync_n 数的是 {b}（总数），调用处顺手把 n 也传成总数
+const I18N_PLURAL = {
+  zh: {songs_n_1: '{n} 首', synced_ok_1: '已同步「{x}」，共 {n} 首', confirm_remove_n_1: '从歌曲库删除选中的 {n} 首歌？', sync_n_1: '{a} / {b} 首',
+       preset_applied_skip_1: '已回退，{n} 首歌 / 歌单已不在歌曲库，保留现在的选择', plx_saved_1: '已保存「{x}」（{n} 首），用于【{s}】',
+       plx_saved_only_1: '已保存「{x}」（{n} 首）', plx_cleared_1: '已清空 {n} 首', selected_n_1: '已选 {n} 首'},
+  en: {songs_n_1: '{n} song', synced_ok_1: 'Synced "{x}" ({n} song)', confirm_remove_n_1: 'Remove {n} selected song from your library?', sync_n_1: '{a} / {b} song',
+       preset_applied_skip_1: 'Rolled back. {n} song / playlist is no longer in your library, so it keeps its current choice', plx_saved_1: 'Saved “{x}” ({n} song) for {s}',
+       plx_saved_only_1: 'Saved “{x}” ({n} song)', plx_cleared_1: 'Cleared {n} song', selected_n_1: '{n} selected'},
+  es: {songs_n_1: '{n} canción', synced_ok_1: '«{x}» sincronizada ({n} canción)', confirm_remove_n_1: '¿Quitar {n} canción de tu biblioteca?', sync_n_1: '{a} / {b} canción',
+       preset_applied_skip_1: 'Hecho. {n} canción o lista ya no está en tu biblioteca, así que conserva la elección actual', plx_saved_1: 'Guardada «{x}» ({n} canción) para {s}',
+       plx_saved_only_1: 'Guardada «{x}» ({n} canción)', plx_cleared_1: 'Se quitó {n} canción', selected_n_1: '{n} seleccionada'},
+  ja: {songs_n_1: '{n} 曲', synced_ok_1: '「{x}」を同期しました（{n} 曲）', confirm_remove_n_1: '選択した {n} 曲をライブラリから削除しますか？', sync_n_1: '{a} / {b} 曲',
+       preset_applied_skip_1: '戻しました。{n} 件の曲 / プレイリストがライブラリにないため、その部分は今の選択のままです', plx_saved_1: '「{x}」（{n} 曲）を保存して【{s}】に設定しました',
+       plx_saved_only_1: '「{x}」（{n} 曲）を保存しました', plx_cleared_1: '{n} 曲を取り出しました', selected_n_1: '{n} 曲を選択中'},
+  ko: {songs_n_1: '{n}곡', synced_ok_1: '"{x}" 동기화 완료 ({n}곡)', confirm_remove_n_1: '선택한 {n}곡을 라이브러리에서 삭제할까요?', sync_n_1: '{a} / {b}곡',
+       preset_applied_skip_1: '되돌렸습니다. 곡 / 플레이리스트 {n}개가 라이브러리에 없어 해당 항목은 지금 선택을 유지합니다', plx_saved_1: "'{x}'({n}곡)를 저장하고 [{s}]에 설정했습니다",
+       plx_saved_only_1: "'{x}'({n}곡)를 저장했습니다", plx_cleared_1: '{n}곡을 비웠습니다', selected_n_1: '{n}곡 선택됨'},
+};
+for (const k in I18N_PLURAL) Object.assign(I18N[k], I18N_PLURAL[k]);
