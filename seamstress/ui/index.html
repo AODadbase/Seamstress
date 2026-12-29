@@ -1270,7 +1270,8 @@ html[data-look="silk"] .st-ph::before{width:44px;height:44px;margin:-22px 0 0 -2
 html[data-look="silk"] .st-ph::after{width:16px;height:16px;margin:-8px 0 0 -8px;background:var(--text);outline:4px solid color-mix(in srgb,var(--stage-hi) 35%,transparent)}
 /* 播放控制：播放键居中；左 = 音量（经典同一个组件）+ 下一站，右 = 换一首 · 下一首 */
 html[data-look="silk"] .st-ctl{order:4;align-self:stretch;display:grid;grid-template-columns:minmax(0,1fr) var(--pp) minmax(0,1fr);align-items:center;gap:0 28px;margin-top:2px;
-  --volw:clamp(min(100%,160px),100% - 330px,240px)}                                             /* 音量在左格靠右；左格窄时先让「下一站」留够宽（PR-5：下一站第三行常常是一整句，音量条收到 160–240） */
+  --volw:clamp(min(100%,220px),100% - 150px,300px)}                                             /* 音量在左格靠右；左格窄时先让「下一站」留够 130px */
+@media (min-width:1100px){html[data-look="silk"] .st-ctl.st-nsx{--volw:clamp(min(100%,160px),100% - 330px,240px)}}   /* round9 PR-5：下一站第三行（原因）缩到最小字号仍放不下时音量条让宽（stage.js fitText 加 .st-nsx）；不折行就不会压到左下的幕布下摆 */
 /* 播放键 = 定稿的进度环圆钮：外圈细轨 + --stage-hi 进度弧（--st-k 由 stage.js 和播放头同一处写）+ 内圆面（box 的 74%）+ 细长两竖（宽 7.6%、高 30%、间隔 6.5%） */
 html[data-look="silk"] .st-pp{grid-column:2;grid-row:1;position:relative;width:var(--pp);height:var(--pp);display:grid;place-items:center;border-radius:var(--r-pill);
   padding:calc(var(--pp) * .13);font-size:0;color:var(--bg-deep);background:linear-gradient(135deg,color-mix(in srgb,var(--stage-hi) 55%,var(--text)),var(--stage-hi) 55%,var(--stage-hi-lo)) content-box}
@@ -1280,7 +1281,7 @@ html[data-look="silk"] .st-pp::before{content:"";position:absolute;inset:calc(va
 html[data-look="silk"] .st-pp::after{content:"";position:absolute;left:50%;top:50%;pointer-events:none}
 html[data-look="silk"] .stg:is([data-state=play],[data-state=wait]) .st-pp::after{width:calc(var(--pp) * .217);height:calc(var(--pp) * .304);margin:calc(var(--pp) * -.152) 0 0 calc(var(--pp) * -.1085);
   background:linear-gradient(currentColor,currentColor) left/35% 100% no-repeat,linear-gradient(currentColor,currentColor) right/35% 100% no-repeat}
-html[data-look="silk"] .stg:is([data-state=pause],[data-state=idle]) .st-pp::after{width:calc(var(--pp) * .26);height:calc(var(--pp) * .3);margin:calc(var(--pp) * -.15) 0 0 calc(var(--pp) * -.1);
+html[data-look="silk"] .stg:is([data-state=pause],[data-state=idle],[data-state=load],[data-state=load0],[data-state=error]) .st-pp::after{width:calc(var(--pp) * .26);height:calc(var(--pp) * .3);margin:calc(var(--pp) * -.15) 0 0 calc(var(--pp) * -.1);
   background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%)}
 html[data-look="silk"] .st-pp:focus-visible{outline-offset:6px}
 html[data-look="silk"] .stg[data-state=empty] .st-pp{width:auto;min-width:var(--pp);height:48px;padding:0 28px;font-size:var(--fs-xl);font-weight:var(--fw-semibold);white-space:nowrap;background-clip:border-box}
@@ -1303,6 +1304,7 @@ html[data-look="silk"] .st-ctl .ms-vln{background:color-mix(in srgb,var(--gwen-h
 html[data-look="silk"] .st-ctl .ms-vfl{background:var(--stage-hi)}
 html[data-look="silk"] .st-ctl .ms-vth{transform:none}
 html[data-look="silk"] .st-ctl .ms-vpct{font-size:var(--fs-lg);color:var(--text)}
+html[data-look="silk"] .st-ctl.st-vnc .ms-vcap{display:none}                                  /* 音量条里放不下「音量」小字（窄左格 / 西语长词）时先收它（读屏仍有 #ms-vcap-sr），滑轨不压百分比；stage.js fitText 量 */
 /* 接缝把手（切到组排）：丝绸的左缘是幕布，平针 + 针眼常驻读成一个来历不明的小部件（PR 171 评审 bug 6）。丝绸里平时不画，指针移到左缘 / 键盘聚焦 / 拖动时才出现；
    组排的未读线结（粉色 = 新 / 未读）照常显示。热区、键盘、拖动都不变 */
 html[data-look="silk"] #scr-music .seam-handle:not(:hover):not(:focus-visible) svg{opacity:0}
@@ -1410,10 +1412,11 @@ html[data-look="silk"] .stg[data-state=error] .st-kk{color:var(--warn)}
 html[data-look="silk"] .stg[data-state=pause] .st-ph::before{opacity:0}
 html[data-look="silk"] .stg[data-state=pause] .st-title{color:var(--text-2)}
 /* 下一站三行（pr4c 盲比后续：左下三行太小太挤，4/5）：标签小字、站名大一档、行距放开 */
-html[data-look="silk"] .st-ns{gap:3px;align-self:start}                                     /* 第三行折成两行时只往下长到播放键底边为止，不碰左下的舞台下摆 */
+html[data-look="silk"] .st-ns{gap:3px;align-self:start}                                     /* 顶对齐：第三行万一折行只往下长（先让宽、再缩字，见 stage.js fitText） */
 html[data-look="silk"] .st-nsk{font-size:var(--fs-md);color:var(--muted)}
 html[data-look="silk"] .st-nsv{font-size:var(--fs-xl);line-height:var(--fs-2xl)}
-html[data-look="silk"] .st-nsw{font-size:var(--fs-md);white-space:normal;overflow:visible;text-overflow:clip;max-width:100%}   /* 第三行（为什么 / 跳过了谁）可以折成两行：省略号会把原因吃掉（PR-5 截断检查） */
+html[data-look="silk"] .st-nsw{font-size:var(--fs-md);overflow:visible;text-overflow:clip;max-width:100%}   /* 第三行（为什么 / 跳过了谁）不用省略号：省略号会把原因吃掉（PR-5 截断检查）。放不下先缩字（fitText），缩到底才折行 */
+html[data-look="silk"] .st-nsw.st-wrap{white-space:normal}
 @container (min-height:740px){html[data-look="silk"] .st-nsv{font-size:var(--fs-2xl);line-height:var(--fs-3xl)}html[data-look="silk"] :is(.st-nsk,.st-nsw){font-size:var(--fs-lg)}}
 /* 「播放列表」「本局」按钮（B1 / B2；定稿里没画）：只有图标的圆钮（名字在 aria-label / title），不和「换一首」「下一首」抢宽度 */
 html[data-look="silk"] .st-pbs{flex:none;display:flex;gap:8px}
