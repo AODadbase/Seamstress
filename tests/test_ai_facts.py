@@ -254,3 +254,17 @@ def test_voice_overlong_semicolon_chain_is_cut_at_a_clause():
          "辛苦全是气氛组；锤石还算老实，可奶不到的人只能算盘账；最精彩的亚索，十死零杀，全桥上没他这个人，这场比烂五个人一起散了吧。")
     out = AI.clean(t, "zh")
     assert out.endswith("。") and "；" in out and len(out) < len(t) and t.startswith(out[:-1])
+
+
+def test_voice_clause_cut_still_fits_after_adding_the_period():
+    """按分号截、截处换成句号以后也要念得完（第 7 次真跑有一条截完反而超时长，记成事故）。"""
+    import random
+    rnd = random.Random(1)
+    parts = ["墨菲特零杀三十六个助攻辛苦全是气氛组", "锤石还算老实", "金克丝整局没让人抓到一下这就是本事", "亚索十死零杀全桥上没他这个人"]
+    for _ in range(200):
+        t = "".join(rnd.choice(parts) + rnd.choice(["；", "，"]) for _ in range(rnd.randint(3, 9))) + "散了吧。"
+        try:
+            out = AI.clean(t, "zh")
+        except AI.AIError:
+            continue
+        assert VS.estimate(out, "zh") <= VS.MAX_S, out
