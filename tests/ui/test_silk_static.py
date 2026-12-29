@@ -478,3 +478,88 @@ def test_card_song_count_goes_through_songs_n(env, real):
     assert r["calls"] and all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in r["calls"]), r
     assert 1 in r["calls"] and r["one"] == r["want"], r
     S.close()
+
+
+# pr4c 盲比合并前第 1 条（3/5）：1280 宽时播放头竖线（.st-ph，上下各伸出波形 10px）往下穿过时间标签「1:14」。竖线只在波形里（往下不伸进标签行），
+# 和任何一个看得见的时间标签（0:00 / 播放头时间 / 3:20）的字形框都不相交，留 ≥ 2px。再用截图核对：把播放头藏掉前后，标签框里的像素一个都不变。
+# 3 尺寸 × 3 主题 × 中 / 英 / 日 × 5 个进度（含两端：两端标签让位时，播放头时间贴在边上）
+PH_TL = r"""(k) => { window.__phPos = 200 * k; const s = MUSIC._S; s.pos = 200 * k; s.dur = 200; s.at = performance.now(); STAGE.commit(); STAGE.tick(performance.now(), false);
+  const ph = document.querySelector('.st-ph').getBoundingClientRect(), out = [];
+  for (const e of document.querySelectorAll('#st-wave .st-tl')) {
+    if (!e.textContent || e.classList.contains('st-yield') || +getComputedStyle(e).opacity === 0) continue;
+    const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect();
+    out.push({t: e.textContent, l: r.left, r: r.right, top: r.top, bot: r.bottom});
+  }
+  return {ph: {l: ph.left, r: ph.right, top: ph.top, bot: ph.bottom}, tl: out}; }"""
+
+
+@pytest.mark.parametrize("w,h", [(1280, 800), (1440, 900), (1920, 1080)])
+@pytest.mark.parametrize("lang", ["zh", "en", "ja"])
+def test_playhead_never_crosses_time_labels(env, real, w, h, lang):
+    import io
+
+    import numpy as np
+    from PIL import Image
+    S = SK.Stage(env, look="silk", w=w, h=h, motion="off", lang=lang)
+    S.polls(2)
+    # 轮询照常走（每 250ms 把进度写回 30 秒）：截图前后进度要一样，所以让轮询带上测试的进度
+    S.js("() => { window.__flowHold = true; const o = MUSIC.onState; MUSIC.onState = s => o(window.__phPos == null ? s : Object.assign(s, {pos: window.__phPos, dur: 200})); }")
+    for th in ("navy", "ink", "blue-white"):
+        S.js("(t) => { document.documentElement.dataset.theme = t === 'navy' ? '' : t; if (t === 'navy') delete document.documentElement.dataset.theme; STAGE.commit(); }", th)
+        for k in (.003, .12, .37, .81, .997):
+            r = S.js(PH_TL, k)
+            p, tls = r["ph"], r["tl"]
+            assert any(x["l"] - 1 <= (p["l"] + p["r"]) / 2 <= x["r"] + 1 for x in tls), (th, k, r)   # 播放头时间就在播放头下面（量法真的量到了它）
+            for x in tls:
+                if p["l"] < x["r"] and x["l"] < p["r"]:
+                    assert p["bot"] <= x["top"] - 2, (w, lang, th, k, x, p)
+            # 截图：播放头藏掉前后，每个标签框里的像素不变（包括线结的光晕）
+            S.P.p.wait_for_timeout(30)
+            r = S.js(PH_TL, k)
+            shots = []
+            for vis in ("", "hidden"):
+                S.js("(v) => { document.querySelector('.st-ph').style.visibility = v; }", vis)
+                im = np.asarray(Image.open(io.BytesIO(S.P.p.screenshot())).convert("L"), dtype=np.int16)
+                shots.append(im)
+            for x in r["tl"]:
+                y0, y1, x0, x1 = int(x["top"]), int(np.ceil(x["bot"])), int(x["l"]), int(np.ceil(x["r"]))
+                d = np.abs(shots[0][y0:y1, x0:x1] - shots[1][y0:y1, x0:x1]).max()
+                assert d <= 8, (w, lang, th, k, x["t"], int(d))
+    assert S.P.errs == []
+    S.close()
+
+
+# pr4c 盲比合并前第 2 条（5/5）：顶栏「战报 关」中间只有一个窄空格，读成「战报关」，像坏掉的开关。关着的写法和开着（「战报 · #频道」）、
+# 客户端芯片（「客户端 · 阶段」）、没发出去（「· 上局没发出去」）同一个分隔：名字 + 「 · 」 + 状态。五种语言：① 字面 = 开着那句的前缀 + 状态；
+# ② 渲染后名字最后一个字和状态第一个字之间的空白 ≥ 10px，中间正好有一个看得见的点号墨迹（截图逐列量，不靠字面）
+DC_OFF = """() => { const c = document.querySelector('#c-dc'), l = document.querySelector('#dc-l'), s = l.textContent, on = t('dc_chip_on', {x: '\\u0001'});
+  const pre = on.slice(0, on.indexOf('\\u0001')), n = l.firstChild, rg = (a, b) => { const r = document.createRange(); r.setStart(n, a); r.setEnd(n, b); return r.getBoundingClientRect(); };
+  const a = rg(0, pre.trimEnd().length - (pre.trimEnd().endsWith('·') ? 1 : 0)), lab = pre.replace(/[\\s·]+$/, ''), k = s.startsWith(pre) ? pre.length : lab.length + 1;
+  const b = rg(Math.min(k, s.length), s.length), lr = rg(0, lab.length), box = c.getBoundingClientRect();
+  return {s, pre, on: c.classList.contains('on'), aria: c.getAttribute('aria-label'), lab: [lr.left, lr.right], st: [b.left, b.right], box: [box.left, box.top, box.width, box.height]}; }"""
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+def test_report_chip_off_label_and_state_separate(env, lang):
+    import io
+
+    import numpy as np
+    from PIL import Image
+    S = SK.Stage(env, look="silk", w=1440, h=900, motion="off", lang=lang)
+    S.polls(2)
+    r = S.js(DC_OFF)
+    assert not r["on"] and r["s"] == S.js("() => t('dc_chip_off')") and r["aria"] == r["s"], r
+    gap = r["st"][0] - r["lab"][1]
+    assert gap >= 10, (lang, "名字和状态之间只有 %.1fpx" % gap, r["s"])
+    assert r["pre"].endswith(" · ") and r["s"].startswith(r["pre"]) and len(r["s"]) > len(r["pre"]), r     # 名字 + 「 · 」 + 状态，和开着同一个前缀
+    # 截图：名字和状态之间那段（不含两边的字）里有且只有一段墨迹 = 点号
+    x0, y, w, h = r["box"]
+    clip = {"x": r["lab"][1] + 1, "y": y + 2, "width": max(1, r["st"][0] - r["lab"][1] - 2), "height": h - 4}
+    on = np.asarray(Image.open(io.BytesIO(S.P.p.screenshot(clip=clip))).convert("L"), dtype=np.int16)
+    S.js("() => { document.querySelector('#dc-l').style.color = 'transparent'; }")
+    off = np.asarray(Image.open(io.BytesIO(S.P.p.screenshot(clip=clip))).convert("L"), dtype=np.int16)
+    ink = (np.abs(on - off) > 24).any(axis=0)
+    runs = int(ink[0]) + int(np.sum(ink[1:] & ~ink[:-1]))
+    assert runs == 1, (lang, runs, ink.astype(int).tolist(), r)
+    assert S.P.errs == []
+    S.close()

@@ -1258,12 +1258,13 @@ html[data-look="silk"] .st-meta{flex:0 1 auto;min-width:0;font-size:var(--fs-lg)
 @container (min-height:740px){html[data-look="silk"] .st-meta{font-size:var(--fs-xl)}}
 /* 丝带波形 + 时间（播放头 = 白色线结 + --stage-hi 光，例外 ③ 作废后不用粉色）。已播放那一层（.st-cvp，silk.js 挂）按播放头同一个 px 裁切：填充和播放头永远对齐 */
 html[data-look="silk"] .st-wave{order:3;align-self:stretch;height:calc(var(--wh) + var(--lbl));margin-top:calc(1.6cqh + 14px);border-radius:var(--r-sm);outline-offset:6px}
-html[data-look="silk"] .st-cv{height:var(--wh)}
+html[data-look="silk"] .st-cv{height:calc(100% - var(--lbl))}   /* 画布 = 波形盒减去标签行：1280 竖向挤时盒子被压矮，画布跟着矮，不再盖进时间标签那一行（pr4c 盲比第 1 条） */
 html[data-look="silk"] .st-tl{font-family:var(--mono);font-size:var(--fs-lg);font-weight:var(--fw-medium);color:var(--text-2)}
 @container (min-height:740px){html[data-look="silk"] .st-tl{font-size:var(--fs-xl)}}
 html[data-look="silk"] .st-tp{color:var(--stage-hi);font-weight:var(--fw-semibold)}
-html[data-look="silk"] .st-ph{top:-10px;width:2px;height:calc(var(--wh) + 20px);margin-left:-1px;background:linear-gradient(180deg,transparent,var(--text) 30%,var(--text) 70%,transparent)}
-html[data-look="silk"] .st-ph::before,html[data-look="silk"] .st-ph::after{content:"";position:absolute;left:50%;top:50%;border-radius:var(--r-pill)}
+html[data-look="silk"] .st-ph{top:-10px;width:2px;height:calc(100% - var(--lbl) + 10px);margin-left:-1px;background:linear-gradient(180deg,transparent,var(--text) 30%,var(--text) 70%,transparent)}
+/* 播放头竖线只在画布上方伸出 10px，下端停在画布底（不伸进时间标签行）；线结仍在画布正中 = 线的 50% 再往下 5px */
+html[data-look="silk"] .st-ph::before,html[data-look="silk"] .st-ph::after{content:"";position:absolute;left:50%;top:calc(50% + 5px);border-radius:var(--r-pill)}
 html[data-look="silk"] .st-ph::before{width:44px;height:44px;margin:-22px 0 0 -22px;
   background:radial-gradient(closest-side,color-mix(in srgb,var(--stage-hi) 70%,transparent),color-mix(in srgb,var(--stage-hi) 20%,transparent) 55%,transparent)}
 html[data-look="silk"] .st-ph::after{width:16px;height:16px;margin:-8px 0 0 -8px;background:var(--text);outline:4px solid color-mix(in srgb,var(--stage-hi) 35%,transparent)}
@@ -3838,7 +3839,7 @@ document.querySelector('header').addEventListener('dblclick', ev => { if (ev.tar
 async function init() {
   try { SET = await api('settings_get'); } catch (e) { SET = null; }
   LANG = (SET && SET.general.language) || sysLang(navLangs());   // 首开到向导再到主界面是同一种语言（基线 bug #2）
-  try { renderDc(); } catch (e) {}                   // 先定语言再画战报芯片（英文界面里原来是"战报 关"，gate U4 备注）
+  try { renderDc(); } catch (e) {}                   // 先定语言再画战报芯片（英文界面里原来是"战报 关"，gate U4 备注；关着的写法 = 名字 + 「 · 」 + 状态，和开着同一个前缀，pr4c 盲比）
   applyI18n(); toggleLog(true); applyDebug(); MO.sync(); THEME.sync({instant: true}); LOOK.sync({instant: true});
   if (window.NAV) { NAV.restore(SET && SET.general.nav_page); NAV.hintMaybe(); }   // E.13：启动时回到上次的主屏（首次 = 配乐）；N1：一次性提示布片
   THEME.promptMaybe();                               // R-007 PR A：老用户的「新主题墨白」一次性提示（同一种布片，等切屏提示先出完）

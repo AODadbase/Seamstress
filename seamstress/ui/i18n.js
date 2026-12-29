@@ -635,7 +635,7 @@ I18N_134.es = I18N_134.ja = I18N_134.ko = I18N_134.en;
 for (const k in I18N_134) Object.assign(I18N[k], I18N_134[k]);
 
 const I18N_135 = {
-  zh: {dc_chip_on: '战报 · {x}', dc_chip_off: '战报 关', dc_chip_tip: '单击：开 / 关 Discord 战报　双击：选择发到哪个频道',
+  zh: {dc_chip_on: '战报 · {x}', dc_chip_off: '战报 · 关', dc_chip_tip: '单击：开 / 关 Discord 战报　双击：选择发到哪个频道',
     dc_need_hook: '先在这里设置战报发到哪个 Discord 频道', dc_toggled_on: 'Discord 战报已开启', dc_toggled_off: 'Discord 战报已关闭',
     dc_pick: '战报发到', dc_pick_off: '不发送', dc_pick_manage: '管理频道…', dc_target_set: '战报会发到「{x}」',
     dc_hooks: 'Discord 频道', dc_hooks_d: '可添加多个，★ 为默认发送频道。在顶栏“战报”上双击可切换。',
@@ -2885,7 +2885,7 @@ const I18N_M4_L10N = {
     about_title: "Acerca de Seamstress",
     dc_bad: "No se pudo enviar: {x}",
     dc_bad_url: "Eso no es una URL de webhook. Debe empezar por https://discord.com/api/webhooks/",
-    dc_chip_off: "Informe desactivado",
+    dc_chip_off: "Informe · desactivado",
     dc_chip_on: "Informe · {x}",
     dc_chip_tip: "Clic: activar / desactivar los informes de Discord   Doble clic: elegir el canal",
     dc_enemy: "Incluir al equipo enemigo",
@@ -2995,7 +2995,7 @@ const I18N_M4_L10N = {
     about_title: "Seamstress について",
     dc_bad: "送信できませんでした：{x}",
     dc_bad_url: "ウェブフック URL ではありません。https://discord.com/api/webhooks/ で始まる必要があります",
-    dc_chip_off: "レポート オフ",
+    dc_chip_off: "レポート · オフ",
     dc_chip_on: "レポート · {x}",
     dc_chip_tip: "クリック：Discord レポートのオン / オフ   ダブルクリック：チャンネルを選ぶ",
     dc_enemy: "敵チームも載せる",
@@ -3106,7 +3106,7 @@ const I18N_M4_L10N = {
     about_title: "Seamstress 정보",
     dc_bad: "보내지 못했습니다: {x}",
     dc_bad_url: "웹후크 URL이 아닙니다. https://discord.com/api/webhooks/ 로 시작해야 합니다",
-    dc_chip_off: "리포트 꺼짐",
+    dc_chip_off: "리포트 · 꺼짐",
     dc_chip_on: "리포트 · {x}",
     dc_chip_tip: "클릭: Discord 리포트 켜기 / 끄기   더블클릭: 채널 선택",
     dc_enemy: "상대 팀도 포함",
