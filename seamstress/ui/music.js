@@ -404,32 +404,6 @@ const waveStyle = () => { const v = W.visPref ? W.visPref('wave_style') : null; 
 const stageStyle = lk => { const v = W.visPref ? W.visPref('wave_style') : null; return WAVE_STYLES.includes(v) && v !== 'auto' ? v : autoStyle(lk); };
 function waveStyled(style, c, d, Wd, H, G, cy, pad, span, ind, nx, g0, g1, live) {
   const n = WV.n, pitch = Wd / n, cut = ind ? Wd + 1 : nx;
-  if (style === 'ribbon') {
-    // 丝绸丝带（LANDING-PLAN §1.3「上下对称的平滑丝带，中间一根线」）：同一份 WV.h 平滑两遍（1-2-1），以中线上下镜像填成一条丝带。
-    // 已播放 = --stage-hi-lo → --stage-hi 提亮的渐变 + 亮边；未播放 = --gwen-hi 薄纱（比定稿亮一档：冻结后遗留「波形未播放段偏暗」）。
-    // 不逐帧分配：两块平滑缓冲复用；路径直接写在 ctx 上（分两次裁切各填一遍）
-    if (!WV.sm || WV.sm.length < n) WV.sm = new Float32Array(n);
-    if (!WV.sm2 || WV.sm2.length < n) WV.sm2 = new Float32Array(n);
-    let a = WV.sm, b = WV.sm2;
-    for (let i = 0; i < n; i++) a[i] = Math.pow(Math.min(1, WV.h[i]), .7);      // 柱高 → 丝带半宽：压一点高端、抬一点低端（静止帧 20–60% 也看得出起伏）
-    for (let i = 0; i < n; i++) b[i] = (a[i ? i - 1 : 0] + 2 * a[i] + a[i < n - 1 ? i + 1 : i]) / 4;     // 平滑一遍（104 列，列距已经比定稿的 4px 宽）
-    for (let i = 0; i < n; i++) { const u = n > 1 ? i / (n - 1) : 0; a[i] = b[i] * sstep(0, .035, u) * sstep(0, .035, 1 - u); }   // 两头收尖（丝带的端头）
-    const C = WV.col, X = i => (n > 1 ? i / (n - 1) * Wd : 0), mh = Math.max(1, d) * .6, Y = i => Math.max(mh, a[i] * span);
-    const trace = () => { c.beginPath(); c.moveTo(X(0), cy - Y(0)); for (let i = 1; i < n; i++) c.lineTo(X(i), cy - Y(i));
-      for (let i = n - 1; i >= 0; i--) c.lineTo(X(i), cy + Y(i)); c.closePath(); };
-    const L = Math.max(0, Math.min(Wd, cut)), lw = Math.max(1, Math.round(d));
-    c.lineJoin = 'round';
-    if (L < Wd) { c.save(); c.beginPath(); c.rect(L, 0, Wd - L, H); c.clip(); trace();
-      c.globalAlpha = .18; c.fillStyle = C.un; c.fill(); c.globalAlpha = .5; c.lineWidth = lw; c.strokeStyle = C.un; c.stroke(); c.restore(); }
-    if (L > 0) { c.save(); c.beginPath(); c.rect(0, 0, L, H); c.clip(); trace();
-      const g = c.createLinearGradient(0, 0, Math.max(1, L), 0); g.addColorStop(0, C.hiLo); g.addColorStop(1, C.hiPale);
-      c.globalAlpha = .9; c.fillStyle = g; c.fill(); c.globalAlpha = 1; c.lineWidth = Math.max(1, 1.2 * d); c.strokeStyle = C.hiPale; c.stroke(); c.restore(); }
-    c.fillStyle = C.text;                                         // 中线：整条 25%，已播放那段实线
-    c.globalAlpha = .25; c.fillRect(0, Math.round(cy - lw / 2), Wd, lw);
-    if (L > 0) { const t = Math.max(1, Math.round(1.5 * d)); c.globalAlpha = 1; c.fillRect(0, Math.round(cy - t / 2), L, t); }
-    c.globalAlpha = 1;
-    return;
-  }
   if (style === 'line') {
     // 一根连续的线在缝线上抖，包络 = 频谱高度：已缝实线（色带）、未缝点线（去饱和），和进度缝线"已缝实线 / 未缝粉笔点线"同一个说法
     const ph = live ? (Number.isFinite(WV.t) ? WV.t : 0) * 9 : 0;
@@ -498,6 +472,12 @@ function wavePreview(cx, w, h, style, t) {
     const pitch = w / n, bw = Math.max(2, Math.round(pitch * .55)), p = new Path2D();
     for (let i = 0; i < n; i++) { const up = Math.max(1, Math.round(hs[i] * span)); p.rect(Math.round(i * pitch + (pitch - bw) / 2), cy - up, bw, up * 2); }
     cx.fillStyle = G.vivid; cx.fill(p); return;
+  }
+  if (style === 'ribbon') {                                                      // 丝带：同一个画法，未播放 + 已播放两层画在同一块上（预览整条算已播放）
+    const keep = {n: WV.n, h: WV.h, seed: WV.seed};
+    WV.n = n; WV.h = hs; WV.seed = 'preview';
+    try { ribbon(cx, cx, 1, w, h, cy, w); } finally { WV.n = keep.n; WV.h = keep.h; WV.seed = keep.seed; }
+    return;
   }
   const keep = {n: WV.n, h: WV.h, t: WV.t};
   WV.n = n; WV.h = hs; WV.t = t;
@@ -1277,6 +1257,54 @@ function stageBars(c, d, Wd, H, G, cy, pad, span, ind, nx, g0, g1) {     // 镜�
   c.globalAlpha = 1; c.fillStyle = G.tip; c.fillRect(0, 0, Wd, H);
   c.globalCompositeOperation = 'source-over';
 }
+// 丝绸丝带（LANDING-PLAN §1.3；定稿 silk-final/index.html 的画法）：每 4 CSS px 一个点（1312 宽 ≈ 330 点），点高 = 这首歌的「布纹」× 这一刻的音浪。
+//   布纹 RB.tex：按歌名 + 场景播种（和 waveSeed 同一个 key，换歌才变）——定稿 waveData 的三段正弦起伏 + 一段副歌鼓包 + 逐点 0.55–1.15 的粗细，静态不动；
+//   音浪：同一份 WV.h（waveSim 每帧推的频谱，经典柱子用的那份）按 x 线性插值，2 × 柱高^0.75、封顶 1.35（暂停的平静帧 ≈ 0.27，放歌时 1–1.35）。
+//   乘起来平滑两遍（1-2-1），两端 4.5% 收成针尖，半宽 = 0.46 × 画布高。不逐帧分配：缓冲按点数复用。
+// 两层：#st-cv = 整条未播放（--gwen-hi 薄纱 + 细边 + 25% 中线）；.st-cvp = 整条已播放（--stage-hi-lo → 提亮的渐变 + 亮边 + 实心中线），
+//   由 stage.js 在写播放头的同一处按同一个 px 裁切（clip-path），所以填充永远停在播放头上（PR 171 评审 bug 1）
+const RB = {key: '', m: 0, tex: null, v: null, w: null, ctx: null, cv: null};
+function ribbonTex(m) {
+  const key = WV.seed + '|' + m;
+  if (RB.key === key && RB.tex) return RB.tex;
+  RB.key = key; RB.m = m;
+  let hsh = 2166136261; for (let i = 0; i < key.length; i++) { hsh ^= key.charCodeAt(i); hsh = Math.imul(hsh, 16777619); }
+  const rnd = () => { hsh = Math.imul(hsh ^ (hsh >>> 15), 2246822507); hsh = Math.imul(hsh ^ (hsh >>> 13), 3266489909); hsh ^= hsh >>> 16; return (hsh >>> 0) / 4294967296; };
+  const p1 = rnd() * 6.283, p2 = rnd() * 6.283, p3 = rnd() * 6.283, ch = .4 + .3 * rnd(), cw = .07 + .04 * rnd();
+  const t = RB.tex = new Float32Array(m); RB.v = new Float32Array(m); RB.w = new Float32Array(m);
+  for (let j = 0; j < m; j++) {
+    const x = m > 1 ? j / (m - 1) : 0;
+    const env = .35 + .25 * Math.sin(x * Math.PI * 3.1 + p1) + .22 * Math.sin(x * Math.PI * 9.3 + p2) + .1 * Math.sin(x * Math.PI * 23 + p3) + .22 * sstep(cw, 0, Math.abs(x - ch));
+    t[j] = Math.max(.06, Math.min(1, env * (.55 + .6 * rnd())));
+  }
+  return t;
+}
+function ribbonLayer(cv, w, h, on) {
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  if (cv !== RB.cv) { RB.cv = cv; RB.ctx = cv.getContext('2d'); }
+  RB.ctx.clearRect(0, 0, w, h);
+  return on;
+}
+function ribbon(c, g, d, Wd, H, cy, L) {
+  const n = WV.n, m = Math.max(16, Math.round(Wd / d / 4)), tex = ribbonTex(m), v = RB.v, w = RB.w, C = WV.col;
+  for (let j = 0; j < m; j++) {
+    const f = n > 1 ? j / (m - 1) * (n - 1) : 0, i = Math.floor(f), u = f - i, a = WV.h[Math.min(n - 1, i)], b = WV.h[Math.min(n - 1, i + 1)];
+    v[j] = Math.min(1.08, tex[j] * Math.min(1.35, 2 * Math.pow(Math.max(0, Math.min(1, a + (b - a) * u)), .75)));
+  }
+  for (let k = 0; k < 2; k++) { w[0] = v[0]; w[m - 1] = v[m - 1]; for (let j = 1; j < m - 1; j++) w[j] = (v[j - 1] + 2 * v[j] + v[j + 1]) / 4; v.set(w); }
+  const span = H * .46, X = j => j / (m - 1) * Wd;
+  for (let j = 0; j < m; j++) { const x = j / (m - 1); v[j] *= Math.min(1, x / .045, (1 - x) / .045) * span; }
+  const trace = g => { g.beginPath(); g.moveTo(0, cy); for (let j = 0; j < m; j++) g.lineTo(X(j), cy - v[j]); for (let j = m - 1; j >= 0; j--) g.lineTo(X(j), cy + v[j]); g.closePath(); };
+  const lw = Math.max(1, Math.round(d));
+  c.lineJoin = 'round'; trace(c);
+  c.globalAlpha = .12; c.fillStyle = C.un; c.fill(); c.globalAlpha = .34; c.lineWidth = lw; c.strokeStyle = C.un; c.stroke();
+  c.globalAlpha = .25; c.fillStyle = C.text; c.fillRect(0, Math.round(cy - lw / 2), Wd, lw); c.globalAlpha = 1;
+  if (!g) return;
+  g.lineJoin = 'round'; trace(g);
+  const gr = g.createLinearGradient(0, 0, Math.max(1, Math.min(Wd, L)), 0); gr.addColorStop(0, C.hiLo); gr.addColorStop(1, C.hiPale);
+  g.globalAlpha = .78; g.fillStyle = gr; g.fill(); g.globalAlpha = 1; g.lineWidth = Math.max(1, 1.2 * d); g.strokeStyle = C.hiPale; g.stroke();
+  const t = Math.max(1, Math.round(1.5 * d)); g.fillStyle = C.text; g.fillRect(0, Math.round(cy - t / 2), Wd, t);
+}
 function stageDraw(d, o) {
   const cv = o.cv; if (!cv || !WV.n || !WV.h) return false;
   const t0 = performance.now(), dpr = Math.min(2, W.devicePixelRatio || 1), w = cv.clientWidth, hh = cv.clientHeight;
@@ -1293,10 +1321,11 @@ function stageDraw(d, o) {
   } else SG.key = '';
   const c = SG.ctx, Wd = cv.width, H = cv.height;
   c.clearRect(0, 0, Wd, H);
+  if (o.cvp) ribbonLayer(o.cvp, Wd, H, style === 'ribbon' && o.playing);   // 已播放那一层：只有丝带用（别的画法自己按 nx 切，这一层清空）
   SG.draws++;
   if (!o.playing) { SG.ms = performance.now() - t0; return true; }
   const cy = Math.round(H / 2), pad = Math.round(WAVE_PAD * dpr), nx = ind ? -1 : Math.round(k * Wd), gp = 8 * dpr;
-  if (style === 'ribbon') waveStyled('ribbon', c, dpr, Wd, H, null, cy, pad, H * .46, ind, nx, nx - gp, nx + gp, !!o.live);
+  if (style === 'ribbon') ribbon(c, o.cvp ? RB.ctx : null, dpr, Wd, H, cy, ind ? Wd : nx);
   else {
     const G = stageGrad(c, Wd, H, cy, pad);
     if (style === 'bars') stageBars(c, dpr, Wd, H, G, cy, pad, cy - pad, ind, nx, nx - gp, nx + gp);

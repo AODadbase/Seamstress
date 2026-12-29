@@ -62,9 +62,10 @@ function model() {
   const m = moms[scene] || cur.m || {};
   const meta = [];
   if (playing) {
-    if (m.type) meta.push(tr('kind_' + m.type) + (m.type === 'playlist' && m.label ? ' · ' + m.label : ''));
+    // 定稿：歌单「大厅」· 120 BPM · 游戏声照常（歌单名是用户起的名字，套上引号才不像夹了一句外文；中文不在「游戏声」和取值之间加空格，PR 171 评审 bug 5 / 11）
+    if (m.type) meta.push(m.type === 'playlist' && m.label ? tr('st_meta_pl', {x: m.label}) : tr('kind_' + m.type));
     if (MS.bpm) meta.push(MS.bpm + ' BPM');
-    if (sets[scene] && W.MUSIC) meta.push(tr('game_sound') + ' ' + MUSIC.gsLabel(sets[scene].game_volume));
+    if (sets[scene] && W.MUSIC) meta.push(tr('st_meta_gs', {x: MUSIC.gsLabel(sets[scene].game_volume)}));
   }
   return {M, order, groups, playing, scene, state, group: cur.group || '', paused: !!MS.paused, waiting: MS.waiting || '',
     track: playing ? (MS.track || sceneName(playing)) : '', meta: meta.join(' · '), dur: +MS.dur || 0,
@@ -265,6 +266,7 @@ function commit() {
   const ph = $('#phase'); if (ph && ph.textContent && typeof phaseText === 'function') setT(ph, phaseText());
   ST.commits++;
   ST.ms = performance.now() - t0;
+  fitText();                                                           // 提交后量一次（只在文字 / 窗口 / 外观 / 语言变了时真量）：放不下先缩字
   progress(performance.now(), 'place');                                // 时间标签宽度变了（换歌、9:59 → 10:00）才量一次，然后摆好
   paint(false);                                                        // round9 PR-4：状态变了补画一次静态波形（画法自己按「进度走过半列 / 状态 / 尺寸」决定要不要真画）
   if (W.SKIP) SKIP.later();
@@ -286,12 +288,13 @@ function progress(now, how) {
   if (e.tp.textContent !== txt || how === 'text') {
     setT(e.tp, txt);
     const card = e.cards[m.playing];                                   // 「还剩 m:ss」跟时间读数同一刻换（每秒一次）
-    if (card) { const left = dur > 0 ? tr('st_left', {t: mmss(Math.max(0, dur - pos))}) : ''; setT(card.rem, left); setH(card.rem, !left); }
+    // 还剩 = 总长读数 − 已放读数（两个都是向下取整的整秒；3:20 − 1:14 = 2:06，PR 171 评审 bug 13：原来 dur − pos 再取整少 1 秒）
+    if (card) { const left = dur > 0 ? tr('st_left', {t: mmss(Math.max(0, Math.floor(dur) - Math.floor(pos)))}) : ''; setT(card.rem, left); setH(card.rem, !left); }
     setA(e.wave, 'aria-valuemax', dur > 0 ? Math.floor(dur) : null); setA(e.wave, 'aria-valuenow', dur > 0 ? Math.floor(pos) : null);
     setA(e.wave, 'aria-valuetext', dur > 0 ? mmss(pos) + ' / ' + mmss(dur) : null);
   }
   if (how === 'text') return;
-  const W0 = ST.waveW; if (!(W0 > 0) || !(dur > 0)) { setH(e.ph, true); return; }
+  const W0 = ST.waveW; if (!(W0 > 0) || !(dur > 0)) { setH(e.ph, true); clipPlayed(e, -1, 0); return; }
   setH(e.ph, false);
   const tw = ST.tw, tk = [txt.length, e.t0.textContent, e.t1.textContent, look(), document.documentElement.lang || ''].join('|');
   if (tw.key !== tk) { tw.key = tk; tw.w = e.tp.offsetWidth; tw.w0 = e.t0.offsetWidth; tw.w1 = e.t1.offsetWidth; }
@@ -303,10 +306,50 @@ function progress(now, how) {
   if (e.tp._x !== x) { e.tp._x = x; e.tp.style.transform = `translateX(${x}px)`; }
   const hx = Math.round(px * 2) / 2;                                   // 播放头：和时间标签同一个 px（半像素对齐，transform 不触发排版）
   if (e.ph._x !== hx) { e.ph._x = hx; e.ph.style.transform = `translateX(${hx}px)`; }
+  clipPlayed(e, hx, W0);
+  const kk = Math.round(pos / dur * 500) / 500;                        // 播放键的进度环（丝绸）：和播放头同一个进度，0.2% 一档（1312 宽下 < 3px）
+  if (e.pp._k !== kk) { e.pp._k = kk; e.pp.style.setProperty('--st-k', kk); }
   const near = (a0, a1) => !(x + tw.w + GAP <= a0 || a1 + GAP <= x) || (px + KNOT + GAP > a0 && px - KNOT - GAP < a1);
   const y0 = near(0, tw.w0), y1 = near(W0 - tw.w1, W0);
   if (e.t0.classList.contains('st-yield') !== y0) e.t0.classList.toggle('st-yield', y0);
   if (e.t1.classList.contains('st-yield') !== y1) e.t1.classList.toggle('st-yield', y1);
+}
+// 卡片名字、垂旗上的歌名、舞台歌名放不下（LANDING-PLAN §3 通用规则，沿用 round7 fitSong）：先缩字，最小到 max(14px, 0.74 × 原字号)，还放不下才省略
+// （title 里已经是全文）。先清掉上次写的字号、读一遍布局（一次强制排版）、再一起写；key 不变（每秒的轮询提交）什么都不做。经典外观没有新骨架，不走这里
+const FIT = {key: '', n: 0};
+function fitText() {
+  const e = ST.el; if (!e) return;
+  const els = [...e.lg.querySelectorAll('.lg-name, .lg-now')];
+  const key = [look(), document.documentElement.lang || '', innerWidth, innerHeight, e.title.textContent, e.meta.textContent,
+    ...els.map(x => x.textContent + ':' + (x.closest('.lg-card') || {dataset: {}}).dataset.state + (x.hidden ? '-' : ''))].join('|');
+  if (key === FIT.key) return;
+  FIT.key = key; FIT.n++;
+  for (const x of [...els, e.title]) if (x.style.fontSize) x.style.fontSize = '';
+  e.title.classList.remove('st-clip');
+  for (const c of e.lg.querySelectorAll('.lg-norem')) c.classList.remove('lg-norem');
+  if (!look()) return;
+  // 垂旗第二行（歌名 · 还剩 m:ss）放不下：先收掉「还剩」（舞台上的时间读数还在），歌名占整行
+  const pn = e.lg.querySelector('.lg-card[data-state=playing] .lg-now');
+  if (pn && !pn.hidden && pn.scrollWidth > pn.clientWidth) pn.closest('.lg-card').classList.add('lg-norem');
+  // 最小字号：主文字 max(14px, 0.74×)；本来就小于 14px 的小字（垂旗上的歌名）最小到 0.86×，不低于 --fs-sm
+  const floor = b => (b >= 14 ? Math.max(14, .74 * b) : Math.max(12, .86 * b)), out = [];
+  for (const x of els) {
+    const cw = x.clientWidth, sw = x.scrollWidth; if (!(cw > 0) || sw <= cw) continue;
+    const b = parseFloat(getComputedStyle(x).fontSize); out.push([x, Math.max(floor(b), Math.floor(b * cw / sw * 2) / 2)]);
+  }
+  let clip = false;
+  if (!e.song.hidden) {
+    const room = e.song.clientWidth, tw = e.title.scrollWidth;
+    if (room > 0 && tw > room) { const b = parseFloat(getComputedStyle(e.title).fontSize), f = Math.floor(b * room / tw * 2) / 2; out.push([e.title, Math.max(floor(b), f)]); clip = f < floor(b); }
+  }
+  for (const [x, f] of out) x.style.fontSize = f + 'px';
+  if (clip) e.title.classList.add('st-clip');
+}
+// 外观的「已播放」那一层（丝绸 .st-cvp，silk.js 挂在 ST.el.cvp）：右边裁到播放头那个 px。hx < 0 = 没有进度（不知道总长）→ 整条算已播放（同画法里的 ind）
+function clipPlayed(e, hx, W0) {
+  const c = e.cvp; if (!c) return;
+  const v = hx < 0 ? 'none' : `inset(0 ${Math.max(0, W0 - hx)}px 0 0)`;
+  if (c._clip !== v) { c._clip = v; c.style.clipPath = v; }
 }
 function refit() { if (!ST.el || !ST.last) return; ST.fit.key = ''; commit(); }
 // 波形画法：测试可以整个换掉 STAGE.draw；否则按外观找 STAGE.looks[外观].draw（丝绸 = silk.js）。live = full + 正在放（每帧真画），
@@ -335,6 +378,7 @@ function onLook(v) {
     build(); commit();
     if (STAGE.looks[v] && STAGE.looks[v].mount) try { STAGE.looks[v].mount(ST.el); } catch (err) { console.error(err); }
     for (const k in STAGE.looks) if (k !== v && STAGE.looks[k].unmount) try { STAGE.looks[k].unmount(ST.el); } catch (err) { console.error(err); }
+    progress(performance.now(), 'place'); paint(false);               // 外观挂上的图层（丝绸的已播放层）按现在的进度裁好、画好
   } else if (ST.el) {
     for (const k in STAGE.looks) if (STAGE.looks[k].unmount) try { STAGE.looks[k].unmount(ST.el); } catch (err) { console.error(err); }
     if (W.MUSIC && MUSIC.volMount) MUSIC.volMount(null);              // 音量组件还给经典主角条
@@ -356,6 +400,7 @@ const STAGE = W.STAGE = {
   // 共享时钟 / index.html 那一个 rAF 里调（music.js stageTick）：只写进度和时间标签；live = full + 正在放（音浪数据在 MUSIC._WV.h 里，画法挂 STAGE.draw）
   tick(now, live) { if (!STAGE.on()) return; progress(now); paint(!!live); },
   waveWidth: () => (ST.el ? ST.waveW : 0),
+  _FIT: FIT,
   cardBtn: id => (STAGE.on() && ST.el.cards[id] ? ST.el.cards[id].nm : null),
   // 跳到播放控制（#skip-play）：新骨架里 #st-ctl 第一个看得见、能操作的控件
   skipTarget() {
