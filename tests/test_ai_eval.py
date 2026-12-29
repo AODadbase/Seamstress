@@ -890,3 +890,16 @@ def test_run_with_many_api_timeouts_is_invalid_not_a_fail():
     s["totals"]["voice"]["infra_error_rate"] = 0.84
     bad = E.gate(s)
     assert E.invalid(s) and "无效" in bad[0]
+
+
+def test_recorded_fingerprint_skips_live_only_for_signed_baselines(tmp_path, monkeypatch):
+    """CI 只在指纹和 BASELINE 记的不一样时真跑：passed，或者带签字人和理由的 waived 才算记过（PM 12-29）。"""
+    p = tmp_path / "BASELINE.json"
+    monkeypatch.setattr(E, "BASELINE", str(p))
+    for d, want in (({"fingerprint": "abc", "status": "passed"}, "abc"),
+                    ({"fingerprint": "abc", "status": "waived", "waiver": {"by": "PM", "reason": "接口不稳"}}, "abc"),
+                    ({"fingerprint": "abc", "status": "waived", "waiver": {"by": "", "reason": "x"}}, ""),
+                    ({"fingerprint": "abc", "status": "waived"}, ""),
+                    ({"fingerprint": "abc", "status": "forced"}, "")):
+        p.write_text(json.dumps(d), encoding="utf-8")
+        assert E.recorded() == want, d

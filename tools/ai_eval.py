@@ -666,6 +666,17 @@ def waive(by: str, reason: str, targets: dict | None = None) -> dict:
     return base
 
 
+def recorded() -> str:
+    """BASELINE 认的指纹：passed，或者带签字人和理由的 waived → 它的指纹；别的 → ""（CI 用它决定这次推送要不要真跑）。"""
+    try:
+        d = _read_baseline()
+    except EvalFileError:
+        return ""
+    w = d.get("waiver") or {}
+    ok = d.get("status") == "passed" or (d.get("status") == "waived" and w.get("by") and w.get("reason"))
+    return str(d.get("fingerprint") or "") if ok else ""
+
+
 def _read_baseline() -> dict:
     """上一次的 BASELINE；没有 → {}；坏了（不是 JSON、顶层不是对象、by 的结构不对）→ 报错，不悄悄当成空的。"""
     if not os.path.exists(BASELINE):
@@ -759,6 +770,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("fingerprint")
+    sub.add_parser("recorded")
     sub.add_parser("offline")
     lv = sub.add_parser("live")
     lv.add_argument("-n", type=int, default=5)
@@ -792,6 +804,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "fingerprint":
         print(fingerprint())
+    elif a.cmd == "recorded":
+        print(recorded())
     elif a.cmd == "offline":
         r = offline()
         print(json.dumps(r, ensure_ascii=False, indent=2))
