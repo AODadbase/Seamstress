@@ -871,3 +871,9 @@ def test_comments_gate_uses_after_rewrite_and_keeps_first_pass():
     assert c["player_fallback_rate_first"] == c["player_fallback_rate"] and E.gate_target(s, "comments")
     c["player_fallback_rate"] = 0.11
     assert E.gate_target(s, "comments") == []
+
+
+def test_voice_cut_rate_is_reported():
+    """被截的语音稿占比要报（PM 12-29）：final 比原稿短就算被截。"""
+    s = _summary(95)
+    assert s["totals"]["voice"]["cut_rate"] == 0.0

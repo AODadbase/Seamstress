@@ -873,18 +873,22 @@ def budget_chars(lang: str, budget_s: float) -> int:
     return int(budget_s * (VS.ZH_CPS if lang == "zh" else VS.EN_WPS) * 0.85)
 
 
+PROMPT_TARGET_RATIO = 2 / 3
+
+
 def prompt(rep, lang: str, budget_s: float = VS.TARGET_S, recent: list | None = None) -> tuple:
     """→ (system, user)。只带战报本来就公开的东西；不带分数、权重、基线。"""
     lg = "zh" if lang == "zh" else "en"
     prof = _profile(rep)
-    n = budget_chars(lg, budget_s)
+    target_s = min(budget_s, VS.MAX_S * PROMPT_TARGET_RATIO)   # 让模型自己写短（预算的三分之二），念不完在句末截的情况少触发（PM 12-29）
+    n = budget_chars(lg, target_s)
     rows = facts(rep, lg)
     team_line = str((rep.team_comment or {}).get(lg) or "").strip() if not rep.win else ""
     if VS.has_score_words(team_line):
         team_line = ""
     all_bad = bool(team_line)                          # 输了而且全队都打得差：战报结果旁边那一句（roast.assign_team）就有
     tones = ("praise", "tease", "roast") + (("team",) if all_bad else ())
-    system = SYSTEM[lg].format(persona=PERSONA[lg], chars=n, words=n, sec=int(budget_s), tone_guide=TONE_GUIDE[lg],
+    system = SYSTEM[lg].format(persona=PERSONA[lg], chars=n, words=n, sec=int(target_s), tone_guide=TONE_GUIDE[lg],
                                voice_rules=VOICE_RULES[lg].format(ban=_ban_text(lg)), mode_rule=MODE_RULE[lg][prof],
                                flow=flow(lg, getattr(rep, "game_id", "")), examples=_style_text(prof, lg, tones))
     place = VS._place_text(rep, lg) if prof == "arena" else ""
