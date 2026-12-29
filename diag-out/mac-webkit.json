@@ -1,0 +1,134 @@
+{
+ "browser": [
+  "mac-webkit",
+  "27.2"
+ ],
+ "navy": {
+  "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+  "hits": [
+   {
+    "sel": "#phase",
+    "text": "大厅",
+    "rect": [
+     711.53125,
+     30.60003662109375,
+     24,
+     16.7999267578125
+    ],
+    "font": "PingFang SC, Microsoft YaHei UI, Microsoft YaHei, Noto Sans SC, Noto Sans CJK SC, Hiragino Sans, Malgun Gothic, system-ui, sans-serif",
+    "weight": "400",
+    "size": "12px",
+    "synth": "weight style small-caps"
+   },
+   {
+    "sel": "#st-name",
+    "text": "大厅",
+    "rect": [
+     532.8336181640625,
+     90.51690673828125,
+     385.1934814453125,
+     253.41567993164062
+    ],
+    "font": "Bahnschrift, Segoe UI Variable Display, Inter Display, Inter, PingFang SC, Microsoft YaHei UI, Microsoft YaHei, Noto Sans SC, Noto Sans CJK SC, Hiragino Sans, Malgun Gothic, system-ui, sans-serif",
+    "weight": "800",
+    "size": "181.011993px",
+    "synth": "weight style small-caps"
+   },
+   {
+    "sel": "lg-name",
+    "text": "大厅",
+    "rect": [
+     97,
+     661.63134765625,
+     44.571990966796875,
+     30.7998046875
+    ],
+    "font": "PingFang SC, Microsoft YaHei UI, Microsoft YaHei, Noto Sans SC, Noto Sans CJK SC, Hiragino Sans, Malgun Gothic, system-ui, sans-serif",
+    "weight": "600",
+    "size": "22px",
+    "synth": "weight style small-caps"
+   },
+   {
+    "sel": "st done",
+    "text": "大厅",
+    "rect": [
+     1555.21875,
+     113.58441162109375,
+     24,
+     16.7999267578125
+    ],
+    "font": "PingFang SC, Microsoft YaHei UI, Microsoft YaHei, Noto Sans SC, Noto Sans CJK SC, Hiragino Sans, Malgun Gothic, system-ui, sans-serif",
+    "weight": "400",
+    "size": "12px",
+    "synth": "weight style small-caps"
+   }
+  ],
+  "errs": [],
+  "pingfang": true,
+  "yahei": true
+ },
+ "ink": {
+  "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+  "hits": [
+   {
+    "sel": "#phase",
+    "text": "大厅",
+    "rect": [
+     711.53125,
+     30.60003662109375,
+     24,
+     16.7999267578125
+    ],
+    "font": "PingFang SC, Microsoft YaHei UI, Microsoft YaHei, Noto Sans SC, Noto Sans CJK SC, Hiragino Sans, Malgun Gothic, system-ui, sans-serif",
+    "weight": "400",
+    "size": "12px",
+    "synth": "weight style small-caps"
+   },
+   {
+    "sel": "#st-name",
+    "text": "大厅",
+    "rect": [
+     532.8336181640625,
+     90.51690673828125,
+     385.1934814453125,
+     253.41567993164062
+    ],
+    "font": "Bahnschrift, Segoe UI Variable Display, Inter Display, Inter, PingFang SC, Microsoft YaHei UI, Microsoft YaHei, Noto Sans SC, Noto Sans CJK SC, Hiragino Sans, Malgun Gothic, system-ui, sans-serif",
+    "weight": "800",
+    "size": "181.011993px",
+    "synth": "weight style small-caps"
+   },
+   {
+    "sel": "lg-name",
+    "text": "大厅",
+    "rect": [
+     97,
+     661.63134765625,
+     44.571990966796875,
+     30.7998046875
+    ],
+    "font": "PingFang SC, Microsoft YaHei UI, Microsoft YaHei, Noto Sans SC, Noto Sans CJK SC, Hiragino Sans, Malgun Gothic, system-ui, sans-serif",
+    "weight": "600",
+    "size": "22px",
+    "synth": "weight style small-caps"
+   },
+   {
+    "sel": "st done",
+    "text": "大厅",
+    "rect": [
+     1555.21875,
+     113.58441162109375,
+     24,
+     16.7999267578125
+    ],
+    "font": "PingFang SC, Microsoft YaHei UI, Microsoft YaHei, Noto Sans SC, Noto Sans CJK SC, Hiragino Sans, Malgun Gothic, system-ui, sans-serif",
+    "weight": "400",
+    "size": "12px",
+    "synth": "weight style small-caps"
+   }
+  ],
+  "errs": [],
+  "pingfang": true,
+  "yahei": true
+ }
+}
