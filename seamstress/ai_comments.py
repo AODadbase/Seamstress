@@ -194,12 +194,17 @@ _WHY = {"length": "太长：中文不超过 {zh} 个字，英文最多 {w} 个�
         "tone": "语气不对：照给的语气写"}
 
 
-def rewrite_prompt(system: str, user: str, bad: dict) -> tuple:
+def rewrite_prompt(system: str, user: str, bad: dict, first: dict | None = None) -> tuple:
     """第一版里作废的那几句（编号 → 原因码）→ 再问一次的 (system, user)：只重写这几位，原因写给模型。"""
     lines = []
     for k, why in bad.items():
         t = _WHY.get(why, "不合规矩（" + why + "）")
-        lines.append(f"{k}：" + t.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], w=PROMPT_WORDS_EN))
+        t = t.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], w=PROMPT_WORDS_EN)
+        old = (first or {}).get(k)
+        if why == "length" and isinstance(old, dict):     # 告诉它上一版到底多长（第 9 次真跑：重写后还有 24 句超长）
+            n_zh, n_en = len(str(old.get("zh") or "")), len(str(old.get("en") or ""))
+            t += f"（上一版中文 {n_zh} 个字、英文 {n_en} 个字符，砍到一半左右）"
+        lines.append(f"{k}：" + t)
     keys = "、".join(bad)
     return system, (user + "\n\n上一版里这几句不能用：\n" + "\n".join(lines) +
                     f"\n只重写 {keys}（键照旧、规则照旧），只输出这几个键的 JSON，别的都不要。")
@@ -453,7 +458,7 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
     good, bad, team_got = grade(d, rows, stats, prof, game, team)
     if bad:                                             # 带原因重写一次（PM 12-29）：只问作废的那几位；不另占当天的局数；失败照旧用池
         try:
-            r2 = _ask(s, *rewrite_prompt(system, user, bad), timeout)
+            r2 = _ask(s, *rewrite_prompt(system, user, bad, d), timeout)
             try:
                 u.add(tok_in=r2["tok_in"], tok_out=r2["tok_out"])
             except Exception:

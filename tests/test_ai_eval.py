@@ -844,7 +844,7 @@ def test_rewrite_only_reasks_bad_players_and_does_not_touch_gate(monkeypatch):
     assert row["result"]["per"][rows[1]["id"]] == "length"
     asked = {}
 
-    def fake(s, rep_, bad=None):
+    def fake(s, rep_, bad=None, first=None):
         asked.update(bad or {})
         return {"text": _j.dumps({rows[1]["id"]: {"zh": "锤石这把真能扛", "en": "Thresh held it."}}), "tok_in": 10, "tok_out": 2, "ms": 5}
     monkeypatch.setattr(E, "_ask_comments", fake)

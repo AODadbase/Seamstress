@@ -207,12 +207,12 @@ def _ask_voice(s: dict, rep, lang: str) -> dict:
     return r
 
 
-def _ask_comments(s: dict, rep, bad: dict | None = None) -> dict:
+def _ask_comments(s: dict, rep, bad: dict | None = None, first: dict | None = None) -> dict:
     ps = C.eligible(rep)
     rows = AC.facts(rep, ps)
     system, user = AC.prompt(rep, rows, AC.want_team(rep))
     if bad:
-        system, user = AC.rewrite_prompt(system, user, bad)
+        system, user = AC.rewrite_prompt(system, user, bad, first)
     t0 = time.monotonic()
     r = AI.deepseek_chat(s, system, user, time.monotonic() + 30, max_tokens=AC.MAX_TOKENS, temperature=AC.TEMPERATURE,
                          json_mode=True)
@@ -231,7 +231,7 @@ def _rewrite(s: dict, row: dict, rep) -> None:
     except AI.AIError:
         return
     try:
-        r = _ask_comments(s, rep, bad)
+        r = _ask_comments(s, rep, bad, first)
         fix = AC.parse(r["text"])
     except AI.AIError as e:
         row["rewrite"] = {"asked": len(bad), "error": e.detail, "result": row["result"]}

@@ -879,7 +879,7 @@ def budget_chars(lang: str, budget_s: float) -> int:
     return int(budget_s * (VS.ZH_CPS if lang == "zh" else VS.EN_WPS) * 0.85)
 
 
-PROMPT_TARGET_RATIO = 0.55          # 约 11 秒（PM 12-29 第 8 次真跑后：被截 24%，再收一点）
+PROMPT_TARGET_RATIO = 0.5           # 约 10 秒（PM 12-29：第 8 次真跑被截 24%，11 秒时第 9 次还有 14%，模型平均仍写到 15.5 秒）
 
 
 def prompt(rep, lang: str, budget_s: float = VS.TARGET_S, recent: list | None = None) -> tuple:
