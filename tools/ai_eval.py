@@ -650,11 +650,15 @@ def write_baseline(run_dir: str, force: bool = False) -> dict:
     return base
 
 
-def waive(by: str, reason: str) -> dict:
-    """只有 PM、只有缺密钥（RULING-ai-eval §6.4）。BASELINE.json 的改动要 PM 审（CODEOWNERS 之外的人工约定，写在 README）。"""
-    if by != "PM" or "密钥" not in reason:
-        raise SystemExit("只有 PM 能豁免，而且只能因为缺密钥（--by PM --reason \"缺密钥：…\"）")
-    base = {"fingerprint": fingerprint(), "status": "waived", "waiver": {"by": by, "reason": reason},
+WAIVE_REASONS = ("密钥", "接口不稳")   # 缺密钥（RULING-ai-eval §6.4）；接口不稳（PM 12-29：真跑时 DeepSeek 超时 / 判定跳过，数字不作数，待补测）
+
+
+def waive(by: str, reason: str, targets: dict | None = None) -> dict:
+    """只有 PM；只因为缺密钥或者接口不稳（PM 12-29 签）。targets = 每项差多少（语音 / 被截 / 短评），照写进 BASELINE。
+    BASELINE.json 的改动要 PM 审（CODEOWNERS 之外的人工约定，写在 README）。"""
+    if by != "PM" or not any(w in reason for w in WAIVE_REASONS):
+        raise SystemExit("只有 PM 能豁免，而且只能因为缺密钥或者接口不稳（--by PM --reason \"缺密钥：…\" / \"接口不稳：…\"）")
+    base = {"fingerprint": fingerprint(), "status": "waived", "waiver": {"by": by, "reason": reason, **({"targets": targets} if targets else {})},
             "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "listen": "未听"}
     with open(BASELINE, "w", encoding="utf-8") as f:
         json.dump(base, f, ensure_ascii=False, indent=2, sort_keys=True)
@@ -778,6 +782,7 @@ def main(argv=None) -> int:
     wv = sub.add_parser("waive")
     wv.add_argument("--by", required=True)
     wv.add_argument("--reason", required=True)
+    wv.add_argument("--targets", default="", help="JSON：每项差多少，照写进 BASELINE")
     fl = sub.add_parser("failures")
     fl.add_argument("run")
     fl.add_argument("--examples", type=int, default=3)
@@ -811,7 +816,7 @@ def main(argv=None) -> int:
         print(json.dumps({k: b[k] for k in ("fingerprint", "status", "gate_failures", "drops_vs_previous", "listen")},
                          ensure_ascii=False, indent=2))
     elif a.cmd == "waive":
-        print(json.dumps(waive(a.by, a.reason), ensure_ascii=False, indent=2))
+        print(json.dumps(waive(a.by, a.reason, json.loads(a.targets) if a.targets else None), ensure_ascii=False, indent=2))
     elif a.cmd == "trims":
         print(trims(a.run, a.limit))
     elif a.cmd == "failures":
