@@ -268,6 +268,14 @@ def test_game_popover(env, real):
     S.close()
 
 
+@pytest.mark.parametrize("state", ["idle", "empty"])
+def test_no_popover_buttons_when_not_playing(env, real, state):
+    """没在放：没有「播放列表」「本局」按钮（经典没在放时不重画本局时间轴，不能拿它的旧 hidden 当依据）。"""
+    S = _state_page(env, state, 960, 680, "zh")
+    assert S.js("() => [document.querySelector('#st-ql').hidden, document.querySelector('#st-gl').hidden]") == [True, True]
+    S.close()
+
+
 # ---------------- 管理场景的三个入口（经典功能对照表 D3） ----------------
 def test_manage_entries_in_silk(env, real):
     S = SK.Stage(env, look="silk", w=1440, h=900, motion="off", lang="zh")
