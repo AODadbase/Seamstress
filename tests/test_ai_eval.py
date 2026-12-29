@@ -339,6 +339,10 @@ def test_waive_is_pm_only_and_only_for_missing_keys(tmp_path, monkeypatch):
         with pytest.raises(SystemExit):
             E.waive(by, reason)
     assert E.waive("PM", "缺密钥：没有 DEEPSEEK_API_KEY")["status"] == "waived"
+    b = E.waive("PM", "接口不稳：DeepSeek 超时 9%", {"voice": "21.2% 对 15%"})       # PM 12-29 签：接口不稳也可以豁免，每项差多少照写
+    assert b["status"] == "waived" and b["waiver"]["targets"] == {"voice": "21.2% 对 15%"}
+    with pytest.raises(SystemExit):
+        E.waive("x", "接口不稳")
 
 
 def test_gate_test_rejects_a_handwritten_passed_baseline(tmp_path, monkeypatch):
