@@ -184,7 +184,14 @@ _WHY = {"length": "太长：中文不超过 {zh} 个字，英文最多 {w} 个�
         "batch_question": "整批问号太多，最多一句用问号",
         "facts": "和这局的数据矛盾（输赢、有没有英雄）",
         "lang": "中文那句要是中文、英文那句要是英文",
-        "copied": "照抄了提示词里的例句"}
+        "copied": "照抄了提示词里的例句",
+        "duplicate": "和别人那句一模一样",
+        "batch_opener": "和别人的起句太像",
+        "batch_same_start": "和别人的起句太像",
+        "batch_slang": "同一个梗用太多次了",
+        "ai_ese": "AI 腔，换成玩家会说的话",
+        "mode": "不合这个模式的规矩",
+        "tone": "语气不对：照给的语气写"}
 
 
 def rewrite_prompt(system: str, user: str, bad: dict) -> tuple:
@@ -349,6 +356,35 @@ def batch(good: dict, n: int) -> dict:
 
 
 # ---------------------------------------------------------------- 请求（硬上限）
+def grade(d: dict, rows: list, stats: dict, prof: str, game, team: bool) -> tuple:
+    """一份回复 → (合格的 {key: {zh, en}}, 作废的 {编号: 原因}, 全队那句或 None)。全队那句作废记在 bad["team"]。"""
+    good, bad, seen = {}, {}, set()
+    for row in rows:
+        try:
+            got = pair(d.get(row["id"]), LEN, prof, row["name"], row["tone"], own=stats[row["key"]], team=list(stats.values()),
+                       game=game)
+        except _Bad as e:
+            bad[row["id"]] = str(e)
+            continue
+        if (got["zh"], got["en"]) in seen:              # 同一局两个人一模一样的句子：后一个用池里那句
+            bad[row["id"]] = "duplicate"
+            continue
+        seen.add((got["zh"], got["en"]))
+        good[row["key"]] = got
+    id_of = {row["key"]: row["id"] for row in rows}
+    for k, why in batch(good, len(rows)).items():      # 整批一个模子：后面几个用池里那句
+        good.pop(k, None)
+        bad[id_of[k]] = why
+    team_got = None
+    if team:
+        try:
+            team_got = pair(d.get("team"), TEAM_LEN, prof, team=list(stats.values()), game=game)
+        except _Bad as e:
+            bad["team"] = str(e)
+            log.info("AI 短评：全队那一句不合格（%s）", e)
+    return good, bad, team_got
+
+
 def _ask(s: dict, system: str, user: str, timeout: float) -> dict:
     """在小线程里发请求，最多等 timeout 秒（urllib 的超时只管单次读写；这里管整个请求）。"""
     box: dict = {}
@@ -430,23 +466,20 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
     by_key = {p.key: p for p in ps}
     stats = {row["key"]: stat_player(by_key[row["key"]], row) for row in rows}
     game = ai_facts.of(rep, prof)
-    good, bad, seen = {}, {}, set()
-    for row in rows:
+    good, bad, team_got = grade(d, rows, stats, prof, game, team)
+    if bad:                                             # 带原因重写一次（PM 12-29）：只问作废的那几位；不另占当天的局数；失败照旧用池
         try:
-            got = pair(d.get(row["id"]), LEN, prof, row["name"], row["tone"], own=stats[row["key"]], team=list(stats.values()),
-                       game=game)
-        except _Bad as e:
-            bad[row["id"]] = str(e)
-            continue
-        if (got["zh"], got["en"]) in seen:              # 同一局两个人一模一样的句子：后一个用池里那句
-            bad[row["id"]] = "duplicate"
-            continue
-        seen.add((got["zh"], got["en"]))
-        good[row["key"]] = got
-    id_of = {row["key"]: row["id"] for row in rows}
-    for k, why in batch(good, len(rows)).items():      # 整批一个模子：后面几个用池里那句
-        good.pop(k, None)
-        bad[id_of[k]] = why
+            r2 = _ask(s, *rewrite_prompt(system, user, bad), timeout)
+            try:
+                u.add(tok_in=r2["tok_in"], tok_out=r2["tok_out"])
+            except Exception:
+                log.debug("AI 用量记不了", exc_info=True)
+            fix = parse(r2["text"])
+            d = {**d, **{k: v for k, v in fix.items() if k in bad}}
+            good, bad, team_got = grade(d, rows, stats, prof, game, team)
+            log.info("AI 短评：重写了 %d 位", len(fix))
+        except AI.AIError as e:
+            log.info("AI 短评：重写没拿到（%s），作废的几位用句子池", e.detail)
     if bad:
         log.info("AI 短评：%d 句不合格，这几个人用句子池（%s）", len(bad), ", ".join(sorted(set(bad.values()))))
     for k, got in good.items():
@@ -455,18 +488,14 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
         by_key[k].comment = got["zh"]
     done = list(good)
     team_ok = False
-    if team:
-        try:
-            got = pair(d.get("team"), TEAM_LEN, prof, team=list(stats.values()), game=game)
-            tc = rep.team_comment
-            old = tc.get("id")
-            tc.update(zh=got["zh"], en=got["en"], id="", by="ai")
-            if old:
-                from . import roast
-                C.forget(rep, [roast.HIST_TEAM])
-            team_ok = True
-        except _Bad as e:
-            log.info("AI 短评：全队那一句不合格（%s），用句子池", e)
+    if team and team_got:
+        tc = rep.team_comment
+        old = tc.get("id")
+        tc.update(zh=team_got["zh"], en=team_got["en"], id="", by="ai")
+        if old:
+            from . import roast
+            C.forget(rep, [roast.HIST_TEAM])
+        team_ok = True
     if done:
         st["by"] = "ai"
         ids = st.get("ids") or {}
