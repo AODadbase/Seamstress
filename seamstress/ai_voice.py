@@ -771,7 +771,8 @@ SYSTEM = {
            "这局刚打完，你在语音里给我们这一队来一段赛后点评，会直接用语音念出来。\n"
            "规则：\n"
            "1. 只输出要念的台词本身：一段纯文本，不要标题、列表、引号、括号注释、表情符号。\n"
-           "2. 全长不超过 {chars} 个汉字（大约 {sec} 秒能念完）。\n"
+           "2. 全长不超过 {chars} 个汉字（大约 {sec} 秒能念完）。最狠的那句（包袱）放在前半段；最后一句只能是可有可无的补一刀，"
+           "念不完时会从句末截掉，截掉也不能丢重点。\n"
            "3. 你是一个解说一口气点评这局，不是点名：开头一句给整局定性（别只说“赢了”“输了”），中间把每个人都带到，"
            "最后一句收住，最好是个包袱（把前面的梗拐回来，或者一句定性；不总结，不鼓励）。"
            "每个人至少提到一次，按给出的先后顺序；称呼用名字，或者只说英雄、英雄外号，听得出是谁就行，别每次都“某某的某某”。"
@@ -791,7 +792,8 @@ SYSTEM = {
            "Rules:\n"
            "1. Output only the lines to be spoken: one paragraph of plain English text. No headings, lists, quotes, "
            "stage directions, emoji or Chinese characters.\n"
-           "2. At most {words} words (about {sec} seconds).\n"
+           "2. At most {words} words (about {sec} seconds). Put the hardest-hitting line in the first half; the last sentence must be "
+           "an optional extra jab, because an overrun gets cut from the end and the joke must survive the cut.\n"
            "3. You're one caster calling the game in a single breath, not reading a roll call. Open with one line that sums up the game "
            "(not just 'we won' / 'we lost'), bring every player in, in the order given, and close with a punchline "
            "(a callback to an earlier joke, or a verdict; no summary, no encouragement). "
@@ -873,7 +875,7 @@ def budget_chars(lang: str, budget_s: float) -> int:
     return int(budget_s * (VS.ZH_CPS if lang == "zh" else VS.EN_WPS) * 0.85)
 
 
-PROMPT_TARGET_RATIO = 2 / 3
+PROMPT_TARGET_RATIO = 0.55          # 约 11 秒（PM 12-29 第 8 次真跑后：被截 24%，再收一点）
 
 
 def prompt(rep, lang: str, budget_s: float = VS.TARGET_S, recent: list | None = None) -> tuple:
