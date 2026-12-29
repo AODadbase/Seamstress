@@ -260,3 +260,10 @@ def test_voice_clause_cut_still_fits_after_adding_the_period():
         except AI.AIError:
             continue
         assert VS.estimate(out, "zh") <= VS.MAX_S, out
+
+
+def test_card_title_is_not_ai_ese_but_filler_still_is():
+    """卡片上真有的称号（Unsung Hero）念出来不算 AI 腔；这局没有这个称号时照拦（reviewer 12-29）。"""
+    t = "Malphite died once and still got Unsung Hero."
+    assert AI.ai_ese(t) and not AI.ai_ese(t, ["Unsung Hero"])
+    assert AI.ai_ese("Truly an unsung hero.", ["Unsung Hero"])            # 别的套话照拦

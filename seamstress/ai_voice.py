@@ -491,9 +491,13 @@ _PUNCT_RE = re.compile(r"[\W_]+", re.U)
 _TAG_EN_RE = re.compile(r"[.!?,:]\s*(Rough|Cute|Spotless|Unlucky|Respect|Wild|Bold call|Brutal|Clean|Yikes|Oof|Legend|Iconic)[.!]?\s*$", re.I)
 
 
-def ai_ese(text) -> str:
-    """这段话里的 AI 腔套话（第一个命中的）；没有 → ""。中英文都查（中文句子里夹英文也算）。"""
+def ai_ese(text, allow=()) -> str:
+    """这段话里的 AI 腔套话（第一个命中的）；没有 → ""。中英文都查（中文句子里夹英文也算）。
+    allow = 这局卡片上真有的称号（Unsung Hero 等）：念称号名是念事实，先抹掉再查（reviewer 12-29）。"""
     s = str(text or "")
+    for t in allow or ():
+        if t:
+            s = re.sub(re.escape(t), " ", s, flags=re.I)
     for w in AI_ESE_ZH:
         if w in s:
             return w
@@ -1000,7 +1004,7 @@ def stat_players(rows: list) -> list:
 
 
 def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: bool = False, card=(), names=(),
-          stats=None, game=None) -> str:
+          stats=None, game=None, titles=()) -> str:
     """模型的输出 → 能念的台词；不合格抛 AIError("bad_output")：
     纯文本（不许列表 / 标题 / 链接 / 标签；加粗记号去掉）、去掉 emoji 和控制字符、语言对得上、不碰评分类的词、没有 AI 腔（`ai_ese`）、
     合这个模式的规矩（profile = sr / aram / arena，和句子池同一套 `mode_ok`）、念得完（超了在句末截，截不出来就不要）。
@@ -1029,7 +1033,7 @@ def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: b
         raise AIError("bad_output", "text_numbers")
     if ai_facts.contradicts(s, lg, game):
         raise AIError("bad_output", "text_facts")
-    if ai_ese(s):
+    if ai_ese(s, titles):
         raise AIError("bad_output", "text_ai_ese")
     if parrot(s, card) >= 2:
         raise AIError("bad_output", "text_parrot")
@@ -1078,7 +1082,7 @@ def ai_script(rep, lang: str, s: dict, budget_s: float = VS.TARGET_S, deadline: 
     rows = facts(rep, lg)
     text = clean(r["text"], lg, VS.MAX_S, profile=_profile(rep), cut=r.get("cut", False), card=[x["line"] for x in rows],
                  names=[x["call"] for x in rows] + [x["champ"] for x in rows], stats=stat_players(rows),
-                 game=ai_facts.of(rep, _profile(rep)))
+                 game=ai_facts.of(rep, _profile(rep)), titles=[x["title"] for x in rows])
     from . import ai_judge                             # 词表拦不住委婉说法：再请 DeepSeek 判一次（失败 / 超时放行，词表兜底）
     if ai_judge.blocks(ai_judge.judge(text, lg, s, deadline, on_tokens=on_tokens)):
         raise AIError("bad_output", "text_judge")
