@@ -154,7 +154,7 @@ def test_zh_song_title_never_truncates(env, real, w, h, title):
 
 # PR 171 评审 bug 1：1920 墨白下已播放的填充只到 x≈335、播放头在 x≈727。已播放那一层（.st-cvp）由 stage.js 在写播放头的同一处裁切：
 # 每个尺寸 × 主题 × 三个进度，① 裁切的右边 = 播放头中心（±1px）；② 截图上中线：播放头左边 12px 是已播放的实心亮线、右边 12px 是 25% 的暗线
-FILL = r"""(k) => { const s = MUSIC._S; s.pos = 200 * k; s.dur = 200; s.at = performance.now(); STAGE.commit(); STAGE.tick(performance.now(), false);
+FILL = r"""(k) => { window.__phPos = 200 * k; const s = MUSIC._S; s.pos = 200 * k; s.dur = 200; s.at = performance.now(); STAGE.commit(); STAGE.tick(performance.now(), false);
   const w = document.querySelector('#st-wave').getBoundingClientRect(), cv = document.querySelector('#st-cv').getBoundingClientRect(), ph = document.querySelector('.st-ph').getBoundingClientRect();
   const c = document.querySelector('.st-cvp'), m = /inset\(0px ([\d.]+)px/.exec(c ? c.style.clipPath : '');
   return {x0: w.left, w: w.width, ph: ph.left + ph.width / 2, cut: m ? w.left + w.width - parseFloat(m[1]) : null, cy: cv.top + cv.height / 2}; }"""
@@ -169,7 +169,8 @@ def test_played_fill_matches_playhead(env, real, w, h, theme):
     S.polls(2)
     if theme != "navy":
         S.js("(t) => { document.documentElement.dataset.theme = t; STAGE.commit(); }", theme)
-    S.js("() => { window.__flowHold = true; }")
+    # 轮询每 250ms 把进度写回 30 秒：截图前要是刚好轮询一次，填充会退回去（CI 1920 navy k=.81 偶发）。让轮询带上测试的进度（同 test_playhead_never_crosses_time_labels）
+    S.js("() => { window.__flowHold = true; const o = MUSIC.onState; MUSIC.onState = s => o(window.__phPos == null ? s : Object.assign(s, {pos: window.__phPos, dur: 200})); }")
     for k in (.12, .37, .81):
         r = S.js(FILL, k)
         assert r["cut"] is not None and abs(r["cut"] - r["ph"]) <= 1, (k, r)
