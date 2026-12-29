@@ -1,0 +1,198 @@
+{
+ "browser": [
+  "win-chromium",
+  "160.0.8195.19"
+ ],
+ "navy": {
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36",
+  "hits": [
+   {
+    "sel": "#phase",
+    "text": "大厅",
+    "rect": [
+     688.421875,
+     31.5,
+     24,
+     15
+    ],
+    "font": "\"PingFang SC\", \"Microsoft YaHei UI\", \"Microsoft YaHei\", \"Noto Sans SC\", \"Noto Sans CJK SC\", \"Hiragino Sans\", \"Malgun Gothic\", system-ui, sans-serif",
+    "weight": "400",
+    "size": "12px",
+    "synth": "weight style small-caps",
+    "platform_fonts": [
+     {
+      "familyName": "Microsoft YaHei UI",
+      "postScriptName": "MicrosoftYaHeiUI",
+      "isCustomFont": false,
+      "glyphCount": 2
+     }
+    ]
+   },
+   {
+    "sel": "#st-name",
+    "text": "大厅",
+    "rect": [
+     533.0625,
+     126.75,
+     384.75,
+     181
+    ],
+    "font": "Bahnschrift, \"Segoe UI Variable Display\", \"Inter Display\", Inter, \"PingFang SC\", \"Microsoft YaHei UI\", \"Microsoft YaHei\", \"Noto Sans SC\", \"Noto Sans CJK SC\", \"Hiragino Sans\", \"Malgun Gothic\", system-ui, sans-serif",
+    "weight": "800",
+    "size": "181.484px",
+    "synth": "weight style small-caps",
+    "platform_fonts": [
+     {
+      "familyName": "Microsoft YaHei UI",
+      "postScriptName": "MicrosoftYaHeiUI-Bold",
+      "isCustomFont": false,
+      "glyphCount": 2
+     }
+    ]
+   },
+   {
+    "sel": "lg-name",
+    "text": "大厅",
+    "rect": [
+     97,
+     664.796875,
+     44,
+     28
+    ],
+    "font": "\"PingFang SC\", \"Microsoft YaHei UI\", \"Microsoft YaHei\", \"Noto Sans SC\", \"Noto Sans CJK SC\", \"Hiragino Sans\", \"Malgun Gothic\", system-ui, sans-serif",
+    "weight": "600",
+    "size": "22px",
+    "synth": "weight style small-caps",
+    "platform_fonts": [
+     {
+      "familyName": "Microsoft YaHei UI",
+      "postScriptName": "MicrosoftYaHeiUI-Bold",
+      "isCustomFont": false,
+      "glyphCount": 2
+     }
+    ]
+   },
+   {
+    "sel": "st done",
+    "text": "大厅",
+    "rect": [
+     1554.640625,
+     114.484375,
+     24,
+     15
+    ],
+    "font": "\"PingFang SC\", \"Microsoft YaHei UI\", \"Microsoft YaHei\", \"Noto Sans SC\", \"Noto Sans CJK SC\", \"Hiragino Sans\", \"Malgun Gothic\", system-ui, sans-serif",
+    "weight": "400",
+    "size": "12px",
+    "synth": "weight style small-caps",
+    "platform_fonts": [
+     {
+      "familyName": "Microsoft YaHei UI",
+      "postScriptName": "MicrosoftYaHeiUI",
+      "isCustomFont": false,
+      "glyphCount": 2
+     }
+    ]
+   }
+  ],
+  "errs": [],
+  "pingfang": true,
+  "yahei": true
+ },
+ "ink": {
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36",
+  "hits": [
+   {
+    "sel": "#phase",
+    "text": "大厅",
+    "rect": [
+     688.421875,
+     31.5,
+     24,
+     15
+    ],
+    "font": "\"PingFang SC\", \"Microsoft YaHei UI\", \"Microsoft YaHei\", \"Noto Sans SC\", \"Noto Sans CJK SC\", \"Hiragino Sans\", \"Malgun Gothic\", system-ui, sans-serif",
+    "weight": "400",
+    "size": "12px",
+    "synth": "weight style small-caps",
+    "platform_fonts": [
+     {
+      "familyName": "Microsoft YaHei UI",
+      "postScriptName": "MicrosoftYaHeiUI",
+      "isCustomFont": false,
+      "glyphCount": 2
+     }
+    ]
+   },
+   {
+    "sel": "#st-name",
+    "text": "大厅",
+    "rect": [
+     533.0625,
+     126.75,
+     384.75,
+     181
+    ],
+    "font": "Bahnschrift, \"Segoe UI Variable Display\", \"Inter Display\", Inter, \"PingFang SC\", \"Microsoft YaHei UI\", \"Microsoft YaHei\", \"Noto Sans SC\", \"Noto Sans CJK SC\", \"Hiragino Sans\", \"Malgun Gothic\", system-ui, sans-serif",
+    "weight": "800",
+    "size": "181.484px",
+    "synth": "weight style small-caps",
+    "platform_fonts": [
+     {
+      "familyName": "Microsoft YaHei UI",
+      "postScriptName": "MicrosoftYaHeiUI-Bold",
+      "isCustomFont": false,
+      "glyphCount": 2
+     }
+    ]
+   },
+   {
+    "sel": "lg-name",
+    "text": "大厅",
+    "rect": [
+     97,
+     664.796875,
+     44,
+     28
+    ],
+    "font": "\"PingFang SC\", \"Microsoft YaHei UI\", \"Microsoft YaHei\", \"Noto Sans SC\", \"Noto Sans CJK SC\", \"Hiragino Sans\", \"Malgun Gothic\", system-ui, sans-serif",
+    "weight": "600",
+    "size": "22px",
+    "synth": "weight style small-caps",
+    "platform_fonts": [
+     {
+      "familyName": "Microsoft YaHei UI",
+      "postScriptName": "MicrosoftYaHeiUI-Bold",
+      "isCustomFont": false,
+      "glyphCount": 2
+     }
+    ]
+   },
+   {
+    "sel": "st done",
+    "text": "大厅",
+    "rect": [
+     1554.640625,
+     114.484375,
+     24,
+     15
+    ],
+    "font": "\"PingFang SC\", \"Microsoft YaHei UI\", \"Microsoft YaHei\", \"Noto Sans SC\", \"Noto Sans CJK SC\", \"Hiragino Sans\", \"Malgun Gothic\", system-ui, sans-serif",
+    "weight": "400",
+    "size": "12px",
+    "synth": "weight style small-caps",
+    "platform_fonts": [
+     {
+      "familyName": "Microsoft YaHei UI",
+      "postScriptName": "MicrosoftYaHeiUI",
+      "isCustomFont": false,
+      "glyphCount": 2
+     }
+    ]
+   }
+  ],
+  "errs": [],
+  "pingfang": true,
+  "yahei": true
+ }
+}
