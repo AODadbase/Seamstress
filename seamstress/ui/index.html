@@ -1270,7 +1270,7 @@ html[data-look="silk"] .st-ph::before{width:44px;height:44px;margin:-22px 0 0 -2
 html[data-look="silk"] .st-ph::after{width:16px;height:16px;margin:-8px 0 0 -8px;background:var(--text);outline:4px solid color-mix(in srgb,var(--stage-hi) 35%,transparent)}
 /* 播放控制：播放键居中；左 = 音量（经典同一个组件）+ 下一站，右 = 换一首 · 下一首 */
 html[data-look="silk"] .st-ctl{order:4;align-self:stretch;display:grid;grid-template-columns:minmax(0,1fr) var(--pp) minmax(0,1fr);align-items:center;gap:0 28px;margin-top:2px;
-  --volw:clamp(min(100%,200px),100% - 260px,260px)}                                             /* 音量在左格靠右；左格窄时先让「下一站」留够 130px */
+  --volw:clamp(min(100%,160px),100% - 330px,240px)}                                             /* 音量在左格靠右；左格窄时先让「下一站」留够宽（PR-5：下一站第三行常常是一整句，音量条收到 160–240） */
 /* 播放键 = 定稿的进度环圆钮：外圈细轨 + --stage-hi 进度弧（--st-k 由 stage.js 和播放头同一处写）+ 内圆面（box 的 74%）+ 细长两竖（宽 7.6%、高 30%、间隔 6.5%） */
 html[data-look="silk"] .st-pp{grid-column:2;grid-row:1;position:relative;width:var(--pp);height:var(--pp);display:grid;place-items:center;border-radius:var(--r-pill);
   padding:calc(var(--pp) * .13);font-size:0;color:var(--bg-deep);background:linear-gradient(135deg,color-mix(in srgb,var(--stage-hi) 55%,var(--text)),var(--stage-hi) 55%,var(--stage-hi-lo)) content-box}
@@ -1410,7 +1410,7 @@ html[data-look="silk"] .stg[data-state=error] .st-kk{color:var(--warn)}
 html[data-look="silk"] .stg[data-state=pause] .st-ph::before{opacity:0}
 html[data-look="silk"] .stg[data-state=pause] .st-title{color:var(--text-2)}
 /* 下一站三行（pr4c 盲比后续：左下三行太小太挤，4/5）：标签小字、站名大一档、行距放开 */
-html[data-look="silk"] .st-ns{gap:3px}
+html[data-look="silk"] .st-ns{gap:3px;align-self:start}                                     /* 第三行折成两行时只往下长到播放键底边为止，不碰左下的舞台下摆 */
 html[data-look="silk"] .st-nsk{font-size:var(--fs-md);color:var(--muted)}
 html[data-look="silk"] .st-nsv{font-size:var(--fs-xl);line-height:var(--fs-2xl)}
 html[data-look="silk"] .st-nsw{font-size:var(--fs-md);white-space:normal;overflow:visible;text-overflow:clip;max-width:100%}   /* 第三行（为什么 / 跳过了谁）可以折成两行：省略号会把原因吃掉（PR-5 截断检查） */
