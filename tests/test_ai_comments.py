@@ -69,7 +69,8 @@ class FakeDS:
             return self.status, b'{"error":{"message":"nope"}}'
         if self.raw is not None:
             return 200, self.raw
-        content = self.reply if isinstance(self.reply, str) else json.dumps(self.reply, ensure_ascii=False)
+        reply = self.queue.pop(0) if getattr(self, "queue", None) else self.reply      # queue：按顺序回（重写那次用）
+        content = reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False)
         return 200, json.dumps({"choices": [{"message": {"content": content}, "finish_reason": "stop"}],
                                 "usage": {"prompt_tokens": 800, "completion_tokens": 300}}).encode("utf-8")
 
@@ -996,3 +997,53 @@ def test_overlong_line_keeps_leading_sentences_that_fit():
     for t in ("Twelve assists out of nowhere, all silent and calm.", "GG. And this second sentence is far too long to keep."):
         with pytest.raises(A._Bad, match="length"):
             A.check(t, "en", 36)
+
+
+# ================================================================ 带原因重写（PM 12-29）
+def test_rewrite_asks_once_only_for_bad_players_and_uses_the_fix(ds, usage):
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    first = good_reply(rep)
+    first["p2"] = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+    ds.queue = [first, {"p2": {"zh": "锤石这把真能扛", "en": "Thresh held it."}, "p1": {"zh": "不该改的", "en": "nope"}}]
+    assert AC.apply(rep, gen(), usage) == "ok"
+    assert len(ds.calls) == 2                                                      # 最多重写一次
+    u1, u2 = ds.calls[0]["body"]["messages"][1]["content"], ds.user()
+    assert u2.startswith(u1)                                                       # 只在原来的输入后面加原因
+    extra = u2[len(u1):]
+    assert "p2" in extra and "太长" in extra and "p1" not in extra and "p3" not in extra
+    assert not any(p.name and p.name.split("#")[0] in extra for p in ps)          # 不带新的玩家信息
+    assert rep.comments["zh"][ps[1].key] == "锤石这把真能扛"
+    assert rep.comments["zh"][ps[0].key] == first["p1"]["zh"]                    # 合格的那几位不被重写结果覆盖
+    assert usage.day()["reports"] == 1                                             # 重写不另占当天的局数
+
+
+def test_rewrite_failure_falls_back_to_pool_for_bad_players(ds, usage):
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    first = good_reply(rep)
+    first["p2"] = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+    ds.queue = [first, "not json at all"]
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert len(ds.calls) == 2
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]
+    assert rep.comments["zh"][ps[0].key] == first["p1"]["zh"]
+
+
+def test_rewrite_still_bad_stays_pool_and_no_third_call(ds, usage):
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    first = good_reply(rep)
+    first["p2"] = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+    ds.queue = [first, {"p2": first["p2"]}, {"p2": {"zh": "不该有第三次", "en": "no"}}]
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert len(ds.calls) == 2
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]
+
+
+def test_no_rewrite_when_everything_passes(ds, usage):
+    rep = rift(3, win=True)
+    ds.reply = good_reply(rep)
+    assert AC.apply(rep, gen(), usage) == "ok" and len(ds.calls) == 1

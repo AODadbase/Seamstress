@@ -232,7 +232,7 @@ def _summary(voice_ok=95, n=100, hard=(), fp=None, comments_ok=42, nc=42, model=
         _tg, case, lang = vk[i % len(vk)]
         rid = f"{case}|{lang}|voice|{i}"
         v = "ok" if i < voice_ok else "text_numbers"
-        rec.append({"id": rid, "case": case, "lang": lang, "target": "voice",
+        rec.append({"id": rid, "case": case, "lang": lang, "target": "voice", "i": i % 15,     # 每 5 条一轮：3 轮取平均
                     "result": {"verdict": v, "flags": ["numbers"] if i in hard else [], "final": "赢了。" if v == "ok" else ""},
                     "tok_in": 1000, "tok_out": 100, "ms": 900 + i})
     for i in range(nc):
@@ -853,3 +853,21 @@ def test_rewrite_only_reasks_bad_players_and_does_not_touch_gate(monkeypatch):
     assert rows[1]["id"] in asked and all(v != "ok" for v in asked.values())
     assert _j.dumps(row["result"], sort_keys=True) == before
     assert row["rewrite"]["result"]["per"][rows[1]["id"]] != "length" and row["rewrite"]["asked"] == len(asked)
+
+
+def test_voice_gate_is_the_mean_of_three_rounds():
+    """语音按 3 次真跑的平均过线（PM 12-29）：只有一轮不算，平均超 15% 不过，平均没超就过。"""
+    s = _summary(95)
+    assert len(s["totals"]["voice"]["rounds"]) == 3 and E.gate_target(s, "voice") == []
+    s["totals"]["voice"]["rounds"] = [0.12, 0.16, 0.19]
+    assert E.gate_target(s, "voice") and "平均" in E.gate_target(s, "voice")[0]
+    s["totals"]["voice"]["rounds"] = [0.14]
+    assert "3 次" in E.gate_target(s, "voice")[0]
+
+
+def test_comments_gate_uses_after_rewrite_and_keeps_first_pass():
+    s = _summary(95, comments_ok=21)
+    c = s["totals"]["comments"]
+    assert c["player_fallback_rate_first"] == c["player_fallback_rate"] and E.gate_target(s, "comments")
+    c["player_fallback_rate"] = 0.11
+    assert E.gate_target(s, "comments") == []

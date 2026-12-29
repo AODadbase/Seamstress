@@ -4,7 +4,7 @@ name: AI eval
 # - PR 只在改到 AI 文案相关的文件时自动跑；也可以手动跑（Actions › AI eval › Run workflow）。
 # - 密钥只从仓库 Settings › Secrets and variables › Actions 读：DEEPSEEK_API_KEY（必须）、AZURE_TTS_KEY / AZURE_TTS_REGION（配音，可选）。
 #   没有 DEEPSEEK_API_KEY：这一步写「未跑：缺密钥」然后正常结束，不会假装跑过（门禁照样要 BASELINE 对得上）。
-# - 每次最多发 MAX_REQUESTS 个请求（含语义判定，约 ¥0.4；带配音约 ¥1.1）。同一个 PR 新推送会取消旧的那次。
+# - 每次最多发 MAX_REQUESTS 个请求：语音每题 15 条（= 3 次真跑取平均）+ 短评每题 5 条 + 短评重写 + 语义判定，约 1050 个、约 ¥1（带配音另加）。同一个 PR 新推送会取消旧的那次。
 on:
   pull_request:
     branches: [main]
@@ -36,12 +36,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  MAX_REQUESTS: "500"
+  MAX_REQUESTS: "1100"
 
 jobs:
   live:
     runs-on: ubuntu-latest
-    timeout-minutes: 150     # 约 420 个请求串行（一半是 3 秒封顶的语义判定），最坏约 2 小时；平常 20～35 分钟
+    timeout-minutes: 150     # 约 1050 个请求串行（近一半是 3 秒封顶的语义判定），平常 15～20 分钟
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -82,7 +82,7 @@ jobs:
           extra=""
           if [ "$TTS" = "true" ]; then extra="--tts --listen 8"; fi
           set +e
-          python tools/ai_eval.py live -n "$SAMPLES" --max-requests "$MAX_REQUESTS" --out "$RUNNER_TEMP/ai-eval-run" --rewrite $extra
+          python tools/ai_eval.py live -n "$SAMPLES" --max-requests "$MAX_REQUESTS" --out "$RUNNER_TEMP/ai-eval-run" --rewrite --voice-n 15 $extra
           code=$?
           set -e
           echo "ran=true" >> "$GITHUB_OUTPUT"
@@ -115,7 +115,9 @@ jobs:
           done
           if [ -f "$d/records.jsonl" ]; then
             echo "===== failures"
-            python tools/ai_eval.py failures "$d" --examples 3 || true
+            python tools/ai_eval.py failures "$d" --examples 12 || true
+            echo "===== trims"
+            python tools/ai_eval.py trims "$d" --limit 60 || true
           fi
           if [ -f "$d/judge_replay.json" ]; then
             echo "===== judge_replay summary"
