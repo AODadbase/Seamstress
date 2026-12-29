@@ -1196,15 +1196,24 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
    卡片三行竖排、按列往右排，列宽各组一样；正在放的那张 = 实心垂旗）。尺寸全按内容区 #screens 的高（cqh）走：1280 / 1440 / 1920 三档同一套规则，
    960 / 720 两档在 PR-5。没有任何过渡 / 动画（MOTION-DESIGN §10：静态 PR 只有瞬时状态变化）；卡片宽只和窗口、卡片数有关，和状态无关（§5.1 不跳宽）。 */
 html[data-look="silk"] .lkr{--wh:clamp(40px,14.3cqh,120px);--lbl:22px;--pp:clamp(48px,12cqh,100px);--padx:64px;
+  /* 幕布让位（PR 171 复比 pr4b 第 1 条：左下「开始匹配时」被幕线穿过）：幕布 SVG 横向随舞台宽拉伸，最里面那条幕线（.sk-l1）在下半段（波形 / 时间 / 播放控制那几行）
+     最多到舞台宽的 9.2%、上半段（眉标 / 大字）最多到 13.9%。舞台内容的左右内边距 = 幕线 + 14px 留白（不小于 --padx）；眉标和大字的盒子再往里收到上半段的幕线以内。
+     test_silk_static.test_no_text_crosses_curtain_lines 逐点量幕线和每个文字框 */
+  --stx:max(var(--padx),calc(9.2cqw + 14px));--sth:var(--padx);
   --card-h:calc(3.6cqh + 22px);--row-gap:calc(1cqh + 2px);--col-gap:24px;--grp-gap:40px;--act:28px;
   --pen:polygon(0 0,100% 0,100% 100%,50% calc(100% - var(--tail) * .5),0 100%);gap:0;padding:0}
 @container (min-height:900px){html[data-look="silk"] .lkr{--card-h:calc(3.6cqh + 26px);--act:32px}}
+/* 上半段的让位只在 ≥ 1200 宽（1280 / 1440 / 1920 三档）：960 / 720 两档的版式在 PR-5，那里大字盒先保持原宽（窄档大字缩到 0.74× 也放不下长名字） */
+@container (min-width:1200px){html[data-look="silk"] .lkr{--sth:max(var(--padx),calc(13.9cqw + 14px))}}
+/* 中 / 日 / 韩：全角标点用半宽字形（halt）。思源 / 苹方的「·」是全角的，再加上「 · 」两边的空格，元信息行和卡片状态里点号两边就偏宽（pr4b 复比第 2 条）；
+   「」也收成半宽，「歌单「…」 · 120 BPM」点号两边才一样。只换字形宽度，不改文案（文案里的分隔照旧是五种语言同一个「 · 」） */
+html[data-look="silk"]:is(:lang(zh),:lang(ja),:lang(ko)) .lkr{font-feature-settings:"halt"}
 html[data-look="silk"] .lkr :is(button,[tabindex="0"]):focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 html[data-look="silk"] .stg[data-group=client],html[data-look="silk"] .lg-grp[data-group=client]{--grp:var(--grp-client)}
 html[data-look="silk"] .stg:is([data-group=rift],[data-group=fight]),html[data-look="silk"] .lg-grp:is([data-group=rift],[data-group=fight]){--grp:var(--grp-rift)}
 html[data-look="silk"] .stg[data-group=result],html[data-look="silk"] .lg-grp[data-group=result]{--grp:var(--grp-result)}
 /* 舞台：幕布 SVG（silk.js）在最底下；内容竖排居中。各段之间先保证最小间距（眉标 ↔ 大字、大字脚 ↔ 歌名、歌名 ↔ 播放头竖线顶端），剩下的高度再均分 */
-html[data-look="silk"] .stg{--grp:var(--grp-client);flex:1 1 auto;min-height:0;isolation:isolate;overflow-x:clip;outline:none;align-items:center;justify-content:space-evenly;gap:0;padding:calc(.8cqh + 6px) var(--padx) 12px}
+html[data-look="silk"] .stg{--grp:var(--grp-client);flex:1 1 auto;min-height:0;isolation:isolate;overflow-x:clip;outline:none;align-items:center;justify-content:space-evenly;gap:0;padding:calc(.8cqh + 6px) var(--stx) 12px}
 html[data-look="silk"] .sk-cur{position:absolute;left:0;top:0;width:100%;height:calc(100% + 12px);z-index:-1;pointer-events:none;overflow:visible}
 html[data-look="silk"] .sk-face{fill:var(--stage-bg)}
 html[data-look="silk"] .sk-sg{stop-color:var(--stage-glow)}
@@ -1219,8 +1228,14 @@ html[data-look="silk"] .sk-lip2{stroke-opacity:.14}
 /* 眉标：组缎带（双燕尾，组色）+「正在播放 · 01 / 03」 */
 html[data-look="silk"] .st-eb{order:0;align-self:center;display:flex;align-items:center;gap:14px;max-width:100%;margin-bottom:calc(.6cqh + 4px);
   font-size:var(--fs-xl);font-weight:var(--fw-semibold);color:var(--stage-hi);white-space:nowrap;border-radius:var(--r-sm)}
+html[data-look="silk"] .st-eb{max-width:calc(100% - 2 * (var(--sth) - var(--stx)))}
 html[data-look="silk"]:lang(zh) .st-eb{letter-spacing:.1em}
 html[data-look="silk"] .st-eb .st-kk::before{content:none}
+/* 「正在播放 · 01 / 03」：分隔和别处同一个写法（空格 · 空格，经典 .st-eb 的 ::before）。flex 项目里行首空格会被吃掉、再叠上 14px 的 gap，点号左边就比右边宽（pr4b 复比第 2 条）：
+   ::before 保留空格（pre），这一对之间不要 gap。两边 = 空格 + 字距，逐像素相等（test_silk_static.test_eyebrow_separator_even） */
+html[data-look="silk"] .st-eb .st-ord::before{white-space:pre}
+html[data-look="silk"] .st-eb .st-kk:not(:empty)+.st-ord{margin-inline-start:-14px}
+html[data-look="silk"] .st-eb .st-ord:empty{display:none}
 html[data-look="silk"] .st-grp{display:inline-flex;align-items:center;height:28px;padding:0 24px;font-size:var(--fs-lg);font-weight:var(--fw-display);color:var(--bg-deep);background:var(--grp);
   clip-path:polygon(0 0,100% 0,calc(100% - var(--tail) * .6) 50%,100% 100%,0 100%,calc(var(--tail) * .6) 50%)}
 html[data-look="silk"]:lang(zh) .st-grp{letter-spacing:.14em}
@@ -1233,6 +1248,7 @@ html[data-look="silk"] .st-name{order:1;align-self:stretch;text-align:center;fon
   -webkit-text-fill-color:transparent;filter:drop-shadow(var(--sh-stage-text));overflow-x:clip;overflow-y:visible}
 html[data-look="silk"]:lang(zh) .st-name,html[data-look="silk"]:lang(ja) .st-name,html[data-look="silk"]:lang(ko) .st-name{letter-spacing:.06em;text-indent:.06em}
 html[data-look="silk"] .st-fit{filter:none}
+html[data-look="silk"] .st-name{margin-inline:calc(var(--sth) - var(--stx))}                       /* 上半段的幕线更靠里：大字盒子收进去（fitTitle 量的就是这个盒子） */
 /* 歌名行：歌名是主角，从不让位（不省略）；挤的时候信息行先省略 */
 html[data-look="silk"] .st-song{order:2;align-self:center;max-width:100%;flex-wrap:nowrap;align-items:baseline;gap:14px;margin-top:calc(.8cqh + 6px)}
 html[data-look="silk"] .st-title{flex:none;font-family:var(--font-stage);font-size:var(--fs-song-silk);font-weight:var(--fw-display);line-height:var(--fs-song-silk);
@@ -1252,7 +1268,8 @@ html[data-look="silk"] .st-ph::before{width:44px;height:44px;margin:-22px 0 0 -2
   background:radial-gradient(closest-side,color-mix(in srgb,var(--stage-hi) 70%,transparent),color-mix(in srgb,var(--stage-hi) 20%,transparent) 55%,transparent)}
 html[data-look="silk"] .st-ph::after{width:16px;height:16px;margin:-8px 0 0 -8px;background:var(--text);outline:4px solid color-mix(in srgb,var(--stage-hi) 35%,transparent)}
 /* 播放控制：播放键居中；左 = 音量（经典同一个组件）+ 下一站，右 = 换一首 · 下一首 */
-html[data-look="silk"] .st-ctl{order:4;align-self:stretch;display:grid;grid-template-columns:minmax(0,1fr) var(--pp) minmax(0,1fr);align-items:center;gap:0 28px;margin-top:2px}
+html[data-look="silk"] .st-ctl{order:4;align-self:stretch;display:grid;grid-template-columns:minmax(0,1fr) var(--pp) minmax(0,1fr);align-items:center;gap:0 28px;margin-top:2px;
+  --volw:clamp(min(100%,220px),100% - 150px,300px)}                                             /* 音量在左格靠右；左格窄时先让「下一站」留够 130px */
 /* 播放键 = 定稿的进度环圆钮：外圈细轨 + --stage-hi 进度弧（--st-k 由 stage.js 和播放头同一处写）+ 内圆面（box 的 74%）+ 细长两竖（宽 7.6%、高 30%、间隔 6.5%） */
 html[data-look="silk"] .st-pp{grid-column:2;grid-row:1;position:relative;width:var(--pp);height:var(--pp);display:grid;place-items:center;border-radius:var(--r-pill);
   padding:calc(var(--pp) * .13);font-size:0;color:var(--bg-deep);background:linear-gradient(135deg,color-mix(in srgb,var(--stage-hi) 55%,var(--text)),var(--stage-hi) 55%,var(--stage-hi-lo)) content-box}
@@ -1274,10 +1291,10 @@ html[data-look="silk"] .st-sw::after{content:"";width:6px;height:6px;margin-left
 html[data-look="silk"] .st-nx{flex-direction:column;flex-wrap:nowrap;gap:2px;min-width:0;font-size:var(--fs-lg);color:var(--text-2)}
 html[data-look="silk"] .st-nx>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html[data-look="silk"] .st-nxv{font-size:var(--fs-xl);font-weight:var(--fw-semibold);color:var(--text)}
-html[data-look="silk"] .st-ns{grid-column:1;grid-row:1;justify-self:start;flex-direction:column;flex-wrap:nowrap;gap:2px;max-width:calc(100% - 330px);font-size:var(--fs-md);color:var(--text-2)}
-html[data-look="silk"] .st-nsk,html[data-look="silk"] .st-nsv{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-look="silk"] .st-ns{grid-column:1;grid-row:1;justify-self:start;flex-direction:column;flex-wrap:nowrap;gap:2px;max-width:calc(100% - var(--volw) - 20px);font-size:var(--fs-md);color:var(--text-2)}
+html[data-look="silk"] .st-ns>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}        /* 一行一句：折行会把第三行压到幕布下摆上；全文在 #st-ns 的 title */
 html[data-look="silk"] .st-nsv{font-size:var(--fs-lg);font-weight:var(--fw-semibold);color:var(--text)}
-html[data-look="silk"] .st-ctl .ms-vol{position:relative;grid-column:1;grid-row:1;justify-self:end;width:min(100%,300px);margin:0;gap:10px;color:var(--text-2)}
+html[data-look="silk"] .st-ctl .ms-vol{position:relative;grid-column:1;grid-row:1;justify-self:end;width:var(--volw);margin:0;gap:10px;color:var(--text-2)}
 html[data-look="silk"] .st-ctl .ms-vcap{font-size:var(--fs-md);color:var(--text-2)}
 html[data-look="silk"] .st-ctl .ms-vpop .ms-vtr{min-width:96px}
 html[data-look="silk"] .st-ctl .ms-vln{background:color-mix(in srgb,var(--gwen-hi) 28%,transparent)}
@@ -1291,6 +1308,11 @@ html[data-look="silk"] #screens.nav-drag #scr-music .seam-handle svg{opacity:1}
 /* 页脚：定稿四项只有字（今日塔罗前的 ☾、设置前的 ⚙ 在这个字号下像一个「(」，PR 171 评审 bug 9）。丝绸里收掉这两个字形，按钮和读屏名字不变 */
 html[data-look="silk"] footer #tarot-btn,html[data-look="silk"] footer button:has(> span[data-i18n=settings]){font-size:0}
 html[data-look="silk"] footer #tarot-btn>span,html[data-look="silk"] footer button:has(> span[data-i18n=settings])>span{font-size:var(--fs-lg)}
+/* 页脚四项同一字号、同一字距（pr4b 复比第 3 条：「Manage scenes」吃了 .btn 的 .08em，今日塔罗 / 设置的字在 font-size:0 的按钮里字距是 0）。
+   skill §2.4：拉丁文字最多 .08em，按 :lang() 分开——英 / 西 .02em，中 / 日 / 韩 .08em */
+html[data-look="silk"] footer :is(#ft-manage,.btn[data-i18n=quit]){font-size:var(--fs-lg)}
+html[data-look="silk"] footer :is(#ft-manage,.btn[data-i18n=quit],#tarot-btn>span,button>span[data-i18n=settings]){letter-spacing:.02em}
+html[data-look="silk"]:is(:lang(zh),:lang(ja),:lang(ko)) footer :is(#ft-manage,.btn[data-i18n=quit],#tarot-btn>span,button>span[data-i18n=settings]){letter-spacing:.08em}
 /* 下半屏（§3.1；真实数据 15 个场景 / 4 组）：每组 = 组标签 + 一条渐细的缎带 + 组色地光。卡片竖排三行、按列往右排，列宽各组一样；
    一张卡 = 名字 + 状态两行，试听是右侧一枚缝线圆钮（读屏名字「试听「X」」）。正在放的那张 = 实心垂旗，从缎带上两根吊线垂下来。
    放不下不滚动、不横向滚动：列数只和场景数有关（3 张一列），名字放不下先按 fitSong 规则缩字（stage.js fitCards） */

@@ -329,3 +329,152 @@ def test_ink_gold_groups_off_card_handle_footer(env, real):
     assert r["deco"] == "none" and r["handle"] == 0 and r["tarotW"] <= .5, r
     assert S.js("() => { const h = document.querySelector('#scr-music .seam-handle').getBoundingClientRect(); return !!document.elementFromPoint(h.left + h.width / 2, h.top + h.height / 2).closest('.seam-handle'); }")
     S.close()
+
+
+# pr4b 复比第 1 条（5/5）：左下「开始匹配时 / once you queue up」被幕布弧线穿过。幕布 SVG 里每条幕线（.sk-line：三条垂幔线 + 下摆两条）沿路径每 2px 取一个点，
+# 用 getScreenCTM 换成屏幕坐标（SVG 是 preserveAspectRatio=none 拉伸的，CTM 里带着拉伸），再和 #lkr 里每个看得见的文字框（Range 的 client rects，逐行）比：
+# 一个点都不许落进任何文字框（左右各放 2px、上下各 1px 的线宽余量）。真实数据 × 三个尺寸 × 两套主题 × 中 / 英，各量三个场景（大厅 + 名字长的 BP / 载入、远古龙）
+CURTAIN = """() => {
+  const svg = document.querySelector('#stage > .sk-cur'); if (!svg) return {err: 'no curtain'};
+  const pts = [];
+  for (const p of svg.querySelectorAll('path.sk-line')) {
+    const L = p.getTotalLength(), M = p.getScreenCTM();
+    for (let s = 0; s <= L; s += 2) { const q = p.getPointAtLength(s); pts.push([M.a * q.x + M.c * q.y + M.e, M.b * q.x + M.d * q.y + M.f, p.getAttribute('class')]); }
+  }
+  const boxes = [], tw = document.createTreeWalker(document.querySelector('#lkr'), NodeFilter.SHOW_TEXT);
+  for (let n; (n = tw.nextNode());) {
+    if (!n.textContent.trim()) continue;
+    const el = n.parentElement; if (!el.checkVisibility({visibilityProperty: true, opacityProperty: true})) continue;
+    const rg = document.createRange(); rg.selectNodeContents(n);
+    for (const r of rg.getClientRects()) if (r.width > 0 && r.height > 0) boxes.push({t: n.textContent.trim().slice(0, 40), r: [r.left, r.top, r.right, r.bottom]});
+  }
+  const hits = [];
+  for (const b of boxes) { const [l, t, r, bt] = b.r, h = pts.find(([x, y]) => x >= l - 2 && x <= r + 2 && y >= t - 1 && y <= bt + 1);
+    if (h) hits.push({t: b.t, box: b.r.map(Math.round), at: [Math.round(h[0]), Math.round(h[1]), h[2]]}); }
+  return {pts: pts.length, boxes: boxes.length, texts: boxes.map(b => b.t), hits};
+}"""
+
+
+@pytest.mark.parametrize("w,h", [(1280, 800), (1440, 900), (1920, 1080)])
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_no_text_crosses_curtain_lines(env, real, w, h, lang):
+    S = SK.Stage(env, look="silk", w=w, h=h, motion="off", lang=lang)
+    S.polls(2)
+    for scene in ("lobby", "champ_select", "elder_dragon"):
+        if scene != "lobby":
+            S.cur.update(playing=scene, song=SK.sid(scene, 0), paused=False)
+            S.polls(2)
+        for th in ("navy", "ink"):
+            S.js("(t) => { document.documentElement.dataset.theme = t === 'navy' ? '' : t; STAGE.commit(); }", th)
+            r = S.js(CURTAIN)
+            assert r.get("pts", 0) > 1000 and r["boxes"] > 30, r
+            names = {"zh": ("开始匹配时", "0:00", "3:20"), "en": ("once you queue up", "0:00", "3:20")}[lang] if scene == "lobby" else ("0:00",)
+            for x in names:                                                # 被量的文字里真的有左下那几句和两端的时间
+                assert x in r["texts"], (x, r["texts"])
+            assert r["hits"] == [], (scene, th, r["hits"])
+    # 量法有分辨力：把舞台内容的让位撤掉（回到 --padx），同一个量法要量出交叉
+    S.js("() => { document.querySelector('#lkr').style.setProperty('--stx', '64px'); document.querySelector('#lkr').style.setProperty('--sth', '64px'); STAGE.commit(); }")
+    S.P.p.wait_for_timeout(100)
+    assert S.js(CURTAIN)["hits"], "撤掉让位后应当量出交叉"
+    assert S.P.errs == []
+    S.close()
+
+
+# pr4b 复比第 2 条（4/5）：「正在播放 · 01 / 03」点号左边比右边宽（flex 吃掉了 ::before 的行首空格，又叠上 14px gap）。
+# 逐像素量：眉标截两张（字照常 / 字透明），变了的像素按列投影，找出点号那一段（在「正在播放」的字和「01」之间），左右两段空白差 ≤ 2px。五种语言都量
+EB_BOX = """() => { const e = document.querySelector('#st-eb'); e.querySelector('.st-grp').style.visibility = 'hidden';
+  const kk = document.querySelector('#st-eb .st-kk'), ord = document.querySelector('#st-eb .st-ord');
+  const a = document.createRange(); a.selectNodeContents(kk); const b = document.createRange(); b.setStart(ord.firstChild, 0); b.setEnd(ord.firstChild, 1);
+  const r = e.getBoundingClientRect(); return {box: [r.left, r.top, r.width, r.height], kkR: a.getBoundingClientRect().right, ordL: b.getBoundingClientRect().left,
+  ord: ord.textContent, before: getComputedStyle(ord, '::before').content}; }"""
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+def test_eyebrow_separator_even(env, lang):
+    import io
+
+    import numpy as np
+    from PIL import Image
+    S = SK.Stage(env, look="silk", w=1440, h=900, motion="off", lang=lang)
+    S.polls(2)
+    r = S.js(EB_BOX)
+    assert r["ord"] == "01 / 03" and r["before"] == '" · "', r            # 和别处同一个分隔写法：空格 · 空格
+    x, y, w, h = r["box"]
+    clip = {"x": x - 4, "y": y, "width": w + 8, "height": h}
+    on = np.asarray(Image.open(io.BytesIO(S.P.p.screenshot(clip=clip))).convert("L"), dtype=np.int16)
+    S.js("() => { document.querySelector('#st-eb').style.color = 'transparent'; }")
+    off = np.asarray(Image.open(io.BytesIO(S.P.p.screenshot(clip=clip))).convert("L"), dtype=np.int16)
+    ink = (np.abs(on - off) > 24).any(axis=0)
+    runs, i = [], 0
+    while i < len(ink):
+        if ink[i]:
+            j = i
+            while j + 1 < len(ink) and ink[j + 1]:
+                j += 1
+            runs.append((i + clip["x"], j + 1 + clip["x"]))
+            i = j + 1
+        else:
+            i += 1
+    dot = [k for k, (a, b) in enumerate(runs) if a >= r["kkR"] - 6 and b <= r["ordL"] + 1]
+    assert len(dot) == 1 and 0 < dot[0] < len(runs) - 1, (runs, r)
+    k = dot[0]
+    left, right = runs[k][0] - runs[k - 1][1], runs[k + 1][0] - runs[k][1]
+    # 量的是墨迹之间的空白，含字形自带的侧边距（「中」「放」和「0」的侧边距不一样，最多差 2px）；修之前左边比右边宽 10px 以上
+    assert left > 2 and right > 2 and abs(left - right) <= 2, (lang, left, right, runs, r)
+    assert S.P.errs == []
+    S.close()
+
+
+# pr4b 复比第 3 条（4/5）：页脚「Manage scenes」吃了 .btn 的 .08em，比另外三项宽、还小一号。四项同一字号、同一字距；skill §2.4：英 / 西 ≤ .08em（这里 .02em），中 / 日 / 韩 .08em
+FOOT = """() => [...document.querySelectorAll('footer .bar > .btn:not(.dbg)')].filter(b => b.getBoundingClientRect().width > 0).map(b => {
+  const t = b.querySelector(':scope > span') || b, cs = getComputedStyle(t), fs = parseFloat(cs.fontSize);
+  return {t: t.textContent.trim(), fs, em: cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing) / fs}; })"""
+
+
+@pytest.mark.parametrize("lang,em", [("en", .02), ("es", .02), ("zh", .08), ("ja", .08), ("ko", .08)])
+def test_footer_items_same_size_and_tracking(env, lang, em):
+    S = SK.Stage(env, look="silk", motion="off", lang=lang)
+    r = S.js(FOOT)
+    assert len(r) == 4, r
+    assert len({x["fs"] for x in r}) == 1, r
+    for x in r:
+        assert abs(x["em"] - em) < .005, (lang, x)
+    S.close()
+
+
+# pr4b 复比第 6 条（3/5）：音量条前写「本地音乐 / Local music」像在给滑条起名。丝绸里看得见的那句 = 「音量」（定稿）；外接播放器时照旧「外部播放器」；
+# 读屏名字（滑条 aria-label + 静音键 aria-describedby）两种都说清是哪个音量；换回经典，小字回到「本地音乐」
+VCAP = """(ext) => { MUSIC.onState({playing: 'lobby', track: 'X', bpm: 118, pos: 40, dur: 192, game: true, external: ext});
+  const v = document.querySelector('.ms-vol'), cap = v.querySelector('.ms-vcap'), sp = [...cap.children], vis = sp.find(s => getComputedStyle(s).visibility !== 'hidden');
+  return {cap: vis && vis.textContent, aria: v.querySelector('.ms-vtr').getAttribute('aria-label'), sr: document.getElementById('ms-vcap-sr').textContent,
+          desc: v.querySelector('.ms-mute').getAttribute('aria-describedby'), inStage: !!v.closest('#stage')}; }"""
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_volume_caption_says_volume(env, lang):
+    S = SK.Stage(env, look="silk", motion="off", lang=lang)
+    want = {"zh": ("音量", "本地音乐音量", "外部播放器", "外部播放器音量", "本地音乐"),
+            "en": ("Volume", "Local music volume", "External player", "External player volume", "Local music")}[lang]
+    r = S.js(VCAP, False)
+    assert r["inStage"] and r["cap"] == want[0] and r["aria"] == want[1] and r["sr"] == want[1] and r["desc"] == "ms-vcap-sr", r
+    r = S.js(VCAP, True)
+    assert r["cap"] == want[2] and r["aria"] == want[3] and r["sr"] == want[3], r
+    S.js("() => LOOK.apply('', {instant: true})")
+    r = S.js(VCAP, False)
+    assert not r["inStage"] and r["cap"] == want[4] and r["aria"] == want[1], r
+    assert S.P.errs == []
+    S.close()
+
+
+# 「1 songs」由 PR 172 修（t() 在 vars.n === 1 时取 songs_n_1）。丝绸卡片的状态行必须走 tr('songs_n', {n: 数字})，才能自动用上那份修复：
+# 记下提交时每次 songs_n 的参数，全是数字、和卡片上的首数一致，且一首的那张卡片文字 = t('songs_n', {n: 1}) 拼出来的那句
+def test_card_song_count_goes_through_songs_n(env, real):
+    S = SK.Stage(env, look="silk", motion="off", lang="en")
+    S.polls(2)
+    r = S.js("""() => { const t0 = window.t, calls = []; window.t = (k, v) => { if (k === 'songs_n') calls.push(v && v.n); return t0(k, v); };
+        try { STAGE.commit(); } finally { window.t = t0; }
+        const one = document.querySelector('.lg-card[data-scene="first_blood"] .lg-st').textContent;
+        return {calls, one, want: t0('kind_playlist') + ' · ' + t0('songs_n', {n: 1})}; }""")
+    assert r["calls"] and all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in r["calls"]), r
+    assert 1 in r["calls"] and r["one"] == r["want"], r
+    S.close()
