@@ -40,10 +40,22 @@ TEMPERATURE = 1.3
 LEN = C.MAX_LEN                    # 每句的可见字符上限：和句子池同一个（中文 18 / 英文 36，ui-spec §2.6）
 # 提示词里写的上限：比句子池（16 / 32）收得更紧。第一次真跑（12-29）模型普遍写超：212 句因为太长作废，
 # 英文多写到 45～55 个字符；英文按单词数说模型才数得准。
-PROMPT_LEN = {"zh": 12, "en": 28}
-PROMPT_WORDS_EN = 6
+# 提示词的目标长度一律从硬上限推出来（约三分之二）：上限以后改了（比如毒舌句当标题放宽），只改上限一处。
+TARGET_RATIO = 2 / 3
+
+
+def _target(limit: dict) -> dict:
+    return {lg: max(4, round(n * TARGET_RATIO)) for lg, n in limit.items()}
+
+
+def _words(chars: int) -> int:
+    return max(3, round(chars / 5))          # 英文平均一个词 + 空格约 5 个字符
+
+
+PROMPT_LEN = _target(LEN)
+PROMPT_WORDS_EN = _words(PROMPT_LEN["en"])
 TEAM_LEN = {"zh": 16, "en": 34}    # 全队那一句（roast.TEAM_MAX）
-TEAM_PROMPT_LEN = {"zh": 12, "en": 28}
+TEAM_PROMPT_LEN = _target(TEAM_LEN)
 # 敏感词：和 AI 语音共用 `ai_blocklist`（原来这里的补充表已经并进去了）
 _CJK_RE = re.compile(r"[㐀-鿿豈-﫿]")
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.S | re.I)
@@ -141,7 +153,7 @@ def prompt(rep, rows: list, team: bool) -> tuple:
     system = SYSTEM.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], en_words=PROMPT_WORDS_EN, ban=AI._ban_text("zh"), ban_en=AI._ban_text("en"),
                            mode_rule=f"8. {rule}\n" if rule else "", contrast=AI.contrast(getattr(rep, "game_id", "")),
                            examples=AI._style_text(prof, "zh", tones, both=True),
-                           team_rule=TEAM_RULE.format(zh=TEAM_PROMPT_LEN["zh"], en=TEAM_PROMPT_LEN["en"], en_words=PROMPT_WORDS_EN - 1) if team else "",
+                           team_rule=TEAM_RULE.format(zh=TEAM_PROMPT_LEN["zh"], en=TEAM_PROMPT_LEN["en"], en_words=_words(TEAM_PROMPT_LEN["en"])) if team else "",
                            team_key="，再加 \"team\": {\"zh\": \"…\", \"en\": \"…\"}" if team else "")
     place = VS._place_text(rep, "zh") if prof == "arena" else ""
     lines = [f"模式：{MODE_NAME.get(prof, MODE_NAME['sr'])}",
