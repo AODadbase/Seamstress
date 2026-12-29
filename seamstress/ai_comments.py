@@ -200,7 +200,8 @@ def parse(text) -> dict:
 def _keep_head(out: str, lang: str, limit: int) -> str:
     """超长的句子：前面几个完整的小句放得下就只留前面（第一次真跑 12-29：英文多写成两句，第二句把 36 字符撑破）；
     留下的太短（不到上限的四成）或者本来就只有一句 → length。"""
-    sents = [m.group(0).strip() for m in AI._SENT_RE["zh" if lang == "zh" else "en"].finditer(out)]
+    sents = [x.strip() for x in re.findall(r"[^。！？!?…]+[。！？!?…]*" if lang == "zh" else r"[^.!?]+[.!?]*[\"']?", out) if x.strip()]
+    # 最后一小句没有句号也算一句（「Malphite top board. Can't win without him」）
     keep = ""
     for x in sents:
         nxt = (keep + x) if lang == "zh" else (keep + " " + x).strip()
