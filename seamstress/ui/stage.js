@@ -83,7 +83,7 @@ function model() {
 // ---------- 结构（只建一次；卡片按场景表重建） ----------
 // nameW / waveW：大字盒和波形盒的宽，ResizeObserver 记下（提交时不读布局）；tw：三个时间标签的宽，只在文字长度变了时量
 const ST = {el: null, built: '', lastScene: '', k: NaN, liveAt: -1e9, fit: {key: '', r: null}, tw: {key: '', w: 0, w0: 0, w1: 0}, hid: [], commits: 0, last: null,
-  nameW: 0, waveW: 0, ms: 0, fitMs: 0, load: {ph: 'ok', at: 0, seq: 0, t: 0, n: 0, ever: false}, pop: ''};
+  nameW: 0, waveW: 0, ms: 0, fitMs: 0, popKey: '', load: {ph: 'ok', at: 0, seq: 0, t: 0, n: 0, ever: false}, pop: ''};
 // round9 PR-5：场景表读取（index.html loadMoments 报告）。还没读到过任何一次时：前 400ms 什么都不说（大多数时候已经回来了），
 // 之后歌名行写「正在读歌单… 最多再等 N 秒」，N 从 6 每秒减 1（round7 BUG 2：倒数要真的在走）；等满 6 秒还没回来 = 读不出（可以重试）。
 // 已经读到过（换语言、设场景后的重读）不再出读取中：屏上的旧数据照样能用；重读失败才出「读不出」+ 重试。计时只用 setTimeout，结束就停（不是装饰循环）
@@ -126,13 +126,18 @@ function build() {
   // DOM / Tab 顺序：暂停 → 换一首 → 音量（经典功能对照表 A12：PR-4 合并前必须有）
   // round9 PR-5：「播放列表」「本局」两个弹层按钮（经典功能对照表 B1 / B2：经典右栏的那两份，搬进同一个弹层 #st-pop，不另写一份）
   const ql = btn('st-pb st-ql', 'st-ql'), gl = btn('st-pb st-gl', 'st-gl');
-  ql.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h9M2 8h9M2 12h6"/><path d="M12.5 10v4.2M12.5 14.2a1.4 1.4 0 1 1-1.4-1.4h1.4"/></svg><span></span>';
-  gl.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4h8M5.5 8h8M5.5 12h8"/><circle cx="2.6" cy="4" r="1"/><circle cx="2.6" cy="8" r="1"/><circle cx="2.6" cy="12" r="1"/></svg><span></span>';
+  // 两枚字形是丝绸自己的线语言（PR-5 评审「两个都像组件库的列表图标、并排分不出」）：线宽 / 端头和「换一首」的箭头同一套（2px、平头），
+  // 轮廓一横一竖，灰度下也分得开。播放列表 = 三行缝线：第一行已经缝好（实线，行尾一个线结 = 正在放），下面两行还是平针（虚线 = 排着队）；
+  // 本局 = 一面挂在旗杆上的燕尾旗（和组标签、「正在放」垂旗同一个燕尾），表示「这一局」
+  ql.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="st-pbl" d="M1 3.5H11"/><circle class="st-pbk" cx="13.5" cy="3.5" r="2"/><path class="st-pbl st-pbd" d="M1 8.25H11M1 13H5"/></svg>';
+  gl.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="st-pbf" d="M4 2.5H14L11 6.25L14 10H4Z"/><path class="st-pbl" d="M3 1.5V15"/></svg>';
   for (const b of [ql, gl]) { b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-controls', 'st-pop'); }
   const pb = h('span', 'st-pbs'); pb.append(ql, gl);
   const side = h('div', 'st-side'); side.append(sw, pb, nx);
   ctl.append(pp, side, ns);
   const pop = h('div', 'st-pop', 'st-pop'); pop.hidden = true; pop.setAttribute('role', 'group');
+  // 弹层的标签行（只给「本局」：经典那份时间轴自己的小标题「本局」在丝绸里藏起来）：一条组标签式的小缎带 + 「N 个场景」
+  const poph = h('div', 'st-poph'), popk = h('b', 'st-popk'), popn = h('span', 'st-popn'); poph.append(popk, popn); pop.append(poph);
   // 没在放时歌名行的位置：一句说明（空 / 没在放 / 没连客户端 / 读取中，role=status；倒数的数字不进读屏，免得每秒念一次）；读不出 = role=alert + 重试
   const msg = h('div', 'st-msg', 'st-msg'), mt = h('span', 'st-mt'), mn = h('span', 'st-mn'), me = h('span', 'st-me'), rt = btn('st-retry', 'st-retry');
   mt.setAttribute('role', 'status'); mn.setAttribute('aria-hidden', 'true'); me.setAttribute('role', 'alert');
@@ -174,7 +179,7 @@ function build() {
     const c = e.target.closest('.lg-card'); if (!c || !c.dataset.scene || !W.MANAGE) return;
     e.preventDefault(); MANAGE.open({how: 'card', focus: c.dataset.scene, from: c.querySelector('.lg-name') || c});
   });
-  ST.el = {root, st, eb, grp, kk, ord, name, fit, song, title, meta, msg, mt, mn, me, rt, ctl, pp, sw, ql, gl, pop, nx, nxk, nxv, nxn, nxd, ns, nsk, nsv, nsw, wave, cv, ph, t0, tp, t1, lg, cards: {}};
+  ST.el = {root, st, eb, grp, kk, ord, name, fit, song, title, meta, msg, mt, mn, me, rt, ctl, pp, sw, ql, gl, pop, poph, popk, popn, nx, nxk, nxv, nxn, nxd, ns, nsk, nsv, nsw, wave, cv, ph, t0, tp, t1, lg, cards: {}};
   if (W.MUSIC && MUSIC.volMount) MUSIC.volMount(ctl);                  // 音量：经典的同一个组件（拖、键盘、滚轮、静音、外接播放器两句）
   ST.nameW = name.clientWidth; ST.waveW = wave.clientWidth;
   if (W.ResizeObserver) {
@@ -182,8 +187,9 @@ function build() {
       let ch = false;
       for (const r of rs) { const w = r.contentRect.width; if (r.target === name && w !== ST.nameW) { ST.nameW = w; ch = true; } if (r.target === wave && w !== ST.waveW) { ST.waveW = w; ch = true; } }
       if (ch && STAGE.on()) refit();
+      if (ST.pop && STAGE.on()) { ST.popKey = ''; popPlace(); }       // 弹层开着时窗口变了：按新的波形 / 歌名行位置重摆
     });
-    ro.observe(name); ro.observe(wave);
+    ro.observe(name); ro.observe(wave); ro.observe(st);
   }
   return ST.el;
 }
@@ -323,8 +329,9 @@ function commit() {
   setH(e.sw, m.state === 'empty' || dead);
   // 播放列表 / 本局（经典功能对照表 B1 / B2）：有列表、有本局时才有按钮
   const qOn = m.playing && m.qn > 0, gOn = m.game;
-  for (const [b, on, k] of [[e.ql, qOn, 'q_title'], [e.gl, gOn, 'this_game']]) {
-    setH(b, !on); setT(b.lastChild, tr(k)); setA(b, 'aria-label', tr(k)); setA(b, 'title', k === 'this_game' ? tr('ms_game_tip') : tr(k));
+  // 只有图标：名字 = aria-label，同一句也是悬停 / 键盘聚焦时出现的提示（data-tip，CSS 画；不再用 title，免得悬停时出两个提示）
+  for (const [b, on, k] of [[e.ql, qOn, 'q_title'], [e.gl, gOn, 'ms_game_tip']]) {
+    setH(b, !on); setA(b, 'aria-label', tr(k)); setA(b, 'data-tip', tr(k)); setA(b, 'title', null);
   }
   if ((ST.pop === 'q' && !qOn) || (ST.pop === 'g' && !gOn)) popOpen('');
   setH(e.nx, !m.next);
@@ -367,6 +374,7 @@ function commit() {
   ST.commits++;
   ST.ms = performance.now() - t0;
   fitText();                                                           // 提交后量一次（只在文字 / 窗口 / 外观 / 语言变了时真量）：放不下先缩字
+  if (ST.pop) { if (ST.pop === 'g') popHead(); popPlace(); }          // 弹层开着：段数 / 内容 / 歌名行变了才重摆（popKey）
   progress(performance.now(), 'place');                                // 时间标签宽度变了（换歌、9:59 → 10:00）才量一次，然后摆好
   paint(false);                                                        // round9 PR-4：状态变了补画一次静态波形（画法自己按「进度走过半列 / 状态 / 尺寸」决定要不要真画）
   if (W.SKIP) SKIP.later();
@@ -428,7 +436,7 @@ function fitText() {
   e.title.classList.remove('st-clip');
   for (const c of e.lg.querySelectorAll('.lg-norem')) c.classList.remove('lg-norem');
   e.ctl.classList.remove('st-vnc', 'st-nsx');
-  e.nsw.classList.remove('st-wrap');
+  e.nsw.classList.remove('st-wrap'); e.nxv.classList.remove('st-wrap');
   if (!look()) return;
   // 最小字号：主文字 max(14px, 0.74×)；本来就小于 14px 的小字（垂旗上的歌名）最小到 0.86×，不低于 --fs-sm
   const floor = b => (b >= 14 ? Math.max(14, .74 * b) : Math.max(12, .86 * b)), over = x => x.scrollWidth > x.clientWidth && x.clientWidth > 0;
@@ -447,7 +455,7 @@ function fitText() {
   for (const x of els) {
     const cw = x.clientWidth, sw = x.scrollWidth; if (!(cw > 0) || sw <= cw) continue;
     const b = parseFloat(getComputedStyle(x).fontSize), f = Math.floor(b * cw / sw * 2) / 2; out.push([x, Math.max(floor(b), f)]);
-    if (x === e.nsw && f < floor(b)) x.classList.add('st-wrap');        // 下一站第三行（原因）不省略：缩到最小还放不下才折行
+    if ((x === e.nsw || x === e.nxv) && f < floor(b)) x.classList.add('st-wrap');   // 下一站第三行（原因）、下一首的歌名不省略：缩到最小还放不下才折行
   }
   // round9 PR-5：下半屏整行放不下（列宽按最宽的名字定，日文长名字 / 960 / 720 档）：所有卡片名一起按比例缩，最小到同一条 floor；
   // 每轮先写字号再量一次整行（最多 4 轮；只在 key 变了时走）。缩到底还放不下才轮到下面单张的省略
@@ -501,6 +509,45 @@ function footSync() {
 // ---------- round9 PR-5：「播放列表」「本局」弹层（经典功能对照表 B1 / B2） ----------
 // 内容就是经典右栏里的那两份（music.js 的 #ms-queue / #ms-game：点一行跳过去、↑↓ Home End、单一 Tab 位、放不了的行写原因、本局时间轴），
 // 打开时整块搬进 #st-pop，关上放回原处——不另写一份跳歌逻辑。非模态：按钮 aria-expanded；Esc / 点弹层外 / 再点按钮 = 关，焦点在弹层里时还回按钮。
+// 「本局」的标签行：「本局时间轴」+「N 个场景」（段数 = 经典那份时间轴的段数，折掉的也算）
+function popHead() {
+  const e = ST.el, n = e.pop.querySelectorAll('.ms-seg').length;
+  setT(e.popk, tr('ms_game_tip')); setT(e.popn, n ? tr('st_game_n', {n}) : '');
+}
+// 弹层往上开、贴着自己的按钮（左沿对齐按钮，放不下再往左挪，不出舞台内容区），底边停在波形（连同播放头伸出的竖线）上面：
+// 不盖波形、不盖三个时间标签（PR-5 评审：1440 下盖住了右段波形和「3:20」）。歌名行在同一列时再往上躲开它，
+// 躲开后剩下的高度放不下内容（720 档的播放列表）才退回只躲波形。只在开着、且内容 / 尺寸变了时量（popKey）
+const POP_GAP = 8;
+function popPlace() {
+  const e = ST.el; if (!e || !ST.pop || e.pop.hidden) return;
+  const b = ST.pop === 'q' ? e.ql : e.gl;
+  const key = [ST.pop, e.pop.textContent, ST.nameW, ST.waveW, innerWidth, innerHeight, e.song.textContent, e.msg.textContent, look()].join('\u0001');
+  if (key === ST.popKey) return;
+  ST.popKey = key;
+  const ps = e.pop.style;
+  ps.removeProperty('--pop-x'); ps.removeProperty('--pop-b'); ps.removeProperty('--pop-h'); ps.removeProperty('--pop-w');
+  const R = n => n.getBoundingClientRect(), sr = R(e.st), wr = R(e.wave), br = R(b);
+  if (!wr.width || !br.width) return;
+  const vis = n => !n.hidden && !n.closest('[hidden]') && n.getClientRects().length > 0;
+  const ink = vis(e.ph) ? Math.min(wr.top, R(e.ph).top) : wr.top;      // 播放头的竖线在画布上方伸出一截
+  const top0 = sr.top + POP_GAP, maxW = wr.width;
+  ps.setProperty('--pop-w', maxW + 'px');
+  const w = Math.min(e.pop.offsetWidth, maxW), hNat = e.pop.scrollHeight;
+  let x = Math.max(wr.left, Math.min(br.left, wr.right - w));
+  let bot = ink - POP_GAP;
+  const line = [e.song, e.msg].find(vis);
+  if (line) {
+    const lr = R(line), hit = lr.left < x + w && x < lr.right && lr.bottom > bot - Math.min(hNat, bot - top0);
+    const up = lr.top - POP_GAP;
+    if (hit && lr.right + POP_GAP * 2 + w <= wr.right) x = Math.max(x, lr.right + POP_GAP * 2);   // 先往右挪一点躲开歌名行（仍贴着按钮这一列）
+    else if (hit && up - top0 >= Math.min(hNat, 120)) bot = up;                                  // 挪不开：整个抬到歌名行上面
+  }
+  // 播放列表在 720 档：波形上面只剩一行多的高（一行歌 50px），是拿来点歌的长列表，退回原来的位置（播放控制正上方，压住波形，选完就关）；「本局」永远不压波形
+  if (ST.pop === 'q' && bot - top0 < Math.min(hNat, 120)) bot = R(e.ctl).top - POP_GAP;
+  ps.setProperty('--pop-x', (x - sr.left) + 'px');
+  ps.setProperty('--pop-b', (sr.bottom - bot) + 'px');
+  ps.setProperty('--pop-h', Math.max(0, bot - top0) + 'px');
+}
 function popOpen(k) {
   const e = ST.el; if (!e) return;
   const was = ST.pop, back = was && e.pop.contains(document.activeElement);
@@ -508,7 +555,9 @@ function popOpen(k) {
   ST.pop = '';
   const node = k && W.MUSIC && MUSIC.popNode ? MUSIC.popNode(k) : null;
   if (node) { e.pop.append(node); ST.pop = k; }
-  setH(e.pop, !ST.pop); setD(e.pop, 'k', ST.pop);
+  if (ST.pop === 'g') popHead();
+  setH(e.pop, !ST.pop); setD(e.pop, 'k', ST.pop); setH(e.poph, ST.pop !== 'g');
+  ST.popKey = ''; popPlace();
   setA(e.pop, 'aria-label', ST.pop ? tr(ST.pop === 'q' ? 'q_title' : 'this_game') : null);
   setA(e.ql, 'aria-expanded', String(ST.pop === 'q')); setA(e.gl, 'aria-expanded', String(ST.pop === 'g'));
   if (ST.pop) {
