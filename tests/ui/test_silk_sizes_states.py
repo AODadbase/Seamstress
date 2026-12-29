@@ -1,0 +1,327 @@
+"""round9 PR-5：丝绸 960 / 720 两档 + 全部状态（LANDING-PLAN §3.1 / §4 / §7 PR-5；经典功能对照表 B1 / B2 / B3 / D3 / A12 / A17）。
+
+- E2 / E3 截断：5 个尺寸 × 中 / 英 / 日 × 6 个场景在放，舞台和下半屏没有一个字被省略 / 裁掉（放不下先缩字），卡片不重叠、不出内容区、不出横向滚动，
+  舞台各段互不相交、最下一排卡在页脚花边上面；各状态（没在放 / 空 / 没连客户端 / 暂停 / 跟队友放 / 读不出）同样查一遍；
+- E4 状态：夹具构造空、读取中（接口挂起）、读不出（接口报错 → role=alert + 重试，重试成功回到正常）、没连上客户端、暂停、跟队友放；
+- 读取中倒数 6 → 1（Playwright 假时钟按秒推进），等满还没回来 = 读不出；
+- 在放 ↔ 没在放之间舞台不跳（眉标、大字、播放键的位置不变）；
+- 「播放列表」「本局」弹层：内容就是经典那两份（点一行跳歌、↑↓、Esc 关、焦点回按钮、点外面关）；
+- 管理场景的三个入口（画圈、Ctrl+E、设置里的跳转行）在新外观下照常（PR-3 只测了右键）；
+- pr4c 盲比后续：团战四张排 2 × 2（第二列不留洞）、下一站三行的字号、日文卡片名在 1280 不截断。"""
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sw_env as E  # noqa: E402
+import test_refresh_music as RM  # noqa: E402
+import test_silk_static as SS  # noqa: E402
+import test_stage_skeleton as SK  # noqa: E402
+
+pw_api = pytest.importorskip("playwright.sync_api")
+
+SIZES = [(720, 450), (960, 680), (1280, 800), (1440, 900), (1920, 1080)]
+LANGS = ["zh", "en", "ja"]
+SCENES = ["lobby", "matchmaking", "champ_select", "dragon", "enemy_wipe", "victory"]   # 6 个场景：四组都有
+
+
+@pytest.fixture(scope="module")
+def env():
+    srv, port = E.serve()
+    with pw_api.sync_playwright() as pw:
+        b = E.launch(pw)
+        yield b, port
+        b.close()
+    srv.terminate()
+
+
+real = SS.real
+
+
+# 舞台 + 下半屏所有看得见的文字：自己没有溢出（scrollWidth ≤ clientWidth，没有省略号也没被裁）、不出自己的卡片 / 舞台；
+# 舞台各段（眉标、大字、歌名行 / 说明、波形、播放控制）两两不相交；卡片两两不重叠、各组在下半屏内容区里；没有横向滚动；最下一排卡在页脚花边上面
+AUDIT = r"""() => {
+  const R = e => e.getBoundingClientRect(), vis = e => e && !e.closest('[hidden]') && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const bad = [];
+  const sel = '#st-eb .st-grp, #st-eb .st-kk, #st-eb .st-ord, #st-name, #st-title, #st-meta, #st-msg .st-mt, #st-msg .st-mn, #st-msg .st-me, #st-retry, #st-pp, #st-sw, '
+    + '#st-nx .st-nxk, #st-nx .st-nxv, #st-ns .st-nsk, #st-ns .st-nsv, #st-ns .st-nsw, .st-pb, #st-wave .st-tl, .lg-gn, .lg-name, .lg-st, .lg-now, .lg-rem, .lg-act';
+  for (const e of document.querySelectorAll(sel)) {
+    if (!vis(e) || !e.textContent.trim()) continue;
+    const cs = getComputedStyle(e); if (cs.fontSize === '0px') continue;
+    const id = (e.id || e.className) + '@' + ((e.closest('.lg-card') || {dataset: {}}).dataset.scene || '');
+    if (e.scrollWidth > e.clientWidth + 1 && cs.overflowX !== 'visible') bad.push('溢出 ' + id + ' 「' + e.textContent + '」 ' + e.scrollWidth + '>' + e.clientWidth);
+    const rg = document.createRange(); rg.selectNodeContents(e); const tr = rg.getBoundingClientRect(), er = R(e);
+    if (cs.overflowX !== 'visible' && (tr.right > er.right + 1.5 || tr.left < er.left - 1.5) && e.id !== 'st-name') bad.push('字出框 ' + id + ' 「' + e.textContent + '」');
+    const box = e.closest('.lg-card') || e.closest('#stage');
+    if (box && !e.classList.contains('lg-gn')) { const b = R(box); if (tr.right > b.right + 2 || tr.left < b.left - 2) bad.push('出卡片 / 舞台 ' + id); }
+  }
+  const st = [...document.querySelectorAll('#st-eb, #st-name, #st-song, #st-msg, #st-wave, #st-ctl')].filter(vis).map(e => [e.id, R(e)]);
+  const hit = (a, b) => a.left < b.right - .5 && b.left < a.right - .5 && a.top < b.bottom - .5 && b.top < a.bottom - .5;
+  for (let i = 0; i < st.length; i++) for (let j = i + 1; j < st.length; j++) if (hit(st[i][1], st[j][1])) bad.push('舞台相交 ' + st[i][0] + ' / ' + st[j][0]);
+  const cards = [...document.querySelectorAll('#lgroups .lg-card')].map(c => [c.dataset.scene, R(c)]);
+  for (let i = 0; i < cards.length; i++) for (let j = i + 1; j < cards.length; j++) if (hit(cards[i][1], cards[j][1])) bad.push('卡片重叠 ' + cards[i][0] + ' / ' + cards[j][0]);
+  const lg = document.querySelector('#lgroups'), lr = R(lg), lcs = getComputedStyle(lg);
+  const inL = lr.left + parseFloat(lcs.paddingLeft) - 1, inR = lr.left + lg.clientWidth - parseFloat(lcs.paddingRight) + 1;
+  for (const g of lg.children) { const r = R(g); if (r.left < inL || r.right > inR) bad.push('组出界 ' + g.dataset.group + ' ' + Math.round(r.left) + '–' + Math.round(r.right)); }
+  if (document.documentElement.scrollWidth > innerWidth) bad.push('横向滚动');
+  const lkr = document.querySelector('#lkr'); if (lkr.scrollWidth > lkr.clientWidth || lkr.scrollHeight > lkr.clientHeight + 1) bad.push('#lkr 滚动 ' + [lkr.scrollWidth, lkr.clientWidth, lkr.scrollHeight, lkr.clientHeight]);
+  const low = Math.max(...cards.map(c => c[1].bottom)), ft = R(document.querySelector('footer')).top;
+  if (cards.length && low > ft - 10) bad.push('卡片压页脚花边 ' + low + ' > ' + (ft - 10));
+  if (R(document.querySelector('#stage')).bottom > lr.top + 1) bad.push('舞台压下半屏');
+  return bad;
+}"""
+
+
+def _goto(S, scene):
+    S.cur.update(playing=scene, song=SK.sid(scene, 0), paused=False)
+    S.wait_scene(scene)
+    S.polls(2)
+    S.js("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
+
+@pytest.mark.parametrize("w,h", SIZES)
+@pytest.mark.parametrize("lang", LANGS)
+def test_no_truncation_six_scenes(env, real, w, h, lang):
+    """E2 / E3：5 尺寸 × 中英日 × 6 个场景在放 × 两套主题，一个字都不省略、不裁切，版面不重叠。"""
+    S = SK.Stage(env, look="silk", w=w, h=h, motion="off", lang=lang)
+    out = []
+    for sc in SCENES:
+        _goto(S, sc)
+        for th in ("navy", "ink"):
+            S.js("(t) => { if (t === 'navy') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; STAGE.commit(); }", th)
+            out += [(sc, th, b) for b in S.js(AUDIT)]
+    assert not out, out
+    S.close()
+
+
+def _state_page(env, state, w, h, lang):
+    keep = {k: list(v) for k, v in SK.SONGS.items()}
+    if state == "empty":
+        for k in SK.SONGS:
+            SK.SONGS[k] = []
+    try:
+        S = SK.Stage(env, look="silk", w=w, h=h, motion="off", lang=lang, playing="" if state in ("idle", "empty", "offline", "error") else "lobby",
+                     paused=state == "pause", remote=state == "remote")
+    finally:
+        SK.SONGS.clear()
+        SK.SONGS.update(keep)
+    if state == "offline":
+        orig = S.P.stub["state"]
+
+        def off(a):
+            d = orig(a)
+            d["data"] = dict(d["data"], lcu=False, phase="None")
+            return d
+        S.P.stub["state"] = off
+        S.polls(2)
+    if state == "error":
+        S.P.stub["moments"] = {"ok": False, "error": "timeout"}
+        S.js("() => loadMoments().catch(() => {})")
+        S.P.p.wait_for_function("() => STAGE._ST.last.state === 'error'")
+    return S
+
+
+STATES = ["idle", "empty", "offline", "pause", "remote", "error"]
+
+
+@pytest.mark.parametrize("w,h", SIZES)
+@pytest.mark.parametrize("state", STATES)
+def test_no_truncation_states(env, real, w, h, state):
+    """E2 / E3 各状态：同一套检查（中英日）。"""
+    out = []
+    for lang in LANGS:
+        S = _state_page(env, state, w, h, lang)
+        S.js("() => { STAGE.commit(); return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }")
+        assert S.js("() => STAGE._ST.last.state") == {"pause": "pause", "remote": "play", "offline": "idle"}.get(state, state)
+        out += [(lang, b) for b in S.js(AUDIT)]
+        S.close()
+    assert not out, out
+
+
+TEXTS = """() => { const q = s => { const e = document.querySelector(s); return e && !e.closest('[hidden]') ? e.textContent : null; };
+  return {state: document.querySelector('#stage').dataset.state, kk: q('#st-eb .st-kk'), name: q('#st-name'), mt: q('#st-msg .st-mt'), mn: q('#st-msg .st-mn'), me: q('#st-msg .st-me'),
+          meRole: document.querySelector('#st-msg .st-me').getAttribute('role'), retry: q('#st-retry'), song: q('#st-song'), meta: q('#st-meta'),
+          pp: document.querySelector('#st-pp').disabled, sw: q('#st-sw'), kkColor: getComputedStyle(document.querySelector('#st-eb .st-kk')).color}; }"""
+
+
+@pytest.mark.parametrize("state", ["idle", "empty", "offline", "remote", "error"])
+def test_state_texts(env, real, state):
+    """E4：每种状态在舞台上写什么（中文）。"""
+    S = _state_page(env, state, 1440, 900, "zh")
+    r = S.js(TEXTS)
+    chalk = S.js("() => { const d = document.createElement('i'); d.style.color = 'var(--chalk)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; }")
+    if state == "idle":
+        assert r["kk"] == "没在放" and r["mt"] == "到了这个场景会自动开始，也可以现在就放" and r["song"] is None and not r["pp"], r
+    if state == "empty":
+        assert r["name"] == "还没有配乐" and r["mt"] == "选好以后，到了那个场景就会自动放" and r["sw"] is None, r
+    if state == "offline":
+        assert r["state"] == "idle" and r["kk"] == "没连上英雄联盟客户端" and r["kkColor"] == chalk, r
+        assert r["mt"].startswith("打开客户端后") and r["name"] == "大厅", r
+        S.js("() => document.querySelector('#st-pp').click()")          # 没连客户端也能试听
+        S.wait_scene("lobby")
+    if state == "remote":
+        assert r["meta"].startswith("跟着队友放 · "), r
+    if state == "error":
+        assert r["kk"] == "读不出来" and r["meRole"] == "alert" and r["me"].startswith("读不出场景和歌单") and r["retry"] == "重试" and r["pp"], r
+        assert r["mt"] is None and r["song"] is None, r
+        n0 = sum(1 for c in S.P.calls if c[0] == "moments")
+        S.P.stub["moments"] = {"ok": True, "data": SK.moments()}          # 后台好了：点「重试」→ 回到正常（没在放）
+        S.P.p.click("#st-retry")
+        S.P.p.wait_for_function("() => STAGE._ST.last.state === 'idle'")
+        assert sum(1 for c in S.P.calls if c[0] == "moments") == n0 + 1
+        assert S.js(TEXTS)["retry"] is None
+    S.close()
+
+
+def test_loading_countdown_then_error(env, real):
+    """读取中：前 400ms 不出字；之后「正在读歌单… 最多再等 N 秒」N = 6 → 1 每秒减一（假时钟推进）；等满 6 秒还没回来 = 读不出 + 重试。
+    读取中大字先写本地就有的「大厅」，▶ 不能按；倒数的数字不进读屏（aria-hidden），说明那句是 role=status。"""
+    S = SK.Stage(env, look="silk", w=960, h=680, motion="off", lang="zh", playing="")
+    S.P.stub["moments"] = lambda a: None                                   # 挂起
+    S.P.p.clock.install()
+    S.js("() => { STAGE._ST.load.ever = false; GROUPS = []; STAGE.onCards(); loadMoments(); }")
+    r = S.js(TEXTS)
+    assert r["state"] == "load0" and r["mt"] is None and r["mn"] is None and r["name"] == "大厅" and r["pp"], r
+    seen = []
+    S.P.p.clock.run_for(450)
+    for _ in range(6):
+        r = S.js(TEXTS)
+        seen.append(r["mn"])
+        assert r["state"] == "load" and r["kk"] == "正在读取" and r["mt"] == "正在读歌单…", r
+        S.P.p.clock.run_for(1000)
+    assert seen == ["最多再等 %d 秒" % n for n in (6, 5, 4, 3, 2, 1)], seen
+    assert S.js("() => [document.querySelector('#st-msg .st-mn').getAttribute('aria-hidden'), document.querySelector('#st-msg .st-mt').getAttribute('role')]") == ["true", "status"]
+    S.P.p.clock.run_for(100)
+    r = S.js(TEXTS)
+    assert r["state"] == "error" and r["retry"] == "重试", r
+    S.P.close()
+
+
+@pytest.mark.parametrize("w,h", [(720, 450), (960, 680), (1440, 900)])
+def test_stage_does_not_jump_between_idle_and_play(env, real, w, h):
+    """没在放 ↔ 在放：眉标、大字、播放键的位置不变（波形盒没在放时照样占位、说明行和歌名行同高）。"""
+    S = SK.Stage(env, look="silk", w=w, h=h, motion="off", lang="zh", playing="")
+    pos = """() => ['#st-eb', '#st-name', '#st-pp', '#st-wave'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; })"""
+    a = S.js(pos)
+    _goto(S, "lobby")
+    b = S.js(pos)
+    for (t0, h0), (t1, h1) in zip(a, b):
+        assert abs(t0 - t1) <= 2, (a, b)
+    S.close()
+
+
+def test_pause_turns_playhead_glow_off(env, real):
+    S = SK.Stage(env, look="silk", w=1440, h=900, motion="off", lang="zh", paused=True)
+    S.P.p.wait_for_function("() => document.querySelector('#stage').dataset.state === 'pause'")
+    assert S.js("() => getComputedStyle(document.querySelector('.st-ph'), '::before').opacity") == "0"
+    S.cur["paused"] = False
+    S.P.p.wait_for_function("() => document.querySelector('#stage').dataset.state === 'play'")
+    assert S.js("() => getComputedStyle(document.querySelector('.st-ph'), '::before').opacity") == "1"
+    S.close()
+
+
+# ---------------- 「播放列表」「本局」弹层（经典功能对照表 B1 / B2） ----------------
+@pytest.mark.parametrize("w,h", [(720, 450), (1440, 900)])
+def test_queue_popover(env, real, w, h):
+    """「播放列表」按钮 → 经典那份列表整块搬进 #st-pop：焦点落在正在放的那行，↓ 到下一行、Enter = 跳到这首（scene_jump）；
+    Esc 关、焦点回按钮、列表放回经典主角条；点弹层外也关。弹层不出舞台、不压播放控制。"""
+    S = SK.Stage(env, look="silk", w=w, h=h, motion="off", lang="zh")
+    S.P.p.wait_for_function("() => !document.querySelector('#st-ql').hidden")
+    assert S.js("() => document.querySelector('#st-ql').getAttribute('aria-label')") == "播放列表"
+    S.P.p.click("#st-ql")
+    r = S.js("""() => { const p = document.querySelector('#st-pop'), R = e => e.getBoundingClientRect(), pr = R(p), sr = R(document.querySelector('#stage')), cr = R(document.querySelector('#st-pp'));
+        return {open: !p.hidden, has: p.contains(document.querySelector('#ms-queue')), exp: document.querySelector('#st-ql').getAttribute('aria-expanded'),
+                focus: document.activeElement.className + ':' + document.activeElement.dataset.id, rows: p.querySelectorAll('.ms-qr').length,
+                inStage: pr.left >= sr.left - 1 && pr.right <= sr.right + 1 && pr.top >= sr.top - 1, clearCtl: pr.bottom <= cr.top + 1}; }""")
+    assert r == {"open": True, "has": True, "exp": "true", "focus": "ms-qr on:lobby-0", "rows": 3, "inStage": True, "clearCtl": True}, r
+    S.P.p.keyboard.press("ArrowDown")
+    assert S.js("() => document.activeElement.dataset.id") == "lobby-1"
+    S.P.p.keyboard.press("Enter")
+    S.wait_scene("lobby", track=SK.SONGS["lobby"][1])
+    assert ("scene_jump", {"scene": "lobby", "id": "lobby-1"}) in [(c[0], {k: c[1].get(k) for k in ("scene", "id")}) for c in S.P.calls]
+    S.P.p.keyboard.press("Escape")
+    r = S.js("""() => ({open: !document.querySelector('#st-pop').hidden, focus: document.activeElement.id, home: !!document.querySelector('#mstrip #ms-queue'),
+                       exp: document.querySelector('#st-ql').getAttribute('aria-expanded')})""")
+    assert r == {"open": False, "focus": "st-ql", "home": True, "exp": "false"}, r
+    S.P.p.click("#st-ql")
+    S.P.p.mouse.click(5, h - 120)                                         # 点弹层外
+    assert S.js("() => document.querySelector('#st-pop').hidden")
+    assert S.js("() => !!document.querySelector('#mstrip #ms-queue')")
+    S.close()
+
+
+def test_game_popover(env, real):
+    """「本局」按钮：只有这一局有过配乐段时出现；弹层里是经典的本局时间轴（同一份 #ms-game）；Esc 关、焦点回按钮。没在对局里 = 没有按钮。"""
+    S = SK.Stage(env, look="silk", w=960, h=680, motion="off", lang="zh")
+    assert S.js("() => document.querySelector('#st-gl').hidden")             # 大厅：不在对局里
+    _goto(S, "dragon")
+    S.P.p.wait_for_function("() => !document.querySelector('#st-gl').hidden")
+    S.P.p.click("#st-gl")
+    r = S.js("""() => { const p = document.querySelector('#st-pop'); return {open: !p.hidden, has: p.contains(document.querySelector('#ms-game')),
+        segs: [...p.querySelectorAll('.ms-seg b')].map(b => b.textContent), label: p.getAttribute('aria-label'), focus: document.activeElement.id}; }""")
+    assert r["open"] and r["has"] and r["segs"] == ["小龙"] and r["label"] == "本局" and r["focus"] == "st-pop", r
+    S.P.p.keyboard.press("Escape")
+    assert S.js("() => [document.querySelector('#st-pop').hidden, document.activeElement.id, !!document.querySelector('#mstrip #ms-game')]") == [True, "st-gl", True]
+    S.js("() => LOOK.apply('', {instant: true})")                         # 换回经典：两份都在经典主角条里，音量也回去
+    assert S.js("() => [!!document.querySelector('#mstrip #ms-game'), !!document.querySelector('#mstrip #ms-queue'), !!document.querySelector('#mstrip .ms-vol')]") == [True, True, True]
+    S.close()
+
+
+# ---------------- 管理场景的三个入口（经典功能对照表 D3） ----------------
+def test_manage_entries_in_silk(env, real):
+    S = SK.Stage(env, look="silk", w=1440, h=900, motion="off", lang="zh")
+    P = S.P
+    P.p.keyboard.press("Control+e")
+    assert P.js("() => MANAGE.isOpen()")
+    P.p.keyboard.press("Control+e")
+    assert not P.js("() => MANAGE.isOpen()")
+    RM.draw(P, RM.ring(1200, 300, 80, n=32))                              # 画圈（在舞台上）
+    P.p.wait_for_timeout(200)
+    assert P.js("() => MANAGE.isOpen()"), P.js("() => MANAGE.lastVerdict")
+    P.p.keyboard.press("Escape")
+    assert not P.js("() => MANAGE.isOpen()")
+    P.js("() => openSettings('scenes')")
+    P.p.wait_for_selector("#settings.on")
+    P.js("() => [...document.querySelectorAll('#settings button')].find(b => b.textContent === t('scenes_go')).click()")   # 设置 › 场景 里的跳转行
+    P.p.wait_for_function("() => MANAGE.isOpen()")
+    assert P.js("() => !document.querySelector('#settings').classList.contains('on')")
+    S.close()
+
+
+# ---------------- pr4c 盲比后续 ----------------
+@pytest.mark.parametrize("w,h", [(960, 680), (1440, 900)])
+def test_fight_four_cards_two_by_two(env, real, w, h):
+    """团战四张：排成 2 × 2，第二列不在第二行留一个洞（3/5 评委提到）。"""
+    S = SK.Stage(env, look="silk", w=w, h=h, motion="off", lang="zh")
+    r = S.js("""() => [...document.querySelectorAll('.lg-grp[data-group=fight] .lg-card')].map(c => { const b = c.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top)]; })""")
+    xs, ys = sorted({x for x, _ in r}), sorted({y for _, y in r})
+    assert len(r) == 4 and len(xs) == 2 and len(ys) == 2, r
+    S.close()
+
+
+def test_next_stop_lines_not_cramped(env, real):
+    """左下「下一站 / 匹配中 / 开始匹配时」（4/5 评委：太小太挤）：站名 ≥ --fs-2xl（1440），三行行距 ≥ 3px。"""
+    S = SK.Stage(env, look="silk", w=1440, h=900, motion="off", lang="zh")
+    r = S.js("""() => { const g = s => document.querySelector(s), f = e => parseFloat(getComputedStyle(e).fontSize), R = e => e.getBoundingClientRect();
+        const k = g('#st-ns .st-nsk'), v = g('#st-ns .st-nsv'), w = g('#st-ns .st-nsw');
+        return {v: f(v), k: f(k), w: f(w), t2: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs-2xl')), gaps: [R(v).top - R(k).bottom, R(w).top - R(v).bottom]}; }""")
+    assert r["v"] >= r["t2"] and r["k"] >= 14 and r["w"] >= 14 and min(r["gaps"]) >= 3, r
+    S.close()
+
+
+@pytest.mark.parametrize("w,h", [(720, 450), (960, 680)])
+def test_narrow_tiers_layout(env, real, w, h):
+    """960 / 720 两档（§3.1）：960 幕布两条、音量收成喇叭（不再占 220px）、下一首不写时长、卡片状态只留「N 首」；
+    720 不画幕布（只留下摆）、下一首收进「换一首」的 title、每张卡一行、试听圆钮 ≥ 24px。"""
+    S = SK.Stage(env, look="silk", w=w, h=h, motion="off", lang="zh")
+    r = S.js("""() => { const g = s => document.querySelector(s), vis = e => !!e && e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none';
+        const R = e => e.getBoundingClientRect();
+        return {l1: vis(g('.sk-l1')), l3: vis(g('.sk-l3')), lip: vis(g('.sk-lip')), vol: Math.round(R(g('#st-ctl .ms-vol')).width), nxd: vis(g('#st-nx .st-nxd')), nx: vis(g('#st-nx')),
+                swTitle: g('#st-sw').title, stp: vis(g('#lg-matchmaking .lg-stp')), stc: g('#lg-matchmaking .lg-stc').textContent, st: vis(g('#lg-matchmaking .lg-st')),
+                act: Math.round(Math.min(R(g('#lg-matchmaking .lg-act')).width, R(g('#lg-matchmaking .lg-act')).height)), cardH: Math.round(R(g('#lg-matchmaking')).height)}; }""")
+    if w == 960:
+        assert r["l1"] and not r["l3"] and r["vol"] <= 40 and r["nx"] and not r["nxd"] and not r["stp"] and r["stc"] == "2 首", r
+    else:
+        assert not r["l1"] and r["lip"] and not r["nx"] and r["swTitle"] == "下一首 · Glass Harbor · 2:51" and not r["st"] and r["cardH"] <= 26 and r["act"] >= 24, r
+    S.close()

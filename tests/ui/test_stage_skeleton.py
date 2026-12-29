@@ -225,8 +225,9 @@ def test_keyboard_order_and_every_operation(env):
     order = S.js("""() => { const L = [...document.querySelectorAll('#lkr button, #lkr [tabindex="0"]')].filter(x => !x.closest('[hidden]') && x.getClientRects().length);
         return L.map(x => x.id || x.className + ':' + x.closest('.lg-card')?.dataset.scene); }""")
     # round9 PR-4：音量（经典同一个组件，经典功能对照表 A12）搬进播放控制，排在「换一首」后面、波形前面
-    assert order[:6] == ["st-eb", "st-pp", "st-sw", "ms-mute:undefined", "ms-vtr:undefined", "st-wave"], order
-    cards = [x for x in order[6:]]
+    # round9 PR-5：「换一首」后面是「播放列表」弹层按钮（经典功能对照表 B2；夹具没在对局里，「本局」按钮不出现）
+    assert order[:7] == ["st-eb", "st-pp", "st-sw", "st-ql", "ms-mute:undefined", "ms-vtr:undefined", "st-wave"], order
+    cards = [x for x in order[7:]]
     assert cards[0] == "lg-name:lobby" and "lg-act:lobby" not in cards          # 正在放的那张没有试听
     assert cards[1:3] == ["lg-name:matchmaking", "lg-act:matchmaking"]
     # 真 Tab 走一遍：从眉标开始，焦点依次落在上面这些控件上
@@ -345,13 +346,16 @@ def test_states_commit_text(env, case):
     S.P.p.wait_for_function("() => STAGE._ST.commits > 1")
     r = S.js("""() => ({state: document.querySelector('#stage').dataset.state, name: document.querySelector('#st-name').textContent,
         kk: document.querySelector('#st-eb .st-kk').textContent, pp: document.querySelector('#st-pp').getAttribute('aria-label'),
-        song: document.querySelector('#st-song').hidden, wave: document.querySelector('#st-wave').hidden, sw: document.querySelector('#st-sw').hidden,
+        song: document.querySelector('#st-song').hidden, wave: document.querySelector('#st-wave').getAttribute('role') !== 'progressbar', sw: document.querySelector('#st-sw').hidden,
         playing: [...document.querySelectorAll('.lg-card[data-state=playing]')].map(c => c.dataset.scene)})""")
     want = {"empty": {"state": "empty", "name": "还没有配乐", "kk": "先给一个场景配首歌", "pp": "选第一首", "song": True, "wave": True, "sw": True, "playing": []},
             "idle": {"state": "idle", "name": "大厅", "kk": "没在放", "pp": "播放「大厅」", "song": True, "wave": True, "sw": False, "playing": []},
             "paused": {"state": "pause", "name": "大厅", "kk": "暂停中", "pp": "继续", "song": False, "wave": False, "sw": False, "playing": ["lobby"]},
             "waiting": {"state": "wait", "name": "大厅", "kk": "等这首放完 → BP / 载入", "pp": "暂停", "song": False, "wave": False, "sw": False, "playing": ["lobby"]}}[case]
+    # round9 PR-5（§4）：没在放时波形盒照样占位（外观画一根平静的中线），但不是进度条——不带 role=progressbar、不进读屏 / Tab；这里的 wave = 「没有进度条」
     assert r == want
+    if case in ("empty", "idle"):
+        assert S.js("() => { const w = document.querySelector('#st-wave'); return [w.getAttribute('aria-hidden'), w.tabIndex, w.hasAttribute('aria-valuenow')]; }") == ["true", -1, False]
     if case == "idle":                                   # 没在放：▶ = 试听这个场景（后端 test），轮询回来就是在放
         S.js("() => document.querySelector('#st-pp').click()")
         S.wait_scene("lobby")
