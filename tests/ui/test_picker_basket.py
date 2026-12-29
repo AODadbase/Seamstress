@@ -12,6 +12,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_idle_f3 as I  # noqa: E402
 import test_refresh_music as M  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 env = M.env
@@ -300,7 +301,8 @@ def test_click_preview_double_click_use_unchanged(env):
     P.calls.clear()
     P.p.wait_for_timeout(600)
     P.p.locator("#pk-main .pk-row[data-sid=s3] .info").dblclick()
-    P.p.wait_for_timeout(400)
+    quiet(P.p, 400, "双击只使用一次：不该再发第二次 scene_set")
+    wait_until(P.p, lambda: [a for n, a in P.calls if n == "scene_set"])
     assert [a for n, a in P.calls if n == "scene_set"] == [{"scene": "lobby", "type": "song", "ref": "s3"}]
     assert P.js("() => PLBasket.count()") == 0
     P.close()

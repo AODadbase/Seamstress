@@ -22,6 +22,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import overlay_env as E  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 
@@ -727,9 +728,10 @@ def test_after_pointer_focus_the_countdown_runs_and_polls_drop_hover(env, how):
             P.p.mouse.move(600, 600, steps=4)
             P.p.mouse.up()
         P.p.mouse.move(600, 600)
-        P.p.wait_for_timeout(300)
+        quiet(P.p, 300, "移开后等悬停那次 overlay_report 落地，基数之后的都不该再带 hover")
         n0, t0, left0 = len(P.calls), P.p.evaluate(SPOOL)[1], be.left()
-        P.p.wait_for_timeout(2000)
+        quiet(P.p, 2000, "移开后两秒：后续轮询都不该带 hover，倒计时照常走")
+        wait_until(P.p, lambda: [c for c in P.calls[n0:] if c[0] == "overlay_report"])
         assert not P.p.evaluate(HELD)
         later = [c for c in P.calls[n0:] if c[0] == "overlay_report"]
         assert later and not any(c[1].get("hover") for c in later), later
@@ -865,12 +867,16 @@ def test_after_close_no_requests_and_no_hold(env):
     """ovClose 后 3 秒 /api 请求数 0（每秒轮询随退场停）；退场途中悬停不再发 overlay_hold。"""
     P = page(env, "zh", "ink")
     try:
-        P.p.wait_for_timeout(1200)
+        wait_until(P.p, lambda: P.n("overlay_report") >= 2)            # 加载那次 + 至少一次每秒轮询
         assert P.n("overlay_report") >= 2
+        n_close = len(P.calls)
         P.p.evaluate("window.ovClose('timeout')")
+        quiet(P.p, 100, "ovClose 之前已经发出的那次轮询（每秒一次）可能还在路上：让它落地再取基数")
         n = len(P.calls)
+        # 关的那一刻到这里落地的只能是关之前发出的那一次 overlay_report，别的请求一条都不许有
+        assert len(P.calls[n_close:n]) <= 1 and all(c[0] == "overlay_report" for c in P.calls[n_close:n]), P.calls[n_close:n]
         P.p.mouse.move(200, 150)
-        P.p.wait_for_timeout(3000)
+        quiet(P.p, 3000, "关了之后 3 秒内不该有任何 /api 请求，悬停也不发 overlay_hold")
         assert len(P.calls) == n, P.calls[n:]
     finally:
         P.close()

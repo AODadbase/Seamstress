@@ -13,6 +13,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sw_env as E  # noqa: E402
 import test_party_page as T  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 from seamstress import achgen as A  # noqa: E402
 from seamstress import fame as FM  # noqa: E402
@@ -126,9 +127,10 @@ def test_ribbon_size_follows_window_immediately(env):
     sm = "() => [...document.querySelectorAll('#pt .pt-mem .fm-rb')].map(r => r.classList.contains('sm') === (r.closest('.pt-mem').clientWidth < 300))"
     cut = "() => [...document.querySelectorAll('#pt .pt-mem .rc-rib > .f')].filter(f => f.scrollWidth > f.clientWidth + 1).length"
     assert P.js(sm) and all(P.js(sm)) and P.js(cut) == 0
+    wait_until(P.p, lambda: [c for c in P.calls if c[0] == "party_view"])      # 打开时那次 party_view 已经落地，基数之后不该再有
     n = len(P.calls)
     P.p.set_viewport_size({"width": 960, "height": 900})
-    P.p.wait_for_timeout(300)
+    quiet(P.p, 300, "换窗口大小只靠 CSS / 量宽度切缎带，不该等 party_view 刷新")
     assert all(P.js(sm)) and P.js(cut) == 0
     assert not [c for c in P.calls[n:] if c[0] == "party_view"]                           # 不是等刷新换的
     P.p.set_viewport_size({"width": 1440, "height": 900})
@@ -415,7 +417,8 @@ def test_buy_double_click_opens_one_dialog_and_toast_has_view(env):
     P.js("() => { const b = document.querySelector('.fm-dlg .ft .btn.fill'); b.click(); b.click(); }")
     P.p.wait_for_selector("#toast .toast-act")
     assert P.js("() => document.querySelector('#toast .toast-act').textContent") == "查看 →"
-    P.p.wait_for_timeout(600)
+    quiet(P.p, 600, "确认连点两次只该买一次；对话框退场")
+    wait_until(P.p, lambda: [c for c in P.calls if c[0] == "fame_buy"])
     assert P.js("() => document.querySelectorAll('.fm-dlg').length") == 0
     assert [c for c in P.calls if c[0] == "fame_buy"] == [("fame_buy", {"id": tid})]
     P.js("() => document.querySelector('#toast .toast-act').click()")
@@ -551,7 +554,7 @@ def test_rematch_insufficient_offers_loan(env):
     assert ("fame_rematch", {"title": "hf_shears", "borrow": False}) in P.calls
     assert "20" in P.js("() => document.querySelector('.fm-dlg').innerText")
     P.js("() => document.querySelector('.fm-dlg .ft .btn.fill').click()")
-    P.p.wait_for_timeout(300)
+    wait_until(P.p, lambda: ("fame_rematch", {"title": "hf_shears", "borrow": True}) in P.calls)
     assert ("fame_rematch", {"title": "hf_shears", "borrow": True}) in P.calls
     P.close()
 

@@ -22,6 +22,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sw_env as E  # noqa: E402
 import test_fame_ui as TF  # noqa: E402
+from ui_wait import quiet  # noqa: E402
 
 from seamstress import achgen as A  # noqa: E402
 from seamstress import fame as FM  # noqa: E402
@@ -403,7 +404,7 @@ def test_soak_rapid_paging_no_growth_and_debounced(env):
     calls0 = len([c for c in P.calls if c[0] == "fame_report_preview"])
     for i in range(SOAK_STEPS):
         P.p.keyboard.press("ArrowRight" if (i // 37) % 2 == 0 else "ArrowLeft")
-    P.p.wait_for_timeout(1500)
+    quiet(P.p, 1500, "连按停下后等预览防抖过去，再数一共画了几次（上限，不要求至少一次）")
     n_prev = len([c for c in P.calls if c[0] == "fame_report_preview"]) - calls0
     print("soak", SOAK_STEPS, "presses → previews", n_prev, "rest", P.js("() => window.__rest"))
     assert n_prev <= 3, n_prev                                                                                   # 只画最后停下的
@@ -772,7 +773,7 @@ def test_search_filters_debounced_ime_safe_and_esc_clears(env):
     P.js("() => { window.__n = 0; const g = () => { window.__n++; }; new MutationObserver(g).observe(document.querySelector('.fm-main'), {childList: true}); }")
     q.press_sequentially("Eternal", delay=20)
     P.p.wait_for_function("() => FAME._F.q === 'eternal'")
-    P.p.wait_for_timeout(200)
+    quiet(P.p, 200, "过滤防抖之后：重画次数有上限、不该请求 fame_view")
     assert P.js("() => window.__n") <= 2                                                     # 7 个键只重画 1 次（childList 一次替换）
     assert len([c for c in P.calls if c[0] == "fame_view"]) == n0                           # 过滤不请求后端
     # 英文名在中文界面也能搜到；来源成就名也能搜

@@ -18,6 +18,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sw_env as E  # noqa: E402
 import test_party_page as T  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 
@@ -245,6 +246,7 @@ def test_keyboard_order_and_every_operation(env):
     assert S.js("() => [MUSIC._S.paused, document.querySelector('#st-pp').getAttribute('aria-label'), document.querySelector('#st-eb .st-kk').textContent]") == [True, "继续", "暂停中"]
     S.P.p.keyboard.press("Space")
     assert S.js("() => [MUSIC._S.paused, document.querySelector('#st-pp').getAttribute('aria-label')]") == [False, "暂停"]
+    wait_until(S.P.p, lambda: {"pause", "resume"} <= {c[0] for c in S.P.calls})
     names = [c[0] for c in S.P.calls]
     assert "pause" in names and "resume" in names
     # 换一首 = 列表下一首（scene_jump），轮询回来后歌名、第几首都跟上
@@ -627,7 +629,7 @@ def test_switch_song_while_following_teammate_opens_picker(env):
     S.js("() => document.querySelector('#st-sw').click()")
     S.P.p.wait_for_selector("#drawer.open")
     assert S.js("() => target") == "lobby"
-    S.P.p.wait_for_timeout(400)                             # 过了 --d-fast 也没有排着的跳歌
+    quiet(S.P.p, 400, "过了 --d-fast 也没有排着的跳歌")
     assert [a for n, a in S.P.calls if n == "scene_jump"] == []
     assert S.js("() => MUSIC.queue().cur") == "lobby-0"
     S.P.p.keyboard.press("Escape")
