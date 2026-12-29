@@ -3,6 +3,44 @@
   "mac-webkit",
   "27.2"
  ],
+ "ident": {
+  "st-name": {
+   "page": 363.4720764160156,
+   "same": [
+    "PingFang SC"
+   ],
+   "widths": {
+    "PingFang SC": 363.4720764160156,
+    "Hiragino Sans GB": 362.02398681640625,
+    "Hiragino Sans": 362.02398681640625,
+    "Heiti SC": 362.02398681640625,
+    "STHeiti": 362.02398681640625,
+    "Microsoft YaHei UI": 362.02398681640625,
+    "Microsoft YaHei": 362.02398681640625,
+    "Noto Sans CJK SC": 362.02398681640625,
+    "WenQuanYi Zen Hei": 362.02398681640625
+   },
+   "monospace_same": false
+  },
+  "lg-name": {
+   "page": 44.571998596191406,
+   "same": [
+    "PingFang SC"
+   ],
+   "widths": {
+    "PingFang SC": 44.571998596191406,
+    "Hiragino Sans GB": 44,
+    "Hiragino Sans": 44,
+    "Heiti SC": 44,
+    "STHeiti": 44,
+    "Microsoft YaHei UI": 44,
+    "Microsoft YaHei": 44,
+    "Noto Sans CJK SC": 44,
+    "WenQuanYi Zen Hei": 44
+   },
+   "monospace_same": false
+  }
+ },
  "navy": {
   "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
   "hits": [
