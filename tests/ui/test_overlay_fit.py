@@ -15,6 +15,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import overlay_env as E  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 
@@ -250,7 +251,8 @@ def test_drag_corner_sends_begin_move_end_and_never_drags_the_window(env):
             P.p.mouse.move(BW - 2 + 6 * i, BH - 2 + 4 * i)
             P.frame()
         P.p.mouse.up()
-        P.p.wait_for_timeout(150)
+        quiet(P.p, 150, "松手之后只该有一个 end，不该再补 move")
+        wait_until(P.p, lambda: [c for c in P.calls if c[0] == "overlay_resize" and c[1].get("phase") == "end"])
         E_ = [c for c in P.calls if c[0] == "overlay_resize"]
         assert E_[0][1] == {"phase": "begin", "edge": "se", "vw": BW, "vh": BH}, E_
         moves = [c[1] for c in E_ if c[1].get("phase") == "move"]
@@ -263,6 +265,7 @@ def test_drag_corner_sends_begin_move_end_and_never_drags_the_window(env):
         P.p.mouse.down()
         P.p.mouse.up()
         assert P.p.evaluate("() => window.__drags") == 1
+        quiet(P.p, 150, "中间按下是拖窗口：不该发 overlay_resize")
         assert len([c for c in P.calls if c[0] == "overlay_resize"]) == len(E_)
     finally:
         P.close()
@@ -283,7 +286,8 @@ def test_interrupted_drag_ends_cleanly(env, how):
             P.p.evaluate("() => window.ovClose('phase')")
         else:
             P.p.evaluate("() => dispatchEvent(new PointerEvent('pointermove', {clientX: 5, clientY: 150, buttons: 0, pointerType: 'mouse'}))")
-        P.p.wait_for_timeout(150)
+        quiet(P.p, 150, "当松手收尾：只该有一个 end")
+        wait_until(P.p, lambda: [c for c in P.calls if c[0] == "overlay_resize" and c[1].get("phase") == "end"])
         ends = [c for c in P.calls if c[0] == "overlay_resize" and c[1].get("phase") == "end"]
         assert len(ends) == 1, P.calls
         assert _rz(P) == ""
@@ -294,6 +298,7 @@ def test_interrupted_drag_ends_cleanly(env, how):
             P.frame()
             n = len([c for c in P.calls if c[0] == "overlay_resize"])
             P.p.mouse.move(220, 160)
+            quiet(P.p, 150, "收尾之后的移动不该再当拖动发 overlay_resize")
             assert len([c for c in P.calls if c[0] == "overlay_resize"]) == n      # 之后的移动不再当拖动
     finally:
         P.close()
@@ -309,7 +314,8 @@ def test_backend_refusal_aborts_the_drag(env):
         P.p.wait_for_timeout(100)
         P.p.mouse.move(BW + 40, BH + 40)
         P.p.mouse.up()
-        P.p.wait_for_timeout(100)
+        quiet(P.p, 100, "begin 被拒：之后不该再发 move / end")
+        wait_until(P.p, lambda: [c for c in P.calls if c[0] == "overlay_resize"])
         phases = [c[1].get("phase") for c in P.calls if c[0] == "overlay_resize"]
         assert phases == ["begin"], phases
     finally:
@@ -325,7 +331,8 @@ def test_edge_hover_tells_the_backend_only_on_change(env):
         P.p.mouse.move(200, 150)
         P.p.mouse.move(201, 150)
         P.frame()
-        P.p.wait_for_timeout(50)
+        quiet(P.p, 50, "热区里移动不该重复发 overlay_edge")
+        wait_until(P.p, lambda: len([c for c in P.calls if c[0] == "overlay_edge"]) >= 2)
         assert [c[1] for c in P.calls if c[0] == "overlay_edge"] == [{"on": True}, {"on": False}]
     finally:
         P.close()
@@ -360,7 +367,8 @@ def test_release_while_a_move_is_in_flight_then_drag_again(env):
         P.p.mouse.down()                                   # 立刻第二次拖动（左边）
         P.p.mouse.move(-10, 150)
         P.p.mouse.up()
-        P.p.wait_for_timeout(900)
+        quiet(P.p, 900, "第一次晚到的 move 回来、补帧、end 都走完，再数 end 的条数")
+        wait_until(P.p, lambda: sum(c[1].get("phase") == "end" for c in [c for c in P.calls if c[0] == "overlay_resize"]) >= 2)
         calls = [c[1] for c in P.calls if c[0] == "overlay_resize"]
         one = [c for c in calls if c.get("seq") == 1]
         two = [c for c in calls if c.get("seq") == 2]

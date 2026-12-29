@@ -15,6 +15,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import codex_env as C  # noqa: E402
 import sw_env as E  # noqa: E402
+from ui_wait import quiet  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 
@@ -638,6 +639,7 @@ def test_leaving_layer_takes_no_clicks(env):
              [box["x"] + 5, box["y"] + 5])
     assert r == [True, "none", False, True], r
     P.p.mouse.click(box["x"] + 5, box["y"] + 5)
+    quiet(P.p, 100, "退场中的面板已 inert：点它不该发任何请求")
     assert cx.calls[n0:] == [] and P.js("() => [CODEX.state.rarity, CODEX.state.hold]") == ["", False]
     P.js("() => { window.__moManual = false; }")
     P.close()

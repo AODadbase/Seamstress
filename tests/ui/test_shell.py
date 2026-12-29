@@ -11,6 +11,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sw_env as E  # noqa: E402
 import test_party_page as T  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 
@@ -257,13 +258,14 @@ def test_more_menu_rename_and_delete(env):
     P.p.fill(".ask-in", "大乱斗")
     P.p.click(".modal.ask .ft .btn:last-child")
     P.p.wait_for_function("() => window.__calls_done || true")
-    P.p.wait_for_timeout(300)
+    wait_until(P.p, lambda: ("preset_rename", {"id": "p1", "name": "大乱斗"}) in P.calls)
     assert ("preset_rename", {"id": "p1", "name": "大乱斗"}) in P.calls
     P.p.click(".pset-more"); P.p.click(".pset-menu [role=menuitem]:nth-child(3)")
     a = ask(P)
     assert a["role"] == "alertdialog" and a["go"] == "删除" and a["focus"] == "取消"
     P.p.click(".modal.ask .ft .btn:last-child")
-    P.p.wait_for_timeout(900)
+    quiet(P.p, 900, "删除走自己的确认框：之后不该再弹原生对话框")
+    wait_until(P.p, lambda: ("preset_delete", {"id": "p1"}) in P.calls)
     assert ("preset_delete", {"id": "p1"}) in P.calls and P.dialogs == []
     P.close()
 

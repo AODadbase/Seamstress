@@ -11,6 +11,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sw_env as E  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 
@@ -52,11 +53,7 @@ def last_patch(P, n0=0, timeout=3000):
     """等到 settings_patch 的记录多于 n0 条，返回最后一条。
     记录在路由桩里写，路由桩只在 Playwright 调用期间才执行：点完 / 松手后马上读，请求可能还没被桩处理
     （12-28 CI：外接音量弹层用例读到空列表）。所以用短等待推动路由，3 秒上限，永远不发照样红。"""
-    for _ in range(timeout // 20):
-        got = calls(P, "settings_patch")
-        if len(got) > n0:
-            return got[-1]
-        P.p.wait_for_timeout(20)
+    wait_until(P.p, lambda: len(calls(P, "settings_patch")) > n0, timeout)
     got = calls(P, "settings_patch")
     assert len(got) > n0, ("settings_patch 没发出来", got)
     return got[-1]
@@ -279,13 +276,22 @@ def test_volume_drag_and_click(env):
     P.p.mouse.move(t["x"] + t["w"] * .3, y)
     P.p.mouse.down()
     assert P.js("() => document.querySelector('.ms-vol').classList.contains('drag')")
-    for i in range(1, 21):                                          # 20 次移动挤在一起：实时接口节流到每 60ms 至多一次
-        P.p.mouse.move(t["x"] + t["w"] * (.3 + .02 * i), y)
+    # 20 次移动挤在一起：实时接口节流到每 60ms 至多一次。
+    # 12-29：原来逐次 mouse.move（每次一个 Playwright 往返），满载 runner 上相邻两次可能隔 >60ms，20 次全发出去（assert 20 < 20）。
+    # 改成一次调用里连发 20 步，并按页面里量到的移动时长算上限：节流的约定本来就是「每 60ms 至多一次」，不是「总数 < 20」。
+    P.js("""() => { window.__mv = []; window.__lv = []; addEventListener('pointermove', () => __mv.push(performance.now()), true);
+        const a = api; api = (n, x) => { if (n === 'music_volume_live') __lv.push(performance.now()); return a(n, x); }; }""")
+    P.p.mouse.move(t["x"] + t["w"] * .7, y, steps=20)
     P.p.mouse.up()
-    P.p.wait_for_timeout(200)
+    wait_until(P.p, lambda: calls(P, "settings_patch"))              # 松手 = 落盘
+    quiet(P.p, 200, "松手落盘后不该再补发节流里排着的 live、也不该再落第二次盘")
     assert abs(now(P) - 70) <= 1 and not P.js("() => document.querySelector('.ms-vol').classList.contains('drag')")
     live = calls(P, "music_volume_live")
-    assert 1 <= len(live) < 20, live
+    mv, lv = P.js("() => [__mv, __lv]")
+    gaps = [b - a for a, b in zip(lv, lv[1:])]
+    assert len(mv) >= 20 and 1 <= len(lv) <= len(live) and all(g >= 58 for g in gaps), (gaps, len(mv))   # 相邻两次实时调用至少隔 LIVE_MS（60ms；setTimeout 对 performance.now 可能早到 ~1ms，留 2ms 计时粒度）
+    if mv[-1] - mv[0] < 60 * (len(mv) - 1) / 2:                     # 移动确实比节流间隔密（满载 runner 上未必）：发出去的一定比移动少
+        assert len(live) < len(mv), (len(live), len(mv))
     saves = calls(P, "settings_patch")
     assert len(saves) == 1 and saves[0]["path"] == "general.music_volume" and abs(saves[0]["value"] - .7) <= .011, saves
     # 松手 = 落盘（settings_patch 同时改内存）；之后不再补发 live（不会在落盘之后又来一个节流里排着的旧值）
@@ -304,7 +310,8 @@ def test_volume_keyboard_and_wheel(env):
         assert now(P) == want, (k, now(P))
     P.p.keyboard.press("PageUp")
     assert now(P) == 10
-    P.p.wait_for_timeout(600)                                       # 停手 --d-doherty 后落盘一次
+    quiet(P.p, 600, "停手 --d-doherty 防抖：连按只落盘一次，等过防抖再数条数")
+    wait_until(P.p, lambda: calls(P, "settings_patch"))
     saves = calls(P, "settings_patch")
     assert saves and saves[-1]["value"] == .1 and len(saves) == 1, saves
     t = rect(P, ".ms-vtr")
@@ -357,7 +364,7 @@ def test_volume_syncs_with_settings_both_ways(env):
     P.calls.clear()
     P.js("() => { const r = document.querySelector('#set-music-vol input'); r.value = 30; r.dispatchEvent(new Event('input', {bubbles: true})); }")
     assert now(P) == 30
-    P.p.wait_for_timeout(100)
+    wait_until(P.p, lambda: calls(P, "music_volume_live"))
     assert calls(P, "music_volume_live")[-1]["value"] == .3          # 设置页改了：马上生效（设置页自己 600ms 后落盘）
     P.js("() => document.querySelector('.ms-vtr').focus()")
     P.p.keyboard.press("End")
@@ -436,7 +443,8 @@ def test_volume_settings_then_player_last_write_wins(env):
     P.js(SET_RNG, 30)
     P.js("() => document.querySelector('.ms-vtr').focus()")
     P.p.keyboard.press("End")
-    P.p.wait_for_timeout(1500)                                       # 比 FLOW 的 600ms 防抖和 --d-doherty 都长
+    quiet(P.p, 1500, "比 FLOW 的 600ms 防抖和 --d-doherty 都长：两边都过了防抖，只该落盘一次")
+    wait_until(P.p, lambda: calls(P, "settings_patch"))
     saves = [a["value"] for a in calls(P, "settings_patch") if a["path"] == "general.music_volume"]
     assert saves == [1], saves
     assert now(P) == 100 and P.js(SET_VAL) == 100
@@ -452,7 +460,8 @@ def test_volume_player_then_settings_last_write_wins(env):
     P.js("() => document.querySelector('.ms-vtr').focus()")
     P.p.keyboard.press("End")
     P.js(SET_RNG, 30)
-    P.p.wait_for_timeout(1500)
+    quiet(P.p, 1500, "等两边的防抖都过去，看最后落盘的是哪个（不能等到第一条就算）")
+    wait_until(P.p, lambda: calls(P, "settings_patch"))
     saves = [a["value"] for a in calls(P, "settings_patch") if a["path"] == "general.music_volume"]
     assert saves and saves[-1] == .3, saves
     assert now(P) == 30 and P.js(SET_VAL) == 30 and P.S["general"]["music_volume"] == .3
@@ -469,7 +478,8 @@ def test_volume_player_commit_survives_section_switch(env):
     a = P.js(SET_VAL)
     P.js("() => { curSec = 'general'; renderSettings(); curSec = 'sound'; renderSettings(); }")
     assert a == 0 and P.js(SET_VAL) == 0
-    P.p.wait_for_timeout(800)                                        # 设置页自己的自动保存也不会再用旧值覆盖
+    quiet(P.p, 800, "设置页自己的自动保存（600ms 防抖）也不会再用旧值覆盖")
+    wait_until(P.p, lambda: calls(P, "settings_patch"))
     saves = [a["value"] for a in calls(P, "settings_patch") if a["path"] == "general.music_volume"]
     assert saves == [0], saves
     P.close()
@@ -483,7 +493,7 @@ def test_volume_pending_is_taken_on_close(env):
     P.p.keyboard.press("ArrowRight")
     assert P.js("() => FLOW.takePending()") == [["general.music_volume", .55]]
     assert P.js("() => FLOW.takePending()") == []                    # 交出去就算存了：不重复
-    P.p.wait_for_timeout(600)
+    quiet(P.p, 600, "过了 --d-doherty：原来排着的那次落盘不该再发")
     assert not calls(P, "settings_patch")                            # 原来排着的那次落盘也撤掉了
     t = rect(P, ".ms-vtr")
     P.p.mouse.move(t["x"] + t["w"] * .2, t["y"] + 10)
@@ -514,7 +524,8 @@ def test_external_player_volume_is_live(env):
     P.p.keyboard.press("PageDown")
     P.p.keyboard.press("ArrowDown")
     assert now(P) == 85
-    P.p.wait_for_timeout(600)
+    quiet(P.p, 600, "--d-doherty 防抖：连按只落盘一次，等过防抖再数条数")
+    wait_until(P.p, lambda: calls(P, "settings_patch"))
     live = calls(P, "music_volume_live")
     assert live and all(a["key"] == "music_volume_ext" for a in live) and live[-1]["value"] == .85, live
     saves = calls(P, "settings_patch")
@@ -550,7 +561,8 @@ def test_switching_player_commits_old_channel_first(env):
     P.js("() => document.querySelector('.ms-vtr').focus()")
     P.p.keyboard.press("Home")
     P.js(EXT_OFF)
-    P.p.wait_for_timeout(700)
+    quiet(P.p, 700, "过了 --d-doherty：外接的值只存一次、不串到 music_volume")
+    wait_until(P.p, lambda: calls(P, "settings_patch"))
     saves = [(a["path"], a["value"]) for a in calls(P, "settings_patch")]
     assert saves == [("general.music_volume_ext", 0)], saves
     assert now(P) == 50
@@ -563,6 +575,7 @@ def test_switching_player_commits_old_channel_first(env):
     assert not P.js("() => document.querySelector('.ms-vol').classList.contains('drag')")
     P.p.mouse.move(t["x"] + t["w"] * .9, t["y"] + 10)                 # 已经不在拖了：不改外接的值
     P.p.mouse.up()
+    wait_until(P.p, lambda: calls(P, "settings_patch"))              # 换通道那一刻当松手落盘
     saves = [(a["path"], round(a["value"], 2)) for a in calls(P, "settings_patch")]
     assert saves == [("general.music_volume", .3)], saves
     assert now(P) == 0
@@ -575,7 +588,8 @@ def test_external_player_settings_slider_stays_internal(env):
     _sound(P)
     P.js(SET_RNG, 30)
     assert now(P) == 100
-    P.p.wait_for_timeout(1500)
+    quiet(P.p, 1500, "等设置页 600ms 防抖和 --d-doherty 都过去：只落盘一次")
+    wait_until(P.p, lambda: calls(P, "settings_patch"))
     live = calls(P, "music_volume_live")
     assert live and live[-1] == {"value": .3, "key": "music_volume"}, live
     saves = [(a["path"], a["value"]) for a in calls(P, "settings_patch")]
@@ -586,12 +600,15 @@ def test_external_player_settings_slider_stays_internal(env):
 def test_external_player_mute_and_take_pending(env):
     """静音记忆分开存（music_vol_ext_premute）；关窗口时两个键还没落盘的值都交出去。"""
     P = page(env, w=1440, h=900, ext=True, vol=.5)
+    n0 = len(calls(P, "settings_patch"))
     P.js("() => document.querySelector('.ms-vtr').focus()")
     P.p.keyboard.press("ArrowLeft")
-    n0 = len(calls(P, "settings_patch"))
     P.p.click(".ms-mute")
     assert now(P) == 0 and P.js("() => [localStorage.getItem('music_vol_ext_premute'), localStorage.getItem('music_vol_premute')]") == ["0.95", None]
-    assert last_patch(P, n0) == {"path": "general.music_volume_ext", "value": 0}
+    # 基数取在按键之前：按键那次（--d-doherty 内）若被静音一起交出去，会多一条 .95；要的是最后落盘的是 0
+    want = {"path": "general.music_volume_ext", "value": 0}
+    wait_until(P.p, lambda: calls(P, "settings_patch")[n0:] and calls(P, "settings_patch")[-1] == want)
+    assert last_patch(P, n0) == want
     P.p.click(".ms-mute")
     assert now(P) == 95
     P.js("() => document.querySelector('.ms-vtr').focus()")
@@ -615,8 +632,8 @@ def test_external_player_volume_popover_below_1100(env, w, h):
     P.p.wait_for_function(VPOP + " > .99")
     t = rect(P, ".ms-vtr")
     assert t["w"] > 40
+    n0 = len(calls(P, "settings_patch"))                            # 基数在悬停移动之前取（移动本身不落盘）
     P.p.mouse.move(t["x"] + t["w"] * .5, t["y"] + 10)
-    n0 = len(calls(P, "settings_patch"))
     P.p.mouse.down()
     P.p.mouse.move(t["x"] + t["w"] * .6, t["y"] + 10, steps=3)
     P.p.mouse.up()

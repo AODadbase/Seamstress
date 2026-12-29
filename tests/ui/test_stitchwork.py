@@ -124,8 +124,8 @@ def test_slash_focuses_search_and_hash_restores_filters(page, hof):
     pg.p.wait_for_function("n => SW.state.total === n", arg=want)
     last = [a for n, a in pg.calls if n == "ach_list"][-1]
     assert last["tiers"] == ["prism"] and last["limit"] == 120
+    n0 = len([1 for n, _ in pg.calls if n == "ach_list"])                    # 上面已等到 total 对上 = 那次 ach_list 已落地；关页面不发请求
     pg.js("() => SW.close({instant: true})")
-    n0 = len([1 for n, _ in pg.calls if n == "ach_list"])
     pg.js("() => { history.replaceState(null, '', '#ach?kind=personal&tier=prism'); }")
     open_sw(pg)
     assert pg.js("() => SW.state.tiers") == ["prism"]

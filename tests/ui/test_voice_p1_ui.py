@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "flow_tester"))
 import fx_env as F  # noqa: E402
 import test_flow_fix3_ui as X  # noqa: E402
 import test_shell as TS  # noqa: E402
+from ui_wait import quiet  # noqa: E402
 
 pytest.importorskip("playwright.sync_api")
 env = TS.env
@@ -41,7 +42,7 @@ def test_linking_turns_reports_on_once_and_says_so(env):
 
 def test_already_on_is_not_touched(env):
     P = _link(env, discord_report=True)
-    P.p.wait_for_timeout(300)
+    quiet(P.p, 300, "本来就开着：不该再发 settings_patch 去开")
     assert not [a for a in X.calls(P, "settings_patch") if a["path"] in ("general.discord_report", "general.discord_report_auto")]
     assert "已帮你打开" not in X.txt(P, "#setbody .fx-offbox")
     P.close()
@@ -49,7 +50,7 @@ def test_already_on_is_not_touched(env):
 
 def test_user_who_turned_it_off_before_is_left_alone(env):
     P = _link(env, discord_report_auto=True)
-    P.p.wait_for_timeout(300)
+    quiet(P.p, 300, "用户以前自己关过：不该再发 settings_patch 去开")
     assert not [a for a in X.calls(P, "settings_patch") if a["path"] == "general.discord_report"]
     assert "已帮你打开" not in X.txt(P, "#setbody .fx-offbox")
     P.close()

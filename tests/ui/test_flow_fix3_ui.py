@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "flow_tester"))
 import fx_env as F  # noqa: E402
 import sw_env as E  # noqa: E402
 import test_shell as TS  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 pytest.importorskip("playwright.sync_api")
 env = TS.env
@@ -30,12 +31,10 @@ def patches(P):
 
 
 def wait_patch(P, path, value=None, tries=50):
-    for _ in range(tries):
-        got = [a for a in calls(P, "settings_patch") if a["path"] == path]
-        if got and (value is None or got[-1]["value"] == value):
-            return got
-        P.p.wait_for_timeout(100)
-    return []
+    def got():
+        g = [a for a in calls(P, "settings_patch") if a["path"] == path]
+        return g if g and (value is None or g[-1]["value"] == value) else []
+    return wait_until(P.p, got, timeout=tries * 100, step=100)
 
 
 def txt(P, sel):
@@ -170,7 +169,7 @@ def test_selection_bar_still_creates_a_playlist(env):
     P.p.wait_for_selector("#pk-lib .pk-row input[type=checkbox]")
     P.p.click("#pk-lib .pk-row input[type=checkbox]")
     P.p.click("#selbar .btn.fill")
-    P.p.wait_for_timeout(300)
+    wait_until(P.p, lambda: calls(P, "pl_create"))
     assert calls(P, "pl_create") and calls(P, "pl_create")[-1]["songs"]   # 勾选框那一套保留（和 UI 线程商量前不删）
     P.close()
 
@@ -235,7 +234,7 @@ def test_poll_fatal_error_stops_at_once(env, code, words):
     P.p.click("#setbody .fx-offbox .btn.fill")                           # 把 Seamstress 加到服务器
     P.p.wait_for_selector("#setbody .fx-offbox .fx-st[data-k=err]", timeout=4000)
     n = len(calls(P, "discord_official_poll"))
-    P.p.wait_for_timeout(1800)
+    quiet(P.p, 1800, "终止性错误之后不该再轮询（原来每 1.5s 一次）")
     assert len(calls(P, "discord_official_poll")) == n == 1               # 不再转圈轮询
     t = txt(P, "#setbody .fx-offbox")
     assert code not in t and (not words or words in t)
@@ -249,7 +248,8 @@ def test_relay_address_draft_is_flushed_on_pagehide(env):
     TS.open_sec(P, "party")
     P.p.fill("#setbody .fx-addr input", "https://seamstress-relay.bob.workers.dev/")
     P.js("() => window.dispatchEvent(new Event('pagehide'))")
-    P.p.wait_for_timeout(250)
+    # 是 pagehide 交出去的（不是之后的自动保存）：上限保持原来的 250ms
+    wait_until(P.p, lambda: any(a["path"] == "general.party_relay" for a in calls(P, "settings_patch")), timeout=250)
     got = {a["path"]: a["value"] for a in calls(P, "settings_patch")}
     assert got.get("general.party_relay") == "https://seamstress-relay.bob.workers.dev"
     P.close()
@@ -298,7 +298,7 @@ def test_empty_and_short_bot_token_messages(env):
     assert "先粘贴" in txt(P, "#setbody .fx-botbox") and "Token 不对" not in txt(P, "#setbody .fx-botbox")
     P.p.fill("#setbody .fx-tok input", "MTA123")
     P.p.click("#setbody .fx-tok .btn")
-    P.p.wait_for_timeout(150)
+    quiet(P.p, 150, "本地就拦下：不该发 discord_setup")
     t = txt(P, "#setbody .fx-botbox")
     assert "不像完整的 Token" in t and "Token 不对" not in t and calls(P, "discord_setup") == []
     P.close()

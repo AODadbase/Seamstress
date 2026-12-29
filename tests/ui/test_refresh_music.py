@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sw_env as E  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 import test_party_page as T  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
@@ -152,7 +153,8 @@ def test_toggle_and_game_sound_save_immediately(env):
     P.p.wait_for_selector("#manage .mcard")
     P.p.click("#mc-lobby .sw")
     P.p.click("#mc-lobby [data-k=gs-mute]")
-    P.p.wait_for_timeout(900)                       # 每个场景 --d-slow 合并一次
+    quiet(P.p, 900, "每个场景 --d-slow 合并一次：等过合并窗口再数保存了几次")
+    wait_until(P.p, lambda: saves(P))
     sv = saves(P)
     assert len(sv) == 1 and sv[0] == {"moments": {"lobby": {"enabled": False, "game_volume": 0}}}, sv   # 同一场景两次改动合成一次保存
     assert P.S["moments"]["lobby"]["enabled"] is False and P.S["moments"]["lobby"]["game_volume"] == 0
@@ -196,7 +198,8 @@ def test_click_previews_double_click_uses(env):
     P.p.fill("#q", "Song 3")
     row = P.p.wait_for_selector("#pk-main .pk-row[data-sid=s3]")
     row.click()
-    P.p.wait_for_timeout(300)
+    quiet(P.p, 300, "单击只试听：这段时间里不该变成使用（没有 scene_set）、不该试听两次")
+    wait_until(P.p, lambda: [n for n, _ in P.calls if n == "preview"])
     names = [n for n, _ in P.calls]
     assert names.count("preview") == 1 and "scene_set" not in names
     assert [a for n, a in P.calls if n == "preview"][0]["ref"] == "s3"
@@ -204,7 +207,8 @@ def test_click_previews_double_click_uses(env):
     P.p.fill("#q", "Song 4")
     P.p.wait_for_timeout(800)                       # 网易云那一段（--d-doherty 之后）回来、列表重画完
     P.p.locator("#pk-main .pk-row[data-sid=s4]").dblclick()
-    P.p.wait_for_timeout(400)
+    quiet(P.p, 400, "双击只使用一次：这段时间里不该再发第二次 scene_set、不该 pause")
+    wait_until(P.p, lambda: [n for n, _ in P.calls if n == "scene_set"])
     names = [n for n, _ in P.calls]
     assert names.count("scene_set") == 1 and "pause" not in names and names.count("preview") <= 1
     assert [a for n, a in P.calls if n == "scene_set"][0] == {"scene": "lobby", "type": "song", "ref": "s4"}
@@ -551,7 +555,8 @@ def test_double_click_survives_netease_results_arriving(env, when):
         P.js("() => window.__hold.forEach(f => f())")
         P.p.wait_for_timeout(50)
     m.up(click_count=2)
-    P.p.wait_for_timeout(200)
+    quiet(P.p, 200, "双击之后不该再多出 preview / pause")
+    wait_until(P.p, lambda: [n for n, _ in P.calls if n == "scene_set"])
     names = [n for n, _ in P.calls if n in ("preview", "scene_set", "pause")]
     assert names == ["preview", "scene_set"], names
     P.p.wait_for_selector("#pk-main .pk-row[data-key='ne:ne1']", timeout=2000)   # 推迟的重画随后照常画出网易云结果
@@ -709,7 +714,8 @@ def test_queue_rapid_clicks_send_only_last(env):
     P, s = _q_page(env, _q_songs(12))
     P.js("() => { for (const i of [3, 4, 5, 6, 7, 8, 9, 10, 11, 2]) document.querySelector(`.ms-qr[data-id=n${i}]`).click(); }")
     assert P.js("() => document.querySelector('.ms-qr.on').dataset.id") == "n2"
-    P.p.wait_for_timeout(500)
+    quiet(P.p, 500, "--d-fast 防抖：连点只该发最后一次，等过防抖再数")
+    wait_until(P.p, lambda: [a for n, a in P.calls if n == "scene_jump"])
     jumps = [a for n, a in P.calls if n == "scene_jump"]
     assert jumps == [{"scene": "lobby", "id": "n2"}], jumps
     P.close()
@@ -726,14 +732,15 @@ def test_queue_keyboard_and_disabled_rows(env):
     P.p.keyboard.press("ArrowDown")                                          # n3 放不了：焦点能到（读屏能听到原因），按 Enter 不发
     assert P.js("() => [document.activeElement.dataset.id, document.activeElement.getAttribute('aria-disabled')]") == ["n3", "true"]
     P.p.keyboard.press("Enter")
-    P.p.wait_for_timeout(300)
+    quiet(P.p, 300, "放不了的行按 Enter 不该发 scene_jump")
     assert not [a for n, a in P.calls if n == "scene_jump"]
     P.p.keyboard.press("ArrowDown")
     P.p.keyboard.press("Enter")
-    P.p.wait_for_timeout(400)
+    quiet(P.p, 400, "--d-fast 防抖：Enter 只发一次，等过防抖再数")
+    wait_until(P.p, lambda: [a for n, a in P.calls if n == "scene_jump"])
     assert [a["id"] for n, a in P.calls if n == "scene_jump"] == ["n4"]
     P.js("() => document.querySelector('.ms-qr[data-id=n3]').click()")
-    P.p.wait_for_timeout(400)
+    quiet(P.p, 400, "点放不了的行不该再发 scene_jump")
     assert [a["id"] for n, a in P.calls if n == "scene_jump"] == ["n4"]
     P.close()
     P, s = _q_page(env, _q_songs(3, ok=False))
@@ -765,7 +772,7 @@ def test_queue_unsynced_note_stays_and_scene_change_drops_pending_click(env):
     # 点完立刻换场景（直接喂 onState，不等 250ms 轮询：确定性地落在 --d-fast 防抖之内）
     P.js("""() => { document.querySelector('.ms-qr[data-id=n4]').click();
         MUSIC.onState({playing: 'champ_select', paused: false, song: '', track: 'Other', bpm: 0, pos: 0, dur: 0}); }""")
-    P.p.wait_for_timeout(700)
+    quiet(P.p, 700, "换了场景：那次还在防抖里的点击作废，不该发 scene_jump")
     assert not [a for n, a in P.calls if n == "scene_jump"]
     P.close()
 
@@ -810,7 +817,8 @@ def test_queue_expected_song_timeout_toasts_and_returns(env):
     P, s = _q_page(env, _q_songs(8), cur="n1")
     _toasts(P)
     P.js("() => document.querySelector('.ms-qr[data-id=n4]').click()")
-    P.p.wait_for_timeout(600)
+    quiet(P.p, 600, "期望窗口内（--idle-after 之前）：只发一次、轮询里的旧歌不把高亮拉回、不提示")
+    wait_until(P.p, lambda: [a for n, a in P.calls if n == "scene_jump"])
     assert [a["id"] for n, a in P.calls if n == "scene_jump"] == ["n4"]
     assert P.js("() => document.querySelector('.ms-qr.on').dataset.id") == "n4"      # 期望内：轮询里的旧歌不算数
     assert P.js("() => window.__toasts") == []
@@ -879,7 +887,7 @@ def test_queue_remote_disables_all_rows(env):
     on = P.js("() => [document.querySelector('.ms-qr.on').dataset.id, document.querySelector('.ms-qr.on').getAttribute('aria-label')]")
     assert on[0] == "n1" and "正在播放" in on[1] and on[1].endswith("跟着队友放），不能点歌"), on   # 在放的行：「正在播放」和不能点都要读出来
     P.js("() => document.querySelector('.ms-qr[data-id=n3]').click()")
-    P.p.wait_for_timeout(400)
+    quiet(P.p, 400, "跟着队友放：点了不该发 scene_jump")
     assert not [a for n, a in P.calls if n == "scene_jump"]
     P.close()
 

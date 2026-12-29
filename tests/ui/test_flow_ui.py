@@ -12,6 +12,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "flow_tester"))
 import fx_env as F  # noqa: E402
 import test_shell as TS  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 pytest.importorskip("playwright.sync_api")
 env = TS.env
@@ -26,12 +27,10 @@ def saved(P):
 
 
 def wait_patch(P, path, value=None, tries=50):
-    for _ in range(tries):
-        got = [a for a in calls(P, "settings_patch") if a["path"] == path]
-        if got and (value is None or got[-1]["value"] == value):
-            return got
-        P.p.wait_for_timeout(100)
-    return []
+    def got():
+        g = [a for a in calls(P, "settings_patch") if a["path"] == path]
+        return g if g and (value is None or g[-1]["value"] == value) else []
+    return wait_until(P.p, got, timeout=tries * 100, step=100)
 
 
 # ---------------- 自动保存 ----------------
@@ -40,7 +39,7 @@ def test_autosave_patches_one_key_after_debounce_and_shows_saved(env):
     TS.open_sec(P, "party")
     assert not P.js("() => !!document.querySelector('#settings .ft .btn.fill')")      # 底部"保存"按钮没了
     P.js("() => { draft.general.bets_enabled = true; }")
-    P.p.wait_for_timeout(300)
+    quiet(P.p, 300, "600ms 防抖内不该发 settings_patch")
     assert calls(P, "settings_patch") == []                                         # 600ms 防抖
     saved(P)
     assert calls(P, "settings_patch") == [{"path": "general.bets_enabled", "value": True}]
@@ -73,7 +72,8 @@ def test_autosave_error_says_not_saved_and_retries(env):
     n = len(calls(P, "settings_patch"))
     P.p.click("#fx-saved .fx-link")
     P.p.wait_for_function(f"() => true", timeout=100)
-    P.p.wait_for_timeout(300)
+    quiet(P.p, 300, "点一次重试只该重发一次")
+    wait_until(P.p, lambda: len(calls(P, "settings_patch")) > n)
     assert len(calls(P, "settings_patch")) == n + 1
     P.close()
 
@@ -82,7 +82,7 @@ def test_close_flushes_pending_change_immediately(env):
     P = F.page(env)
     TS.open_sec(P, "party")
     P.js("() => { draft.general.share_balance = false; closeSettings(); }")
-    P.p.wait_for_timeout(200)
+    wait_until(P.p, lambda: {"path": "general.share_balance", "value": False} in calls(P, "settings_patch"))
     assert {"path": "general.share_balance", "value": False} in calls(P, "settings_patch")
     P.close()
 
@@ -98,6 +98,7 @@ def test_relay_official_is_one_status_line_and_own_relay_is_folded(env):
     assert steps == ["打开 Cloudflare", "创建令牌", "回到这里"]
     assert P.js("() => [...document.querySelectorAll('#setbody .fx-kbd')].map(k => k.textContent)") == ["Continue to summary", "Create Token", "Copy"]
     P.p.click("#setbody .fx-step:nth-child(2) .btn")
+    wait_until(P.p, lambda: {"page": "token"} in calls(P, "relay_open"))
     assert {"page": "token"} in calls(P, "relay_open")
     assert P.js("() => document.querySelector('#setbody .fx-s3 .fx-st').dataset.k") == "wait"
     P.close()
