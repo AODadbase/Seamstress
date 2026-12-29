@@ -1270,7 +1270,7 @@ html[data-look="silk"] .st-ph::before{width:44px;height:44px;margin:-22px 0 0 -2
 html[data-look="silk"] .st-ph::after{width:16px;height:16px;margin:-8px 0 0 -8px;background:var(--text);outline:4px solid color-mix(in srgb,var(--stage-hi) 35%,transparent)}
 /* 播放控制：播放键居中；左 = 音量（经典同一个组件）+ 下一站，右 = 换一首 · 下一首 */
 html[data-look="silk"] .st-ctl{order:4;align-self:stretch;display:grid;grid-template-columns:minmax(0,1fr) var(--pp) minmax(0,1fr);align-items:center;gap:0 28px;margin-top:2px;
-  --volw:clamp(min(100%,220px),100% - 150px,300px)}                                             /* 音量在左格靠右；左格窄时先让「下一站」留够 130px */
+  --volw:clamp(min(100%,200px),100% - 260px,260px)}                                             /* 音量在左格靠右；左格窄时先让「下一站」留够 130px */
 /* 播放键 = 定稿的进度环圆钮：外圈细轨 + --stage-hi 进度弧（--st-k 由 stage.js 和播放头同一处写）+ 内圆面（box 的 74%）+ 细长两竖（宽 7.6%、高 30%、间隔 6.5%） */
 html[data-look="silk"] .st-pp{grid-column:2;grid-row:1;position:relative;width:var(--pp);height:var(--pp);display:grid;place-items:center;border-radius:var(--r-pill);
   padding:calc(var(--pp) * .13);font-size:0;color:var(--bg-deep);background:linear-gradient(135deg,color-mix(in srgb,var(--stage-hi) 55%,var(--text)),var(--stage-hi) 55%,var(--stage-hi-lo)) content-box}
@@ -1285,6 +1285,7 @@ html[data-look="silk"] .stg:is([data-state=pause],[data-state=idle]) .st-pp::aft
 html[data-look="silk"] .st-pp:focus-visible{outline-offset:6px}
 html[data-look="silk"] .stg[data-state=empty] .st-pp{width:auto;min-width:var(--pp);height:48px;padding:0 28px;font-size:var(--fs-xl);font-weight:var(--fw-semibold);white-space:nowrap;background-clip:border-box}
 html[data-look="silk"] .stg[data-state=empty] .st-pp::before{content:none}
+html[data-look="silk"] .stg[data-state=empty] .st-ctl{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}   /* round9 PR-5：「选第一首」比圆钮宽，中间那格跟着字宽（原来固定 --pp，字压到右格） */
 html[data-look="silk"] .st-side{grid-column:3;grid-row:1;justify-self:start;display:flex;align-items:center;gap:24px;min-width:0;max-width:100%}
 html[data-look="silk"] .st-sw{flex:none;display:inline-flex;align-items:center;gap:10px;height:44px;padding:0 18px 0 20px;border-radius:var(--r-pill);font-size:var(--fs-xl);font-weight:var(--fw-semibold);
   color:var(--text);white-space:nowrap;background:color-mix(in srgb,var(--stage-hi) 12%,transparent);border:1.5px solid color-mix(in srgb,var(--stage-hi) 50%,transparent)}
@@ -1354,7 +1355,7 @@ html[data-look="silk"] .lg-card[data-state=off] .lg-name{color:var(--muted)}
 html[data-look="silk"] .lg-card[data-state=off] .lg-st{display:flex;align-items:center;gap:6px}
 html[data-look="silk"] .lg-card[data-state=off] .lg-st::before{content:"";flex:none;width:8px;height:8px;border:1.5px solid currentColor;border-radius:var(--r-pill)}
 /* 没配歌（冻结后遗留 / PM 收口 2）：整张就是添加槽——虚线框、灰标题照留、下一行青色「＋ 添加歌曲」，不压暗；点卡上任何地方 = 为它选歌 */
-html[data-look="silk"] .lg-card[data-state=empty]{grid-template-columns:minmax(0,1fr);margin:-3px -10px;height:calc(var(--card-h) + 6px);padding:0 10px;
+html[data-look="silk"] .lg-card[data-state=empty]{max-width:none;grid-template-columns:minmax(max-content,1fr);margin:-3px -10px;height:calc(var(--card-h) + 6px);padding:0 10px;
   border:1px dashed color-mix(in srgb,var(--stage-hi) 55%,transparent);border-radius:var(--r-md)}
 html[data-look="silk"] .lg-card[data-state=empty] .lg-name{color:var(--muted)}
 html[data-look="silk"] .lg-card[data-state=empty] .lg-st{display:none}
@@ -1384,6 +1385,127 @@ html[data-look="silk"] .lg-card[data-state=playing] .lg-rem::before{content:"";p
   border-left:1.4px solid color-mix(in srgb,var(--grp) 80%,transparent);border-right:1.4px solid color-mix(in srgb,var(--grp) 80%,transparent)}
 html[data-look="silk"] .lg-cards{--hang:calc(.8cqh + 10px)}
 html[data-look="silk"] .lg-card[data-state=waiting] .lg-st{color:var(--stage-hi)}
+/* ===== round9 PR-5：丝绸 960 / 720 两档 + 各种状态（LANDING-PLAN §3.1 / §4；经典功能对照表 B1 / B2 / B3 / A12 / A17；PM 收口 1；pr4c 盲比后续）=====
+   仍然只写 html[data-look="silk"] 开头的规则、只用已有 token（本 PR 不新增、不修改 token；--volw / --stx 这类是 .lkr 里的局部变量）。没有任何过渡 / 动画。 */
+/* 没在放时歌名行的位置：一句说明（空 / 没在放 / 没连客户端 / 读取中 + 倒数 / 读不出 + 重试）。占和歌名行一样的高，在放 ↔ 没在放之间舞台不跳 */
+html[data-look="silk"] .st-msg{order:2;align-self:center;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 12px;max-width:100%;min-height:calc(var(--fs-song-silk) + 1px);
+  margin-top:calc(.8cqh + 6px);font-size:var(--fs-lg);font-weight:var(--fw-medium);color:var(--text-2);text-align:center}
+@container (min-height:740px){html[data-look="silk"] .st-msg{font-size:var(--fs-xl)}}
+html[data-look="silk"] .st-mn{color:var(--stage-hi);font-variant-numeric:tabular-nums}
+html[data-look="silk"] .st-me{color:var(--text)}
+html[data-look="silk"] .st-retry{flex:none;display:inline-flex;align-items:center;height:32px;padding:0 16px;border-radius:var(--r-pill);font-size:var(--fs-lg);font-weight:var(--fw-semibold);
+  color:var(--text);background:color-mix(in srgb,var(--stage-hi) 12%,transparent);border:1.5px solid color-mix(in srgb,var(--stage-hi) 50%,transparent)}
+/* 没在放：波形盒照样占位，画一根平静的中线（§4 空 / 读取中 = 静态平静帧）；读不出 = 线灰掉 */
+html[data-look="silk"] .stg:not([data-state=play],[data-state=pause],[data-state=wait]) .st-cv{visibility:hidden}
+html[data-look="silk"] .stg:not([data-state=play],[data-state=pause],[data-state=wait]) .st-wave::before{content:"";position:absolute;left:4.5%;right:4.5%;top:calc((100% - var(--lbl)) / 2);height:2px;
+  margin-top:-1px;border-radius:var(--r-pill);background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--stage-hi) 45%,transparent) 12%,color-mix(in srgb,var(--stage-hi) 45%,transparent) 88%,transparent)}
+html[data-look="silk"] .stg[data-state=error] .st-wave::before{background:linear-gradient(90deg,transparent,var(--muted) 12%,var(--muted) 88%,transparent);opacity:.5}
+html[data-look="silk"] .stg:is([data-state=load],[data-state=load0],[data-state=error]) .st-name{opacity:.55}
+html[data-look="silk"] .stg[data-state=empty] .st-name{background:none;-webkit-text-fill-color:var(--muted);color:var(--muted)}
+html[data-look="silk"] .st-pp:disabled{opacity:.4;cursor:default}
+/* 没连上客户端：眉标那句用粉笔色（不只靠颜色：文字本身就写着「没连上」） */
+html[data-look="silk"] .stg[data-lcu="0"]:is([data-state=idle],[data-state=empty]) .st-kk{color:var(--chalk)}
+html[data-look="silk"] .stg[data-state=error] .st-kk{color:var(--warn)}
+/* 暂停：播放头的光关掉（ui-skill §3.5 暂停条：落定成平静帧），歌名退一档 */
+html[data-look="silk"] .stg[data-state=pause] .st-ph::before{opacity:0}
+html[data-look="silk"] .stg[data-state=pause] .st-title{color:var(--text-2)}
+/* 下一站三行（pr4c 盲比后续：左下三行太小太挤，4/5）：标签小字、站名大一档、行距放开 */
+html[data-look="silk"] .st-ns{gap:3px}
+html[data-look="silk"] .st-nsk{font-size:var(--fs-md);color:var(--muted)}
+html[data-look="silk"] .st-nsv{font-size:var(--fs-xl);line-height:var(--fs-2xl)}
+html[data-look="silk"] .st-nsw{font-size:var(--fs-md);white-space:normal;overflow:visible;text-overflow:clip;max-width:100%}   /* 第三行（为什么 / 跳过了谁）可以折成两行：省略号会把原因吃掉（PR-5 截断检查） */
+@container (min-height:740px){html[data-look="silk"] .st-nsv{font-size:var(--fs-2xl);line-height:var(--fs-3xl)}html[data-look="silk"] :is(.st-nsk,.st-nsw){font-size:var(--fs-lg)}}
+/* 「播放列表」「本局」按钮（B1 / B2；定稿里没画）：只有图标的圆钮（名字在 aria-label / title），不和「换一首」「下一首」抢宽度 */
+html[data-look="silk"] .st-pbs{flex:none;display:flex;gap:8px}
+html[data-look="silk"] .st-pbs:not(:has(> .st-pb:not([hidden]))){display:none}
+html[data-look="silk"] .st-pb{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:var(--r-pill);font-size:var(--fs-lg);font-weight:var(--fw-medium);color:var(--text-2);
+  white-space:nowrap;background:color-mix(in srgb,var(--stage-hi) 6%,transparent);border:1px solid color-mix(in srgb,var(--stage-hi) 28%,transparent)}
+html[data-look="silk"] .st-pb{width:36px;padding:0;justify-content:center}
+html[data-look="silk"] .st-pb span{display:none}
+html[data-look="silk"] .st-pb svg{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
+html[data-look="silk"] .st-pb circle{fill:currentColor;stroke:none}
+html[data-look="silk"] .st-pb[aria-expanded="true"]{color:var(--text);background:color-mix(in srgb,var(--stage-hi) 18%,transparent)}
+/* 弹层：播放控制正上方、靠右（按钮在右格）；内容是经典右栏那两份（music.js #ms-queue / #ms-game），只改外框和定位 */
+html[data-look="silk"] .st-pop{position:absolute;z-index:3;right:var(--stx);bottom:calc(var(--pp) + 24px);width:min(380px,calc(100% - 2 * var(--stx)));max-height:calc(100% - var(--pp) - 40px);
+  display:flex;flex-direction:column;overflow:auto;padding:12px 0;border-radius:var(--r-md);background:var(--surface-3);box-shadow:var(--ring-2),var(--sh-2);--rail-pad-x:16px;outline:none}
+html[data-look="silk"] .st-pop .ms-q{display:flex!important;flex:1 1 auto;min-height:0;margin:0;padding:0;border:0}
+html[data-look="silk"] .st-pop .ms-game{position:static;display:block;width:auto;max-height:none;margin:0;padding:0 16px;border:0;box-shadow:none;background:none;opacity:1;visibility:visible;transform:none}
+/* 下半屏：列宽至少放得下这一列最宽的名字 + 状态（日文长名字，pr4c 盲比后续），够宽时各组列宽仍一样；放不下由 stage.js fitText 先缩字。
+   团战四张排 2 × 2，不在第二列留一个洞（pr4c 盲比后续，3/5） */
+html[data-look="silk"] .lg-cards{grid-auto-columns:minmax(max-content,1fr)}
+html[data-look="silk"] .lg-grp{min-width:min-content}
+html[data-look="silk"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(4):last-child) > .lg-cards{grid-template-rows:repeat(2,var(--card-h))}
+html[data-look="silk"] .lg-stp:empty{display:none}
+
+/* —— 960 档（< 1200 宽，§3.1：内容左右留白 32；幕布两条；大字 / 歌名按高度缩；音量 < 1100 收成喇叭 + 弹出滑条；下一首只留歌名）—— */
+@container (max-width:1199px){
+  html[data-look="silk"] .lkr{--padx:32px;--grp-gap:28px;--col-gap:16px}
+  html[data-look="silk"] .lgs{padding-bottom:calc(.8cqh + 12px)}
+  html[data-look="silk"] .lg-card[data-state=empty]{margin:-3px -6px;padding:0 6px}                 /* 虚线框往外扩 6px（列距 16）：相邻两张空卡的框不相交 */                                  /* 空卡的虚线框比格子多出 3px：最下一排离页脚花边仍 ≥ 10px */
+  html[data-look="silk"] .sk-l3{display:none}
+  html[data-look="silk"] .st-nxd{display:none}
+  html[data-look="silk"] .st-side{gap:16px}
+  html[data-look="silk"] .st-sw{height:40px;padding:0 14px 0 16px;font-size:var(--fs-lg);gap:8px}
+  html[data-look="silk"] .lg-stp{display:none}                                                     /* 状态只留「5 首」；「歌单 · 」在读屏名字里 */
+}
+@media (max-width:1099.98px){html[data-look="silk"] .st-ctl{--volw:36px}}                             /* 音量收成喇叭（music.js 同一条 1100 断点）：不再给它留 220px */
+
+/* —— 720 档（< 840 宽，§3.1 紧凑档）：不画幕布，只留舞台下摆；大字 ×.8、播放键 44、波形矮一半；下半屏每张卡一行（名字 + 状态记号），
+   三行一列、按内容定列宽；试听圆钮缩到 24px 留在卡的右端（§3.1 原写「去掉、进右键菜单」：那个菜单不存在，这里保留按钮，功能不删）—— */
+@container (max-width:839px){
+  html[data-look="silk"] .lkr{--padx:24px;--stx:24px;--sth:24px;--pp:44px;--wh:30px;--lbl:16px;--card-h:24px;--row-gap:4px;--col-gap:10px;--grp-gap:12px;--act:24px}
+  html[data-look="silk"] :is(.sk-drape,.sk-l1,.sk-l2,.sk-l3){display:none}
+  html[data-look="silk"] .stg{padding:16px var(--stx) 10px}
+  html[data-look="silk"] .st-eb{margin-bottom:0;font-size:var(--fs-md);gap:10px}
+  html[data-look="silk"] .st-eb .st-kk:not(:empty)+.st-ord{margin-inline-start:-10px}
+  html[data-look="silk"] .st-grp{height:22px;padding:0 16px;font-size:var(--fs-md)}
+  html[data-look="silk"] .st-name{font-size:calc(var(--fs-stage-silk) * .78);line-height:calc(var(--fs-stage-silk) * .82)}
+  html[data-look="silk"] :is(.st-song,.st-msg){margin-top:2px}
+  html[data-look="silk"] .st-msg{min-height:20px;font-size:var(--fs-md);line-height:var(--fs-xl)}
+  html[data-look="silk"] .st-title{font-size:var(--fs-xl);line-height:var(--fs-2xl)}
+  html[data-look="silk"] .st-meta{font-size:var(--fs-sm)}
+  html[data-look="silk"] .st-wave{margin-top:4px}
+  html[data-look="silk"] .st-tl{font-size:var(--fs-sm)}
+  html[data-look="silk"] .st-ph{top:-6px;height:calc(100% - var(--lbl) + 6px)}
+  html[data-look="silk"] .st-ph::before{width:28px;height:28px;margin:-14px 0 0 -14px}
+  html[data-look="silk"] .st-ph::after{width:12px;height:12px;margin:-6px 0 0 -6px;outline-width:3px}
+  html[data-look="silk"] .st-ctl{gap:0 16px;margin-top:2px}
+  html[data-look="silk"] .stg[data-state=empty] .st-pp{height:36px;padding:0 18px;font-size:var(--fs-lg)}
+  html[data-look="silk"] .st-sw{height:32px;padding:0 12px 0 14px;font-size:var(--fs-lg);gap:8px}
+  html[data-look="silk"] .st-pb{width:32px;height:32px}
+  html[data-look="silk"] .st-side{gap:8px}
+  html[data-look="silk"] .st-nx{display:none}                                                     /* 下一首进「换一首」的 title（§3.1） */
+  html[data-look="silk"] .st-ns{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:6px;row-gap:0;align-items:baseline}
+  html[data-look="silk"] .st-nsw{grid-column:1/-1}
+  html[data-look="silk"] :is(.st-nsk,.st-nsw){font-size:var(--fs-sm)}
+  html[data-look="silk"] .st-nsv{font-size:var(--fs-md)}
+  html[data-look="silk"] .st-retry{height:28px;padding:0 12px;font-size:var(--fs-md)}
+  html[data-look="silk"] .st-pop{bottom:calc(var(--pp) + 14px);max-height:calc(100% - var(--pp) - 20px);padding:8px 0}
+  /* 下半屏：组标签 + 三行单行卡 */
+  html[data-look="silk"] .lgs{padding:2px var(--padx) 12px}
+  html[data-look="silk"] .lg-grp{flex-grow:1}
+  html[data-look="silk"] .lg-grp::after{top:10px}
+  html[data-look="silk"] .lg-gn{height:20px;padding:0 calc(var(--tail) * .5 + 6px) 0 8px;font-size:var(--fs-sm)}
+  html[data-look="silk"]:lang(zh) .lg-gn{letter-spacing:.06em}
+  html[data-look="silk"] .lg-grp::before{top:7px;height:5px}
+  html[data-look="silk"] .lg-cards{margin-top:6px}
+  html[data-look="silk"] .lg-card{grid-template-columns:minmax(max-content,1fr) auto auto;grid-template-rows:var(--card-h);column-gap:2px;align-items:center}
+  html[data-look="silk"] .lg-name{grid-area:1/1/2/2;font-size:var(--fs-md);line-height:var(--card-h);min-height:24px}
+  html[data-look="silk"]:is(:lang(zh),:lang(ja),:lang(ko)) .lg-name{font-size:var(--fs-md);line-height:var(--card-h)}
+  /* 状态在 720 只留一个记号（读屏名字里是全文）：关着 = 空心小圈（.lg-st 里那个），等着切入 = 青色名字；其余不写 */
+  html[data-look="silk"] .lg-st{grid-area:1/2/2/3;font-size:0}
+  html[data-look="silk"] .lg-card:not([data-state=off]) .lg-st{display:none}
+  html[data-look="silk"] .lg-card[data-state=waiting] .lg-name{color:var(--stage-hi)}
+  html[data-look="silk"] .lg-card:not([data-state=empty]) .lg-act{grid-area:1/3/2/4;align-self:center}
+  html[data-look="silk"] .lg-card[data-state=empty]{margin:0 -4px;height:var(--card-h);padding:0 4px;grid-template-columns:minmax(max-content,1fr) auto;border-radius:var(--r-sm)}
+  html[data-look="silk"] .lg-card[data-state=empty] .lg-act{position:static;grid-area:1/2/2/3;background:none;font-size:0;line-height:var(--card-h)}
+  html[data-look="silk"] .lg-card[data-state=empty] .lg-act::before{content:"＋";position:static;width:auto;height:auto;margin:0;background:none;clip-path:none;font-size:var(--fs-lg);font-weight:var(--fw-semibold)}
+  html[data-look="silk"] .lg-card[data-state=playing]{padding:0 8px;grid-template-columns:minmax(max-content,1fr)}
+  html[data-look="silk"] .lg-card[data-state=playing]::before,html[data-look="silk"] .lg-card[data-state=playing]::after{top:-2px;bottom:-2px;clip-path:none;border-radius:var(--r-sm)}
+  html[data-look="silk"] .lg-card[data-state=playing]::before{transform:translate(3px,3px)}
+  html[data-look="silk"] .lg-card[data-state=playing] :is(.lg-now,.lg-rem){display:none}
+  html[data-look="silk"] .lg-card[data-state=playing] .lg-name{grid-area:1/1/2/2;font-weight:var(--fw-semibold)}
+}
 /* N-4：旧底色层在 body::before / ::after（z 0）下面，新主题的暗角一开始就压在旧的浅底上（蓝白 → 墨白中下方一块亮斑）。
    过渡开始时把两个伪元素压到 opacity 0，再和底色层一起用 --d-theme 淡入（动效关闭不走这里） */
 body::before,body::after{transition:opacity var(--d-theme) var(--ease-out)}
@@ -2827,8 +2949,12 @@ function tDragStart(ev, card, fromScene, src) {
 
 // ---------- 场景卡片 ----------
 async function loadMoments() {
-  const groups = await api('moments');
+  // round9 PR-5：新外观的「读取中 / 读不出」（LANDING-PLAN §4）：STAGE.load 只记状态，经典不看；失败照旧往外抛
+  const lq = window.STAGE ? STAGE.load('start') : 0;
+  let groups;
+  try { groups = await api('moments'); } catch (e) { if (window.STAGE) STAGE.load('err', e, lq); throw e; }
   GROUPS = groups;
+  if (window.STAGE) STAGE.load('ok', null, lq);
   const box = $('#groups'); box.querySelectorAll(':scope > .group').forEach(g => g.remove());   // 2.2：主角条（#mstrip，music.js）留着
   for (const g of groups) {
     const sec = el('section', 'group'); sec.style.setProperty('--g', GCOLOR[g.group] || '#E8C77A');

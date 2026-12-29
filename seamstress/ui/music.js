@@ -1341,7 +1341,7 @@ function volMount(p) {
   const e = build(); if (!e) return;
   const r = e.vol.root;
   if (p) { if (r.parentNode !== p) p.append(r); volRender(); }
-  else if (r.parentNode !== e.inner) { e.inner.insertBefore(r, e.game); volRender(); }   // 放回经典：小字换回「本地音乐」
+  else if (r.parentNode !== e.inner) { e.inner.insertBefore(r, e.game.parentNode === e.inner ? e.game : null); volRender(); }   // 放回经典：小字换回「本地音乐」
 }
 
 // round9 PR-3（LANDING-PLAN §1.2「波形数据和模拟共用，只换最后一步怎么画」）：新外观下音浪数据照常用 waveSim 推，
@@ -1714,5 +1714,10 @@ W.MUSIC = {onState, onCards, tick, _AMB: AMB, _linkRoute: linkRoute, ambPoke, be
   queueNext, waveData: () => ({n: WV.n, h: WV.h}),
   // round9 PR-4：#st-cv 的画法（silk.js 挂到 STAGE.looks.silk.draw）、音量搬家、画法解析（测试用）
   stageDraw, volMount, stageStyle, _SG: SG, stageLive: () => waveLive() && lvl() === 'full',
+  // round9 PR-5：「播放列表」「本局」弹层（stage.js popOpen）借用经典的那两份：popNode 交出节点（先按现在的状态画好），popHome 放回主角条原处
+  hasGame: () => !!el && S.segs.length > 0 && (S.game || !!S.playing),   // 和 renderSegs 同一个条件（经典没在放时不重画，el.game.hidden 可能是旧值）
+  popNode: k => { if (!el) return null; if (k === 'q') { queueRender(); return el.qu.root.hidden ? null : el.qu.root; } if (k === 'g') { renderSegs(); el.game.hidden = !(S.segs.length > 0 && (S.game || !!S.playing)); return el.game.hidden ? null : el.game; } return null; },
+  popHome: k => { if (!el) return; if (k === 'q' && el.qu.root.parentNode !== el.inner) el.inner.append(el.qu.root);
+    if (k === 'g' && el.game.parentNode !== el.inner) el.inner.insertBefore(el.game, el.qu.root.parentNode === el.inner ? el.qu.root : null); },
   waveRestyle: () => { WV.stillKey = ''; if (WV.last && waveLive()) waveDraw(WV.last); else waveStill(true); }};
 }
