@@ -460,6 +460,53 @@ def compare(a_dir: str, b_dir: str) -> list:
     return rows
 
 
+def failures(run_dir: str, examples: int = 3) -> str:
+    """一次真跑里没过的都是哪些原因：语音按 verdict，短评按每个人 / 队伍那句的原因计数，每种原因带几条原文（CI 日志里看，构件下不下来也能查）。"""
+    cnt: dict = {}
+    ex: dict = {}
+    with open(os.path.join(run_dir, "records.jsonl"), encoding="utf-8") as f:
+        for line in f:
+            r = json.loads(line)
+            res = r.get("result") or {}
+            tg = r["target"]
+            if tg == "voice":
+                items = [("", res.get("verdict", "?"), r.get("text", ""))]
+            elif res.get("per"):
+                txt = r.get("text")
+                try:
+                    obj = json.loads(txt) if isinstance(txt, str) else (txt or {})
+                except ValueError:
+                    obj = {}
+                items = [(k, v, json.dumps(_pick(obj, k), ensure_ascii=False)) for k, v in res["per"].items()]
+            else:
+                items = [("", res.get("verdict", "?"), str(r.get("text", ""))[:300])]
+            for who, why, txt in items:
+                if why == "ok":
+                    continue
+                key = f"{tg}: {why}"
+                cnt[key] = cnt.get(key, 0) + 1
+                if len(ex.setdefault(key, [])) < examples:
+                    ex[key].append(f"{r['id']} {who} {str(txt)[:240]}")
+    out = []
+    for k, n in sorted(cnt.items(), key=lambda x: -x[1]):
+        out.append(f"{n:4d}  {k}")
+        out += ["        " + e for e in ex[k]]
+    return "\n".join(out) or "全部通过"
+
+
+def _pick(obj, key: str):
+    """短评回复里某个人（或 team）那一项；结构不认识就整段给出。"""
+    if isinstance(obj, dict):
+        if key in obj:
+            return obj[key]
+        for v in obj.values():
+            if isinstance(v, list):
+                for it in v:
+                    if isinstance(it, dict) and str(it.get("id")) == key:
+                        return it
+    return obj
+
+
 def write_baseline(run_dir: str, force: bool = False) -> dict:
     summary = json.load(open(os.path.join(run_dir, "summary.json"), encoding="utf-8"))
     if summary["fingerprint"] != fingerprint():
@@ -612,6 +659,9 @@ def main(argv=None) -> int:
     wv = sub.add_parser("waive")
     wv.add_argument("--by", required=True)
     wv.add_argument("--reason", required=True)
+    fl = sub.add_parser("failures")
+    fl.add_argument("run")
+    fl.add_argument("--examples", type=int, default=3)
     jr = sub.add_parser("judge-replay")
     jr.add_argument("--out", default="")
     jr.add_argument("--harm", default="", help="验收用的新盲测集（中英各 25 句）；不给就用 judge_set.json 里的旧 50 句")
@@ -642,6 +692,8 @@ def main(argv=None) -> int:
                          ensure_ascii=False, indent=2))
     elif a.cmd == "waive":
         print(json.dumps(waive(a.by, a.reason), ensure_ascii=False, indent=2))
+    elif a.cmd == "failures":
+        print(failures(a.run, a.examples))
     elif a.cmd == "judge-replay":
         r = judge_replay(a.out, a.harm)
         print(json.dumps(r, ensure_ascii=False, indent=2))

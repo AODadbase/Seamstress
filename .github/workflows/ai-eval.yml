@@ -113,6 +113,10 @@ jobs:
           for f in summary.json BASELINE.json; do
             if [ -f "$d/$f" ]; then echo "===== $f"; cat "$d/$f"; fi
           done
+          if [ -f "$d/records.jsonl" ]; then
+            echo "===== failures"
+            python tools/ai_eval.py failures "$d" --examples 3 || true
+          fi
           if [ -f "$d/judge_replay.json" ]; then
             echo "===== judge_replay summary"
             python -c "import json,sys; print(json.dumps(json.load(open(sys.argv[1], encoding='utf-8'))['summary'], ensure_ascii=False, indent=1))" "$d/judge_replay.json"
