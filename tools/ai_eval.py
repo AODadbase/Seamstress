@@ -435,6 +435,8 @@ def summarize(recs: list, fp: str, model: str) -> dict:
                 a[1] += (r.get("result") or {}).get("verdict") == "ok"
             tot[tg]["rounds"] = [round(1 - ok_ / n_, 4) for _, (n_, ok_) in sorted(per_round.items())]
             tot[tg]["fallback_rate_mean"] = round(sum(tot[tg]["rounds"]) / len(tot[tg]["rounds"]), 4)
+            cut = [r for r in ok if len(str(r["result"].get("final") or "")) < len(str(r.get("text") or "").strip()) - 2]
+            tot[tg]["cut_rate"] = round(len(cut) / len(ok), 4) if ok else 0.0      # 念不完在句末截的占比（PM：超一成再议撤不撤截短）
         if tg == "comments":
             n_p = n_bad = 0
             for r in rows:
