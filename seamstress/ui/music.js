@@ -959,7 +959,9 @@ function volRender() {                           // 每次 state：同步 SET �
   const e = el.vol;
   const lab = tr(S.ext ? 'vol_label_ext' : 'music_vol');
   e.trk.setAttribute('aria-label', lab); setT(e.capSr, lab);
-  setT(e.capL, tr('vol_cap')); setT(e.capE, tr('vol_cap_ext')); e.cap.classList.toggle('ext', !!S.ext);
+  // round9 PR-4（pr4b 复比第 6 条）：丝绸里音量搬进舞台的播放控制，看得见的那句按定稿写「音量」（不像在给滑条起名「本地音乐」）；外接播放器时照旧「外部播放器」。
+  // 读屏名字不变：内置 = music_vol「本地音乐音量」、外接 = vol_label_ext——两种都说清是哪个音量
+  setT(e.capL, tr(looked() === 'silk' && !el.inner.contains(e.root) ? 'vol_cap_silk' : 'vol_cap')); setT(e.capE, tr('vol_cap_ext')); e.cap.classList.toggle('ext', !!S.ext);
   e.root.title = '';
   volPaint();
 }
@@ -1339,7 +1341,7 @@ function volMount(p) {
   const e = build(); if (!e) return;
   const r = e.vol.root;
   if (p) { if (r.parentNode !== p) p.append(r); volRender(); }
-  else if (r.parentNode !== e.inner) e.inner.insertBefore(r, e.game);
+  else if (r.parentNode !== e.inner) { e.inner.insertBefore(r, e.game); volRender(); }   // 放回经典：小字换回「本地音乐」
 }
 
 // round9 PR-3（LANDING-PLAN §1.2「波形数据和模拟共用，只换最后一步怎么画」）：新外观下音浪数据照常用 waveSim 推，

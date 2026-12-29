@@ -5060,21 +5060,21 @@ const I18N_THEME = {   // R-007 PR A：设置 › 常规 › 界面主题（conf
        theme_hint_tried: '먹백으로 바꿨어요. 되돌리려면 ‘그웬 네이비로 되돌리기’를 누르거나 나중에 설정 › 일반에서 바꾸세요.', theme_hint_back: '그웬 네이비로 되돌리기', theme_hint_backed: '그웬 네이비로 되돌렸어요.', theme_hint_ok: '확인'},
 };
 for (const k in I18N_THEME) Object.assign(I18N[k], I18N_THEME[k]);
-const I18N_B1 = {   // R-007 PR B1：外壳（顶栏页签、右栏空闲说明、配乐音量、底栏「本局」按钮）。2.4.1：vol_cap / vol_cap_ext = 播放条音量那一行看得见的小字；vol_label_ext = 外接播放器时滑块的读屏名字（内置时用设置页同一个 music_vol）
+const I18N_B1 = {   // R-007 PR B1：外壳（顶栏页签、右栏空闲说明、配乐音量、底栏「本局」按钮）。2.4.1：vol_cap / vol_cap_ext = 播放条音量那一行看得见的小字；vol_cap_silk = 丝绸外观（音量在舞台播放控制里，定稿写「音量」）内置播放器时的那句，外接时仍是 vol_cap_ext；vol_label_ext = 外接播放器时滑块的读屏名字（内置时用设置页同一个 music_vol）
   zh: {hdr_nav: '页面', rail_idle: '没在播放', rail_idle_d: '进入客户端后，这里显示正在播放的歌。',
-       vol_mute: '静音', vol_label_ext: '外部播放器音量', vol_cap: '本地音乐', vol_cap_ext: '外部播放器',
+       vol_mute: '静音', vol_label_ext: '外部播放器音量', vol_cap: '本地音乐', vol_cap_silk: '音量', vol_cap_ext: '外部播放器',
        ms_game_tip: '本局时间轴', skip_player: '跳到播放控制'},
   en: {hdr_nav: 'Pages', rail_idle: 'Nothing playing', rail_idle_d: 'Once the client is open, the song that’s playing shows up here.',
-       vol_mute: 'Mute', vol_label_ext: 'External player volume', vol_cap: 'Local music', vol_cap_ext: 'External player',
+       vol_mute: 'Mute', vol_label_ext: 'External player volume', vol_cap: 'Local music', vol_cap_silk: 'Volume', vol_cap_ext: 'External player',
        ms_game_tip: 'Game timeline', skip_player: 'Skip to playback controls'},
   es: {hdr_nav: 'Páginas', rail_idle: 'No suena nada', rail_idle_d: 'Con el cliente abierto, aquí verás la canción que está sonando.',
-       vol_mute: 'Silenciar', vol_label_ext: 'Volumen del reproductor externo', vol_cap: 'Música local', vol_cap_ext: 'Reproductor externo',
+       vol_mute: 'Silenciar', vol_label_ext: 'Volumen del reproductor externo', vol_cap: 'Música local', vol_cap_silk: 'Volumen', vol_cap_ext: 'Reproductor externo',
        ms_game_tip: 'Línea de tiempo de la partida', skip_player: 'Ir a los controles de reproducción'},
   ja: {hdr_nav: 'ページ', rail_idle: '再生していません', rail_idle_d: 'クライアントを開くと、再生中の曲がここに表示されます。',
-       vol_mute: 'ミュート', vol_label_ext: '外部プレーヤーの音量', vol_cap: 'ローカル音楽', vol_cap_ext: '外部プレーヤー',
+       vol_mute: 'ミュート', vol_label_ext: '外部プレーヤーの音量', vol_cap: 'ローカル音楽', vol_cap_silk: '音量', vol_cap_ext: '外部プレーヤー',
        ms_game_tip: '試合のタイムライン', skip_player: '再生コントロールへ移動'},
   ko: {hdr_nav: '페이지', rail_idle: '재생 중인 곡 없음', rail_idle_d: '클라이언트를 열면 재생 중인 곡이 여기에 표시됩니다.',
-       vol_mute: '음소거', vol_label_ext: '외부 플레이어 볼륨', vol_cap: '로컬 음악', vol_cap_ext: '외부 플레이어',
+       vol_mute: '음소거', vol_label_ext: '외부 플레이어 볼륨', vol_cap: '로컬 음악', vol_cap_silk: '볼륨', vol_cap_ext: '외부 플레이어',
        ms_game_tip: '이번 게임 타임라인', skip_player: '재생 컨트롤로 건너뛰기'},
 };
 for (const k in I18N_B1) Object.assign(I18N[k], I18N_B1[k]);

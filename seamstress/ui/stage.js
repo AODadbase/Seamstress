@@ -239,6 +239,7 @@ function commit() {
     const sk = s.skip.length ? tr('st_skipped', {x: s.skip.map(sceneName).join(tr('st_list_sep'))}) + ' · ' : '';
     setT(e.nsw, sk + (s.ids.length ? tr(s.why) + (un ? ' · ' + tr('st_unset_stay') : '') : tr('st_stay')));
     setD(e.ns, 'scene', s.ids.join(' ') || 'none');
+    setA(e.ns, 'title', [e.nsk.textContent, e.nsv.textContent, e.nsw.textContent].join(' · '));   // 丝绸里三行各自单行省略：全文在这（skill §2.4 截断规则）
   }
   // 波形（只有数据和读屏；画法在外观 PR 里）
   setH(e.wave, !m.playing);
