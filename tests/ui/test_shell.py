@@ -260,6 +260,8 @@ def test_more_menu_rename_and_delete(env):
     P.p.wait_for_function("() => window.__calls_done || true")
     wait_until(P.p, lambda: ("preset_rename", {"id": "p1", "name": "大乱斗"}) in P.calls)
     assert ("preset_rename", {"id": "p1", "name": "大乱斗"}) in P.calls
+    # 原来的固定 300ms 也顺带等了重命名框退场；去掉后要显式等它关掉，否则下一个 ask() 读到的还是正在退场的重命名框（role=dialog）
+    P.p.wait_for_function("() => !document.querySelector('.modal.ask.on')")
     P.p.click(".pset-more"); P.p.click(".pset-menu [role=menuitem]:nth-child(3)")
     a = ask(P)
     assert a["role"] == "alertdialog" and a["go"] == "删除" and a["focus"] == "取消"
