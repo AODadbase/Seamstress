@@ -828,3 +828,28 @@ def test_live_request_cap_counts_the_judge(monkeypatch, tmp_path):
     monkeypatch.setattr(AI, "transport", lambda *a: pytest.fail("超了上限不该发请求"))
     with pytest.raises(SystemExit):
         E.live(1, str(tmp_path / "run"), 5, False, 0, cases=["blowout_win"])     # 3 条 × 2（加判定）= 6 > 5
+
+
+def test_rewrite_only_reasks_bad_players_and_does_not_touch_gate(monkeypatch):
+    """带原因重写（只是量）：只重问作废的那几个，合进第一版再查；result 不变（门禁按线上的一次算）。"""
+    import json as _j
+    from seamstress import ai_comments as AC
+    rep = E.rep_of("blowout_win", "zh")
+    ps = E.C.eligible(rep)
+    rows = AC.facts(rep, ps)
+    first = {r["id"]: {"zh": "好", "en": "ok"} for r in rows}
+    first[rows[1]["id"]] = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+    row = {"id": "x", "case": "blowout_win", "lang": "zh", "target": "comments", "text": _j.dumps(first, ensure_ascii=False)}
+    row["result"] = E.judge(row)
+    assert row["result"]["per"][rows[1]["id"]] == "length"
+    asked = {}
+
+    def fake(s, rep_, bad=None):
+        asked.update(bad or {})
+        return {"text": _j.dumps({rows[1]["id"]: {"zh": "锤石这把真能扛", "en": "Thresh held it."}}), "tok_in": 10, "tok_out": 2, "ms": 5}
+    monkeypatch.setattr(E, "_ask_comments", fake)
+    before = _j.dumps(row["result"], sort_keys=True)
+    E._rewrite({}, row, rep)
+    assert rows[1]["id"] in asked and all(v != "ok" for v in asked.values())
+    assert _j.dumps(row["result"], sort_keys=True) == before
+    assert row["rewrite"]["result"]["per"][rows[1]["id"]] != "length" and row["rewrite"]["asked"] == len(asked)

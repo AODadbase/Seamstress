@@ -206,10 +206,12 @@ def _ask_voice(s: dict, rep, lang: str) -> dict:
     return r
 
 
-def _ask_comments(s: dict, rep) -> dict:
+def _ask_comments(s: dict, rep, bad: dict | None = None) -> dict:
     ps = C.eligible(rep)
     rows = AC.facts(rep, ps)
     system, user = AC.prompt(rep, rows, AC.want_team(rep))
+    if bad:
+        system, user = AC.rewrite_prompt(system, user, bad)
     t0 = time.monotonic()
     r = AI.deepseek_chat(s, system, user, time.monotonic() + 30, max_tokens=AC.MAX_TOKENS, temperature=AC.TEMPERATURE,
                          json_mode=True)
@@ -217,7 +219,29 @@ def _ask_comments(s: dict, rep) -> dict:
     return r
 
 
-def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cases=None, targets=TARGETS) -> str:
+def _rewrite(s: dict, row: dict, rep) -> None:
+    """短评第一版有作废的人：带原因只重写那几个，合进第一版再查一遍（只记在 row["rewrite"]，不改 result：门禁照旧按线上的一次算）。"""
+    per = (row.get("result") or {}).get("per") or {}
+    bad = {k: v for k, v in per.items() if v != "ok"}
+    if not bad:
+        return
+    try:
+        first = AC.parse(row["text"])
+    except AI.AIError:
+        return
+    try:
+        r = _ask_comments(s, rep, bad)
+        fix = AC.parse(r["text"])
+    except AI.AIError as e:
+        row["rewrite"] = {"asked": len(bad), "error": e.detail, "result": row["result"]}
+        return
+    merged = {**first, **{k: v for k, v in fix.items() if k in bad}}
+    res = judge({**row, "text": json.dumps(merged, ensure_ascii=False)})
+    row["rewrite"] = {"asked": len(bad), "tok_in": r["tok_in"], "tok_out": r["tok_out"], "ms": r["ms"], "result": res}
+
+
+def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cases=None, targets=TARGETS,
+         rewrite: bool = False) -> str:
     s = live_settings()
     if not AI.text_ready(s):
         raise SystemExit("未跑：缺 DEEPSEEK_API_KEY（只有这一种情况可以由 PM 豁免，见 RULING-ai-eval §6.4）")
@@ -225,7 +249,7 @@ def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cas
         raise SystemExit("未跑：--tts 要 AZURE_TTS_KEY 和 AZURE_TTS_REGION")
     jobs = [(c, lg, tg, i) for c in (cases or K.ids()) for lg in LANGS for tg in targets for i in range(n)
             if not (tg == "comments" and lg == "en")]           # 短评一次写中英两句：只按中文局跑一遍
-    need = 2 * len(jobs)                                       # 每条再加一次语义判定（语音：线上同一套；短评：只记软标记）
+    need = 2 * len(jobs) + (sum(1 for j in jobs if j[2] == "comments") if rewrite else 0)   # 每条再加一次语义判定；重写最多每局一次
     if need > max_requests:                                   # 先查上限、再建目录（超了不留空目录、不上传空构件）
         raise SystemExit(f"这次最多要发 {need} 个请求，超过上限 --max-requests {max_requests}")
     fp = fingerprint()
@@ -245,6 +269,8 @@ def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cas
                 row.update(text=r["text"], cut=r["cut"], tok_in=r["tok_in"], tok_out=r["tok_out"], ms=r["ms"])
                 row["result"] = judge(row)
                 _semantic(s, row, t0 + AI.AI_BUDGET_S if tg == "voice" else None)
+                if rewrite and tg == "comments":
+                    _rewrite(s, row, rep)
             except AI.AIError as e:
                 row.update(text="", error=e.detail, result={"verdict": "error:" + e.detail, "flags": []})
             if tts_on and tg == "voice" and row["result"].get("verdict") == "ok":
@@ -406,6 +432,20 @@ def summarize(recs: list, fp: str, model: str) -> dict:
                 n_p += k
                 n_bad += k if not per else sum(1 for v in per.values() if v != "ok")
             tot[tg]["player_fallback_rate"] = round(n_bad / n_p, 4) if n_p else 1.0
+            rw = [r for r in rows if r.get("rewrite")]
+            if rw:                                         # 带原因重写一次以后（只是量，线上还没有）
+                n_bad2 = 0
+                for r in rows:
+                    res = (r.get("rewrite") or {}).get("result") or r.get("result") or {}
+                    per = res.get("per") or {}
+                    n_bad2 += (len(per) or int(r.get("players") or 5)) if not per else sum(1 for v in per.values() if v != "ok")
+                tot[tg]["rewrite"] = {"games": len(rows), "games_rewritten": len(rw),
+                                      "players_asked": sum(r["rewrite"]["asked"] for r in rw),
+                                      "player_fallback_rate_after": round(n_bad2 / n_p, 4) if n_p else 1.0,
+                                      "tok_in": sum(r["rewrite"].get("tok_in", 0) for r in rw),
+                                      "tok_out": sum(r["rewrite"].get("tok_out", 0) for r in rw),
+                                      "ms_p50": _pct([r["rewrite"].get("ms", 0) for r in rw], 50),
+                                      "ms_p95": _pct([r["rewrite"].get("ms", 0) for r in rw], 95)}
     return {"fingerprint": fp, "model": model, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "totals": tot, "by": by}
 
 
@@ -650,6 +690,7 @@ def main(argv=None) -> int:
     lv.add_argument("--listen", type=int, default=0)
     lv.add_argument("--cases", default="", help="逗号分隔的题号；默认全部")
     lv.add_argument("--targets", default="voice,comments")
+    lv.add_argument("--rewrite", action="store_true", help="短评作废的人带原因重写一次，量效果和花费（不影响门禁）")
     cp = sub.add_parser("compare")
     cp.add_argument("a")
     cp.add_argument("b")
@@ -674,7 +715,7 @@ def main(argv=None) -> int:
         return 0 if r["ok"] else 1
     elif a.cmd == "live":
         d = live(a.n, a.out, a.max_requests, a.tts, a.listen, [c for c in a.cases.split(",") if c] or None,
-                 tuple(t for t in a.targets.split(",") if t in TARGETS))
+                 tuple(t for t in a.targets.split(",") if t in TARGETS), rewrite=a.rewrite)
         s = json.load(open(os.path.join(d, "summary.json"), encoding="utf-8"))
         bad = gate(s)
         print("过线" if not bad else "没过线：\n  " + "\n  ".join(bad))
