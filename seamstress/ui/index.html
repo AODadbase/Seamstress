@@ -305,6 +305,18 @@ main{flex:1;display:flex;min-height:0}
    网格窄时和原来一样按 250px 排（1 → 2 → 3 → 4），够宽时第 5 列永远放不下。没有断点、没有容器查询、没有 JS，列数是宽度的单调函数，
    连续拖窗口不会在 1600–1700 之间 4 → 5 → 4 地跳（max() / calc() 百分比：Chromium 79+ / Safari 11.1+，WebView2 与 WKWebView 都在基线内） */
 #groups .cards{grid-template-columns:repeat(auto-fill,minmax(max(250px,calc((100% - 3 * 14px) / 4)),1fr))}
+/* PR-5 PM 裁定 1：经典的首次读取占位（#groups 里的静态 .sk-grp，loadMoments 第一次读到就换掉）。卡高 = 真卡 138px（padding 16 / 14 + 名字行 + 曲目行 + 按钮行），
+   静态斜纹布纹（不扫光、不呼吸，任何档位都没有动画），没有字、没有按钮（aria-hidden + inert） */
+.sk-grp .sk-h{height:30px;margin-bottom:12px;display:flex;align-items:center;gap:12px}
+.sk-grp .sk-h::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,color-mix(in srgb,var(--text) 14%,transparent),transparent)}
+.sk-card{height:138px;display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:20px 16px 14px;border-radius:var(--r-lg);
+  background:var(--surface-1);border:1px solid var(--line)}
+.sk-grp :is(.sk-h i,.sk-n,.sk-t,.sk-a){display:block;border-radius:var(--r-sm);
+  background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--text) 11%,transparent) 0 2px,color-mix(in srgb,var(--text) 6%,transparent) 2px 4px)}
+.sk-grp .sk-h i{width:88px;height:14px}
+.sk-n{width:42%;height:18px}
+.sk-t{width:64%;height:12px}
+.sk-a{width:72px;height:28px;margin-top:auto;border-radius:var(--r-md)}
 
 .card{--c:var(--gold);position:relative;padding:16px 16px 14px;border-radius:14px;overflow:hidden;
   background:linear-gradient(150deg,color-mix(in srgb,var(--c) 14%,var(--panel2)),var(--panel) 70%);
@@ -1240,6 +1252,7 @@ html[data-look="silk"] .st-grp{display:inline-flex;align-items:center;height:28p
   clip-path:polygon(0 0,100% 0,calc(100% - var(--tail) * .6) 50%,100% 100%,0 100%,calc(var(--tail) * .6) 50%)}
 html[data-look="silk"]:lang(zh) .st-grp{letter-spacing:.14em}
 html[data-look="silk"] .st-grp:empty{display:none}
+html[data-look="silk"] .st-eb{min-height:28px}   /* 组标签还不知道（首次读取 / 读不出）时眉标照样占一个组标签的高：场景表回来时大字不往下跳（PR-5 PM 裁定 1） */
 html[data-look="silk"] .st-ord{font-variant-numeric:tabular-nums}
 /* 场景大字（例外 ①）：盒子 = 舞台宽（§5.1），字号由 fitTitle 量好；白到 --gwen-hi 的渐变字，投影是元素自己的静态滤镜。
    （PR 171 评审 bug 8 的「笔画末端剪口」不是样式：是 Linux 回退字体文泉驿正黑的字形，Chromium 再合成粗体后放大成一道缺口；字体栈里的苹方 / 雅黑 / 思源都没有。这里不加任何描边 / 滤镜） */
@@ -1454,7 +1467,7 @@ html[data-look="silk"] .lg-stp:empty{display:none}
 @media (max-width:1099.98px){html[data-look="silk"] .st-ctl{--volw:36px}}                             /* 音量收成喇叭（music.js 同一条 1100 断点）：不再给它留 220px */
 
 /* —— 720 档（< 840 宽，§3.1 紧凑档）：不画幕布，只留舞台下摆；大字 ×.8、播放键 44、波形矮一半；下半屏每张卡一行（名字 + 状态记号），
-   三行一列、按内容定列宽；试听圆钮缩到 24px 留在卡的右端（§3.1 原写「去掉、进右键菜单」：那个菜单不存在，这里保留按钮，功能不删）—— */
+   三行一列、按内容定列宽；试听圆钮缩到 24px 留在卡的右端（PR-5 PM 裁定 2：720 保留 24px 圆钮）—— */
 @container (max-width:839px){
   html[data-look="silk"] .lkr{--padx:24px;--stx:24px;--sth:24px;--pp:44px;--wh:30px;--lbl:16px;--card-h:24px;--row-gap:4px;--col-gap:10px;--grp-gap:12px;--act:24px}
   html[data-look="silk"] :is(.sk-drape,.sk-l1,.sk-l2,.sk-l3){display:none}
@@ -1462,6 +1475,7 @@ html[data-look="silk"] .lg-stp:empty{display:none}
   html[data-look="silk"] .st-eb{margin-bottom:0;font-size:var(--fs-md);gap:10px}
   html[data-look="silk"] .st-eb .st-kk:not(:empty)+.st-ord{margin-inline-start:-10px}
   html[data-look="silk"] .st-grp{height:22px;padding:0 16px;font-size:var(--fs-md)}
+  html[data-look="silk"] .st-eb{min-height:22px}
   html[data-look="silk"] .st-name{font-size:calc(var(--fs-stage-silk) * .78);line-height:calc(var(--fs-stage-silk) * .82)}
   html[data-look="silk"] :is(.st-song,.st-msg){margin-top:2px}
   html[data-look="silk"] .st-msg{min-height:20px;font-size:var(--fs-md);line-height:var(--fs-xl)}
@@ -1508,6 +1522,26 @@ html[data-look="silk"] .lg-stp:empty{display:none}
   html[data-look="silk"] .lg-card[data-state=playing]::before{transform:translate(3px,3px)}
   html[data-look="silk"] .lg-card[data-state=playing] :is(.lg-now,.lg-rem){display:none}
   html[data-look="silk"] .lg-card[data-state=playing] .lg-name{grid-area:1/1/2/2;font-weight:var(--fw-semibold)}
+}
+/* PR-5 PM 裁定 1：首次读取时下半屏的占位卡（stage.js skeletonCards；场景表回来就换成真卡）。和真卡同一套网格（卡高 --card-h、三行一列、团战 2 × 2），
+   所以换成真卡时舞台和下半屏的高度不变。只有静态布纹（斜纹两色、不扫光、不呼吸，任何档位都没有动画），没有字、没有按钮。灰盒（海报）也用这一份 */
+.lg-sk :is(.lg-skn,.lg-sks,.lg-skg){display:block;border-radius:var(--r-sm);
+  background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--text) 11%,transparent) 0 2px,color-mix(in srgb,var(--text) 6%,transparent) 2px 4px)}
+.lg-skn{width:96px;height:14px}
+.lg-sks{width:60px;height:10px}
+.lg-skg{width:88px;height:20px}
+html[data-look="silk"] .lg-sk::before{opacity:.45}
+html[data-look="silk"] .lg-sk .lg-skg{width:88px;padding:0;background:color-mix(in srgb,var(--grp) 38%,var(--bg));border-radius:0}
+html[data-look="silk"] .lg-sk .lg-skg::before{content:"\a0"}   /* 和真组标签一样有一行字的基线（行盒同高），占位换真卡时下半屏不跳 */
+html[data-look="silk"] .lg-sk .lg-skn{grid-area:1/1/2/2;align-self:end;height:calc(var(--card-h) * .3)}
+html[data-look="silk"] .lg-sk .lg-sks{grid-area:2/1/3/2;align-self:start;height:calc(var(--card-h) * .18)}
+html[data-look="silk"] .lg-sk .lg-ska{grid-area:1/2/3/3;align-self:center;display:block;width:var(--act);height:var(--act);border-radius:var(--r-pill);
+  border:1px dashed color-mix(in srgb,var(--grp) 45%,transparent)}
+@container (max-width:839px){
+  html[data-look="silk"] .lg-sk .lg-skg{width:52px}
+  html[data-look="silk"] .lg-sk .lg-skn{width:56px;align-self:center;height:10px}
+  html[data-look="silk"] .lg-sk .lg-sks{display:none}
+  html[data-look="silk"] .lg-sk .lg-ska{grid-area:1/3/2/4}
 }
 /* N-4：旧底色层在 body::before / ::after（z 0）下面，新主题的暗角一开始就压在旧的浅底上（蓝白 → 墨白中下方一块亮斑）。
    过渡开始时把两个伪元素压到 opacity 0，再和底色层一起用 --d-theme 淡入（动效关闭不走这里） */
@@ -1715,7 +1749,8 @@ html[data-theme="ink"] :is(.pt-mem.me .pt-mname b,.pt-st.me .nm,.pt-brow.me .tx,
 <div id="track">
 <section class="screen" data-page="music" id="scr-music" role="region" data-i18n-aria="nav_music" tabindex="-1">
 <main>
-  <div class="content" id="groups"></div>
+  <!-- PR-5 PM 裁定 1：首次读取的占位卡（静态，没有字、没有按钮）：出厂默认的 4 组 3 / 6 / 4 / 2 张，和真卡同高（138px）。loadMoments 第一次读到就连同其他 .group 一起换掉 -->
+  <div class="content" id="groups"><section class="group sk-grp" data-group="client" aria-hidden="true" inert><div class="sk-h"><i></i></div><div class="cards"><div class="sk-card"><i class="sk-n"></i><i class="sk-t"></i><i class="sk-a"></i></div><div class="sk-card"><i class="sk-n"></i><i class="sk-t"></i><i class="sk-a"></i></div><div class="sk-card"><i class="sk-n"></i><i class="sk-t"></i><i class="sk-a"></i></div></div></section><section class="group sk-grp" data-group="rift" aria-hidden="true" inert><div class="sk-h"><i></i></div><div class="cards"><div class="sk-card"><i class="sk-n"></i><i class="sk-t"></i><i class="sk-a"></i></div><div class="sk-card"><i class="sk-n"></i><i class="sk-t"></i><i class="sk-a"></i></div><div class="sk-card"><i class="sk-n"></i><i class="sk-t"></i><i class="sk-a"></i></div><div class="sk-card"><i class="sk-n"></i><i class="sk-t"></i><i class="sk-a"></i></div><div class="sk-card"><i class="sk-n"></i><i class="sk-t"></i><i class="sk-a"></i></div><div class="sk-card"><i class="sk-n"></i><i class="sk-t"></i><i class="sk-a"></i></div></div></section><section class="group sk-grp" data-group="fight" aria-hidden="true" inert><div class="sk-h"><i></i></div><div class="cards"><div class="sk-card"><i class="sk-n"></i><i class="sk-t"></i><i class="sk-a"></i></div><div class="sk-card"><i class="sk-n"></i><i class="sk-t"></i><i class="sk-a"></i></div><div class="sk-card"><i class="sk-n"></i><i class="sk-t"></i><i class="sk-a"></i></div><div class="sk-card"><i class="sk-n"></i><i class="sk-t"></i><i class="sk-a"></i></div></div></section><section class="group sk-grp" data-group="result" aria-hidden="true" inert><div class="sk-h"><i></i></div><div class="cards"><div class="sk-card"><i class="sk-n"></i><i class="sk-t"></i><i class="sk-a"></i></div><div class="sk-card"><i class="sk-n"></i><i class="sk-t"></i><i class="sk-a"></i></div></div></section></div>
   <!-- 2.2 UI 刷新 A：选歌面板 = 一个搜索框（DESIGN §1.3）。内容由 picker.js 画；这里只留骨架与旧代码要找的 id（#syncbar / #localfile） -->
   <div class="pick-scrim" id="pick-scrim" aria-hidden="true"></div>
   <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="pk-for"><div class="edge"></div>

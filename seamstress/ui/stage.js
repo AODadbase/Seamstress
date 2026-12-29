@@ -61,8 +61,10 @@ function model() {
   const cur = M[scene] || {};
   const m = moms[scene] || cur.m || {};
   // round9 PR-5（LANDING-PLAN §4）：读取中 / 读不出只在没在放的时候接管舞台（在放的时候歌名、进度都还是真的）；读取中前 400ms 不出字（load0）
+  // 首次读取还没发出（启动时设置还没回来）：同「读取中」的前 400ms（不出字），不当成「还没有配乐」（PR-5 PM 裁定 1：首屏不闪假的空状态）
   const L = ST.load, lcu = typeof lastLcu === 'undefined' ? true : !!lastLcu;
-  if (!playing && L.ph === 'load') state = Date.now() - L.at >= LOAD_SHOW ? 'load' : 'load0';
+  if (!playing && !L.ever && L.ph === 'ok') state = 'load0';
+  else if (!playing && L.ph === 'load') state = Date.now() - L.at >= LOAD_SHOW ? 'load' : 'load0';
   else if (!playing && L.ph === 'err') state = 'error';
   const meta = [];
   if (playing) {
@@ -162,14 +164,14 @@ function build() {
     if (W.openDrawer) openDrawer(m.scene);
   });
   lg.addEventListener('click', e => {
-    const c = e.target.closest('.lg-card'); if (!c) return;
+    const c = e.target.closest('.lg-card'); if (!c || !c.dataset.scene) return;
     const id = c.dataset.scene, a = e.target.closest('.lg-act');
     if (a) { if (c.dataset.state === 'empty') { if (W.openDrawer) openDrawer(id); } else if (typeof api === 'function') api('test', {id}).catch(() => {}); return; }
     if (e.target.closest('.lg-name') && W.openDrawer) openDrawer(id);
   });
   // 右键 / ContextMenu 键 / Shift+F10 → 管理场景（和经典卡片同一个入口，MOTION-DESIGN B8）
   lg.addEventListener('contextmenu', e => {
-    const c = e.target.closest('.lg-card'); if (!c || !W.MANAGE) return;
+    const c = e.target.closest('.lg-card'); if (!c || !c.dataset.scene || !W.MANAGE) return;
     e.preventDefault(); MANAGE.open({how: 'card', focus: c.dataset.scene, from: c.querySelector('.lg-name') || c});
   });
   ST.el = {root, st, eb, grp, kk, ord, name, fit, song, title, meta, msg, mt, mn, me, rt, ctl, pp, sw, ql, gl, pop, nx, nxk, nxv, nxn, nxd, ns, nsk, nsv, nsw, wave, cv, ph, t0, tp, t1, lg, cards: {}};
@@ -185,10 +187,30 @@ function build() {
   }
   return ST.el;
 }
+// PR-5 PM 裁定 1（首次读取下半屏不许空着）：场景表还没回来过（ST.load.ever = false）就先摆一套占位卡（.lg-sk）：和真卡同一套 .lg-grp / .lg-cards / .lg-card
+// 网格（卡高 = --card-h、列数按张数），出厂默认的 4 组 3 / 6 / 4 / 2 张（app.GROUPS 减去默认隐藏的单杀–四杀），数据到了换真卡时舞台和下半屏的高度不变。
+// 占位里没有字（还不知道语言）、没有按钮（不进 Tab、读屏不念：aria-hidden + inert），静态布纹，任何档位都没有动画（SKILL §3.5「骨架屏是静态布纹，不扫光」）。
+// 读到过一次以后（包括读到空表）不再出占位；一次都没读到就失败时占位留着，舞台写「读不出 + 重试」
+const SK_SHAPE = [['client', 3], ['rift', 6], ['fight', 4], ['result', 2]];
+function skeletonCards(e) {
+  for (const [g, n] of SK_SHAPE) {
+    const sec = h('section', 'lg-grp lg-sk'); sec.dataset.group = g; sec.setAttribute('aria-hidden', 'true'); sec.inert = true;
+    const box = h('div', 'lg-cards');
+    for (let i = 0; i < n; i++) {
+      const c = h('div', 'lg-card'); c.dataset.state = 'sk';
+      c.append(h('i', 'lg-skn'), h('i', 'lg-sks'), h('i', 'lg-ska'));
+      box.append(c);
+    }
+    sec.append(h('i', 'lg-gn lg-skg'), box); e.lg.append(sec);
+  }
+}
 function buildCards(m) {
-  const e = ST.el, sig = m.groups.map(g => g.group + ':' + g.items.map(x => x.id).join(',')).join('|');
+  const e = ST.el, sk = !m.groups.length && !ST.load.ever;
+  const sig = sk ? '@sk' : m.groups.map(g => g.group + ':' + g.items.map(x => x.id).join(',')).join('|');
   if (sig === ST.built) return;
   ST.built = sig;
+  if (sk) e.lg.dataset.sk = '1'; else delete e.lg.dataset.sk;
+  if (sk) { e.lg.textContent = ''; e.cards = {}; skeletonCards(e); return; }
   const had = e.lg.contains(document.activeElement) && document.activeElement.closest('.lg-card');
   const fid = had ? had.dataset.scene : '', fact = had && document.activeElement.classList.contains('lg-act');
   e.lg.textContent = ''; e.cards = {};
