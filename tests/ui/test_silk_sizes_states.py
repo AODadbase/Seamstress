@@ -39,6 +39,27 @@ def env():
 real = SS.real
 
 
+@pytest.fixture(autouse=True)
+def _close_left_pages(monkeypatch):
+    """断言失败时 S.close() 走不到，旧页面还在轮询：下一条用例改 SK.SONGS（「空」状态）时，旧页面的 state 桩会 IndexError，
+    错误挂到新页面的等待上，一条失败连带出一条假失败（PR-5 第一次 CI）。每条用例结束时把这条用例开的页面都关掉。"""
+    made = []
+
+    class Tracked(SK.Stage):
+        def __init__(self, *a, **k):
+            made.append(self)
+            super().__init__(*a, **k)
+    monkeypatch.setattr(SK, "Stage", Tracked)
+    yield
+    for s in made:
+        p = getattr(s, "P", None)
+        if p is not None:
+            try:
+                p.ctx.close()
+            except Exception:
+                pass
+
+
 # 舞台 + 下半屏所有看得见的文字：自己没有溢出（scrollWidth ≤ clientWidth，没有省略号也没被裁）、不出自己的卡片 / 舞台；
 # 舞台各段（眉标、大字、歌名行 / 说明、波形、播放控制）两两不相交；卡片两两不重叠、各组在下半屏内容区里；没有横向滚动；最下一排卡在页脚花边上面
 AUDIT = r"""() => {
@@ -382,4 +403,18 @@ def test_play_button_keeps_play_glyph(env, real, state):
     r = S.js("""() => { const s = getComputedStyle(document.querySelector('#st-pp'), '::after');
         return {state: STAGE._ST.last.state, w: parseFloat(s.width), h: parseFloat(s.height), clip: s.clipPath, bg: s.backgroundColor}; }""")
     assert r["state"] == state and r["w"] > 10 and r["h"] > 10 and r["clip"] != "none" and r["bg"] not in ("rgba(0, 0, 0, 0)", "transparent"), r
+    S.close()
+
+
+@pytest.mark.parametrize("lang", ["en", "ja"])
+def test_title_fit_verified_by_measuring(env, real, lang):
+    """大字按比例缩完要再量一次：宽度和字号不成正比时（字距里的固定 px、字形宽度按字号取整——PR-5 CI 的 Chromium 160 日文大字就多出 3–4px）
+    也不能溢出。这里用固定 px 字距造出「不成正比」，旧算法会多出好几 px。"""
+    S = SK.Stage(env, look="silk", w=1440, h=900, motion="off", lang=lang)
+    S.cur.update(playing="matchmaking", song=SK.sid("matchmaking", 0), paused=False)
+    S.polls(2)
+    r = S.js("""() => { const st = document.createElement('style'); st.textContent = 'html[data-look=silk] .st-name{letter-spacing:5px!important}'; document.head.append(st);
+        STAGE._ST.fit.key = ''; STAGE.commit(); const n = document.querySelector('#st-name');
+        return {t: n.textContent, sw: n.scrollWidth, cw: n.clientWidth, clip: n.classList.contains('st-clip'), fs: n.style.fontSize}; }""")
+    assert r["fs"] and not r["clip"] and r["sw"] <= r["cw"], r
     S.close()
