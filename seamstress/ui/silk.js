@@ -29,9 +29,14 @@ if (W.STAGE) {
     s.innerHTML = SVG;
     for (const p of s.querySelectorAll('.sk-line')) p.setAttribute('vector-effect', 'non-scaling-stroke');
     el.st.prepend(s);
+    // 丝带已播放的那一层：叠在 #st-cv 上，stage.js 写播放头的同一处按同一个 px 裁切（填充永远停在播放头上，PR 171 评审 bug 1）
+    if (!el.cvp) { const c = document.createElement('canvas'); c.className = 'st-cv st-cvp'; c.setAttribute('aria-hidden', 'true'); el.cv.after(c); el.cvp = c; }
   };
-  const unmount = el => { const s = el && el.st.querySelector(':scope > .sk-cur'); if (s) s.remove(); };
-  STAGE.looks.silk = {mount, unmount, draw: (d, o) => (W.MUSIC && MUSIC.stageDraw ? MUSIC.stageDraw(d, o) : false)};
+  const unmount = el => {
+    const s = el && el.st.querySelector(':scope > .sk-cur'); if (s) s.remove();
+    if (el && el.cvp) { el.cvp.remove(); el.cvp = null; }
+  };
+  STAGE.looks.silk = {mount, unmount, draw: (d, o) => (W.MUSIC && MUSIC.stageDraw ? MUSIC.stageDraw(d, Object.assign(o, {cvp: STAGE._ST.el && STAGE._ST.el.cvp})) : false)};
   if (STAGE.on() && LOOK.cur() === 'silk') { mount(STAGE._ST.el); STAGE.commit(); }   // stage.js 已经按首帧的 data-look 建好骨架：补上幕布
 }
 }
