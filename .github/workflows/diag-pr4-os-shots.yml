@@ -13,10 +13,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-latest, kind: mac-webkit, browser: webkit}
           - {os: windows-latest, kind: win-chromium, browser: chromium}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      PYTHONIOENCODING: utf-8
     defaults:
       run:
         shell: bash
