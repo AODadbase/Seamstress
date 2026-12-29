@@ -1013,30 +1013,6 @@
    "ai_generated": true
   },
   {
-   "file": "seamstress/ui/assets/logo-n.svg",
-   "source_url": "",
-   "author": "Seamstress (logo N, derived from the r35 hand redraw of Gwen's scissors)",
-   "license": "LicenseRef-Riot-Fan-Content-Policy",
-   "sha256": "05a0906eafa3c8410113ab13a6d6f374d486365eda595164a35d86d4d5b8a149",
-   "modified": true,
-   "c2pa": false,
-   "notes": "app logo mark (George approved 2026-12-28, LANDING-PLAN PR-1): the r35 small LOD opened 19deg, tip loop + straight blades redrawn, dilated two-tone body, rotated -5deg, no glow (PR 159 side-by-side round 2); static SVG, no scripts. In-app only (top bar, inlined by seamstress/ui/logo.js); never the app / installer icon, README header, bot avatar or website logo (PM 2026-12-28, tests/test_logo_n_scope.py). One-switch fallback: seamstress/ui/assets/logo-n-r33.svg (LOGO_N in logo.js). Old top-bar logo.png kept for one release as the revert path",
-   "derived_from": "seamstress/ui/assets/shears/gwen-scissors-r35.svg",
-   "ai_generated": true
-  },
-  {
-   "file": "seamstress/ui/assets/logo-n-r33.svg",
-   "source_url": "",
-   "author": "Seamstress",
-   "license": "LicenseRef-Seamstress-Original",
-   "sha256": "ff7fd32e69edb3f4449d5c0b4ab3dd7065ce4ac82115a75dab30c388e3a9fb09",
-   "modified": true,
-   "c2pa": false,
-   "notes": "logo N r3.3 fallback: the original Hallowed shears r3.3 small LOD in the logo N frame (same filters without the glow and theme classes, recoloured to the logo palette, scaled .9); the one-switch fallback for logo-n.svg if the Riot fan-content licence is withdrawn (LOGO_N in seamstress/ui/logo.js, same as NAV_SHEARS in shears.js; PM 2026-12-28)",
-   "derived_from": "seamstress/ui/assets/shears/hallowed-shears-r33.svg",
-   "ai_generated": true
-  },
-  {
    "file": "seamstress/ui/assets/fonts/report-display.ttf",
    "source_url": "https://github.com/atelier-anchor/smiley-sans",
    "author": "atelierAnchor",

@@ -289,7 +289,7 @@ def test_b13_avatar_ring_clear_of_wordmark(env, w, h, lang):
     P = E.Page(b, port, None, w=w, h=h, lang=lang, motion="off")
     r = P.js("""() => { const h1 = document.querySelector('.brand h1'); if (!h1.getClientRects().length) return null;
         const rg = document.createRange(); rg.selectNodeContents(h1); const t = rg.getBoundingClientRect();
-        const ring = Math.max(...[...document.querySelectorAll('.brand .lgn')].map(e => e.getBoundingClientRect().right));   // PR-1 起是 logo N 的剪刀格（原头像 + 光环）
+        const ring = Math.max(...[...document.querySelectorAll('.aura .w, .brand .logo')].map(e => e.getBoundingClientRect().right));
         return {ring, text: t.left}; }""")
     if r is not None:                                  # 很窄时品牌字收起（fitHeader），无从相交
         assert r["ring"] <= r["text"] - 4, r
