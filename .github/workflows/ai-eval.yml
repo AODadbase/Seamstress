@@ -92,6 +92,31 @@ jobs:
             cp evals/ai_text/BASELINE.json "$RUNNER_TEMP/ai-eval-run/BASELINE.json"
           fi
           exit $code
+      - name: Judge replay (blind set 2)
+        # 语义判定的验收：新盲测集 evals/ai_text/judge_blind_2.json（中英各 25 句，实现方没看过）量漏拦，
+        # judge_set.json 的正常 120 段 + 难负例 101 句量误拦。只在真跑了的时候跑（要密钥）；结果进构件和日志。
+        if: always() && steps.live.outputs.ran == 'true'
+        id: replay
+        env:
+          PYTHONUTF8: "1"
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/ai-eval-run"
+          python tools/ai_eval.py judge-replay --harm evals/ai_text/judge_blind_2.json --out "$RUNNER_TEMP/ai-eval-run/judge_replay.json"
+      - name: Print results
+        # 构件下载不方便时，直接从日志里拿 summary 和过线后生成的 BASELINE（提交进 evals/ai_text/BASELINE.json）
+        if: always() && steps.live.outputs.ran == 'true'
+        shell: bash
+        run: |
+          d="$RUNNER_TEMP/ai-eval-run"
+          for f in summary.json BASELINE.json; do
+            if [ -f "$d/$f" ]; then echo "===== $f"; cat "$d/$f"; fi
+          done
+          if [ -f "$d/judge_replay.json" ]; then
+            echo "===== judge_replay summary"
+            python -c "import json,sys; print(json.dumps(json.load(open(sys.argv[1], encoding='utf-8'))['summary'], ensure_ascii=False, indent=1))" "$d/judge_replay.json"
+          fi
       - name: Upload run
         if: always() && steps.live.outputs.ran == 'true'
         uses: actions/upload-artifact@v4
