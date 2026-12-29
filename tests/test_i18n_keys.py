@@ -137,3 +137,41 @@ def test_placeholders_match_english(values):
         bad = [k for k, v in en.items() if isinstance(v, str) and isinstance(values[lang].get(k), str)
                and set(ph.findall(v)) != set(ph.findall(values[lang][k]))]
         assert not bad, (lang, bad[:20])
+
+
+# 文案修正（PM 12-29）：中文界面不留英文「Still here」；en / es 数到 1 说单数（t() 在 vars.n === 1 时取 key + '_1'）
+def _t_vars(cases):
+    import json
+    import subprocess
+    from i18n_util import I18N_JS
+    js = (r"const fs = require('fs'), vm = require('vm'); const ctx = {document: {documentElement: {}, querySelectorAll: () => []}}; vm.createContext(ctx);"
+          r"vm.runInContext(fs.readFileSync(process.argv[1], 'utf8') + '\n;globalThis.__out = ' + process.argv[2] +"
+          r"'.map(([l, k, v]) => { LANG = l; return k === \"@scene\" ? sceneName(v) : t(k, v); });', ctx); process.stdout.write(JSON.stringify(ctx.__out));")
+    out = subprocess.run([NODE, "-e", js, I18N_JS, json.dumps(cases)], capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    return json.loads(out)
+
+
+def test_last_alive_is_translated_outside_english():
+    got = _t_vars([[l, "@scene", "last_alive"] for l in ("zh", "en", "es", "ja", "ko")])
+    assert got[1] == "Still here"
+    assert all(g and g != "Still here" and "Still" not in g for g in got[:1] + got[2:]), got
+    from seamstress import config as C
+    assert C.MOMENTS["last_alive"]["name"] == got[0]                  # 后端的中文名（中文界面的歌单建议名「<场景名>歌单」）和界面同一个
+
+
+PLURAL_KEYS = ("songs_n", "synced_ok", "confirm_remove_n", "sync_n", "preset_applied_skip", "plx_saved", "plx_saved_only", "plx_cleared", "q_count")
+
+
+def test_one_song_is_singular_in_en_es_and_unchanged_elsewhere():
+    v = {"x": "Mix", "s": "Lobby", "a": 0}
+    cases = [[l, k, dict(v, n=n, b=n)] for l in ("zh", "en", "es", "ja", "ko") for k in PLURAL_KEYS for n in (1, 2)]
+    got = dict(zip([(l, k, a["n"]) for l, k, a in cases], _t_vars(cases)))
+    for k in PLURAL_KEYS:
+        one, two = got[("en", k, 1)], got[("en", k, 2)]
+        assert "songs" not in one and ("song" in one), (k, one)
+        assert "songs" in two, (k, two)
+        assert "canciones" not in got[("es", k, 1)] and "canción" in got[("es", k, 1)], (k, got[("es", k, 1)])
+        for l in ("zh", "ja", "ko"):                                   # 没有单复数：1 和 2 只差那个数字
+            assert got[(l, k, 1)].replace("1", "#") == got[(l, k, 2)].replace("2", "#"), (l, k)
+    assert got[("en", "songs_n", 1)] == "1 song" and got[("en", "songs_n", 2)] == "2 songs"
+    assert got[("es", "songs_n", 1)] == "1 canción" and got[("zh", "songs_n", 1)] == "1 首"

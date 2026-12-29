@@ -26,7 +26,7 @@ MOMENTS: dict[str, dict] = {
     "voidgrubs":     {"name": "虚空巢虫",      "phase": False, "priority": 40},
     "baron":         {"name": "大龙",          "phase": False, "priority": 60},
     "elder_dragon":  {"name": "远古龙",        "phase": False, "priority": 60},
-    "last_alive":    {"name": "Still here",    "phase": False, "priority": 50},
+    "last_alive":    {"name": "孤身奋战",      "phase": False, "priority": 50},
     "ally_wipe":     {"name": "己方团灭",      "phase": False, "priority": 70},
     "enemy_wipe":    {"name": "对方团灭",      "phase": False, "priority": 70},
     "solo_kill":     {"name": "单杀",          "phase": False, "priority": 30},
