@@ -1,0 +1,42 @@
+# diag（临时，不合并）：PR 171 丝绸配乐屏真系统字体截图（Mac WebKit / 苹方、Windows Chromium / 微软雅黑），查「大厅」笔画剪口。
+# 只在 diag/pr4-os-shots 分支上；截图提交回本分支（代理拿不到 artifact）。
+name: diag pr4 os shots (temporary)
+on:
+  push:
+    branches: [diag/pr4-os-shots]
+permissions:
+  contents: write
+jobs:
+  shot:
+    if: "!startsWith(github.event.head_commit.message, 'diag: os shots')"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-latest, kind: mac-webkit, browser: webkit}
+          - {os: windows-latest, kind: win-chromium, browser: chromium}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install -r requirements.txt pytest websockets fonttools pillow playwright==1.66.0
+          python -m playwright install ${{ matrix.browser }}
+      - name: List CJK system fonts
+        run: |
+          ls /System/Library/Fonts/ 2>/dev/null | grep -i -E "pingfang|hiragino|stheiti" || true
+          ls /System/Library/AssetsV2/com_apple_MobileAsset_Font*/*/AssetData/ 2>/dev/null | grep -i pingfang || true
+          ls /c/Windows/Fonts 2>/dev/null | grep -i -E "msyh|simhei|bahn" || true
+      - run: python tools/diag_os_shot.py ${{ matrix.kind }} out
+      - name: Commit shots back to the diag branch
+        run: |
+          mkdir -p diag-out && cp out/* diag-out/
+          git config user.name "github-actions[bot]"; git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git add diag-out && git commit -m "diag: os shots ${{ matrix.kind }}"
+          for i in 1 2 3 4 5; do git pull --rebase origin diag/pr4-os-shots && git push origin HEAD:diag/pr4-os-shots && break; sleep 5; done
