@@ -3,6 +3,43 @@
   "win-chromium",
   "160.0.8195.19"
  ],
+ "ident": {
+  "st-name": {
+   "page": 362.9599914550781,
+   "same": [],
+   "widths": {
+    "PingFang SC": 362.9599914550781,
+    "Hiragino Sans GB": 362.9599914550781,
+    "Hiragino Sans": 362.9599914550781,
+    "Heiti SC": 362.9599914550781,
+    "STHeiti": 362.9599914550781,
+    "Microsoft YaHei UI": 362.9599914550781,
+    "Microsoft YaHei": 362.9599914550781,
+    "Noto Sans CJK SC": 362.9599914550781,
+    "WenQuanYi Zen Hei": 362.9599914550781
+   },
+   "monospace_same": false
+  },
+  "lg-name": {
+   "page": 44,
+   "same": [
+    "Microsoft YaHei UI",
+    "Microsoft YaHei"
+   ],
+   "widths": {
+    "PingFang SC": 44,
+    "Hiragino Sans GB": 44,
+    "Hiragino Sans": 44,
+    "Heiti SC": 44,
+    "STHeiti": 44,
+    "Microsoft YaHei UI": 44,
+    "Microsoft YaHei": 44,
+    "Noto Sans CJK SC": 44,
+    "WenQuanYi Zen Hei": 44
+   },
+   "monospace_same": false
+  }
+ },
  "navy": {
   "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36",
   "hits": [
