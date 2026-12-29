@@ -246,3 +246,11 @@ def test_prompt_never_says_unknown_champion(lg):
         assert len(rows) == len(ps) and sum("英雄：" in ln for ln in rows) == len(ps) - 1
     finally:
         ach_hidden._CFG["champs"] = saved
+
+
+def test_voice_overlong_semicolon_chain_is_cut_at_a_clause():
+    """中文用分号把五个人串成一整句、念不完：按分号截，截下的那处换成句号（第一次真跑 12-29 的 text_too_long）。"""
+    t = ("瞎子十八杀带半队人还能输，这支队是他背起来的；至于金克丝，整局没让人抓到一下，这就是本事；墨菲特零杀三十六个助攻，"
+         "辛苦全是气氛组；锤石还算老实，可奶不到的人只能算盘账；最精彩的亚索，十死零杀，全桥上没他这个人，这场比烂五个人一起散了吧。")
+    out = AI.clean(t, "zh")
+    assert out.endswith("。") and "；" in out and len(out) < len(t) and t.startswith(out[:-1])

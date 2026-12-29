@@ -992,6 +992,7 @@ def test_overlong_line_keeps_leading_sentences_that_fit():
     """英文写成两句、第二句把上限撑破：留第一句；只有一句或者留下的太短 → length（第一次真跑 12-29）。"""
     from seamstress import ai_comments as A
     assert A.check("Six kills, fourteen assists. Untouchable and dusty.", "en", 36) == "Six kills, fourteen assists."
+    assert A.check("Malphite top board. Can't win without him", "en", 36) == "Malphite top board."      # 最后一句没句号也算
     for t in ("Twelve assists out of nowhere, all silent and calm.", "GG. And this second sentence is far too long to keep."):
         with pytest.raises(A._Bad, match="length"):
             A.check(t, "en", 36)
