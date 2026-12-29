@@ -965,9 +965,6 @@ def parrot(text, card=()) -> int:
     return sum(1 for c in card if len(_norm(c)) >= 5 and _norm(c) in t)
 
 
-_FIT_CLAUSE_RE = {"zh": re.compile(r"[^。！？!?…；;]+[。！？!?…；;]+[”’]?"), "en": re.compile(r"[^.!?;]+[.!?;]+[\"']?")}
-
-
 def _fit(s: str, lg: str, budget_s: float, rx) -> str:
     """从头取完整的句子（或小句），念得完的最长那段。"""
     out = ""
@@ -1044,16 +1041,6 @@ def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: b
     if VS.estimate(VS._ensure_end(s, lg), lg) <= budget_s:
         return VS._ensure_end(s, lg)
     out = _fit(s, lg, budget_s, _SENT_RE[lg])
-    if not out or VS.estimate(out, lg) < VS.MIN_S * 0.5:
-        # 第一次真跑（12-29）：中文常用分号把五个人串成一整句，按句号截不出来；再按分号截，截下的分号换成句号
-        clauses = [m.group(0).strip() for m in _FIT_CLAUSE_RE[lg].finditer(s)]
-        out = ""
-        for n in range(len(clauses), 0, -1):             # 截处换成句号以后也要念得完（句号比分号停得久）
-            cand = ("" if lg == "zh" else " ").join(clauses[:n]).strip()
-            cand = VS._ensure_end(re.sub(r"[；;]\s*$", "", cand).strip(), lg)
-            if VS.estimate(cand, lg) <= budget_s:
-                out = cand
-                break
     if not out or VS.estimate(out, lg) < VS.MIN_S * 0.5:
         raise AIError("bad_output", "text_too_long")
     return out

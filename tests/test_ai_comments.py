@@ -983,23 +983,22 @@ def test_prompt_length_targets_follow_hard_limits():
 def test_score_words_only_mean_scoring():
     """评分口径的词照拦；「标准主炮」「scoreboard」不是评分意思，放行（第一次真跑误拦）。"""
     from seamstress import voice_script as VS
-    for t in ("评分很高", "标准分", "基准线以上", "百分之八十", "great score", "rated 9", "his rating"):
+    for t in ("评分很高", "标准分", "基准线以上", "百分之八十", "great score", "rated 9", "his rating", "kill weight is high",
+              "weights for KDA", "scored 82", "thirty points of help"):
         assert VS.has_score_words(t), t
-    for t in ("五杀五死，标准主炮数据", "AWOL on every scoreboard", "the scoreboards are public"):
+    for t in ("五杀五死，标准主炮数据", "AWOL on every scoreboard", "the scoreboards are public", "your scorecard says passenger",
+              "Jinx, solidly dead weight.", "assists carrying way more weight than his record", "he never pulled his weight"):
         assert not VS.has_score_words(t), t
 
 
-def test_overlong_line_keeps_leading_sentences_that_fit():
-    """英文写成两句、第二句把上限撑破：留第一句；只有一句或者留下的太短 → length（第一次真跑 12-29）。"""
+def test_overlong_line_is_rejected_not_cut():
+    """超长不截（reviewer 12-29：截掉的多半是笑点），整句作废、交给重写。"""
     from seamstress import ai_comments as A
-    assert A.check("Six kills, fourteen assists. Untouchable and dusty.", "en", 36) == "Six kills, fourteen assists."
-    assert A.check("Malphite top board. Can't win without him", "en", 36) == "Malphite top board."      # 最后一句没句号也算
-    for t in ("Twelve assists out of nowhere, all silent and calm.", "GG. And this second sentence is far too long to keep."):
+    for t in ("Six kills, fourteen assists. Untouchable and dusty.", "Malphite top board. Can't win without him"):
         with pytest.raises(A._Bad, match="length"):
             A.check(t, "en", 36)
 
 
-# ================================================================ 带原因重写（PM 12-29）
 def test_rewrite_asks_once_only_for_bad_players_and_uses_the_fix(ds, usage):
     rep = rift(3, win=True)
     ps = C.eligible(rep)
