@@ -50,6 +50,18 @@ with sync_playwright() as pw:
                     h["platform_fonts"] = cdp.send("CSS.getPlatformFontsForNode", {"nodeId": nid})["fonts"]
                 except Exception as ex:  # noqa: BLE001
                     h["platform_fonts"] = str(ex)
+        # 哪个系统字体真的画了「大厅」：同字号同字重，候选字体 + 页面字体栈各画一次，像素相同的就是（WebKit 没有 CDP）
+        meta.setdefault("ident", S.js("""() => { const cands = ['PingFang SC', 'Hiragino Sans GB', 'Hiragino Sans', 'Heiti SC', 'STHeiti', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', 'WenQuanYi Zen Hei'];
+          const draw = (font) => { const c = document.createElement('canvas'); c.width = 600; c.height = 260; const g = c.getContext('2d');
+            g.font = font; g.fillStyle = '#000'; g.textBaseline = 'top'; g.fillText('大厅', 4, 4); return [g.measureText('大厅').width, c.toDataURL()]; };
+          const out = {};
+          for (const el of [document.querySelector('#st-name'), document.querySelector('.lg-card[data-scene=lobby] .lg-name')]) {
+            const cs = getComputedStyle(el), base = draw(cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily);
+            const r = {page: base[0], same: [], widths: {}};
+            for (const f of cands) { const d = draw(cs.fontWeight + ' ' + cs.fontSize + ' "' + f + '", monospace'); r.widths[f] = d[0]; if (d[1] === base[1]) r.same.push(f); }
+            const mono = draw(cs.fontWeight + ' ' + cs.fontSize + ' monospace'); r.monospace_same = mono[1] === base[1];
+            out[el.id || el.className] = r; }
+          return out; }"""))
         meta[th] = {"ua": S.js("() => navigator.userAgent"), "hits": hits, "errs": S.P.errs,
                     "pingfang": S.js("() => document.fonts.check('16px \"PingFang SC\"', '大厅')"),
                     "yahei": S.js("() => document.fonts.check('16px \"Microsoft YaHei UI\"', '大厅')")}

@@ -13,6 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {os: macos-latest, kind: mac-webkit, browser: webkit}
           - {os: windows-latest, kind: win-chromium, browser: chromium}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -33,6 +34,7 @@ jobs:
         run: |
           ls /System/Library/Fonts/ 2>/dev/null | grep -i -E "pingfang|hiragino|stheiti" || true
           ls /System/Library/AssetsV2/com_apple_MobileAsset_Font*/*/AssetData/ 2>/dev/null | grep -i pingfang || true
+          system_profiler SPFontsDataType 2>/dev/null | grep -i -E 'Full Name: (PingFang|Hiragino)' | head -20 || true
           ls /c/Windows/Fonts 2>/dev/null | grep -i -E "msyh|simhei|bahn" || true
       - run: python tools/diag_os_shot.py ${{ matrix.kind }} out
       - name: Commit shots back to the diag branch
