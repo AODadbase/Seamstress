@@ -202,17 +202,18 @@ def _stage_blocked(env):
 
 
 def test_first_frame_with_look_builds_skeleton_before_data(env):
-    """?look=silk：stage.js 加载时同步建好 #lkr（接口还没回来，卡片区为空），经典 #groups / #rail 已经藏起来；第一个 rAF 里就是这样。"""
+    """?look=silk：stage.js 加载时同步建好 #lkr（接口还没回来：卡片区是 15 张占位卡、没有一张真卡——PR-5 PM 裁定 1，下半屏不许空着），经典 #groups / #rail 已经藏起来；第一个 rAF 里就是这样。"""
     b, port = env
     ctx = b.new_context(viewport={"width": 1280, "height": 800})
     ctx.add_init_script("""document.addEventListener('DOMContentLoaded', () => requestAnimationFrame(() => { window.__f0 = {
         lk: !!document.querySelector('#lkr #stage'), g: document.querySelector('#groups').hidden, r: document.querySelector('#rail').hidden,
-        cards: document.querySelectorAll('#lgroups .lg-card').length, look: document.documentElement.dataset.look}; }));""")
+        cards: document.querySelectorAll('#lgroups .lg-card[data-scene]').length, sk: document.querySelectorAll('#lgroups .lg-sk .lg-card').length,
+        look: document.documentElement.dataset.look}; }));""")
     p = ctx.new_page()
     p.route("**/api/**", lambda r: None)                      # 接口一直挂着
     p.goto(f"http://127.0.0.1:{port}/index.html?look=silk", wait_until="domcontentloaded")
     p.wait_for_function("() => window.__f0")
-    assert p.evaluate("() => window.__f0") == {"lk": True, "g": True, "r": True, "cards": 0, "look": "silk"}
+    assert p.evaluate("() => window.__f0") == {"lk": True, "g": True, "r": True, "cards": 0, "sk": 15, "look": "silk"}
     ctx.close()
 
 
