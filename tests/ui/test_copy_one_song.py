@@ -1,7 +1,7 @@
-"""文案修正（PM 12-29）：中文界面里不出现英文「Still here」（场景 last_alive 在 zh / es / ja / ko 用各自的说法，英文照旧）；
-英文 / 西语数到 1 首说单数（「1 song」「1 canción」，不说「1 songs」），zh / ja / ko 不变。
+"""文案修正（PM 12-29）：英文 / 西语数到 1 首说单数（「1 song」「1 canción」，不说「1 songs」），zh / ja / ko 不变。
+（last_alive 的场景名改名另议，等 George 定，本测试不涉及。）
 
-真实 index.html，配乐页（经典外观 + round9 新骨架两处都显示「歌单 · N 首」），场景表里放 last_alive。"""
+真实 index.html，配乐页（经典外观 + round9 新骨架两处都显示「歌单 · N 首」）。"""
 import os
 import sys
 
@@ -52,31 +52,25 @@ def open_page(env, lang, look=""):
     return P
 
 
-@pytest.mark.parametrize("lang,one,two,last", [("zh", "1 首", "2 首", "孤身奋战"), ("en", "1 song", "2 songs", "Still here"),
-                                               ("es", "1 canción", "2 canciones", "Último en pie"), ("ja", "1 曲", "2 曲", "最後の一人"),
-                                               ("ko", "1곡", "2곡", "최후의 생존자")])
-def test_classic_cards(env, lang, one, two, last):
+@pytest.mark.parametrize("lang,one,two", [("zh", "1 首", "2 首"), ("en", "1 song", "2 songs"), ("es", "1 canción", "2 canciones"),
+                                          ("ja", "1 曲", "2 曲"), ("ko", "1곡", "2곡")])
+def test_classic_cards(env, lang, one, two):
     P = open_page(env, lang)
     txt = P.js("() => document.body.innerText")
     cnt = [x.strip() for x in P.js("() => [...document.querySelectorAll('.card .track .cnt')].map(e => e.textContent)")]
     assert cnt.count(one) == 3 and two in cnt, cnt                     # lobby / pentakill / last_alive 各 1 首，champ_select 2 首
-    assert P.js("() => sceneName('last_alive')") == last and last in txt
-    if lang != "en":
-        assert "Still here" not in txt, txt[:400]
     assert "1 songs" not in txt and "1 canciones" not in txt
     assert P.errs == []
     P.close()
 
 
-@pytest.mark.parametrize("lang,one,last", [("zh", "1 首", "孤身奋战"), ("en", "1 song", "Still here")])
-def test_new_look_cards(env, lang, one, last):
+@pytest.mark.parametrize("lang,one", [("zh", "1 首"), ("en", "1 song")])
+def test_new_look_cards(env, lang, one):
     """round9 新骨架（stage.js 的卡片副标题「歌单 · N 首」）同一套。"""
     P = open_page(env, lang, look="silk")
     assert P.js("() => !!document.querySelector('#lkr .lg-card')")
     txt = P.js("() => document.querySelector('#lkr').innerText")
-    assert one in txt and last in txt, txt[:600]
-    if lang == "zh":
-        assert "Still here" not in P.js("() => document.body.innerText")
+    assert one in txt, txt[:600]
     assert "1 songs" not in txt
     assert P.errs == []
     P.close()

@@ -139,24 +139,16 @@ def test_placeholders_match_english(values):
         assert not bad, (lang, bad[:20])
 
 
-# 文案修正（PM 12-29）：中文界面不留英文「Still here」；en / es 数到 1 说单数（t() 在 vars.n === 1 时取 key + '_1'）
+# 文案修正（PM 12-29）：en / es 数到 1 说单数（t() 在 vars.n === 1 时取 key + '_1'）
 def _t_vars(cases):
     import json
     import subprocess
     from i18n_util import I18N_JS
     js = (r"const fs = require('fs'), vm = require('vm'); const ctx = {document: {documentElement: {}, querySelectorAll: () => []}}; vm.createContext(ctx);"
           r"vm.runInContext(fs.readFileSync(process.argv[1], 'utf8') + '\n;globalThis.__out = ' + process.argv[2] +"
-          r"'.map(([l, k, v]) => { LANG = l; return k === \"@scene\" ? sceneName(v) : t(k, v); });', ctx); process.stdout.write(JSON.stringify(ctx.__out));")
+          r"'.map(([l, k, v]) => { LANG = l; return t(k, v); });', ctx); process.stdout.write(JSON.stringify(ctx.__out));")
     out = subprocess.run([NODE, "-e", js, I18N_JS, json.dumps(cases)], capture_output=True, text=True, encoding="utf-8", check=True).stdout
     return json.loads(out)
-
-
-def test_last_alive_is_translated_outside_english():
-    got = _t_vars([[l, "@scene", "last_alive"] for l in ("zh", "en", "es", "ja", "ko")])
-    assert got[1] == "Still here"
-    assert all(g and g != "Still here" and "Still" not in g for g in got[:1] + got[2:]), got
-    from seamstress import config as C
-    assert C.MOMENTS["last_alive"]["name"] == got[0]                  # 后端的中文名（中文界面的歌单建议名「<场景名>歌单」）和界面同一个
 
 
 PLURAL_KEYS = ("songs_n", "synced_ok", "confirm_remove_n", "sync_n", "preset_applied_skip", "plx_saved", "plx_saved_only", "plx_cleared", "q_count")
