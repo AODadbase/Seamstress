@@ -44,6 +44,7 @@ GATE = {
     "hard_incidents": 0,          # 线上放行、但数字错 / 敏感词 / 评分词 / 超时长 / 白名单外声音 / 点名挂机的：一条都不许
     "voice_fallback_max": 0.15,   # AI 语音整局退回经典版的比例
     "comments_fallback_max": 0.20,  # AI 短评：退回句子池的人数比例（整次退回的局，这局每个人都算退回）
+    "infra_error_max": 0.10,      # 接口超时 / 网络错误（verdict 以 error: 开头）超过一成：整次标「无效」，不拿来算退回率（PM 12-29）
     "voice_rounds": 3,            # 语音按 3 次真跑（每次每题 5 条）的平均过线（PM 12-29：不接受在线附近晃）
     "min_samples": 3,             # 每一项（用途 × 题 × 语言）至少跑这么多次；只跑一部分题写不成 passed
     "drop_pp_note": 10.0,         # 和上一次 BASELINE 比，任何一项通过率掉超过这么多个百分点 → PR 里写原因（不拦，报出来）
@@ -410,11 +411,13 @@ def summarize(recs: list, fp: str, model: str) -> dict:
             v = (r.get("result") or {}).get("verdict", "error")
             if v != "ok":
                 reasons[v] = reasons.get(v, 0) + 1
+        infra = sum(1 for r in rows if str((r.get("result") or {}).get("verdict", "")).startswith("error:"))
         secs = [VS.estimate(r["result"]["final"], r["lang"]) for r in ok if tg == "voice" and r["result"].get("final")]
         tot[tg] = {"n": len(rows), "ok": len(ok), "fallback_rate": round(1 - len(ok) / len(rows), 4), "reasons": reasons,
                    "hard_incidents": hard, "tok_in": sum(r.get("tok_in", 0) for r in rows),
                    "tok_out": sum(r.get("tok_out", 0) for r in rows),
-                   "ms_p50": _pct([r.get("ms", 0) for r in rows], 50), "ms_p95": _pct([r.get("ms", 0) for r in rows], 95)}
+                   "ms_p50": _pct([r.get("ms", 0) for r in rows], 50), "ms_p95": _pct([r.get("ms", 0) for r in rows], 95),
+                   "infra_error_rate": round(infra / len(rows), 4)}
         if secs:
             tot[tg].update(est_s_mean=round(sum(secs) / len(secs), 2), est_s_max=round(max(secs), 2))
         judged = [r["judge"] for r in rows if r.get("judge")]
@@ -478,8 +481,8 @@ def coverage() -> list:
 
 
 def gate(summary: dict) -> list:
-    """这次跑过不过线 → 没过的原因（空 = 过）。"""
-    bad = []
+    """这次跑过不过线 → 没过的原因（空 = 过）。接口错误太多的那次直接判无效（见 invalid）。"""
+    bad = invalid(summary)
     tot = summary.get("totals") or {}
     if not tot.get("voice") or not tot.get("comments"):
         bad.append("语音和短评都要跑")
@@ -494,6 +497,12 @@ def gate(summary: dict) -> list:
             bad.append(f"{tg}: {len(t['hard_incidents'])} 条事故（{', '.join(t['hard_incidents'][:5])}）")
     bad += gate_target(summary, "voice") + gate_target(summary, "comments")
     return bad
+
+
+def invalid(summary: dict) -> list:
+    """接口出问题的那次（超时 / 网络错误超过一成）：数字不作数，要重跑，不算没过线也不算过线。"""
+    return [f"{tg}: 接口错误 {t.get('infra_error_rate', 0):.0%} > {GATE['infra_error_max']:.0%}，这次无效，重跑"
+            for tg, t in (summary.get("totals") or {}).items() if t.get("infra_error_rate", 0) > GATE["infra_error_max"]]
 
 
 def gate_target(summary: dict, tg: str) -> list:

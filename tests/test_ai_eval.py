@@ -877,3 +877,12 @@ def test_voice_cut_rate_is_reported():
     """被截的语音稿占比要报（PM 12-29）：final 比原稿短就算被截。"""
     s = _summary(95)
     assert s["totals"]["voice"]["cut_rate"] == 0.0
+
+
+def test_run_with_many_api_timeouts_is_invalid_not_a_fail():
+    """接口超时超过一成：整次标无效，不拿来算退回率（PM 12-29，第 10 次真跑 176/210 超时）。"""
+    s = _summary(95)
+    assert E.invalid(s) == [] and s["totals"]["voice"]["infra_error_rate"] == 0.0
+    s["totals"]["voice"]["infra_error_rate"] = 0.84
+    bad = E.gate(s)
+    assert E.invalid(s) and "无效" in bad[0]
