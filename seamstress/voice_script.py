@@ -43,8 +43,10 @@ PAUSE_S = {"。": 0.32, "！": 0.32, "？": 0.32, ".": 0.3, "!": 0.3, "?": 0.3,
 HIST = "voice|"                        # 短评历史文件里的键前缀：voice|open、voice|mvp …
 NAME_MAX = {"zh": 10, "en": 18}        # 念名字的上限（字符）；更长的念英雄名
 # 台词里不许出现的词（评分口径不对外）：测试也用这张表扫
-NO_SCORE_ZH = ("评分", "分数", "打分", "得分", "权重", "维度", "八维", "口径", "标准", "百分")
-NO_SCORE_EN = re.compile(r"\b(scor\w*|rating\w*|rated|weight\w*|percentile\w*|points?|dimension\w*)\b", re.I)
+# 第一次真跑（12-29）：「标准主炮数据」「every scoreboard」这类不是评分口径也被拦了。标准只拦评分意思的（标准分 / 标准线 / 基准），
+# 英文 scoreboard（公开的战绩栏）放行。
+NO_SCORE_ZH = ("评分", "分数", "打分", "得分", "权重", "维度", "八维", "口径", "标准分", "标准线", "基准", "百分")
+NO_SCORE_EN = re.compile(r"\b((?!scoreboards?\b)scor\w*|rating\w*|rated|weight\w*|percentile\w*|points?|dimension\w*)\b", re.I)
 SR_WORDS_ZH_EXTRA = ("峡谷",)
 SR_WORDS_EN_EXTRA = re.compile(r"\bRift\b")
 # 斗魂不写人数（小队几个人按数据）。数字后面跟的是击杀 / 死亡 / 次数（"died five times"、"五个人头"）不算人数

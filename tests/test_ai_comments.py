@@ -968,3 +968,21 @@ def test_contradicting_team_line_keeps_pool_team_line(ds, usage):
     ds.reply = r
     AC.apply(rep, gen(), usage)
     assert rep.team_comment["zh"] == "全队集体梦游了"
+
+
+def test_prompt_length_targets_follow_hard_limits():
+    """提示词里写的长度从硬上限推出来（约三分之二），上限改了提示词跟着变；英文另给单词数（PM 12-29）。"""
+    from seamstress import ai_comments as A
+    for lg in ("zh", "en"):
+        assert A.PROMPT_LEN[lg] == round(A.LEN[lg] * 2 / 3) < A.LEN[lg]
+        assert A.TEAM_PROMPT_LEN[lg] == round(A.TEAM_LEN[lg] * 2 / 3) < A.TEAM_LEN[lg]
+    assert A.PROMPT_WORDS_EN * 5 <= A.PROMPT_LEN["en"] + 2
+
+
+def test_score_words_only_mean_scoring():
+    """评分口径的词照拦；「标准主炮」「scoreboard」不是评分意思，放行（第一次真跑误拦）。"""
+    from seamstress import voice_script as VS
+    for t in ("评分很高", "标准分", "基准线以上", "百分之八十", "great score", "rated 9", "his rating"):
+        assert VS.has_score_words(t), t
+    for t in ("五杀五死，标准主炮数据", "AWOL on every scoreboard", "the scoreboards are public"):
+        assert not VS.has_score_words(t), t
