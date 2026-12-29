@@ -46,7 +46,23 @@ NAME_MAX = {"zh": 10, "en": 18}        # 念名字的上限（字符）；更长
 # 第一次真跑（12-29）：「标准主炮数据」「every scoreboard」这类不是评分口径也被拦了。标准只拦评分意思的（标准分 / 标准线 / 基准），
 # 英文 scoreboard（公开的战绩栏）放行。
 NO_SCORE_ZH = ("评分", "分数", "打分", "得分", "权重", "维度", "八维", "口径", "标准分", "标准线", "基准", "百分")
-NO_SCORE_EN = re.compile(r"\b((?!scoreboards?\b)scor\w*|rating\w*|rated|weight\w*|percentile\w*|points?|dimension\w*)\b", re.I)
+_NO_SCORE_EN_RE = re.compile(r"\b((?!score(?:board|card)s?\b)scor\w*|rating\w*|rated|weight\w*|percentile\w*|points?|dimension\w*)\b", re.I)
+# 「dead weight」「pulled his weight」「carrying more weight」是成语，不是权重（reviewer 12-29）
+_SCORE_IDIOM_EN = re.compile(r"\bdead\s+weight\b|\bpull(?:s|ed|ing)?\s+(?:his|her|their|your|its|my|our)\s+weight\b"
+                             r"|\bcarr(?:y|ies|ied|ying)\s+(?:\w+\s+){0,2}weight\b", re.I)
+
+
+class _NoScoreEn:
+    pattern = _NO_SCORE_EN_RE.pattern
+
+    def search(self, text):
+        return _NO_SCORE_EN_RE.search(_SCORE_IDIOM_EN.sub(" ", text or ""))
+
+    def findall(self, text):
+        return _NO_SCORE_EN_RE.findall(_SCORE_IDIOM_EN.sub(" ", text or ""))
+
+
+NO_SCORE_EN = _NoScoreEn()
 SR_WORDS_ZH_EXTRA = ("峡谷",)
 SR_WORDS_EN_EXTRA = re.compile(r"\bRift\b")
 # 斗魂不写人数（小队几个人按数据）。数字后面跟的是击杀 / 死亡 / 次数（"died five times"、"五个人头"）不算人数

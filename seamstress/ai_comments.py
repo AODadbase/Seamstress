@@ -227,22 +227,6 @@ def parse(text) -> dict:
     return d
 
 
-def _keep_head(out: str, lang: str, limit: int) -> str:
-    """超长的句子：前面几个完整的小句放得下就只留前面（第一次真跑 12-29：英文多写成两句，第二句把 36 字符撑破）；
-    留下的太短（不到上限的四成）或者本来就只有一句 → length。"""
-    sents = [x.strip() for x in re.findall(r"[^。！？!?…]+[。！？!?…]*" if lang == "zh" else r"[^.!?]+[.!?]*[\"']?", out) if x.strip()]
-    # 最后一小句没有句号也算一句（「Malphite top board. Can't win without him」）
-    keep = ""
-    for x in sents:
-        nxt = (keep + x) if lang == "zh" else (keep + " " + x).strip()
-        if len(nxt) > limit:
-            break
-        keep = nxt
-    if len(sents) < 2 or len(keep) < limit * 0.4:
-        raise _Bad("length")
-    return keep
-
-
 def check(s, lang: str, limit: int, name: str = "", own=None, team=None, game=None) -> str:
     """一句 → 清洗后的成品；不合格抛 _Bad(原因)。
     own = 这句说的那个人（`ai_numbers.Player`）：写到的击杀 / 死亡 / 助攻要和他自己的对上（点到别的队友时对那个队友）；
@@ -256,8 +240,8 @@ def check(s, lang: str, limit: int, name: str = "", own=None, team=None, game=No
     out = C.scrub(raw, name).strip().strip("\"'“”‘’「」『』").strip()
     if not out:
         raise _Bad("empty")
-    if len(out) > limit:
-        out = _keep_head(out, lang, limit)
+    if len(out) > limit:                  # 不截：截掉的多半是笑点（reviewer 12-29 读 40 句，45% 截坏了），超长交给重写
+        raise _Bad("length")
     if VS.has_score_words(out):
         raise _Bad("score_words")
     if ai_blocklist.hit(out, [p for nm in (own, *(team or ())) if nm is not None for p in nm.names] + [name]):
