@@ -83,7 +83,7 @@ function model() {
 // ---------- 结构（只建一次；卡片按场景表重建） ----------
 // nameW / waveW：大字盒和波形盒的宽，ResizeObserver 记下（提交时不读布局）；tw：三个时间标签的宽，只在文字长度变了时量
 const ST = {el: null, built: '', lastScene: '', k: NaN, liveAt: -1e9, fit: {key: '', r: null}, tw: {key: '', w: 0, w0: 0, w1: 0}, hid: [], commits: 0, last: null,
-  nameW: 0, waveW: 0, ms: 0, fitMs: 0, popKey: '', load: {ph: 'ok', at: 0, seq: 0, t: 0, n: 0, ever: false}, pop: ''};
+  nameW: 0, waveW: 0, waveH: 0, ms: 0, fitMs: 0, popKey: '', load: {ph: 'ok', at: 0, seq: 0, t: 0, n: 0, ever: false}, pop: ''};
 // round9 PR-5：场景表读取（index.html loadMoments 报告）。还没读到过任何一次时：前 400ms 什么都不说（大多数时候已经回来了），
 // 之后歌名行写「正在读歌单… 最多再等 N 秒」，N 从 6 每秒减 1（round7 BUG 2：倒数要真的在走）；等满 6 秒还没回来 = 读不出（可以重试）。
 // 已经读到过（换语言、设场景后的重读）不再出读取中：屏上的旧数据照样能用；重读失败才出「读不出」+ 重试。计时只用 setTimeout，结束就停（不是装饰循环）
@@ -185,8 +185,15 @@ function build() {
   if (W.ResizeObserver) {
     const ro = new ResizeObserver(rs => {
       let ch = false;
-      for (const r of rs) { const w = r.contentRect.width; if (r.target === name && w !== ST.nameW) { ST.nameW = w; ch = true; } if (r.target === wave && w !== ST.waveW) { ST.waveW = w; ch = true; } }
+      let hc = false;
+      for (const r of rs) {
+        const w = r.contentRect.width;
+        if (r.target === name && w !== ST.nameW) { ST.nameW = w; ch = true; }
+        if (r.target === wave && w !== ST.waveW) { ST.waveW = w; ch = true; }
+        if (r.target === wave && r.contentRect.height !== ST.waveH) { ST.waveH = r.contentRect.height; hc = true; }   // 只变了高（窗口变矮）：画布跟着变，补画一帧
+      }
       if (ch && STAGE.on()) refit();
+      else if (hc && STAGE.on()) still();
       if (ST.pop && STAGE.on()) { ST.popKey = ''; popPlace(); }       // 弹层开着时窗口变了：按新的波形 / 歌名行位置重摆
     });
     ro.observe(name); ro.observe(wave); ro.observe(st);
@@ -376,7 +383,7 @@ function commit() {
   fitText();                                                           // 提交后量一次（只在文字 / 窗口 / 外观 / 语言变了时真量）：放不下先缩字
   if (ST.pop) { if (ST.pop === 'g') popHead(); popPlace(); }          // 弹层开着：段数 / 内容 / 歌名行变了才重摆（popKey）
   progress(performance.now(), 'place');                                // 时间标签宽度变了（换歌、9:59 → 10:00）才量一次，然后摆好
-  paint(false);                                                        // round9 PR-4：状态变了补画一次静态波形（画法自己按「进度走过半列 / 状态 / 尺寸」决定要不要真画）
+  still();                                                             // round9 PR-4：状态变了补画一次静态波形（画法自己按「进度走过半列 / 状态 / 尺寸」决定要不要真画）
   if (W.SKIP) SKIP.later();
   if (STAGE.fx.commit) try { STAGE.fx.commit(m); } catch (err) { console.error(err); }
   return nPlay;
@@ -492,6 +499,8 @@ function clipPlayed(e, hx, W0) {
 function refit() { if (!ST.el || !ST.last) return; ST.fit.key = ''; commit(); }
 // 波形画法：测试可以整个换掉 STAGE.draw；否则按外观找 STAGE.looks[外观].draw（丝绸 = silk.js）。live = full + 正在放（每帧真画），
 // 其余（lite / off / 暂停 / 提交时补的一帧）由画法自己按进度、状态、尺寸判断要不要重画（PM 裁定 7：进度每走过半列才画，≤ 2 次 / 秒）
+// 静态帧（提交、尺寸变了、外观挂上）：先让 music.js 按现在的宽度 / 状态备好柱数和静止柱高，再画（12-30：原来只画不备，off 档一直没有数据）
+function still() { if (W.MUSIC && MUSIC.stageStill) MUSIC.stageStill(); paint(false); }
 function paint(live) {
   // 逐帧画面在跑（full + 放歌，最近 200ms 内有过 live 帧）：轮询 / commit 补的静态帧不插进来，免得和动画帧交替（暂停、降档一来 stageLive 立刻变假，静态帧照补）
   if (live) ST.liveAt = performance.now();
@@ -591,7 +600,7 @@ function onLook(v) {
     build(); commit();
     if (STAGE.looks[v] && STAGE.looks[v].mount) try { STAGE.looks[v].mount(ST.el); } catch (err) { console.error(err); }
     for (const k in STAGE.looks) if (k !== v && STAGE.looks[k].unmount) try { STAGE.looks[k].unmount(ST.el); } catch (err) { console.error(err); }
-    progress(performance.now(), 'place'); paint(false);               // 外观挂上的图层（丝绸的已播放层）按现在的进度裁好、画好
+    progress(performance.now(), 'place'); still();                    // 外观挂上的图层（丝绸的已播放层）按现在的进度裁好、画好
   } else if (ST.el) {
     popOpen('');                                                       // 搬进弹层的播放列表 / 本局先放回经典主角条
     for (const k in STAGE.looks) if (STAGE.looks[k].unmount) try { STAGE.looks[k].unmount(ST.el); } catch (err) { console.error(err); }

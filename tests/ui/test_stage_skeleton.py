@@ -63,7 +63,7 @@ def moments():
 class Stage:
     """一页：状态由测试控制（cur），试听 = 换场景（后端 test 接口），scene_jump = 换歌；轮询照常 250ms 一次。"""
 
-    def __init__(self, env, look="silk", w=1440, h=900, motion="full", lang="zh", playing="lobby", paused=False, remote=False):
+    def __init__(self, env, look="silk", w=1440, h=900, motion="full", lang="zh", playing="lobby", paused=False, remote=False, theme=""):
         b, port = env
         self.cur = {"playing": "", "song": "", "paused": paused}
         st = T.fx("state.idle")
@@ -109,7 +109,8 @@ class Stage:
                            "moments": {"ok": True, "data": moments()}, "library": {"ok": True, "data": {"songs": {}, "playlists": {}, "scenes": {}}},
                            "tarot": {"ok": True, "data": {"playlist": "", "playlist_name": "", "playlist_count": 0, "day": "2026-12-28", "cards": [], "suits": [], "assign": {}}}})
         stubs["state"] = state
-        self.P = P = E.Page(b, port, None, w=w, h=h, motion=motion, lang=lang, stub=stubs, page="music")
+        init = (lambda S0: S0["general"].update(ui_theme=theme)) if theme else None   # 主题：页面第一次读设置就是它（'' 格温 / ink / blue-white）
+        self.P = P = E.Page(b, port, None, w=w, h=h, motion=motion, lang=lang, stub=stubs, page="music", init=init)
         S = P.S
         S["groups"] = [{"group": g, "ids": ids} for g, ids in GROUPS]
         for g, ids in GROUPS:
