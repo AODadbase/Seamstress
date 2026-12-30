@@ -28,7 +28,7 @@ NICK_ZH: dict = {
     "MonkeyKing": (("悟空",), ("猴子",)), "MasterYi": (("剑圣", "易大师"), ()), "Fiora": (("剑姬",), ()), "Aatrox": (("剑魔",), ()),
     "Irelia": (("刀妹",), ()), "Tryndamere": (("蛮王",), ()), "JarvanIV": ((), ("皇子",)), "Garen": ((), ("德玛",)),
     "Darius": (("诺手",), ()), "Tristana": ((), ("小炮",)), "Alistar": ((), ("牛头",)), "Janna": (("风女",), ()),
-    "Sona": (("琴女",), ()), "Fiddlesticks": ((), ("稻草人",)), "Cassiopeia": (("蛇女",), ()), "Talon": (("男刀",), ()),
+    "Sona": (("琴女",), ()), "FiddleSticks": ((), ("稻草人",)), "Cassiopeia": (("蛇女",), ()), "Talon": (("男刀",), ()),
     "Akali": (("女刀",), ()), "Fizz": (("小鱼人",), ()), "Yasuo": (("快乐风男",), ()), "Rengar": (("狮子狗",), ()),
     "Nidalee": (("豹女",), ()), "Diana": ((), ("皎月",)), "Orianna": ((), ("发条",)), "Ziggs": ((), ("炸弹人",)),
     "MissFortune": (("女枪",), ()), "Leona": (("日女",), ()), "Azir": ((), ("沙皇",)), "Katarina": ((), ("卡特",)),
@@ -44,9 +44,9 @@ NICK_ZH: dict = {
 }
 NICK_EN: dict = {
     "LeeSin": (("Lee Sin",), ("Lee",)), "JarvanIV": (("J4", "Jarvan"), ()), "MissFortune": ((), ("MF",)),
-    "Caitlyn": (("Cait",), ()), "TwistedFate": (("TF",), ()), "KogMaw": (("Kog",), ()), "MasterYi": ((), ("Yi",)),
+    "Caitlyn": (("Cait",), ()), "TwistedFate": ((), ("TF",)), "KogMaw": (("Kog",), ()), "MasterYi": ((), ("Yi",)),
     "Tryndamere": (("Trynd",), ()), "Blitzcrank": ((), ("Blitz",)), "Mordekaiser": (("Morde",), ()),
-    "Heimerdinger": (("Heimer", "Donger"), ()), "Fiddlesticks": (("Fiddle",), ()), "Cassiopeia": ((), ("Cass",)),
+    "Heimerdinger": (("Heimer", "Donger"), ()), "FiddleSticks": (("Fiddle",), ()), "Cassiopeia": ((), ("Cass",)),
     "Kassadin": ((), ("Kass",)), "Nocturne": ((), ("Noc",)), "Gangplank": ((), ("GP",)), "DrMundo": (("Mundo",), ()),
     "AurelionSol": (("ASol",), ()), "TahmKench": (("Tahm",), ()), "Volibear": (("Voli",), ()), "MonkeyKing": (("Wukong",), ()),
     "Malzahar": (("Malz",), ()), "Seraphine": ((), ("Sera",)), "Ezreal": ((), ("Ez",)), "Hecarim": (("Heca",), ()),
@@ -64,7 +64,7 @@ WEAK_TITLES_ZH = frozenset(("狂战士", "探险家", "炼金术士", "天启者
                             "无极剑圣", "荣耀行刑官", "惩戒之箭", "探险家", "龙血武姬", "圣枪游侠", "奥术先驱", "大发明家"))
 WEAK_TITLES_ZH = WEAK_TITLES_ZH | {"祖安狂人", "机械公敌"}
 # 普通名词里正好含英雄名：先抹掉再找（「兰博基尼」里的兰博、「德玛西亚！」里的德玛）
-_PLAIN_ZH = re.compile(r"兰博基尼|凯尔特|扎克伯格|德玛西亚(?!之力|之翼|皇子)")
+_PLAIN_ZH = re.compile(r"兰博基尼|凯尔特|扎克伯格|德玛西亚(?!之力|之翼|皇子)|小龙女|洛克王国|洛克人|洛克菲勒|维克托[·・]?雨果|梅尔[·・]?吉布森|格温[·・]?史蒂芬妮")
 # 中文台词里念这个名字（名表里的中文名是单字、念出来不像人话的）
 ZH_SPOKEN = {"MasterYi": "易大师"}
 # 像普通英文词的英雄名：只在明显指英雄的搭配里才算
@@ -224,6 +224,8 @@ def mentioned(text: str, lang: str) -> frozenset:
     t = table()
     lg = "zh" if lang == "zh" else "en"
     s = _norm(text)
+    if lg == "zh":
+        s = _PLAIN_ZH.sub(lambda m: " " * len(m.group(0)), s)
     out = set()
     for a in t:
         st, wk = _names(a, lg)
