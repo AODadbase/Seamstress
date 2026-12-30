@@ -384,10 +384,6 @@ class CloudBot:
         self.machine.no_listener.clear()
         self.machine.no_material.clear()
         for g in self.machine.gave_up:
-            for rep, gid, ch, cid, script, why in self.held_text.pop(str(g.game_id), ()):
-                # 快速播报没念成、文字留给了详情，详情却一直没来 → 现在补发（PM 12-30：不许静默失败）
-                log.info("对局 %s 对局详情没来，补发快速播报没念成的文字", g.game_id or "?")
-                self.text_later(rep, gid, ch, cid, script=script, why=why)
             voiced = any(self.machine.was_voiced(g.platform, g.game_id, c[0]) for c in g.channels)
             if self.cfg.voice:
                 code = {"unknown": "riot_error", "no_vr": "no_material"}.get(g.reason, "no_data")
