@@ -401,6 +401,23 @@ class CloudBot:
                 log.warning("对局 %s（队列 %s）对局详情一直没出来（查到结束后 %d 分钟），放弃这一局的战报", g.game_id or "?", g.queue_id,
                             int(self.machine.match_delays[-1] / 60))
         self.machine.gave_up.clear()
+        self._flush_held_text()
+
+    def _flush_held_text(self) -> None:
+        """留给对局详情的文字版（快速播报没念成）：详情已经交出（delivered）→ 由详情那一路定，丢掉；这一局已经不在状态机里、
+        详情也没交出（Riot 403 转成只靠素材、素材取完就结束；或放弃）→ 现在补发（reviewer 12-30：不止 gave_up 一个出口）。"""
+        if not self.held_text:
+            return
+        m = self.machine
+        live = {str(int(g.game_id)) for g in m.games.values() if g.game_id}
+        done = {str(int(k[1])) for k in m.delivered}
+        for gid in list(self.held_text):
+            if gid in done:
+                self.held_text.pop(gid, None)
+            elif gid not in live:
+                for rep, guild, ch, cid, script, why in self.held_text.pop(gid):
+                    log.info("对局 %s 没等到对局详情，补发快速播报没念成的文字", gid)
+                    self.text_later(rep, guild, ch, cid, script=script, why=why)
 
     def fetch_vr(self, job: presence.Job) -> dict:
         """方案甲：到中转取这一局在各服务器的语音素材（GET /cloud/voice_report，读一次即删）→ {服务器: {"vr": 规整后的包, "t": 写入毫秒}}。

@@ -690,3 +690,37 @@ def test_held_text_is_dropped_once_details_arrive(monkeypatch, tmp_path):
     assert bot.held_text == {}
     _give_up(bot, rep.game_id)
     assert sent == []
+
+
+def test_held_text_is_posted_when_the_game_ends_without_details(monkeypatch, tmp_path):
+    # reviewer 12-30：Riot 403 → 只靠素材，素材取完这一局直接结束（不进 gave_up、也不 deliver）→ 也要补发
+    bot, rep, _p, _u, script = _speak_bot(monkeypatch, tmp_path, **AZ)
+    sent = _texting(bot, monkeypatch)
+    monkeypatch.setattr(AI, "ai_clip", lambda *a, **k: (_ for _ in ()).throw(AI.AIError("timeout", "tts")))
+    live = types.SimpleNamespace(game_id=int(rep.game_id))
+    bot.machine.games[("na1", int(rep.game_id))] = live
+    asyncio.run(bot.speak(rep, TM.G, TM.VC, path="vr", emit=False))
+
+    async def tick_log():
+        bot._log_gave_up()
+        await asyncio.gather(*list(getattr(bot, "text_tasks", ())))
+    asyncio.run(tick_log())
+    assert sent == [] and bot.held_text                                # 这一局还在等详情：不发
+    bot.machine.games.pop(("na1", int(rep.game_id)))                   # 403 → 素材取完 → 直接结束
+    asyncio.run(tick_log())
+    assert len(sent) == 1 and sent[0].endswith(script["text"]) and bot.held_text == {}
+
+
+def test_held_text_is_dropped_when_details_were_handed_out(monkeypatch, tmp_path):
+    # 详情已经交出（Ready 还在排队、deliver 还没跑到）：由详情那一路定，不补发、也不一直留着
+    bot, rep, _p, _u, _s = _speak_bot(monkeypatch, tmp_path, **AZ)
+    sent = _texting(bot, monkeypatch)
+    monkeypatch.setattr(AI, "ai_clip", lambda *a, **k: (_ for _ in ()).throw(AI.AIError("timeout", "tts")))
+    asyncio.run(bot.speak(rep, TM.G, TM.VC, path="vr", emit=False))
+    bot.machine.delivered[("na1", int(rep.game_id))] = (0.0, set())
+
+    async def tick_log():
+        bot._log_gave_up()
+        await asyncio.gather(*list(getattr(bot, "text_tasks", ())))
+    asyncio.run(tick_log())
+    assert sent == [] and bot.held_text == {}
