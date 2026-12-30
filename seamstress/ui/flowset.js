@@ -168,6 +168,7 @@ function after(paths, lang0) {
   try { applyDebug(); } catch (e) {}
   try { MO.sync(); } catch (e) {}
   try { if (window.THEME) THEME.sync(); } catch (e) {}   // R-007 PR A：general.ui_theme（设置页已经先套上了，这里只对齐）
+  try { if (window.LOOK) LOOK.sync(); } catch (e) {}    // round9 PR-2：general.ui_look（配乐屏外观）
   try { if (window.TFRAME) TFRAME.sync(); } catch (e) {}   // 2.2 UI：称号外框（general.title_frame）
   if (paths.some(p => /^moments\.|^general\.(show_|player$|language$)/.test(p))) { try { loadMoments(); } catch (e) {} }
   if (paths.includes('general.language') && SET.general.language && SET.general.language !== lang0) {
@@ -537,7 +538,8 @@ FLOW.report = (sec, g, ctx) => {
   // ---- 战报内容 ----
   sec.append(el('div', 'ghd', t('dcx_content')));
   card();
-  row(t('dc_report'), sw('discord_report'), t('dc_report_d'));
+  OFF.reportSw = sw('discord_report');
+  row(t('dc_report'), OFF.reportSw, t('dc_report_d'));
   row(t('dc_enemy'), sw('discord_enemy'), t('dc_enemy_d'));
   row(t('set_discord_radar'), sw('discord_radar'), t('set_discord_radar_d'));
   row(t('set_discord_coins'), sw('discord_coins'), t('set_discord_coins_d'));
@@ -556,6 +558,27 @@ FLOW.report = (sec, g, ctx) => {
   const keyRow = row(t('vc_ai_ds_key'), null, t('vc_ai_ds_key_d') + ' '); keyRow.classList.add('col', 'dc-ai-key');
   const kl = el('a', 'vc-link', t('vc_ai_ds_link')); kl.href = 'https://platform.deepseek.com/api_keys'; kl.target = '_blank'; kl.rel = 'noopener noreferrer';
   keyRow.querySelector('.lb small').append(kl); keyRow.append(aiKey, aiNote);
+  // 上一局 AI 短评的结果 + 「试写一次」（拿最近一局的副本写，不发 Discord，计入每日 AI 次数）；原因和 AI 语音同一套 vc_ai_e_*
+  const why = c => typeof aiErr === 'function' ? aiErr(c) : t('vc_ai_e_error');
+  const aiLast = el('small', 'vc-last'); aiLast.setAttribute('aria-live', 'polite');
+  const aiRes = el('small', 'vc-res'); aiRes.setAttribute('aria-live', 'polite');
+  const aiTb = el('button', 'btn', t('set_dc_ai_test')); aiTb.type = 'button';
+  const paintLast = r => {
+    aiLast.textContent = !r || !r.code ? '' : r.why ? t('set_dc_ai_last_fb', {x: why(r.why)})
+      : t('set_dc_ai_last_ok', {n: r.n || 0, of: r.of || r.n || 0});
+  };
+  api('ai_comments_last').then(paintLast, () => paintLast(null));
+  aiTb.onclick = async () => {
+    aiTb.disabled = true; aiTb.setAttribute('aria-busy', 'true'); aiRes.textContent = t('vc_ai_testing');
+    const r = await api('ai_comments_test', {general: {...g}})
+      .catch(e => ({ok: false, error: e.code || e.message}));
+    aiTb.disabled = false; aiTb.removeAttribute('aria-busy');
+    if (r && r.ok) aiRes.textContent = t('set_dc_ai_test_ok', {n: r.n || 0, of: r.of || 0, x: LANG === 'zh' ? r.zh : r.en});
+    else if (r && r.error === 'no_game') aiRes.textContent = t('set_dc_ai_test_nogame');
+    else aiRes.textContent = t('vc_ai_test_bad', {x: why(r && r.error)});
+  };
+  const tbw = el('div', 'inl'); tbw.append(aiTb);
+  keyRow.append(aiLast, tbw, aiRes);
   paintAiGen();
   row(t('set_dc_ach'), swCtl(() => g.discord_achievements !== 'off', v => g.discord_achievements = v ? 'button' : 'off'), t('set_dc_ach_d'));
   row(t('set_dc_layout'), selCtl([['wide', t('dc_layout_wide')], ['tall', t('dc_layout_tall')]], g.discord_card_layout || 'wide', v => g.discord_card_layout = v), t('set_dc_layout_d'));
@@ -650,7 +673,7 @@ function webhookPanel(host, g, {card, row}) {
       r.append(star, nm, u, lay, tb, del); list.append(r);
     });
     const acts = el('div', 'fx-acts');
-    const add = btn('＋ ' + t('dc_hook_add'), '');
+    const add = btn('＋ ' + t('dc_hook_add'), ''); add.dataset.dcAdd = '';     // 「先设置频道」的提示会把它滚进视野（index.html dcSingle）
     add.onclick = () => { g.discord_hooks.push({name: t('dc_hook_new', {n: g.discord_hooks.length + 1}), url: ''}); drawHooks();
       const ins = list.querySelectorAll('.hookrow input[type=password]'); if (ins.length) ins[ins.length - 1].focus(); };
     acts.append(add, adminBtn(async () => t('dcx_admin_wh_msg'), t('dcx_admin_copied_wh')));
@@ -759,6 +782,7 @@ function paintOfficial(host, g) {
     chk.append(el('small', 'fx-quiet', t('dcx_not_this_q', {x: g[OFF_KEYS.guild] || '?'})));
     const nb = btn(t('dcx_not_this'), 'ghost', () => unlinkOfficial(nb, 'not_this'));
     chk.append(nb); host.append(chk);
+    if (OFF.reportOn) host.append(el('small', 'fx-quiet fx-report-on', t('dcx_report_on')));
   }
   host.append(channelPicker(g, OFF_KEYS, {
     list: () => OFF.channels, loading: () => OFF.chLoading, err: () => OFF.chErr,
@@ -774,7 +798,7 @@ async function unlinkOfficial(b, to) {
   busy(b, true);
   let r = null; try { r = await api('discord_official_unlink'); } catch (e) {}
   busy(b, false);
-  OFF.channels = null; OFF.status = to || 'idle'; OFF.fresh = false;
+  OFF.channels = null; OFF.status = to || 'idle'; OFF.fresh = false; OFF.reportOn = false;
   if (r && r.general) SET = r;
   ['discord_link_key', OFF_KEYS.id, OFF_KEYS.name, OFF_KEYS.guild, OFF_KEYS.gid].forEach(k => setG(k, ''));
   await flush(); OFF.paint && OFF.paint();
@@ -883,6 +907,16 @@ function linkDone(r) {
   OFF.pend = null;                                   // 后端在 poll 拿到 key 时已经清掉了待办
   OFF.status = 'idle'; OFF.verifier = ''; OFF.channels = r.channels || []; OFF.chErr = ''; OFF.fresh = true;
   setG('discord_link_key', r.key); setG(OFF_KEYS.guild, r.guild_name || ''); setG(OFF_KEYS.gid, r.guild_id || ''); setG('discord_mode', 'official');
+  // 2026-12-28（语音播报第一阶段，PM）：连上官方机器人就是要发战报。「战报」开关默认关，以前连上后不开 → 一局都不交，
+  // 云端也拿不到软件的语音素材。没开就替用户打开，并在连上的提示下面说一句（用户可以再关掉）
+  // 只替用户开一次（discord_report_auto 记着）：用户之后自己关掉、再换服务器重连，不再改回去
+  OFF.reportOn = !genG().discord_report && !genG().discord_report_auto;
+  if (OFF.reportOn) {
+    setG('discord_report', true); setG('discord_report_auto', true);
+    const box = OFF.reportSw && OFF.reportSw.querySelector('input');
+    // 「战报内容」里的开关不跟着官方面板重画：直接拨过去。动效开关的圆点靠 change 事件挪位置，所以要发一次 change
+    if (box && !box.checked) { box.checked = true; box.dispatchEvent(new Event('change')); }
+  }
   const c = pickChannel(OFF.channels, r.system_channel_id);
   setG(OFF_KEYS.id, c ? c.id : ''); setG(OFF_KEYS.name, c ? c.name : '');
   flush(); OFF.paint && OFF.paint();

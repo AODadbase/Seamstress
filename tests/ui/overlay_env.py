@@ -67,12 +67,13 @@ class Page:
     """一个战报小窗页面。st = overlay_report 的返回（full 时带图）；calls 记下每次请求（名字, 参数）。
     tab：先写进 localStorage.ov_tab（页面记住的页签）。"""
 
-    def __init__(self, browser, port, st, dpr=1, api=None, reduce=False, tab=None, theme=None, wait=True, scrollbars=True):
+    def __init__(self, browser, port, st, dpr=1, api=None, reduce=False, tab=None, theme=None, wait=True, scrollbars=True, size=None):
         self.st = st
         self.calls: list = []
-        self.api = {"overlay_report": self._report, "overlay_hold": True, "overlay_close": True}
+        self.api = {"overlay_report": self._report, "overlay_hold": True, "overlay_close": True, "overlay_resize": True, "overlay_edge": True}
         self.api.update(api or {})
-        self.ctx = browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=dpr,
+        vw, vh = size or (W, H)
+        self.ctx = browser.new_context(viewport={"width": vw, "height": vh}, device_scale_factor=dpr,
                                        reduced_motion="reduce" if reduce else "no-preference")
         self.p = self.ctx.new_page()
         self.p.route("**/api/**", self._route)

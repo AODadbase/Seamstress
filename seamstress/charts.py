@@ -958,8 +958,10 @@ def mark_layers(word: str, px: int, lose: bool, font: str | None = None) -> dict
     return {"img": img, "mask": m, "ink": box, "mu": mu}
 
 
-def _result_mark(cv: "_Cv", x: float, y: float, head: dict, lang: str, u: float) -> float:
-    """页眉的结果字标：胜 / 负 → mark_layers（左对齐 x、墨迹垂直中心 y）；其余 → 平涂展示字。返回宽度（u）。"""
+def _result_mark(cv: "_Cv", x: float, y: float, head: dict, lang: str, u: float, shift: tuple = (0.0, 0.0)) -> float:
+    """页眉的结果字标：胜 / 负 → mark_layers（左对齐 x、墨迹垂直中心 y）；其余 → 平涂展示字。返回宽度（u）。
+    shift = (dx, dy) u：在默认位置上整体平移（皮肤的页眉版式，HEAD_LAYOUT 的 mark_dx / mark_dy）。默认位置的字标图层上缘会被
+    钳在画布顶上（软光比页眉高），所以平移加在钳之后：挪多少就是多少，不会被钳吃掉一截。"""
     word = _result_word(head, lang)
     res = head.get("result")
     if res in ("win", "lose"):
@@ -971,10 +973,11 @@ def _result_mark(cv: "_Cv", x: float, y: float, head: dict, lang: str, u: float)
         if lay:
             l, t, r, b = lay["ink"]
             px, py = round(x * cv.k) - l, round(y * cv.k - (t + b) / 2)
-            cv.img.alpha_composite(lay["img"], (max(0, px), max(0, py)))
-            cv.mark = dict(lay, pos=(max(0, px), max(0, py)), lose=res == "lose")
+            pos = (max(0, px) + round(shift[0] * cv.k), max(0, py) + round(shift[1] * cv.k))
+            cv.img.alpha_composite(lay["img"], pos)
+            cv.mark = dict(lay, pos=pos, lose=res == "lose")
             return (r - l) / cv.k
-    cv.text(x, y, word, u, cv.c("text2" if res == "lose" else "text"), "display", ls=1)
+    cv.text(x + shift[0], y + shift[1], word, u, cv.c("text2" if res == "lose" else "text"), "display", ls=1)
     return cv.ty.width(word, u, "display", ls=1)
 
 
@@ -987,6 +990,34 @@ def _semantic_rgb() -> list:
         if isinstance(v, str) and v.startswith("#") and len(v) == 7 and _rgb(v) not in out:
             out.append(_rgb(v))
     return out + [(255, 255, 255)] if (255, 255, 255) not in out else out
+
+
+def _radar_keep(rd, imgs: list, scale: float) -> list:
+    """雷达图例色签 + 叠图线这张卡上实际画出来的颜色（线上 GIF 里没置顶的人的色签 / 线被并成邻近色，最坏 ΔE2000 12；
+    测试 tests/test_report_diamond.py::test_gif_keeps_legend_mixes）。
+    _semantic_rgb 只给纯身份色留了格；没置顶的人的色签是 _mix(身份色, .7, 底)、线是 _mix(身份色, rest_mix, 底)，面积小，
+    排不进首帧前 48 种常见色，中位切分又把它们和邻近的大色块并成一格。imgs = 这张动图用到的每个雷达状态（导出像素的小图，
+    原点 = rd["box"] 左上）：按图例几何取每个色签内部的实色（众数），线色按同一张小图里两枚色签之间的底预混。各留一格。"""
+    g, rows = rd["geo"], rd["rows"][:5]
+    bx, by = rd["box"][:2]
+    cw = g["chip_w"] if g.get("legend") == "side" else g["lw"] / 5
+    gap = 5 if g.get("legend") == "side" else 6
+    rest = S["wide"]["dims"]["radar"]["rest_mix"]
+
+    def mode(im, x0, y0, x1, y1):
+        c = im.crop((round((x0 - bx) * scale), round((y0 - by) * scale), round((x1 - bx) * scale), round((y1 - by) * scale)))
+        c = c.getcolors(1 << 16)
+        return tuple(max(c)[1][:3]) if c else None
+    out: list = []
+    for im in imgs:
+        face = mode(im, g["lx"] + cw - gap * .7, g["ly"] - .5, g["lx"] + cw - gap * .3, g["ly"] + .5)
+        for i, r in enumerate(rows):
+            col = _rgb(S[r.get("color") or "p1"])
+            x = g["lx"] + i * cw
+            for c in (mode(im, x + 1, g["ly"] - .5, x + cw - gap - 1, g["ly"] + .5), face and _mix(col, rest, face)):
+                if c and c not in out:
+                    out.append(c)
+    return out
 
 
 def _gif_palette(sheet, first, extra=()):
@@ -1507,7 +1538,10 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
             sims[key] = sims[key].result()
         return sims[key]
     # 调色板：整卡 + 雷达各状态（每个状态只贴一次）+ 字标扫光的几帧（重复几遍，中位切分才会把颜色分给它们）
-    keepc = getattr(cv, "gif_colors", None)
+    keepc = list(getattr(cv, "gif_colors", None) or ())
+    if rd:                                                     # 图例色签 / 叠图线的实色各留一格（见 _radar_keep）
+        used = {skey(emph_of(e)): emph_of(e) for e, _t, _d in plan if e is not None}
+        keepc += [c for c in _radar_keep(rd, [state(em) for em in used.values()], scale) if c not in keepc]
     sample = rgb
     for box, col in getattr(cv, "gif_flat", None) or ():       # 钻石画布：颜色已经留了格的大块构造，采样时当成平涂（见 report_diamond）
         if sample is rgb:
@@ -2172,18 +2206,89 @@ def _team_radar(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: float
     xs = S["wide"]["xs"]
     R = S["wide"]["dims"]["radar"]["R"]
     nd = tx["n_dims"].get(len(axes), str(len(axes)))
-    cv.text(x0, y, tx["radar_stack"].format(n=nd), xs, cv.c("muted"))
+    title = tx["radar_stack"].format(n=nd)
     cx = round((x0 + x1) / 2)
     cy = round(y + 16 + 9 + R + 6)
     ly = cy + R + 34
     geo = {"cx": cx, "cy": cy, "R": R, "lx": x0, "ly": ly, "lw": x1 - x0, "roles": ROLE_ABBR[lang]}
-    top = radar_top(rows)
-    radar_stack(cv, rows, axes, geo, {top: 1.0}, lang)
     # 动图重画的框：四周留够底色（≥ 4u），小画布按同样的 u 网格画再缩，框边上的像素和整卡逐像素一致
     box = (math.floor(x0 - 4), math.floor(y + 8), math.ceil(x1 + 4), math.ceil(ly + 40))
-    cv.radar = {"box": box, "rows": rows, "axes": axes, "geo": geo, "lang": lang, "top": top}
-    cv.text(x0, ly + 50, tx["gold_note"], xs, cv.c("muted"))
+    face0 = cv.face
+    under = _radar_under(cv, {"x0": x0, "x1": x1, "title": (y, title), "note": (ly + 50, tx["gold_note"]), "u": xs, "box": box})
+    if under.get("face") is not None:
+        cv.face = tuple(under["face"])
+    tint = seg_tint(cv, "radar")
+    try:
+        with use_tint(tint):
+            cv.text(x0, y, title, xs, cv.c("muted"))
+            top = radar_top(rows)
+            radar_stack(cv, rows, axes, geo, {top: 1.0}, lang)
+            cv.radar = {"box": box, "rows": rows, "axes": axes, "geo": geo, "lang": lang, "top": top}
+            if tint:
+                cv.radar["tint"] = dict(tint)
+            cv.text(x0, ly + 50, tx["gold_note"], xs, cv.c("muted"))
+    finally:
+        cv.face = face0
     return ly + 50 + xs / 2
+
+
+# 分段换色（皮肤在 ground 里声明 cv.seg_tint = {段名: {色名: "#RRGGBB", …}}；不声明 = 默认卡，逐字节不变）。整卡的主题不动，
+# 只在某一段里临时换几个色值（use_tint 的写法）。以后的皮肤要在别的段换色：在这里加段名、在那一段套 with use_tint(seg_tint(cv, 段名))，
+# 不再一段一个钩子（PM 12-22）。段名写错 / 色名不是 REPORT_STYLE 的顶层色 / 色值不是 #RRGGBB = 这层皮肤不成立（cv.canvas_broken，
+# render_card 退一级整卡重画），这一段照默认色画完。
+#   radar：右栏雷达块（标题、叠图、图例、金色说明；动图逐帧重画照用）
+#   curve：右栏领先曲线（栏标题、网格、事件竖线、刻度）
+SEG_TINT = ("radar", "curve")
+
+
+def seg_tint(cv, seg: str) -> dict | None:
+    if seg not in SEG_TINT:
+        raise KeyError(f"seg_tint 没有这一段：{seg}")                # 调用方（charts 自己）写错，直接报
+    got = getattr(cv, "seg_tint", None)
+    if not got:
+        return None
+    try:
+        if not isinstance(got, dict) or set(got) - set(SEG_TINT):
+            raise KeyError(f"seg_tint 不认识的段：{sorted(set(got) - set(SEG_TINT)) if isinstance(got, dict) else got!r}")
+        t = got.get(seg)
+        if t is None:
+            return None
+        if not isinstance(t, dict):
+            raise TypeError(f"seg_tint[{seg}] 要是 dict：{t!r}")
+        for k, v in t.items():
+            base = dict.get(REPORT_STYLE, k)
+            if not (isinstance(base, str) and base.startswith("#")):
+                raise KeyError(f"seg_tint[{seg}] 的 {k} 不是 REPORT_STYLE 的顶层色")
+            if not (isinstance(v, str) and len(v) == 7 and v[0] == "#" and all(ch in "0123456789abcdefABCDEF" for ch in v[1:])):
+                raise ValueError(f"seg_tint[{seg}][{k}] 不是 #RRGGBB：{v!r}")
+        return dict(t) or None
+    except Exception:
+        log.warning("皮肤的分段换色写错了，这张画布按退路重画", exc_info=True)
+        cv.canvas_broken = True
+        return None
+
+
+# 雷达块的垫底钩子（皮肤在 ground 里挂 cv.radar_under = fn；不挂 = 默认卡，逐字节不变）。宗师画布用：雷达块（标题 → 雷达 →
+# 图例 → 金色说明）整块垫在皮肤自己的一块面上，雷达里的半透明线 / 面按那块面的颜色预混。fn(cv, spec) 在画雷达之前调，
+# spec = {"x0", "x1", "title": (中线 y, 字), "note": (中线 y, 字), "u": 字号, "box": 动图重画的框}；先把面画在 cv 上，返回
+# {"face": 面色（之后这一块按它预混；None = 不换）} 或 None。这一块里要换的色值走分段换色（cv.seg_tint["radar"]，见下）。
+# 钩子出错 = 这张画布不成立（cv.canvas_broken，render_card 退一级整卡重画），雷达照默认画完，不让整张卡出不来。
+def _radar_under(cv, spec: dict) -> dict:
+    fn = getattr(cv, "radar_under", None)
+    if fn is None:
+        return {}
+    try:
+        got = fn(cv, spec) or {}
+        face = got.get("face")
+        if set(got) - {"face"}:
+            raise KeyError(f"radar_under 只返回 face（换色走 seg_tint）：{sorted(set(got) - {'face'})}")
+        if face is not None and (len(face) < 3 or not all(isinstance(v, int) and 0 <= v <= 255 for v in face[:3])):
+            raise ValueError(f"radar_under 的面色不对：{face!r}")
+        return {"face": tuple(face[:3]) if face is not None else None}
+    except Exception:
+        log.warning("皮肤的雷达垫底出错，这张画布按退路重画", exc_info=True)
+        cv.canvas_broken = True
+        return {}
 
 
 def _best_list(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: float, y: float) -> float:
@@ -2240,7 +2345,10 @@ def radar_cache_key(cv: _Cv, scale: int) -> tuple:
     geo = tuple(sorted((k, tuple(sorted(v.items())) if isinstance(v, dict) else v) for k, v in g.items()))
     rows = tuple((r.get("name"), r.get("champion"), r.get("role"), r.get("color"), r.get("rank"), bool(r.get("scored")),
                   tuple(_dim(r, ax) for ax in rd["axes"])) for r in rd["rows"])
-    return (scale, x1 - x0, y1 - y0, geo, tuple(rd["axes"]), rd["lang"], theme_name(), rows, getattr(cv, "ground_key", None))
+    key = (scale, x1 - x0, y1 - y0, geo, tuple(rd["axes"]), rd["lang"], theme_name(), rows, getattr(cv, "ground_key", None))
+    if rd.get("tint"):                                         # 皮肤换过色值的雷达不和默认的共用缓存
+        key += (tuple(sorted(rd["tint"].items())),)
+    return key
 
 
 def _radar_states(cv: _Cv, emphs: list, scale: int) -> dict:
@@ -2336,7 +2444,8 @@ def _radar_state(cv: _Cv, emph: dict, scale: int):
     if patch is not None:                                      # 钻石画布：小画布铺同一块底色（平涂；之后的线 / 面按它预混）
         patch(sub, x0, y0)
     g = _geo_in_box(rd["geo"], x0, y0)
-    radar_stack(sub, rd["rows"], rd["axes"], g, emph, rd["lang"])
+    with use_tint(rd.get("tint")):                             # 皮肤的雷达垫底换过色值（_radar_under）：逐帧照用
+        radar_stack(sub, rd["rows"], rd["axes"], g, emph, rd["lang"])
     return sub.img.convert("RGB").resize((round((x1 - x0) * scale), round((y1 - y0) * scale)), Image.LANCZOS)
 
 
@@ -2818,7 +2927,7 @@ def _row_under(cv, slot: dict, mode: str, lose: bool):
         return None
 
 
-_ROW_LISTS = ("row_slots", "cap_boxes", "gif_flat", "gif_colors", "under_refs", "row_fx")     # 画一行时会往画布上记东西的几张表
+_ROW_LISTS = ("row_slots", "cap_boxes", "gif_flat", "gif_colors", "under_refs", "row_fx", "cap_shapes")     # 画一行时会往画布上记东西的几张表
 
 
 def _rows_redo(rows: list, again: list):
@@ -2906,10 +3015,61 @@ def _capsule(cv: _Cv, cap: dict, x: float, cys: list, lose: bool, clip: tuple | 
         return False
 
 
+# 页眉版式参数（皮肤在 ground 里声明 cv.head_layout = {...}，只填要改的键；不声明 = 默认卡，逐字节不变）。宗师刊头用，
+# 不写死任何一个称号的坐标：
+#   grow    刊头加高多少 u：页眉以下的全部内容（正文起点 body_y）整体下移；字标、信息条（除非 meta_by 另给）不动。
+#           卡高超过上限时 charts 先撤掉加高重排（cv.no_grow = True、记一行日志），皮肤要画得出不加高的那一版。
+#   grow_back 撤掉加高时退到多少 u（默认 0 = 整个撤掉；≤ grow）：宗师刊头本身就比默认高一截，撤掉的只是后加的那一段。
+#           只在带结果字标的横版整卡上生效（本机小窗 mark=False 不加高）。
+#   meta_by 信息条的基线中线 y（u；None = 和字标同基线）：宗师刊头把信息条挪到称号牌下面。
+#   meta_xr 信息条右对齐的 x（u；None = 右页边减去 cv.meta_reserve）。
+#   mark_dx / mark_dy  结果字标（「胜利」）整体平移多少 u；全队一句话跟着字标走（同基线、紧跟字标右边），信息条默认也跟着
+#           字标的基线（meta_by 另给就不跟）。宗师刊头把字标挪进自己的黑底块里。
+#   roast_xr 全队一句话的右边最远到哪（u；None = 不限）：超出就这张卡不画这一句（面板和替代文字里仍然有，同信息条让不出位置
+#           时的规则）。宗师刊头的王座占着字标右边那一段，一句话不能压上去（审查 12-27 B2）。
+HEAD_LAYOUT = {"grow": 0.0, "grow_back": 0.0, "meta_by": None, "meta_xr": None, "mark_dx": 0.0, "mark_dy": 0.0, "roast_xr": None}
+
+
+def _head_layout(cv, mark: bool) -> dict:
+    """这张卡页眉的版式参数（HEAD_LAYOUT + 皮肤声明的 cv.head_layout）。不认识的键报错（写错了不能悄悄按默认画）；
+    no_grow → grow = grow_back；不带字标 → grow = 0。结果记回 cv.head_layout（皮肤在 frame 里按实际用的值画），
+    cv.head_grow = 实际加高。"""
+    got = getattr(cv, "head_layout", None) or {}
+    bad = set(got) - set(HEAD_LAYOUT)
+    if bad:
+        raise KeyError(f"head_layout 不认识的键：{sorted(bad)}")
+    lay = dict(HEAD_LAYOUT, **got)
+    g = float(lay["grow"] or 0)
+    if g < 0 or g != g:
+        raise ValueError(f"head_layout grow 不能是 {g}")
+    gb = float(lay["grow_back"] or 0)
+    if gb < 0 or gb != gb or gb > g:                          # 撤回比不撤还高 = 写反了
+        raise ValueError(f"head_layout grow_back 不能是 {gb}（grow = {g}）")
+    lay["grow_back"] = gb
+    for k_ in ("mark_dx", "mark_dy"):
+        v = float(lay[k_] or 0)
+        if v != v or abs(v) > 60:                             # 挪出页眉以外不是版式，是写错了
+            raise ValueError(f"head_layout {k_} 不能是 {v}")
+        lay[k_] = v
+    rx = lay["roast_xr"]
+    if rx is not None:
+        rx = float(rx)
+        if rx != rx or not 0 < rx <= WIDE_W:
+            raise ValueError(f"head_layout roast_xr 不能是 {rx}")
+        lay["roast_xr"] = rx
+    lay["grow"] = 0.0 if not mark else (gb if getattr(cv, "no_grow", False) else g)
+    lay["grow_back"] = min(gb, lay["grow"])                   # 记回去的是实际用的值：同一张卡再读一遍结果不变
+    cv.head_layout = lay
+    cv.head_grow = lay["grow"]
+    return lay
+
+
 def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: bool = False, mark: bool = True,
-               compact: bool = False):
+               compact: bool = False, no_grow: bool = False):
     """横版整卡（v6 版式 B）：页眉横跨全宽 → 左栏排名（有短评的行三层）| 右栏领先曲线。无曲线（大乱斗 / 斗魂 / 没时间线）
-    → 排名占满全宽。卡底没有任何评价带。skin = 名人堂整卡皮肤（report_skin.Skin，None = 默认卡）；
+    → 排名占满全宽。卡底没有任何评价带。
+    皮肤可以在 ground 里声明页眉的版式参数 cv.head_layout（见 HEAD_LAYOUT；不声明 = 默认卡，逐字节不变）。
+    no_grow：这张卡加高刊头会超过高度上限 → 按不加高的刊头重排（皮肤读 cv.no_grow，画不加高的那一版）。skin = 名人堂整卡皮肤（report_skin.Skin，None = 默认卡）；
     行上带 "fame" 的画名人堂胶囊（和 skin 无关：每枚胶囊跟那名玩家自己的称号走）。
     dims（报告反馈 1218 方案乙，Discord 整卡）：每人总评分条下面两列维度条；右栏 = 定高的领先曲线 + 本队雷达叠图
     （没有曲线 → 雷达 + 「各维本队最高」）；斗魂 = 我方小队行带维度条、不画雷达。team = 曲线栏写「本队」（不出现第一人称）。"""
@@ -2925,10 +3085,18 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         c_.row_slots = []
         c_.team_rows = rows                                   # 钻石画布：行底构造 / 行装饰在画某一行时要知道全队（谁是第一名、谁是搭档）
         c_.compact = compact                                  # 钻石主角行不加高的版式（加高会让这张卡超过高度上限时用）
+        c_.no_grow = no_grow                                  # 刊头不加高（加高会让这张卡超过高度上限时用；皮肤据此画不加高的那一版）
         return c_
     cv = canvas()
     cv.skin_used = skin                                       # render_card：frame 用的就是这张卡实际铺底的那张皮肤
-    if not _skin_call("ground", cv, rows, head, skin=skin):   # 画了一半的底纹整张扔掉（此时画布上还没有别的）
+    ok = _skin_call("ground", cv, rows, head, skin=skin)
+    if ok:
+        try:
+            _head_layout(cv, mark)                            # 皮肤声明的页眉版式写错了 = 这层皮肤不成立，同 ground 出错
+        except (KeyError, ValueError, TypeError):
+            log.warning("皮肤的页眉版式参数不对（%s），按退路重画", getattr(skin, "tid", skin), exc_info=True)
+            ok = False
+    if not ok:                                                # 画了一半的底纹整张扔掉（此时画布上还没有别的）
         fb = _skin_fallback(skin)
         if fb is not None:                                    # 钻石画布出错 → 同一称号的铂金画法整卡重来（整张按开关关着画）
             from . import report_diamond
@@ -2936,6 +3104,7 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
                 return _card_wide(rows, head, lang, curve, skin=fb, dims=dims, team=team, mark=mark)
         cv = canvas()
         cv.skin_off = True                                    # 这张卡整张不带皮：render_card 不再调 frame
+    lay = _head_layout(cv, mark)
     cap = None
     if any(r.get("fame") for r in rows):
         from . import report_skin
@@ -2946,32 +3115,37 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
     xs, sm, lg = w["xs"], w["sm"], w["lg"]
     # 页眉：字标（展示字 30u）+ 右侧一行信息条，与字标同基线
     hy = w["head_y"]
+    xk = xl + lay["mark_dx"]                                           # 结果字标的左缘（皮肤可以挪字标，见 HEAD_LAYOUT）
     ink = REPORT_FONTS["ink"]
     if mark:
-        ww = _result_mark(cv, xl, hy, head, lang, lg)
-        by = hy + lg * ink["display"] - xs * ink["num"]                # 信息条 / 全队一句话：与字标同基线
+        ww = _result_mark(cv, xl, hy, head, lang, lg, (lay["mark_dx"], lay["mark_dy"]))
+        by = hy + lay["mark_dy"] + lg * ink["display"] - xs * ink["num"]   # 信息条 / 全队一句话：与字标同基线
         gap_ = 12
     else:                                                              # 本机小窗（第 2 个 PR）：头条已经写了胜负 → 图里不画字标，
         ww, by, gap_ = 0, w["nomark"]["by"], 0                         # 页眉只剩一行信息条（一句话靠左），整张上移
-    cv.mark_span = (xl, xl + ww)                                       # 皮肤的页眉接缝在字标下方断开
-    lim = xl + ww + (20 if mark else 0)
+    cv.mark_span = (xk, xk + ww)                                       # 皮肤的页眉接缝在字标下方断开
+    lim = xk + ww + (20 if mark else 0)
     # 名人堂皮肤：织唛缝在信息条右边（ground 量好它占的宽 + 间距记在 cv.meta_reserve），信息条整体左移让出来；默认卡 = 0
-    xm = xr - getattr(cv, "meta_reserve", 0)
-    cv.meta_cy = by
+    xm = lay["meta_xr"] if lay["meta_xr"] is not None else xr - getattr(cv, "meta_reserve", 0)
+    by_meta = lay["meta_by"] if lay["meta_by"] is not None else by
+    cv.meta_cy = by_meta
     parts = list(head.get("l1") or []) + list(head.get("l2") or [])
     roast = str(head.get("roast") or "")
+    if roast and lay["roast_xr"] is not None and xk + ww + gap_ + ty.width(roast, xs) > lay["roast_xr"]:
+        log.info("全队一句话超出皮肤给它留的位置（到 %.1fu），这张卡不画这一句（面板和替代文字里仍然有）", lay["roast_xr"])
+        roast = ""
     if roast:
         # 全队一句话：紧跟在结果字标右边，一行、不截断（截了就不好笑了）。信息条给它让位：先去段位、再去队列名 / 斗魂的队数
         # 人数；让到只剩时长和人头比还放不下 → 这张卡不画这一句（面板和替代文字里仍然有）。
         wr = ty.width(roast, xs)
-        need = xl + ww + gap_ + wr + 16
+        need = xk + ww + gap_ + wr + 16
         keep = 1 if head.get("profile") == "arena" else 2
         ps = list(parts)
         while len(ps) > keep and xm - ty.width(" · ".join(ps), xs, "num") < need:
             ps.pop(1 if len(ps) > keep + 1 or head.get("profile") == "arena" else 0)
         if xm - ty.width(" · ".join(ps), xs, "num") >= need:
             parts = ps
-            cv.text(xl + ww + gap_, by, roast, xs, cv.c("text2"))
+            cv.text(xk + ww + gap_, by, roast, xs, cv.c("text2"))
             lim = need
             cv.roast = True
     meta = " · ".join(parts)
@@ -2979,8 +3153,8 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         parts.pop(1)
         meta = " · ".join(parts)
     meta = ty.fit(meta, xs, xm - lim, "num", keep=6)
-    cv.text(xm, by, meta, xs, cv.c("muted"), "num", anchor="r")
-    y0 = w["body_y"] if mark else w["nomark"]["body_y"]
+    cv.text(xm, by_meta, meta, xs, cv.c("muted"), "num", anchor="r")
+    y0 = (w["body_y"] if mark else w["nomark"]["body_y"]) + lay["grow"]
     n_all = max((r.get("n_all") or 0) for r in rows) or 10
     c = curve_view(curve) if not arena else None
     extra = {"capsule": cap}
@@ -3014,13 +3188,14 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         else:
             ybot = max(ink_y, y0 + 3 * (w["row"] + w["row_gap"]) - w["row_gap"])       # 人数少时曲线栏也至少三行高
             cv.line(w["seam_x"], y0, w["seam_x"], ybot, cv.a("white", S["line_a"]), 1)
-        cv.text(cl, y0 + 7, tx["curve_seam"], xs, cv.c("muted"), "num")
         y_us = y0 + 27
         y_axis = ybot - 7
         y_them = y_axis - 19
-        _plot(cv, c, {"xs": xs, "sm": sm, "x_gut": cl + 26, "x0": cl + 32, "x_right": xr, "y_us": y_us, "y0": y_us + 17,
-                      "y1": y_them - 17, "y_them": y_them, "y_axis": y_axis, "needle": w["needle"], "end_gap": 6, "tick": 6,
-                      "lw": (2.4, 2), "short_ev": lang != "zh", "unit_x": None, "lane_gap": 6, "team": team}, lang)
+        with use_tint(seg_tint(cv, "curve")):
+            cv.text(cl, y0 + 7, tx["curve_seam"], xs, cv.c("muted"), "num")
+            _plot(cv, c, {"xs": xs, "sm": sm, "x_gut": cl + 26, "x0": cl + 32, "x_right": xr, "y_us": y_us, "y0": y_us + 17,
+                          "y1": y_them - 17, "y_them": y_them, "y_axis": y_axis, "needle": w["needle"], "end_gap": 6, "tick": 6,
+                          "lw": (2.4, 2), "short_ev": lang != "zh", "unit_x": None, "lane_gap": 6, "team": team}, lang)
         if d:
             rb = _team_radar(cv, mine, d["axes"], lang, cl, xr, ybot + d["radar_gap"])
             cv.col_ink = {"left": ink_y, "right": rb}         # 两栏各自的墨迹底（钻石画布的卡底构造挑空的那一栏放）
@@ -3039,9 +3214,13 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         ink_y = _rows_rift(cv, rows, y0, dict(_geo_wide(xl, xr, True), **extra), lang, n_all)
     h = math.ceil(ink_y + 12)
     lim_h = d["max_h"] if d else w["max_h"]
+    if h > lim_h and lay["grow"] > lay["grow_back"] and not no_grow:
+        # 皮肤的刊头加高把这张卡顶过了高度上限：先撤掉刊头加高重排（还超就再走下面主角行不加高的那一步）
+        log.info("刊头加高 %.1fu 撤到 %.1fu：卡高 %d > 上限 %d（%s）", lay["grow"], lay["grow_back"], h, lim_h, getattr(skin, "tid", skin))
+        return _card_wide(rows, head, lang, curve, skin=skin, dims=dims, team=team, mark=mark, compact=compact, no_grow=True)
     if h > lim_h and getattr(cv, "hero_grow", 0) and not compact:
         # 钻石主角行加高把这张卡顶过了高度上限：主角行改用不加高的版式重排（不能因为称号层丢短评 / 丢整张卡）
-        return _card_wide(rows, head, lang, curve, skin=skin, dims=dims, team=team, mark=mark, compact=True)
+        return _card_wide(rows, head, lang, curve, skin=skin, dims=dims, team=team, mark=mark, compact=True, no_grow=no_grow)
     foot = getattr(cv, "foot", 0)                             # 钻石画布要在卡底多留的一截（远古之怒的下摆）：放得下才留
     if foot:
         if h + foot <= lim_h:
@@ -3126,6 +3305,30 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
     gif_budget（③a 期）：动图的字节上限，默认 MAX_BYTES。线上不传；只用来量「上限放宽能换来什么」。
     钻石层的硬线（PM 12-19）：带钻石层的卡如果动图掉出默认档（或出不来），按「开关关着」再出一遍；那一遍的档更好 →
     整张卡用那一遍（info["diamond"] = "dropped"，记日志），所以一张在 main 上留在默认档的卡不会因为钻石层掉档。"""
+    with _diamond_lock_guard():
+        return _render_card(rows, head, lang, curve, layout, info, comments, motion, skin, dims, me_mark, mark, theme, gif_budget)
+
+
+@contextlib.contextmanager
+def _diamond_lock_guard():
+    """render_card 的收尾：这张卡画宗师画布时拿的锁（report_diamond._PAINT_LOCK，同一时间只画一张）不论怎么出去都放开——
+    正常在画完卡底时就放了；这里兜住中途出错、超高返回 None 这些到不了卡底的路。进来之前这条线程已经拿着（外层的
+    render_card 还在画）→ 不动。包没导入 / 这条线程没拿着 → 什么都不调（开关关着时不碰 report_diamond 的函数）。"""
+    name = __package__ + ".report_diamond"
+    rd = sys.modules.get(name)
+    held = rd is not None and getattr(getattr(rd, "_HELD", None), "tid", None) is not None
+    try:
+        yield
+    finally:
+        rd = sys.modules.get(name)
+        if not held and rd is not None and getattr(getattr(rd, "_HELD", None), "tid", None) is not None:
+            rd.paint_release()
+
+
+def _render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | None = None, layout: str = "wide",
+                 info: dict | None = None, comments: bool = True, motion: str = "", skin=None, dims: bool = False,
+                 me_mark: bool = True, mark: bool = True, theme: str | None = None, gif_budget: int | None = None) -> bytes | None:
+    """render_card 的本体（render_card 在外面套上宗师画布锁的收尾）。"""
     if theme:
         with use_theme(theme):
             return render_card(rows, head, lang, curve, layout, info, comments, motion, skin, dims, me_mark, mark,
@@ -3155,6 +3358,13 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
         if h > max_h and getattr(cv, "roast", False):         # 竖版多出来的那一行：先去掉全队一句话
             head = dict(head, roast="")
             cv, w, h, cut = fn(rows, head, lang, curve)
+        if h > max_h and wide and getattr(cv, "canvas_broken", False):
+            # 称号画布在这张卡上不成立（宗师刊头撤回、主角行也不加高了还是超高）：先按退一级的画法重排，不因为称号层丢短评
+            # 或丢整张卡（测试 12-27 Bug 2）。退下来的那一张整张按开关关着画（同下面 frame 出错的退路）
+            nxt = _skin_fallback(getattr(cv, "skin_used", skin))
+            with _layers_off(cv):
+                cv, w, h, cut = _card_wide(rows, head, lang, curve, skin=nxt if nxt is not None else False, dims=dims,
+                                           team=team, mark=mark)
         if h > max_h and cv.cm_rows:
             log.info("整卡 %du 超过上限 %du，去掉短评重画", h, max_h)
             rows = _no_comments(rows)

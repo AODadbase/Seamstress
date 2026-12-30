@@ -4,7 +4,7 @@ name: AI eval
 # - PR 只在改到 AI 文案相关的文件时自动跑；也可以手动跑（Actions › AI eval › Run workflow）。
 # - 密钥只从仓库 Settings › Secrets and variables › Actions 读：DEEPSEEK_API_KEY（必须）、AZURE_TTS_KEY / AZURE_TTS_REGION（配音，可选）。
 #   没有 DEEPSEEK_API_KEY：这一步写「未跑：缺密钥」然后正常结束，不会假装跑过（门禁照样要 BASELINE 对得上）。
-# - 每次最多发 MAX_REQUESTS 个请求（含语义判定，约 ¥0.4；带配音约 ¥1.1）。同一个 PR 新推送会取消旧的那次。
+# - 每次最多发 MAX_REQUESTS 个请求：语音每题 15 条（= 3 次真跑取平均）+ 短评每题 5 条 + 短评重写 + 语义判定，约 1050 个、约 ¥1（带配音另加）。同一个 PR 新推送会取消旧的那次。
 on:
   pull_request:
     branches: [main]
@@ -36,12 +36,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  MAX_REQUESTS: "500"
+  MAX_REQUESTS: "1100"
 
 jobs:
   live:
     runs-on: ubuntu-latest
-    timeout-minutes: 150     # 约 420 个请求串行（一半是 3 秒封顶的语义判定），最坏约 2 小时；平常 20～35 分钟
+    timeout-minutes: 150     # 约 1050 个请求串行（近一半是 3 秒封顶的语义判定），平常 15～20 分钟
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -68,9 +68,10 @@ jobs:
         shell: bash
         run: |
           now=$(python tools/ai_eval.py fingerprint)
-          was=$(python -c "import json; d=json.load(open('evals/ai_text/BASELINE.json', encoding='utf-8')); print(d.get('fingerprint','') if d.get('status')=='passed' else '')" || true)
+          # BASELINE 记了这个指纹、而且是 passed，或者是带签字人和理由的 waived → 这次推送没改模型看到的东西，不真跑（PM 12-29：省钱、少占接口、别的分支不再红）
+          was=$(python tools/ai_eval.py recorded || true)
           if [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ "$now" = "$was" ]; then
-            echo "提示词指纹 $now 和已过线的 BASELINE 一样：这次 PR 没改模型看到的东西，不真跑"
+            echo "提示词指纹 $now 和 BASELINE 记的一样（$(python -c "import json; d=json.load(open('evals/ai_text/BASELINE.json', encoding='utf-8')); print(d.get('status'), (d.get('waiver') or {}).get('by',''))")）：这次没改模型看到的东西，不真跑。要真跑请手动 Run workflow"
             echo "ran=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -82,7 +83,7 @@ jobs:
           extra=""
           if [ "$TTS" = "true" ]; then extra="--tts --listen 8"; fi
           set +e
-          python tools/ai_eval.py live -n "$SAMPLES" --max-requests "$MAX_REQUESTS" --out "$RUNNER_TEMP/ai-eval-run" $extra
+          python tools/ai_eval.py live -n "$SAMPLES" --max-requests "$MAX_REQUESTS" --out "$RUNNER_TEMP/ai-eval-run" --rewrite --voice-n 15 $extra
           code=$?
           set -e
           echo "ran=true" >> "$GITHUB_OUTPUT"
@@ -92,6 +93,37 @@ jobs:
             cp evals/ai_text/BASELINE.json "$RUNNER_TEMP/ai-eval-run/BASELINE.json"
           fi
           exit $code
+      - name: Judge replay (blind set 2)
+        # 语义判定的验收：新盲测集 evals/ai_text/judge_blind_2.json（中英各 25 句，实现方没看过）量漏拦，
+        # judge_set.json 的正常 120 段 + 难负例 101 句量误拦。只在真跑了的时候跑（要密钥）；结果进构件和日志。
+        if: always() && steps.live.outputs.ran == 'true'
+        id: replay
+        env:
+          PYTHONUTF8: "1"
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/ai-eval-run"
+          python tools/ai_eval.py judge-replay --harm evals/ai_text/judge_blind_2.json --out "$RUNNER_TEMP/ai-eval-run/judge_replay.json"
+      - name: Print results
+        # 构件下载不方便时，直接从日志里拿 summary 和过线后生成的 BASELINE（提交进 evals/ai_text/BASELINE.json）
+        if: always() && steps.live.outputs.ran == 'true'
+        shell: bash
+        run: |
+          d="$RUNNER_TEMP/ai-eval-run"
+          for f in summary.json BASELINE.json; do
+            if [ -f "$d/$f" ]; then echo "===== $f"; cat "$d/$f"; fi
+          done
+          if [ -f "$d/records.jsonl" ]; then
+            echo "===== failures"
+            python tools/ai_eval.py failures "$d" --examples 12 || true
+            echo "===== trims"
+            python tools/ai_eval.py trims "$d" --limit 60 || true
+          fi
+          if [ -f "$d/judge_replay.json" ]; then
+            echo "===== judge_replay summary"
+            python -c "import json,sys; print(json.dumps(json.load(open(sys.argv[1], encoding='utf-8'))['summary'], ensure_ascii=False, indent=1))" "$d/judge_replay.json"
+          fi
       - name: Upload run
         if: always() && steps.live.outputs.ran == 'true'
         uses: actions/upload-artifact@v4

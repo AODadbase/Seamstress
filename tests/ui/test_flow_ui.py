@@ -12,6 +12,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "flow_tester"))
 import fx_env as F  # noqa: E402
 import test_shell as TS  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 pytest.importorskip("playwright.sync_api")
 env = TS.env
@@ -26,12 +27,10 @@ def saved(P):
 
 
 def wait_patch(P, path, value=None, tries=50):
-    for _ in range(tries):
-        got = [a for a in calls(P, "settings_patch") if a["path"] == path]
-        if got and (value is None or got[-1]["value"] == value):
-            return got
-        P.p.wait_for_timeout(100)
-    return []
+    def got():
+        g = [a for a in calls(P, "settings_patch") if a["path"] == path]
+        return g if g and (value is None or g[-1]["value"] == value) else []
+    return wait_until(P.p, got, timeout=tries * 100, step=100)
 
 
 # ---------------- 自动保存 ----------------
@@ -40,7 +39,7 @@ def test_autosave_patches_one_key_after_debounce_and_shows_saved(env):
     TS.open_sec(P, "party")
     assert not P.js("() => !!document.querySelector('#settings .ft .btn.fill')")      # 底部"保存"按钮没了
     P.js("() => { draft.general.bets_enabled = true; }")
-    P.p.wait_for_timeout(300)
+    quiet(P.p, 300, "600ms 防抖内不该发 settings_patch")
     assert calls(P, "settings_patch") == []                                         # 600ms 防抖
     saved(P)
     assert calls(P, "settings_patch") == [{"path": "general.bets_enabled", "value": True}]
@@ -73,7 +72,8 @@ def test_autosave_error_says_not_saved_and_retries(env):
     n = len(calls(P, "settings_patch"))
     P.p.click("#fx-saved .fx-link")
     P.p.wait_for_function(f"() => true", timeout=100)
-    P.p.wait_for_timeout(300)
+    quiet(P.p, 300, "点一次重试只该重发一次")
+    wait_until(P.p, lambda: len(calls(P, "settings_patch")) > n)
     assert len(calls(P, "settings_patch")) == n + 1
     P.close()
 
@@ -82,7 +82,7 @@ def test_close_flushes_pending_change_immediately(env):
     P = F.page(env)
     TS.open_sec(P, "party")
     P.js("() => { draft.general.share_balance = false; closeSettings(); }")
-    P.p.wait_for_timeout(200)
+    wait_until(P.p, lambda: {"path": "general.share_balance", "value": False} in calls(P, "settings_patch"))
     assert {"path": "general.share_balance", "value": False} in calls(P, "settings_patch")
     P.close()
 
@@ -98,6 +98,7 @@ def test_relay_official_is_one_status_line_and_own_relay_is_folded(env):
     assert steps == ["打开 Cloudflare", "创建令牌", "回到这里"]
     assert P.js("() => [...document.querySelectorAll('#setbody .fx-kbd')].map(k => k.textContent)") == ["Continue to summary", "Create Token", "Copy"]
     P.p.click("#setbody .fx-step:nth-child(2) .btn")
+    wait_until(P.p, lambda: {"page": "token"} in calls(P, "relay_open"))
     assert {"page": "token"} in calls(P, "relay_open")
     assert P.js("() => document.querySelector('#setbody .fx-s3 .fx-st').dataset.k") == "wait"
     P.close()
@@ -244,6 +245,14 @@ def test_webhook_mode_has_send_to_admin(env):
 # ---------------- 剪贴板 ----------------
 def test_clipboard_relay_offers_join_and_patches(env):
     P = F.page(env, clip=[{"kind": "relay", "value": "https://friends.example.workers.dev"}])
+    # 12-28 根因（PR 161 CI 30 秒超时；本地和 test_refresh_music 同场跑稳定复现）：「官方中转上线了，要改回官方吗」只在设置读到之后的
+    # 第一次状态轮询里问一次（flowset.js offLivePrompt）。页面刚开、这一次还没处理就点了「加入」，它随后看到「用的是自己的中转」，
+    # 就把「已加入」顶掉了。真实用户不会在开窗 250ms 内点加入；测试要等这一问过去再开始：
+    # 设置读到后，等两次 state 回包——轮询串行，第二次请求在第一次回包处理完（offLivePrompt 跑过）之后才发。
+    P.p.wait_for_function("() => typeof SET !== 'undefined' && !!SET", timeout=10000)
+    for _ in range(2):
+        with P.p.expect_response(lambda r: "/api/state" in r.url, timeout=10000):
+            pass
     P.js("() => FLOW.clipPeek()")
     P.p.wait_for_selector("#toast .toast-act")
     assert "加入" in P.js("() => document.querySelector('#toast').innerText")
@@ -349,11 +358,12 @@ def test_wizard_every_page_can_be_skipped(env, step, how):
     else:
         P.p.keyboard.press("Escape")
     P.p.wait_for_function("() => !document.querySelector('#wizard').classList.contains('on')")
-    P.p.wait_for_timeout(50)
+    # skipWizard 先收起向导，再 await settings_save、用回包更新 SET；原来固定等 50ms 再查，CI runner 慢时回包还没回来（12-28）。
+    # 等到 SET 真的更新（跳过 = 看过，下次启动不再弹）；产品不更新就超时红
+    P.p.wait_for_function("() => wizardNeeded(SET) === false", timeout=5000)
     saves = calls(P, "settings_save")[n0:]
     assert saves and saves[-1]["general"]["player_confirmed"] is True
     assert set(saves[-1]["general"]) == {"player_confirmed", "language"}   # 跳过不写 onboard_v：跳过不算完成
-    assert P.js("() => wizardNeeded(SET)") is False                      # 跳过 = 看过，下次启动不再弹
     P.close()
 
 
@@ -383,7 +393,10 @@ def test_wizard_pages_fit_smallest_window_without_scrolling(env, lang):
                      {id: 'applemusic', name: 'Apple Music'}, {id: 'kugou', name: '酷狗音乐'}]; }""")
     tops = set()
     for st in range(5):
-        r = P.js(f"""() => {{ openWizard(); wzStep = {st}; renderWizard(); const b = document.querySelector('#wizard .box').getBoundingClientRect();
+        # 框体有进场动画 rise（translateY 12px → 0）。量的是落定后的位置：先把进场动画走完。原来在动画第 0 帧量，平时 5 页都落在同一帧所以相等，
+        # 机器忙时几次取值之间动画走了几帧，顶边量成 52 / 51.5 / 50.6，测试就红了（12-28 查明，产品没问题）
+        r = P.js(f"""() => {{ openWizard(); wzStep = {st}; renderWizard(); const bx = document.querySelector('#wizard .box');
+            bx.getAnimations().forEach(a => a.finish()); const b = bx.getBoundingClientRect();
             const bd = document.querySelector('#wzbody');
             return {{top: b.top, bottom: b.bottom, scroll: bd.scrollHeight - bd.clientHeight, x: document.documentElement.scrollWidth - innerWidth}}; }}""")
         assert r["top"] >= 0 and r["bottom"] <= 640 and r["scroll"] <= 0 and r["x"] <= 0, (st, r)

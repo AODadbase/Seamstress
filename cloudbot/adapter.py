@@ -151,8 +151,10 @@ def live_events(timeline: dict | None, match: dict) -> list:
     return out
 
 
-def build_report(match: dict, timeline: dict | None, linked_puuids, language: str = "zh") -> P.Report | None:
-    """MatchDto + TimelineDto（可以是 None）→ 打好分、分好称号的 Report；认不出 → None。"""
+def build_report(match: dict, timeline: dict | None, linked_puuids, language: str = "zh", scope=None) -> P.Report | None:
+    """MatchDto + TimelineDto（可以是 None）→ 打好分、分好称号的 Report；认不出 → None。
+    scope = 这一局要发去的服务器 id（自动战报）→ 短评按这几个服务器的「频道历史」避开最近用过的句子并记下；
+    None（/最近战绩 之类只看数据）→ 不读不记历史。"""
     eog = eog_of(match, linked_puuids)
     if not eog:
         return None
@@ -179,6 +181,11 @@ def build_report(match: dict, timeline: dict | None, linked_puuids, language: st
         commentary.set_provider("template")
     except Exception:
         log.debug("设置短评 provider 失败", exc_info=True)
+    if scope:
+        rep.comment_scope = tuple(sorted({"g" + str(x) for x in scope}))   # 每个服务器一份频道历史；落盘的只有加盐散列
+        rep.channel_only = True                 # 云端只记频道历史（散列 + 句子 id），不在服务器上按玩家存东西
+    else:
+        rep.no_history = True
     P.assign_titles(rep)
     return rep
 

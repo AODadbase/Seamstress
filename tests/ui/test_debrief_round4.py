@@ -196,8 +196,13 @@ def test_toggles_change_opacity_only_and_keep_the_axis(env):
     # 记住：存到设置 report_trends_visible（按 slot）
     P.js("() => document.querySelectorAll('#db .db-trq button')[1].click()")
     P.js("() => [...document.querySelectorAll('#db .db-tg')].find(x => x.dataset.slot === 'them:bot').click()")
-    P.p.wait_for_timeout(700)
-    saved = [a_["general"]["report_trends_visible"] for n, a_ in P.calls if n == "settings_save" and "report_trends_visible" in (a_.get("general") or {})]
+    want = sorted(ours["on"] + ["them:bot"])
+    # 防抖后才存。原来固定等 700ms，慢 runner 上不一定够；改成等到存了这一版为止（3 秒上限，不存照样红）
+    for _ in range(150):
+        saved = [a_["general"]["report_trends_visible"] for n, a_ in P.calls if n == "settings_save" and "report_trends_visible" in (a_.get("general") or {})]
+        if saved and sorted(saved[-1]) == want:
+            break
+        P.p.wait_for_timeout(20)
     assert saved and sorted(saved[-1]) == sorted(ours["on"] + ["them:bot"]), saved
     P.close()
     # 换一局 / 重开软件：沿用存下来的那一组；减弱动效 = 不过渡

@@ -321,6 +321,82 @@ def opacity_from(g: dict, key: str, default: float = 0.85, lo: float = 0.4) -> f
     return round(max(lo, min(1.0, v)), 2)
 
 
+# ---------------------------------------------------------------- 尺寸自检 / 拖边缩放（纯函数部分）
+# 2026-12-27 George：Windows 上赛后小窗弹出来不够大，底部被盖住。CI 真 Windows（pywebview 6.2.1 + WebView2，96 DPI）实测：
+# 请求 436×308，页面可见区 420×269——winforms.BrowserForm 先按默认「可调边框 + 标题栏」样式设 Size，再改成无边框，
+# WinForms 保留的是客户区，整窗缩掉了边框和标题栏那 16×39（缩放 125% / 150% 时更多）。建好后再 resize 一次就对（实测 536×388 → 536×388）。
+# Mac（WKWebView 按内容区建窗）实测 436×308 = 436×308，不受影响。所以：Windows 上 shown 时补一次 resize；
+# 所有平台页面加载后再量一次可见区（FIT_*），还小就按比例补一次、再量，仍不对就记日志停手（不循环）。
+FIT_TOL = 1                    # 可见区比请求小超过 1 CSS px 才算不够（取整误差不算）
+FIT_WAIT = 0.35                # 窗口出现 / 补过之后等多久再量（WebView 重新排版）
+EDGES = ("n", "s", "e", "w", "ne", "nw", "se", "sw")
+
+
+def short_of(got, want) -> bool:
+    """页面可见区 got=(innerWidth, innerHeight) 比请求的 want=(w, h) 小（任一边差超过 FIT_TOL）。got 不对 → False（量不到不乱补）。"""
+    try:
+        gw, gh = float(got[0]), float(got[1])
+    except (TypeError, ValueError, IndexError):
+        return False
+    if not (gw > 0 and gh > 0):
+        return False
+    return gw < want[0] - FIT_TOL or gh < want[1] - FIT_TOL
+
+
+FIT_MAX = 1.5                  # 自检最多把窗口补到请求的 1.5 倍（量错了也不会一下撑满屏幕）
+
+
+def fit_target(got, want, cur=None, cap=None) -> tuple[int, int]:
+    """可见区不够时要把窗口（逻辑尺寸）补到多大。cur = 窗口此刻的逻辑大小（取不到 → 当作 = 请求的大小）：
+    目标 = 请求 × 窗口 / 可见区（「逻辑 px / CSS px」的实测比例；边框被扣掉时比例 1，DPI 不一致时 ≠ 1）。
+    不比请求的小，不超过请求的 FIT_MAX 倍，也不超过 cap=(w, h)（屏幕工作区）。"""
+    gw, gh = max(1.0, float(got[0])), max(1.0, float(got[1]))
+    cw, ch = (float(cur[0]), float(cur[1])) if cur else (float(want[0]), float(want[1]))
+    tw = max(want[0], round(want[0] * cw / gw)) if gw < want[0] - FIT_TOL else want[0]
+    th = max(want[1], round(want[1] * ch / gh)) if gh < want[1] - FIT_TOL else want[1]
+    tw, th = min(tw, int(want[0] * FIT_MAX)), min(th, int(want[1] * FIT_MAX))
+    if cap:
+        tw, th = min(tw, int(cap[0])), min(th, int(cap[1]))
+    return int(tw), int(th)
+
+
+def inside(r: Rect, bound: Rect | None) -> Rect:
+    """把 r 平移进 bound（工作区）；比 bound 还大的那一边贴 bound 的左 / 上。尺寸不变。"""
+    if bound is None:
+        return r
+    x = bound.x if r.w >= bound.w else _clamp(r.x, bound.x, bound.right - r.w)
+    y = bound.y if r.h >= bound.h else _clamp(r.y, bound.y, bound.bottom - r.h)
+    return Rect(x, y, r.w, r.h)
+
+
+def resize_rect(start: Rect, edge: str, dx: float, dy: float, min_wh, max_wh, bound: Rect | None = None) -> Rect:
+    """拖边 / 拖角之后的新矩形（start 和 dx / dy、min / max、bound 同一套单位）。被拖的边跟着指针走，对边 / 对角不动；
+    宽高夹在 [min, max]；bound（工作区）给了就不让被拖的边出界（对边在哪儿，能长多少就到哪儿为止）。edge 不认识 → 原样。"""
+    e = edge if edge in EDGES else ""
+    min_w, min_h = float(min_wh[0]), float(min_wh[1])
+    max_w, max_h = max(min_w, float(max_wh[0])), max(min_h, float(max_wh[1]))
+    x, y, w, h = start.x, start.y, start.w, start.h
+    if "e" in e:
+        hi = max_w if bound is None else max(min_w, min(max_w, bound.right - start.x))
+        w = _clamp(start.w + dx, min_w, hi)
+    elif "w" in e:
+        hi = max_w if bound is None else max(min_w, min(max_w, start.right - bound.x))
+        w = _clamp(start.w - dx, min_w, hi)
+        x = start.right - w
+    if "s" in e:
+        hi = max_h if bound is None else max(min_h, min(max_h, bound.bottom - start.y))
+        h = _clamp(start.h + dy, min_h, hi)
+    elif "n" in e:
+        hi = max_h if bound is None else max(min_h, min(max_h, start.bottom - bound.y))
+        h = _clamp(start.h - dy, min_h, hi)
+        y = start.bottom - h
+    return Rect(round(x), round(y), round(w), round(h))
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) < 1e6
+
+
 # ---------------------------------------------------------------- 窗口生命周期
 class MiniWindow:
     """一个小窗。线程规则（2.2.1 review r1 #1、tester r1 P1，照搬战报小窗）：
@@ -343,6 +419,10 @@ class MiniWindow:
     MAC_GLOBAL_XY = True         # Mac：建窗口传 screen=主屏、moved 改读原生 frame（全局坐标）。战报小窗为 False：照 2.3.x 的读法（见 overlay.Overlay）
     LOG_NAME = "小窗"
     CLOSE_JS = "miniClose"       # 页面上的退场函数：window.<CLOSE_JS>(why)
+    FIT = True                   # 加载后量页面可见区，不够就补一次（见模块中部「尺寸自检」）
+    RESIZABLE = False            # 页面四边四角能拖着改大小（resize_begin / move / end）；大小记在 {KEY}_w / {KEY}_h
+    MIN_SIZE = (0, 0)            # 拖动缩放的下限 / 上限（逻辑 px）；上限还会被屏幕工作区夹住
+    MAX_SIZE = (10000, 10000)
 
     def __init__(self, app):
         self.app = app
@@ -357,6 +437,12 @@ class MiniWindow:
         self.screens_fn = None                 # 测试 / 平台注入：() -> [Rect]
         self.client_fn = None                  # () -> Rect | None
         self.js_count = 0                      # 实际发出去的 evaluate_js 次数（测试 / 性能量）
+        self.want: tuple[int, int] | None = None   # 这一代窗口请求的大小（逻辑 px）
+        self.fit: dict | None = None           # 最近一次尺寸自检的结果：{"want", "got", "fixed", "after"}（测试 / 日志）
+        self.fit_wait = FIT_WAIT
+        self._rz: dict | None = None           # 正在拖边缩放：{"edge", "start", "bound", "k", "min", "max", "last"}（原生单位）
+        self._rz_pending: Rect | None = None   # Mac：主线程还没应用的最新一帧
+        self._rz_seq = 0                       # 每次按下热区 +1：松手晚到的旧 move / end 对不上号就忽略
 
     # ---- 设置 ----
     @property
@@ -425,7 +511,10 @@ class MiniWindow:
 
     def reset_position(self) -> None:
         try:
-            config_mod.save_settings(self.app.cfg, {f"{self.KEY}_x": None, f"{self.KEY}_y": None}, None)
+            keys = {f"{self.KEY}_x": None, f"{self.KEY}_y": None}
+            if self.RESIZABLE:
+                keys.update({f"{self.KEY}_w": None, f"{self.KEY}_h": None})
+            config_mod.save_settings(self.app.cfg, keys, None)
         except Exception:
             log.debug("清除小窗位置失败", exc_info=True)
 
@@ -466,6 +555,7 @@ class MiniWindow:
             if not stale:
                 self.win, self._loaded, self.closing = win, False, ""
                 self._js_busy, self._js_next = False, None
+                self.want, self.fit, self._rz, self._rz_pending = (int(w), int(h)), None, None, None
         if stale:
             self._destroy(win)
             return False
@@ -475,6 +565,11 @@ class MiniWindow:
             win.events.closed += lambda *a: self._on_closed(win)
         except Exception:
             pass
+        if sys.platform == "win32":                    # 见「尺寸自检」：WinForms 建窗时缩掉了边框那一圈，出现时按请求的大小再设一次
+            try:
+                win.events.shown += lambda *a: self._win_restore(win, int(w), int(h))
+            except Exception:
+                pass
         self.on_shown()
         return True
 
@@ -537,7 +632,250 @@ class MiniWindow:
     def _on_loaded(self, *a):
         self._loaded = True
         self.apply_native()
+        if self.FIT:
+            with self.lock:
+                gen, win, want = self._gen, self.win, self.want
+            if win is not None and want:
+                threading.Thread(target=self._fit, args=(gen, win, want), daemon=True, name=f"mini-{self.KEY}-fit").start()
         self.on_loaded()
+
+    # ---- 尺寸自检 ----
+    def _win_restore(self, win, w: int, h: int) -> None:
+        try:
+            win.resize(w, h)
+        except Exception:
+            log.debug("%s：出现时补设大小失败", self.LOG_NAME, exc_info=True)
+
+    @staticmethod
+    def _measure(win):
+        try:
+            r = win.evaluate_js("[window.innerWidth, window.innerHeight]")
+            return [float(r[0]), float(r[1])] if isinstance(r, (list, tuple)) and len(r) >= 2 else None
+        except Exception:
+            return None
+
+    def _fit(self, gen: int, win, want: tuple[int, int]) -> None:
+        """页面加载后：量可见区（CSS px），比请求的小 → 按比例补一次大小、挪回工作区、再量；还不对就记日志停手。只补一次，不循环。"""
+        time.sleep(self.fit_wait)
+        if not self.alive(gen) or self.win is not win:
+            return
+        got = self._measure(win)
+        rec = {"want": list(want), "got": got, "fixed": None, "after": None}
+        self.fit = rec
+        if got is None:
+            log.debug("%s：量不到页面可见区，跳过尺寸自检", self.LOG_NAME)
+            return
+        if not short_of(got, want):
+            log.info("%s：页面可见区 %d×%d（请求 %d×%d）", self.LOG_NAME, got[0], got[1], want[0], want[1])
+            return
+        nr = self._native_rect()
+        cap = cur = None
+        if nr is not None and nr[2] > 0:
+            cur = (nr[0].w / nr[2], nr[0].h / nr[2])          # 窗口此刻（逻辑 px）
+            if nr[1] is not None:
+                cap = (nr[1].w / nr[2], nr[1].h / nr[2])      # 工作区（逻辑 px）
+        tw, th = fit_target(got, want, cur, cap)
+        log.warning("%s：页面可见区 %d×%d 小于请求的 %d×%d，补到 %d×%d", self.LOG_NAME, got[0], got[1], want[0], want[1], tw, th)
+        try:
+            win.resize(tw, th)
+        except Exception:
+            log.warning("%s：补大小失败", self.LOG_NAME, exc_info=True)
+            rec["fixed"] = False
+            return
+        time.sleep(self.fit_wait)
+        if not self.alive(gen) or self.win is not win:
+            return
+        self._keep_inside()
+        after = self._measure(win)
+        rec["after"] = after
+        rec["fixed"] = after is not None and not short_of(after, want)
+        if rec["fixed"]:
+            log.info("%s：补过之后可见区 %d×%d", self.LOG_NAME, after[0], after[1])
+        else:
+            log.warning("%s：补过一次可见区仍是 %s（请求 %d×%d），不再调整", self.LOG_NAME, after, want[0], want[1])
+
+    def _keep_inside(self) -> None:
+        """窗口补大 / 拖大后要整块留在所在屏的工作区里：出界就平移回来（尺寸不变）。"""
+        nr = self._native_rect()
+        if nr is None or nr[1] is None:
+            return
+        r, bound, _k = nr
+        r2 = inside(r, bound)
+        if (r2.x, r2.y) != (r.x, r.y):
+            self._native_set(r2)
+
+    # ---- 原生矩形（拖边缩放 / 自检挪位用；单位 = 原生：Windows 物理像素，Mac 点；左上原点、y 向下） ----
+    def _native_rect(self):
+        """(窗口矩形, 所在屏工作区, 原生单位 / 逻辑 px)；取不到 → None。测试可覆盖 native_fn。"""
+        fn = getattr(self, "native_fn", None)
+        if fn is not None:
+            return fn()
+        w = self.win
+        if w is None:
+            return None
+        try:
+            if sys.platform == "win32":
+                import ctypes
+                from ctypes import wintypes
+                user32 = ctypes.windll.user32
+                hwnd = w.native.Handle.ToInt32()
+                rc = wintypes.RECT()
+                if not user32.GetWindowRect(hwnd, ctypes.byref(rc)):
+                    return None
+
+                class MONITORINFO(ctypes.Structure):
+                    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                                ("dwFlags", wintypes.DWORD)]
+                mi = MONITORINFO()
+                mi.cbSize = ctypes.sizeof(MONITORINFO)
+                bound = None
+                hmon = user32.MonitorFromWindow(hwnd, 2)              # MONITOR_DEFAULTTONEAREST
+                if hmon and user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                    b = mi.rcWork
+                    bound = Rect(b.left, b.top, b.right - b.left, b.bottom - b.top)
+                try:
+                    k = (user32.GetDpiForWindow(hwnd) or 96) / 96.0
+                except AttributeError:
+                    k = win_scale()
+                return Rect(rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top), bound, k
+            if sys.platform == "darwin":
+                import AppKit
+                n = w.native
+                f = n.frame()
+                main_h = AppKit.NSScreen.screens()[0].frame().size.height
+                r = mac_flip(f.origin.x, f.origin.y, f.size.width, f.size.height, main_h)
+                scr = n.screen()
+                bound = None
+                if scr is not None:
+                    v = scr.visibleFrame()
+                    bound = mac_flip(v.origin.x, v.origin.y, v.size.width, v.size.height, main_h)
+                return r, bound, 1.0
+        except Exception:
+            log.debug("%s：读窗口矩形失败", self.LOG_NAME, exc_info=True)
+        return None
+
+    def _native_set(self, r: Rect) -> None:
+        fn = getattr(self, "native_set_fn", None)
+        if fn is not None:
+            fn(r)
+            return
+        w = self.win
+        if w is None:
+            return
+        try:
+            if sys.platform == "win32":
+                from ctypes import windll
+                SWP_NOZORDER, SWP_NOACTIVATE = 0x0004, 0x0010            # 不抢焦点、不改层级（和 pywebview 自己的 resize 一样直接 SetWindowPos）
+                windll.user32.SetWindowPos(w.native.Handle.ToInt32(), None, int(r.x), int(r.y), int(r.w), int(r.h),
+                                           SWP_NOZORDER | SWP_NOACTIVATE)
+            elif sys.platform == "darwin":
+                with self.lock:
+                    queued = self._rz_pending is not None
+                    self._rz_pending = r
+                if queued:                                               # 主线程还没处理上一帧：只换成最新的，不排队
+                    return
+                import AppKit
+                from PyObjCTools import AppHelper
+                gen = self._gen
+
+                def apply():
+                    with self.lock:
+                        q, self._rz_pending = self._rz_pending, None
+                        cur = self.win
+                    if q is None or cur is not w or gen != self._gen:      # 换了窗口 / 关了：这一帧作废
+                        return
+                    n = cur.native
+                    main_h = AppKit.NSScreen.screens()[0].frame().size.height
+                    n.setFrame_display_(AppKit.NSMakeRect(q.x, main_h - (q.y + q.h), q.w, q.h), True)
+                AppHelper.callAfter(apply)
+        except Exception:
+            log.debug("%s：设窗口矩形失败", self.LOG_NAME, exc_info=True)
+
+    # ---- 拖边缩放（页面四边四角的热区调这三个；Windows / Mac 都由页面算位移、后端直接设原生矩形） ----
+    def remembered_size(self) -> tuple[int, int] | None:
+        w, h = self.g.get(f"{self.KEY}_w"), self.g.get(f"{self.KEY}_h")
+        if _num(w) and _num(h) and w > 0 and h > 0:
+            return int(w), int(h)
+        return None
+
+    def resize_begin(self, edge: str, vw=None, vh=None):
+        """按下热区：记下起点矩形，返回这次拖动的序号（> 0；不能拖 → False）。vw / vh = 页面此刻的可见区（CSS px）：
+        原生单位 / CSS px 的比例就从它量（DPI 不一致时也对得上）。move / end 带上序号，对不上（上一次拖动晚到的）就忽略。"""
+        if not self.RESIZABLE or edge not in EDGES:
+            return False
+        with self.lock:
+            if self.win is None or self.closing:
+                return False
+        nr = self._native_rect()
+        if nr is None:
+            return False
+        r, bound, k = nr
+        try:
+            css = r.w / float(vw) if _num(vw) and vw > 0 else k
+        except (TypeError, ValueError, ZeroDivisionError):
+            css = k
+        mn = (self.MIN_SIZE[0] * k, self.MIN_SIZE[1] * k)
+        mx = (self.MAX_SIZE[0] * k, self.MAX_SIZE[1] * k)
+        if bound is not None:
+            mx = (min(mx[0], bound.w), min(mx[1], bound.h))
+        with self.lock:
+            self._rz_seq += 1
+            self._rz = {"edge": edge, "start": r, "bound": bound, "k": k, "css": css or k, "min": mn, "max": mx, "last": r,
+                        "seq": self._rz_seq}
+            return self._rz_seq
+
+    @staticmethod
+    def _seq_ok(z, seq) -> bool:
+        return seq is None or (_num(seq) and int(seq) == z["seq"])
+
+    def resize_move(self, dx, dy, seq=None) -> bool:
+        """拖动中：dx / dy = 指针离按下时移动了多少（屏幕 CSS px）。"""
+        try:
+            dx, dy = float(dx), float(dy)
+        except (TypeError, ValueError):
+            return False
+        if not (dx == dx and dy == dy):
+            return False
+        with self.lock:
+            z = self._rz
+            if z is None or self.win is None or self.closing or not self._seq_ok(z, seq):
+                return False
+            r = resize_rect(z["start"], z["edge"], dx * z["css"], dy * z["css"], z["min"], z["max"], z["bound"])
+            if r == z["last"]:
+                return True
+            z["last"] = r
+        self._native_set(r)
+        return True
+
+    def resize_end(self, seq=None) -> tuple[int, int] | None:
+        """松手 / 取消：记住大小（逻辑 px）。没在拖 / 序号对不上 → None。"""
+        with self.lock:
+            z = self._rz
+            if z is None or not self._seq_ok(z, seq):
+                return None
+            self._rz = None
+        r, k = z["last"], z["k"] or 1.0
+        size = (int(round(r.w / k)), int(round(r.h / k)))
+        if (r.w, r.h) != (z["start"].w, z["start"].h):
+            try:
+                config_mod.save_settings(self.app.cfg, {f"{self.KEY}_w": size[0], f"{self.KEY}_h": size[1]}, None)
+            except Exception:
+                log.debug("保存小窗大小失败", exc_info=True)
+            log.info("%s：大小改成 %d×%d", self.LOG_NAME, *size)
+        return size
+
+    def edge_hover(self, on: bool) -> None:
+        """Mac：指针停在缩放热区上时关掉 pywebview 的原生「按住任意处拖窗口」（不然拖边时窗口会跟着跑）；离开再打开。
+        Windows 的拖窗口在页面里（customize.js），页面在热区里按下时自己挡住，不用这里。"""
+        if sys.platform != "darwin" or self.win is None:
+            return
+        try:
+            from webview.platforms.cocoa import BrowserView
+            inst = BrowserView.instances.get(self.win.uid)
+            if inst is not None:
+                inst.easy_drag = not on
+        except Exception:
+            log.debug("%s：切换拖窗口失败", self.LOG_NAME, exc_info=True)
 
     def _on_moved(self, x, y, *a):
         """拖动时会连续触发：停下来 1 秒后再存（屏幕绝对坐标）。"""

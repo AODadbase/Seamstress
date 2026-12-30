@@ -88,6 +88,10 @@ class App:
                 body = {"ok": False, "error": "stub"}
             r.fulfill(status=200, content_type="application/json", body=json.dumps(body))
         self.p.route("**/api/**", route)
+        if manual:
+            # 手动时钟要从页面第一行脚本起就生效：原来等页面加载完才设 __moManual，加载期间共享时钟按真实时间走，
+            # 启动时就挂上的计时（如配乐屏一次性提示的 --d-splash + --d-hold）在机器忙、加载慢时会被真实时间提前走掉一大截（12-28 查明）
+            self.p.add_init_script("window.__moManual = true;")
         if not shears:                                  # 剪刀素材 404（BACKLOG-2.2 0-a）：SHEARS 被拒，nav.js 的 SH = null
             self.p.route("**/assets/shears/**", lambda r: r.fulfill(status=404, body=""))
         self.p.goto(f"http://127.0.0.1:{port}/index.html")
@@ -665,7 +669,10 @@ def test_touch_stroke_switches_and_screens_allow_only_vertical_pan(browser, serv
     a.p.wait_for_timeout(100)
     assert a.js("() => __pc") == 0
     assert a.js("() => NAV.page") == "party" and a.js("() => NAV.lastVerdict.ok")
+    # 剪开的转场按共享时钟走（每帧最多 50ms）：CI runner 慢时 1.2s 墙上时间不够走完（12-28）。等共享时钟也走够 1.2s 再查
+    t0 = a.js("() => MO.now()")
     a.p.wait_for_timeout(1200)
+    a.p.wait_for_function("t => MO.now() >= t", arg=t0 + 1200, timeout=30000)
     assert not a.state()["busy"]
     a.close()
 
@@ -1309,6 +1316,16 @@ def test_hint_lite_is_opacity_only_and_translated(app, lang, txt):
         assert h["tx"] == txt
     a.adv(1400)
     assert a.js("() => NAV.lastHint") == {"level": "lite", "demo": False} and a.js("() => document.querySelectorAll('.mo-layer .nav-hint-demo').length") == 0
+
+
+# 基线 #11（PM：配乐屏五种语言、960 到 1440 都必须能出）。这个夹具用默认的每排 3 张卡（品鉴师三次复验：2 张一排的夹具抓不到 960 西语不出）
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+@pytest.mark.parametrize("w,h", [(960, 640), (960, 680), (1040, 700), (1100, 760), (1280, 800), (1440, 900)])
+def test_hint_always_shows_on_music_with_default_cards(app, lang, w, h):
+    a = app(general={"nav_hint_v": 0}, motion="lite", lang=lang, w=w, h=h)
+    a.adv(HINT_AT + 100)
+    assert a.js("() => NAV.lastHintPlace") is not None
+    assert a.S["general"]["nav_hint_v"] == 1
 
 
 # ---------------- N1 第 2 条：顶栏重排（960 / 1440 × 中 / 英，不溢出） ----------------

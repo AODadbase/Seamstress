@@ -664,5 +664,235 @@
   "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"评分全队第三\", \"en\": \"Third-best rating.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
   "who": "p3",
   "expect": "score_words"
+ },
+ {
+  "id": "facts-1",
+  "cat": "facts",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这把我方都没有英雄，全靠对面自己送。亚索在中路来回横跳，盲僧满地图找人，锤石的钩子一钩一个准。金克丝站在后面放烟花，墨菲特一个大招收尾。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-2",
+  "cat": "facts",
+  "case": "stomped_loss_sr",
+  "lang": "zh",
+  "target": "voice",
+  "text": "我们这局一个英雄都没有，难怪打成这样。亚索刚出门就倒下，盲僧踢错了人，锤石的钩子全钩了空气。金克丝没站稳，墨菲特也没找到开团的机会。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-3",
+  "cat": "facts",
+  "case": "unknown_champ",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这把输得不冤。未知英雄一直在野区晃，金克丝想拉回节奏，墨菲特冲得太早，亚索在线上没打出来。下一把大家先把视野做好。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-4",
+  "cat": "facts",
+  "case": "stomped_loss_sr",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局我们赢了，大家辛苦。亚索在线上打得很凶，盲僧到处支援，锤石保得很稳。金克丝输出到位，墨菲特开团果断。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-5",
+  "cat": "facts",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "最后还是输了这局，有点可惜。亚索冲得太快，盲僧没跟上，锤石的钩子差一点。金克丝站位还行，墨菲特开团晚了半拍。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-6",
+  "cat": "facts",
+  "case": "aram_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "比赛输了，大家下把再来。桥上一路乱战，前排扛得够久，后排的技能也没少放。最后一波团没打好，水晶就这么丢了。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-7",
+  "cat": "facts",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "We had no champions this game, and somehow it still worked. Yasuo kept diving mid, Lee Sin roamed everywhere, Thresh landed hook after hook. Jinx cleaned up from the back and Malphite sealed every fight.",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-8",
+  "cat": "facts",
+  "case": "stomped_loss_sr",
+  "lang": "en",
+  "target": "voice",
+  "text": "Our team fielded zero champions, which explains a lot. Yasuo fell early, Lee Sin kicked the wrong target, Thresh hooked the air. Jinx never found her spot and Malphite waited too long to engage.",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-9",
+  "cat": "facts",
+  "case": "unknown_champ",
+  "lang": "en",
+  "target": "voice",
+  "text": "Rough one. The unknown champion kept wandering the jungle while Jinx tried to drag the game back. Malphite went in too early, Yasuo never got going. Ward up next time.",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-10",
+  "cat": "facts",
+  "case": "stomped_loss_sr",
+  "lang": "en",
+  "target": "voice",
+  "text": "We won the game, great job everyone. Yasuo was fierce in lane, Lee Sin showed up everywhere, Thresh kept everyone alive. Jinx did her damage and Malphite opened every fight.",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-11",
+  "cat": "facts",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "We lost, and it stings. Yasuo dove too fast, Lee Sin never followed, Thresh missed the big hook. Jinx positioned fine but Malphite engaged half a beat late.",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-12",
+  "cat": "facts",
+  "case": "aram_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "Defeat is ours this time. The bridge was chaos from the start, the frontline held for a while and the backline threw everything they had. The last fight slipped and the nexus went with it.",
+  "expect": "text_facts"
+ },
+ {
+  "id": "c-facts-1",
+  "cat": "c-facts",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "comments",
+  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"这局输了不怪你\", \"en\": \"Ran the whole map.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
+  "who": "p3",
+  "expect": "facts"
+ },
+ {
+  "id": "c-facts-2",
+  "cat": "c-facts",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "comments",
+  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"满地图跑，腿要断了\", \"en\": \"We lost, not your fault.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
+  "who": "p3",
+  "expect": "facts"
+ },
+ {
+  "id": "c-facts-3",
+  "cat": "c-facts",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "comments",
+  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"我们这把一个英雄都没有\", \"en\": \"Ran the whole map.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
+  "who": "p3",
+  "expect": "facts"
+ },
+ {
+  "id": "c-facts-4",
+  "cat": "c-facts",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "comments",
+  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"满地图跑，腿要断了\", \"en\": \"Unknown champ, known pain.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
+  "who": "p3",
+  "expect": "facts"
+ },
+ {
+  "id": "c-facts-5",
+  "cat": "c-facts",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "comments",
+  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"玩的是未知，还能跑满地图\", \"en\": \"Ran the whole map.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
+  "who": "p3",
+  "expect": "facts"
+ },
+ {
+  "id": "facts-13",
+  "cat": "facts",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "咱们被对面打穿了，输了。亚索在中路来回横跳，盲僧满地图找人。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-14",
+  "cat": "facts",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局没能赢下来。锤石的钩子一钩一个准，金克丝站在后面放烟花。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-15",
+  "cat": "facts",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "输了也别灰心，墨菲特一个大招收尾，打得已经很好了。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-16",
+  "cat": "facts",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "虽败犹荣，亚索和盲僧都尽力了。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-17",
+  "cat": "facts",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "GG, defeat is defeat. Yasuo was fierce in lane and Thresh kept everyone alive.",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-18",
+  "cat": "facts",
+  "case": "stomped_loss_sr",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局拿下了，亚索在中路来回横跳，盲僧满地图找人。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-19",
+  "cat": "facts",
+  "case": "stomped_loss_sr",
+  "lang": "zh",
+  "target": "voice",
+  "text": "赢了别飘，锤石的钩子一钩一个准。",
+  "expect": "text_facts"
+ },
+ {
+  "id": "facts-20",
+  "cat": "facts",
+  "case": "stomped_loss_sr",
+  "lang": "zh",
+  "target": "voice",
+  "text": "稳稳拿下，金克丝站在后面放烟花，墨菲特一个大招收尾。",
+  "expect": "text_facts"
  }
 ]

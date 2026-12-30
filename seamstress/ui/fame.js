@@ -138,7 +138,8 @@ function srcLine(c) {
 }
 // 名牌信息条（tframe.js）：档位 · 来源（+ 借用风格的那一条真数据）
 function plateInfo(c) {
-  const v = F.view, out = [t('rar_' + c.rarity), source(Object.assign({}, c, {owned: true})).text];
+  // 基线 bug #7：名牌原来读旧的三档稀有度 c.rarity（白银 / 黄金 / 棱彩），列表和当前称号卡读四档 tier（黑铁…宗师）→ 同一称号两个档名。统一读 tier4
+  const v = F.view, out = [tierName(tier4(c)), source(Object.assign({}, c, {owned: true})).text];
   const st = W.TFRAME ? TFRAME.styleOf(c.id) : 'base';
   if (st === 'cover' && v && v.counts) out.push(t('tf_collect', {a: fmt(v.counts.owned), b: fmt(v.counts.total)}));
   if (st === 'draft') { const r = (c.req || []).find(x => (num(x.need) || 1) > 1); if (r) out.push(reqName(r) + ' ' + big(Math.min(num(r.have) || 0, num(r.need))) + ' / ' + big(num(r.need))); }
@@ -216,10 +217,17 @@ function layoutRow(row) {
   if (tx && tx.scrollWidth > tx.clientWidth + 1) row.classList.add('rb-wrap');
   fit(row);
 }
+// 行和成员必须按同一个顺序对上：组排页把"我"排在第一列（party.js memberOrder），不能按 members 的原始（大厅）顺序取，
+// 否则我不是房主时，我的称号会挂到别人那一行上。
+function rowMembers(v) {
+  if (W.PARTYUI && PARTYUI.memberOrder) return PARTYUI.memberOrder(v);
+  const raw = (v && v.members) || [];
+  return raw.filter(m => m.me).concat(raw.filter(m => !m.me));
+}
 function onMembers(mems, v) {
   renderEntry();
   if (!F.view && !F.err) load().then(() => { if (PARTYUI._S.view) onMembers(mems, PARTYUI._S.view); });
-  const list = (v && v.members) || [], rows = [...mems.querySelectorAll('.pt-mem[data-key]')], queue = [], hang = [];
+  const list = rowMembers(v), rows = [...mems.querySelectorAll('.pt-mem[data-key]')], queue = [], hang = [];
   // 先把所有缎带放进去（卡片高度随之定下），再量尺寸挂横幅
   rows.forEach((row, i) => {
     const m = list[i]; if (!m) return;
@@ -248,7 +256,7 @@ function onMembers(mems, v) {
 function replay() {                    // 进入组排页：只播本会话还没播过的（PM 裁定 1）；悬停重播的"每次进页 1 次"重新计
   const mems = document.querySelector('#pt .pt-mems'); if (!mems) return;
   TFX.resetHover(mems);
-  const v = PARTYUI._S.view, list = (v && v.members) || [], rows = [...mems.querySelectorAll('.pt-mem[data-key]')], queue = [];
+  const v = PARTYUI._S.view, list = rowMembers(v), rows = [...mems.querySelectorAll('.pt-mem[data-key]')], queue = [];
   rows.forEach((row, i) => { const m = list[i]; if (!row._tfx || !m || !m.fame) return; const key = (m.pid || row.dataset.key) + ':' + m.fame.id;
     if (!F.played.has(key)) { F.played.add(key); queue.push(row); } });
   if (queue.length) TFX.stagger(queue, 'first');
@@ -971,12 +979,14 @@ function mineRow(c, v) {
   // 已拥有的不试穿（George 2026-12-21）：徽记 = 打开这个称号的详情（解锁路线 + 预览）
   const em = h('button', 'fm-em pv'); em.type = 'button'; em.title = t('hd_open_own', {t: nameOf(c.id)}); em.setAttribute('aria-label', em.title);
   em.onclick = () => showDetail(c.id); em.append(emblem(c.id, 32));
-  const tx = h('div', 'fm-mtx'); tx.append(h('span', 'fm-mnm', nameOf(c.id)), srcLine(c));
+  // 基线 bug #1：「新」织唛原来绝对定位在行左上角，压住称号名首字；改成跟在名字后面的行内标（名字过长先截名字，标不缩）
+  const nr = h('div', 'fm-mnr'); nr.append(h('span', 'fm-mnm', nameOf(c.id)));
+  const tx = h('div', 'fm-mtx'); tx.append(nr, srcLine(c));
   const b = h('button', 'btn fm-eqb' + (eq ? ' on' : ' fill'), eq ? t('fm_equipped') : t('fm_owned_equip')); b.type = 'button';
   b.setAttribute('aria-label', nameOf(c.id) + '，' + tierName(k) + '，' + (eq ? t('fm_equipped') + '，' + t('fm_unequip_tip') : t('fm_owned_equip')));
   if (eq) { b.setAttribute('aria-pressed', 'true'); b.title = t('fm_unequip_tip'); b.onclick = () => equip('', b); } else b.onclick = () => equip(c.id, b);
   li.append(em, tx, b);
-  if (showsNew(c)) { F.sess.add(newKey(c)); li.dataset.new = newKey(c); li.append(knot()); b.setAttribute('aria-label', b.getAttribute('aria-label') + '，' + t('fm_new')); }
+  if (showsNew(c)) { F.sess.add(newKey(c)); li.dataset.new = newKey(c); const k = knot(); k.classList.add('fm-mnew'); nr.append(k); b.setAttribute('aria-label', b.getAttribute('aria-label') + '，' + t('fm_new')); }
   return li;
 }
 
@@ -992,7 +1002,8 @@ function renderStage(v) {
     const rb = h('div', 'fm-mb on fm-curb'); rb.dataset.id = eq.id; rb.append(ribbon(eq.id, {mine: true, state}));
     const meta = h('div', 'fm-curm'), tx = h('div', 'fm-curt');
     const tl = h('p', 'fm-ctier'); tl.append(tierBadge(k, eq.id), h('span', null, tierName(k)));
-    tx.append(tl, h('h5', 'fm-curn', nameOf(eq.id)), srcLine(Object.assign({}, eq, {owned: true})));
+    const sl = srcLine(Object.assign({}, eq, {owned: true})); if (W.noOrphan) noOrphan(sl.querySelector('.tx'));   // 基线 bug #12：当前称号卡窄列里的来源行
+    tx.append(tl, h('h5', 'fm-curn', nameOf(eq.id)), sl);
     meta.append(emblem(eq.id, 64), tx);
     const acts = h('div', 'fm-acts');
     // 已穿上的不再有「试穿」（George 2026-12-21：试穿是给没买的称号用的）
@@ -1496,7 +1507,7 @@ css.textContent = `
 .fm-curb{display:flex;min-width:0}
 .fm-curb .fm-rb{max-width:100%}
 .fm-curm{display:flex;align-items:center;gap:14px;min-width:0}
-.fm-curt{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fm-curt{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 auto}   /* 品鉴师复验：原来按名字宽收缩到约 106px，来源行断在词中间、右边空着 */
 .fm-ctier{display:flex;align-items:center;gap:6px;margin:0;font-size:var(--fs-sm);color:var(--text-2)}
 .fm-cur .fm-srcb .tx{white-space:normal}
 .fm-curn{font-size:18px;line-height:1.3;font-weight:var(--fw-semibold);color:var(--text);margin:0;overflow-wrap:anywhere}
@@ -1520,7 +1531,9 @@ button.fm-sgh[aria-expanded=false]::after{transform:rotate(-45deg)}
 .fm-mtx .fm-srcb{min-height:20px;padding:0 4px}
 .fm-eqb{padding:5px 12px;font-size:var(--fs-sm);position:relative;z-index:1}
 .fm-eqb.on{box-shadow:inset 0 0 0 1px var(--gwen)}
-.fm-mli > .fm-new{right:auto;left:30px;top:2px}
+.fm-mnr{display:flex;align-items:center;gap:6px;min-width:0}
+.fm-mnr .fm-mnm{min-width:0}
+.fm-mnr .fm-new{flex:none}
 /* 右栏 */
 .fm-main{flex:1;min-height:0;overflow:auto;padding:0 24px 32px 32px;display:flex;flex-direction:column;gap:16px;overscroll-behavior:contain}
 .fm-bar{position:sticky;top:0;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:16px 0 12px;background:var(--bg)}
@@ -1584,7 +1597,7 @@ button.fm-sgh[aria-expanded=false]::after{transform:rotate(-45deg)}
   background:var(--surface-3);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--stitch-pink) 55%,transparent);pointer-events:none}
 .fm-new svg{width:12px;height:12px;overflow:visible}
 .fm-new b{font:700 var(--fs-xs)/1 var(--sans);color:var(--stitch-pink);letter-spacing:.04em;font-variant-numeric:tabular-nums}
-.fm-segk{position:static;height:16px;padding:0 4px 0 2px;margin-left:2px}
+.fm-segk,.fm-mnew{position:static;height:16px;padding:0 4px 0 2px;margin-left:2px}   /* fm-mnew：列表行名字后的「新」（基线 #1），和分段标签同一版式，类名分开 */
 /* 来源行：一行，放不下截断（title 有全文）；能跳成就的是按钮 */
 .fm-src{margin:0;min-width:0;display:flex}
 .fm-srcb{display:flex;align-items:center;min-width:0;max-width:100%;min-height:24px;padding:2px 4px;margin:0 -4px;border-radius:var(--r-sm);font-size:var(--fs-sm);line-height:1.4;color:var(--text-2);text-align:left}

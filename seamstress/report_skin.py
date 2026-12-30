@@ -60,9 +60,10 @@ METAL_TIERS = SKIN_TIERS                            # 旧名字（测试 / 出�
 # h = 一行胶囊高；pad = 字到边的横向留白；cut = 切角（× 高）；bw = 边宽（不小于 bw_min）；hair / hair_a = 内细线的内缩（× bw）和
 # 白色不透明度（只给黑铁 / 铂金）；point = 尖头长（× 半高）；half2 = 两行胶囊的半行高（× u，压小是为了离短评远一点）；
 # half2_max / ink_gap = 两行胶囊按字形让位的上限（× u，再大就挤到短评）和字形墨迹到内边的留白（× u）；
+# u2 = 两行时字号缩到多少（× u）：胶囊外形照原字号算（不长高、不挤短评），字小一号，上下左右才有气口（PM 12-27：两行英文贴边）；
 # bl = 铂金左下切角相对右上的比例；glow_* = 宗师外辉（模糊半径 × u、不透明度、留边 × u）
 CAP = {"h": 1.52, "pad": .46, "cut": .3, "bw": .09, "bw_min": 1.2 / charts.SCALE, "hair": 2.6, "hair_a": .18,
-       "point": .62, "half2": .60, "half2_max": .70, "ink_gap": .04, "bl": .7, "glow_blur": .22, "glow_a": 44, "glow_pad": 1.0}
+       "point": .62, "half2": .60, "half2_max": .70, "ink_gap": .04, "u2": .88, "bl": .7, "glow_blur": .22, "glow_a": 44, "glow_pad": 1.0}
 # 面（竖向三段，各是 (底, enamel 占比)）
 FACE = {"T3": ((STEEL, 0),),
         "T2": ((NAVY, .34), (NAVY, .22), (DEEP, .20)),
@@ -173,24 +174,27 @@ def layout(cv, tid: str, title: str, u: float, maxw: float, me: bool, motif: boo
     tier = V.TITLES[tid].tier
     face = _face_for(cv, tid, title) if me else None
     meas = face or cv.ty
+    u0 = u
     lines = charts._wrap2(meas, title, u, maxw)
+    if len(lines) > 1:                                # 两行：折法不变、字小一号（外形仍按原字号 u0 算，见 CAP["u2"]）
+        u = u0 * CAP["u2"]
     w = max(meas.width(ln, u) for ln in lines)
     if len(lines) == 1:
         up = down = u * CAP["h"] / 2
     else:                                             # 两行：半行高压到 half2；字形（英文降部 p / g / y）要更多就让到 half2_max 为止
-        room = max(CAP["bw_min"], u * CAP["bw"]) + u * CAP["ink_gap"]
-        lo, hi = u * CAP["half2"], u * CAP["half2_max"]
+        room = max(CAP["bw_min"], u0 * CAP["bw"]) + u0 * CAP["ink_gap"]
+        lo, hi = u0 * CAP["half2"], u0 * CAP["half2_max"]
         up = min(hi, max(lo, -_ink(cv, face, lines[0], u)[0] + room))
         down = min(hi, max(lo, _ink(cv, face, lines[-1], u)[1] + room))
     half = max(up, down)
     q = _point(tier, half)
-    pad = u * CAP["pad"]
+    pad = u0 * CAP["pad"]
     punch = bool(motif and tier == "T2" and _base(tid))      # 铂金基座：胶囊两端的家族冲孔（两端各多留一点）
     pl = pr = 0.0
     if punch:
         from . import report_diamond
         pl, pr = report_diamond.punch_pad(tid)
-    return {"lines": lines, "w": w, "face": face, "tier": tier, "tid": tid, "u": u, "half": half, "up": up, "down": down,
+    return {"lines": lines, "w": w, "face": face, "tier": tier, "tid": tid, "u": u, "u0": u0, "half": half, "up": up, "down": down,
             "left": pad + q + pl, "right": pad + q + pr, "motif": bool(motif and tier == "T1" and _pilot(tid)), "punch": punch}
 
 
@@ -289,11 +293,12 @@ def capsule(cv, lay: dict, x: float, cys: list, lose: bool, clip: tuple | None =
     返回字对面的实测最差对比度（量的是字底下胶囊面的真实像素）。"""
     from PIL import Image, ImageDraw, ImageFilter
     k, u, tier = cv.k, lay["u"], lay["tier"]
+    us = lay.get("u0", u)                             # 外形（切角、边宽）按原字号：两行时字小一号，胶囊不跟着变
     tok = tokens(lay["tid"], lose)
     X0, X1 = x - lay["left"], x + lay["w"] + lay["right"]
     Y0, Y1 = cys[0] - lay["up"], cys[-1] + lay["down"]
-    c = u * CAP["h"] * CAP["cut"]
-    bw = max(CAP["bw_min"], u * CAP["bw"])
+    c = us * CAP["h"] * CAP["cut"]
+    bw = max(CAP["bw_min"], us * CAP["bw"])
     bx0, by0, bx1, by1 = bounds(lay, x, cys)
     ox, oy = math.floor(bx0 * k), math.floor(by0 * k)
     size = (math.ceil(bx1 * k) - ox, math.ceil(by1 * k) - oy)
@@ -357,6 +362,9 @@ def capsule(cv, lay: dict, x: float, cys: list, lose: bool, clip: tuple | None =
             lay["face"].draw(x, cy, ln, u, fill)
         else:
             cv.text(x, cy, ln, u, fill)
+    shapes = getattr(cv, "cap_shapes", None)
+    if isinstance(shapes, list):                      # 整卡自己画的画布（宗师）要按胶囊的真实外形 / 字形重新上色：只在它要的时候记
+        shapes.append({"at": (ox, oy), "outer": outer, "glyph": glyph})
     return worst(fill)
 
 
@@ -624,7 +632,7 @@ class Skin:
 
     @property
     def diamond(self) -> bool:
-        return self.tier == "T1" and not self.plain and _pilot(self.tid)
+        return self.tier in ("T1", "T0") and not self.plain and _pilot(self.tid)       # 宗师画布同一个注册表（report_diamond.CANVAS）
 
     @property
     def base(self) -> bool:
@@ -668,6 +676,9 @@ class Skin:
         cv.skin["base"] = (not dia) and self.is_base(cv)
         if cv.skin["base"]:
             cv.diamond_layers = True                 # 铂金基座的家族件也算称号层：动图掉档时整张卡退回原画法（charts 的硬线）
+        if dia and report_diamond.whole_card(self.tid):
+            cv.meta_reserve = reserve                # 宗师画布：页眉也是它自己铺的，不盖页眉布
+            return
         cv.rect(0, 0, cv.w, HEAD["h"], band)
         cv.meta_reserve = reserve if reserve is not None else _tag_size(cv, self.tid, self.emblem_slot)[0] + TAG["gap"]
 

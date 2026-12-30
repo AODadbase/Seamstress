@@ -186,6 +186,17 @@
    ]
   },
   {
+   "author": "The Grenze Gotisch Project Authors",
+   "license": "OFL-1.1",
+   "license_name": "SIL Open Font License 1.1",
+   "license_zh": "SIL Open Font License 1.1",
+   "license_url": "https://openfontlicense.org/",
+   "source_url": "https://github.com/Omnibus-Type/Grenze-Gotisch",
+   "files": [
+    "seamstress/ui/assets/fonts/report-penta.ttf"
+   ]
+  },
+  {
    "author": "atelierAnchor",
    "license": "OFL-1.1",
    "license_name": "SIL Open Font License 1.1",

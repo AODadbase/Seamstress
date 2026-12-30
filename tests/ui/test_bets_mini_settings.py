@@ -12,6 +12,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "flow_tester"))
 import fx_env as F  # noqa: E402
 import test_shell as TS  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 pytest.importorskip("playwright.sync_api")
 env = TS.env
@@ -41,7 +42,8 @@ def test_row_sits_under_bets_enabled_and_saves(env):
     assert btns == ["预览位置", "恢复默认位置"]
     P.p.click(f"{ROW} button >> nth=0")
     P.p.click(f"{ROW} button >> nth=1")
-    P.p.wait_for_timeout(200)
+    quiet(P.p, 200, "每个按钮点一次只该发一次")
+    wait_until(P.p, lambda: calls(P, "bets_mini_preview") and calls(P, "bets_mini_reset_pos"))
     assert len(calls(P, "bets_mini_preview")) == 1 and len(calls(P, "bets_mini_reset_pos")) == 1
     assert not P.errs
     P.close()

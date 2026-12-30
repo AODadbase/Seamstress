@@ -487,7 +487,8 @@ function setPageAttrs(page) {
 const tabs = document.getElementById('hdr-tabs');
 function tabsTo(page) {
   if (!tabs) return;
-  tabs.querySelectorAll('.hdr-tab').forEach(b => { const on = b.dataset.to === page; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
+  const sw = tabs.classList.contains('is-sw');
+  tabs.querySelectorAll('.hdr-tab').forEach(b => { const on = b.dataset.to === page; b.classList.toggle('on', on); on && !sw ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   inkTo();
 }
 function inkSpan(b) {
@@ -512,6 +513,15 @@ function inkTo(instant) {
   if (ink.style.transition) { void ink.offsetWidth; ink.style.transition = ''; }
 }
 NAV.tabsInk = inkTo;
+// 基线 bug #5：针织成就整页盖住两屏时，页签都不算当前页（下划线收起、配乐 / 组排不再 aria-current），顶栏「针织成就」按钮算当前页；关掉再还回去
+function tabsSw(open) {
+  if (!tabs) return;
+  tabs.classList.toggle('is-sw', !!open);
+  tabs.querySelectorAll('.hdr-tab').forEach(b => { const on = !open && b.dataset.to === NAV.page; on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
+  const sw = document.getElementById('hdr-sw'); if (sw) open ? sw.setAttribute('aria-current', 'page') : sw.removeAttribute('aria-current');
+}
+NAV.tabsSw = tabsSw;
+document.addEventListener('sw:change', e => tabsSw(e.detail && e.detail.open));
 if (tabs) {
   tabs.addEventListener('click', e => { const b = e.target.closest('.hdr-tab'); if (b) NAV.go(b.dataset.to, e.detail === 0 ? 'key' : 'click', {y: e.clientY}); });
   document.addEventListener('i18n:applied', () => inkTo(true));
@@ -874,11 +884,10 @@ function hintText() {
   if (!hintEl) return;
   hintEl.querySelector('.tx').textContent = tr('nav_hint', {x: tr('nav_' + other(NAV.page))});
   hintEl.querySelector('.ok').textContent = tr('nav_hint_ok');
+  if (hintEl.isConnected) hintRe();         // 换语言后文字变长：重找位置
 }
 function showHint() {
   if (hintEl || SET.general.nav_hint_v !== 0) return;
-  SET.general.nav_hint_v = 1;
-  if (typeof api === 'function') api('settings_save', {general: {nav_hint_v: 1}}).catch(() => {});
   const el = hintEl = document.createElement('div');
   el.className = 'nav-hint'; el.dataset.noswipe = '';
   el.innerHTML = '<div class="in"><span class="tx" role="status"></span><button type="button" class="ok"></button></div>';
@@ -886,6 +895,15 @@ function showHint() {
   hintText();                             // 先挂上空的 live region 再写字，读屏才会念
   el.querySelector('.ok').addEventListener('click', hideHint);
   document.addEventListener('nav:change', hideHint);
+  if (!placeHint(el)) {                   // 品鉴师复验：哪儿都放不下就先不出（不记「看过」），等窗口改尺寸再试
+    el.remove(); hintEl = null; document.removeEventListener('nav:change', hideHint);
+    const retry = () => { removeEventListener('resize', retry); MO.wait(D.base).then(() => (hintBlocked() ? hintWhenClear() : showHint())); };   // 正好有弹窗 / 整页开着：等它们关掉再试，不就此放弃
+    addEventListener('resize', retry);
+    return;
+  }
+  SET.general.nav_hint_v = 1;             // 真的放出来了才算看过
+  if (typeof api === 'function') api('settings_save', {general: {nav_hint_v: 1}}).catch(() => {});
+  addEventListener('resize', hintRe); scr[NAV.page].addEventListener('scroll', hintRe, {capture: true, passive: true});
   const lv = lvl(), inn = el.querySelector('.in');
   NAV.lastHint = {level: lv, demo: false};
   if (lv === 'off') return;
@@ -893,10 +911,77 @@ function showHint() {
               {duration: lv === 'full' ? D.cloth : D.lite, easing: MO.EC.out});
   if (lv === 'full') MO.wait(D.fold).then(() => { if (hintEl === el) hintDemo(); });
 }
+// 基线 bug #11：布片原来固定在左缘把手旁、垂直居中，正好压在第一列卡片的「试听」和卡片标题上。
+// 现在在当前屏里找一块不压卡片、任何可聚焦控件、也不压任何文字的空地（通常是分组标题右边那条虚线上），越靠近把手、越靠近垂直中线越好；
+// 窗口改尺寸 / 屏内滚动时重找。卡片整张可点（点空白处开选歌），所以永远不压卡片（品鉴师复验）；
+// 屏里和底栏都找不到空地：第一次就不出（不记看过），已经出来的先藏起来，等改尺寸找到空地再露出
+// （已经露过面、算看过了；之后不再改尺寸就不会再出——它是一次性提示，接受这一点）。
+// 改尺寸 / 滚动：停下 --d-base 后再找一次（滚动中不每帧重算、提示也不跟着跳）；挂共享时钟，__moAdv 可推进
+let hintGen = 0;
+function hintRe() { const my = ++hintGen; MO.wait(D.base).then(() => { if (my === hintGen && hintEl) placeHint(hintEl); }); }
+const HINT_CARD = '.card,.pt-card,.pt-mem,.pt-mkt,.pt-setup,.pt-banner,.fm-card,.hd-card';   // 明确列出，不按类名片段猜（reviewer：会把网格容器也当卡片）     // 卡片类（整张或大部分可点）：配乐卡、组排成员卡、押注卡、盘口……
+const HINT_KEEP = HINT_CARD + ',a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"]),[role=button],[role=slider],[role=switch]';
+const HINT_HEAD = 'h1,h2,h3,h4,h5';     // 标题按文字本身量（分组标题的盒子横贯整行，右边那条虚线上本来就是留给提示的空地）
+const HINT_GAP = 8, HINT_TXT = 6, HINT_LINE = 60;         // 离卡片 / 控件 / 标题至少 8px（PM 裁定的下限），离普通文字 6px；量距离，不只是不相交（品鉴师二次复验）
+function placeHint(el) {
+  const root = scr[NAV.page], inn = el.querySelector('.in'), foot = document.getElementById('footer'); if (!root || !inn) return;
+  if (el.parentElement !== screens) screens.append(el);
+  el.style.left = el.style.top = el.style.transform = el.style.maxWidth = ''; el.classList.remove('one-line');
+  let w, hh;
+  const size = () => { w = inn.offsetWidth; hh = inn.offsetHeight + 6; };      // +6：下缘蕾丝
+  const hd = handleOf(NAV.page), sb = screens.getBoundingClientRect(), xmin = Math.max(sb.left + 8, hd ? hd.getBoundingClientRect().right + 16 : sb.left + 56);
+  // 不能压、要留距离的框：卡片、可聚焦控件、标题（8px），每一段文字（6px）。屏里的元素按 #screens 裁剪（压在底栏下面的部分看不见，不算）
+  const keep = [];
+  const add = (r, p, clip) => {
+    let t = r.top, b = r.bottom; if (clip) { t = Math.max(t, clip.top); b = Math.min(b, clip.bottom); }
+    if (r.width && r.height && b > t) keep.push({left: r.left - p, right: r.right + p, top: t - p, bottom: b + p});
+  };
+  for (const [scope, clip] of [[root, sb], [foot, null]]) {
+    if (!scope) continue;
+    scope.querySelectorAll(HINT_KEEP).forEach(e => { if (el.contains(e) || !e.getClientRects().length) return; add(e.getBoundingClientRect(), HINT_GAP, clip); });
+    // 标题：标签本身（字 + 小图标）连同右边虚线最实的头 60px 一起避开，留 8px；虚线渐隐的后段算空地（PM 裁定：不能看起来像把标题切断）
+    scope.querySelectorAll(HINT_HEAD).forEach(e => { if (el.contains(e) || !e.getClientRects().length) return; const r = document.createRange(); r.selectNodeContents(e);
+      const g = r.getBoundingClientRect(), hb = e.getBoundingClientRect(); if (!g.width) return;
+      add({left: g.left, right: Math.min(hb.right, g.right + HINT_LINE), top: Math.min(g.top, hb.top), bottom: Math.max(g.bottom, hb.bottom), width: 1, height: 1}, HINT_GAP, clip); });
+    const tw = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {acceptNode: n => (n.data.trim() && !el.contains(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT)});
+    const rg = document.createRange();
+    for (let n; (n = tw.nextNode());) { rg.selectNodeContents(n); for (const r of rg.getClientRects()) add(r, HINT_TXT, clip); }
+  }
+  const cy = sb.top + sb.height / 2, clear = (x, y) => !keep.some(r => x < r.right && x + w > r.left && y < r.bottom && y + hh > r.top);
+  const spot = host => {
+    const box = host.getBoundingClientRect(); let best = null;
+    const m = host === screens ? 4 : 0;
+    for (let y = box.top + m; y + hh <= box.bottom - m; y += 2)
+      for (let x = xmin; x + w <= box.right - 8; x += 16) {
+        const sc = (x - xmin) + .5 * Math.abs(y + hh / 2 - cy);
+        if (best && sc >= best[2]) break;          // 同一行越往右分越高
+        if (clear(x, y)) { best = [x, y, sc]; break; }
+      }
+    return best && {host, box, x: best[0], y: best[1]};
+  };
+  // 先在屏里找（见下）→ 底栏（两行 → 排成一行）→ 都没有就不显示
+  let got = null;
+  // 屏里依次试：原宽度 → 排成一行（矮，常能塞进标题标签右边那条带子；品鉴师三次复验：960 西语）→ 收窄成多行（窄，塞进卡片右边的空白）
+  for (const v of ['', 'one-line', '300px', '240px']) {
+    el.classList.toggle('one-line', v === 'one-line'); el.style.maxWidth = v.endsWith('px') ? v : ''; size();
+    if ((got = spot(screens))) break;
+  }
+  if (!got) { el.classList.remove('one-line'); el.style.maxWidth = ''; }
+  if (!got && foot) { size(); got = spot(foot); }
+  if (!got && foot) { el.classList.add('one-line'); size(); got = spot(foot); if (!got) el.classList.remove('one-line'); }
+  NAV.lastHintPlace = got ? {x: got.x, y: got.y, w, h: hh, in: got.host.id || 'screens'} : null;
+  el.style.visibility = got ? '' : 'hidden';
+  if (!got) return false;
+  if (got.host !== screens) got.host.append(el);
+  el.style.left = (got.x - got.box.left) + 'px'; el.style.top = (got.y - got.box.top) + 'px'; el.style.transform = 'none';
+  return true;
+}
+NAV._placeHint = () => hintEl && placeHint(hintEl);   // 测试量耗时用
 function hideHint() {
   const el = hintEl; if (!el) return;
   hintEl = null;
   document.removeEventListener('nav:change', hideHint);
+  removeEventListener('resize', hintRe); PAGES.forEach(p => scr[p].removeEventListener('scroll', hintRe, {capture: true}));
   const back = el.contains(document.activeElement);
   const done = () => { el.remove(); if (back) { const h = handleOf(NAV.page); if (h) h.focus({preventScroll: true}); } };
   const lv = lvl();

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 
-from seamstress import ai_blocklist, ai_comments as AC, ai_numbers, ai_voice as AI, postgame as P, voice_script as VS
+from seamstress import ai_blocklist, ai_facts, ai_comments as AC, ai_numbers, ai_voice as AI, postgame as P, voice_script as VS
 
 # 线上放行了、但评测认为一条都不能有的问题
 HARD = ("numbers", "blocklist", "score_words", "too_long", "voice_not_allowed", "afk_named")
@@ -25,7 +25,8 @@ def voice(rep, lang: str, text: str, cut: bool = False) -> dict:
     rows = AI.facts(rep, lg)
     try:
         final = AI.clean(text, lg, VS.MAX_S, profile=AI._profile(rep), cut=cut, card=[x["line"] for x in rows],
-                         names=[x["call"] for x in rows] + [x["champ"] for x in rows], stats=AI.stat_players(rows))
+                         names=[x["call"] for x in rows] + [x["champ"] for x in rows], stats=AI.stat_players(rows),
+                         game=ai_facts.of(rep, AI._profile(rep)), titles=[x["title"] for x in rows])
         verdict = "ok"
     except AI.AIError as e:
         final, verdict = "", e.detail
@@ -85,9 +86,11 @@ def comments(rep, raw: str) -> dict:
     by_key = {p.key: p for p in ps}
     stats = {r["key"]: _with_en(AC.stat_player(by_key[r["key"]], r), by_key[r["key"]]) for r in rows}
     per, good = {}, {}
+    game = ai_facts.of(rep, prof)
     for r in rows:
         try:
-            got = AC.pair(d.get(r["id"]), AC.LEN, prof, r["name"], r["tone"], own=stats[r["key"]], team=list(stats.values()))
+            got = AC.pair(d.get(r["id"]), AC.LEN, prof, r["name"], r["tone"], own=stats[r["key"]], team=list(stats.values()),
+                          game=game)
             per[r["id"]] = "ok"
             good[r["key"]] = got
         except AC._Bad as e:
@@ -101,7 +104,7 @@ def comments(rep, raw: str) -> dict:
     finals = {k: (got, stats[k]) for k, got in good.items()}
     if AC.want_team(rep):                                  # 全队那一句：和线上一样单独查，合格的也要过不变量
         try:
-            got = AC.pair(d.get("team"), AC.TEAM_LEN, prof, team=squad)
+            got = AC.pair(d.get("team"), AC.TEAM_LEN, prof, team=squad, game=game)
             per["team"] = "ok"
             finals["team"] = (got, None)
         except AC._Bad as e:

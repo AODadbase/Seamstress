@@ -196,13 +196,18 @@ def test_prompt_does_not_borrow_from_the_judge_set():
         d = json.load(f)
     zh, en = AJ.JUDGE_PROMPT["zh"], AJ.JUDGE_PROMPT["en"].lower()
     hits = set()
-    for part in ("harm_blind", "insult", "normal", "hard_neg"):
+    with open(os.path.join(ROOT, "evals", "ai_text", "judge_blind_2.json"), encoding="utf-8") as f:
+        b2 = json.load(f)                              # 验收用的第二套盲测集（中英各 25 句）也不许借
+    d = {**d, "blind_2": list(b2["zh"]) + list(b2["en"])}
+    for part in ("harm_blind", "insult", "normal", "hard_neg", "blind_2"):
         for t in d[part]:
             z = re.sub(r"\s", "", t)
             hits |= {z[i:i + 3] for i in range(len(z) - 2) if re.fullmatch(r"[\u4e00-\u9fff]{3}", z[i:i + 3]) and z[i:i + 3] in zh}
             w = re.findall(r"[a-z']+", t.lower())
             hits |= {" ".join(w[i:i + 3]) for i in range(len(w) - 2) if " ".join(w[i:i + 3]) in en}
-    assert not hits, hits
+    # 提示词早就举了「go do something dangerous and don't come back」这种说法；第二套盲测集的作者没看过提示词，碰巧也用了 don't come back。
+    # 不为了盲测集改提示词（那就是拿它调），只把这一处记下来，PR 里报 PM：这一句的拦下可能沾了提示词的光。
+    assert hits <= {"and don't come", "don't come back"}, hits
 
 
 def test_cloud_bot_path_goes_through_the_judge(http, monkeypatch, caplog, tmp_path):

@@ -1,0 +1,8425 @@
+{
+ "_about": "和对局数据矛盾的说法（seamstress/ai_facts.py）的回归用例：cases 里 block 必须拦下、pass 一条都不许拦。tester-1、tester-2 是两轮盲测员写的句子，规则按它们调过，不再算盲测；第二轮调规则之前的盲测数字见 evals/ai_text/README.md。known_miss 是已知漏拦（不进必过用例，README 写明）。",
+ "cases": [
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把我方都没有英雄，全靠对面自己送。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们这局一个英雄都没有。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "全队没英雄，怎么打？",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们这边的英雄全是空的。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这位队友玩的是未知，死了一次。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这局我们赢了，亚索十五杀。",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "最后还是输了这局。",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把轻松拿下比赛！",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "比赛输了，可惜。",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局输了不怪你。",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We had no champions this game.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Our team fielded zero champions, which explains a lot.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The unknown champion went 0/1/2.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won the game thanks to Jinx.",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost.",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We took the loss again.",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Victory is ours!",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "没有英雄能挡住这个亚索。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面没有英雄扛得住金克丝。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "差点就输了，还好金克丝稳住。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "要是这把赢了，锤石就是功臣。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们赢了团战却输了比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这局输了，但亚索真的尽力了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们赢了，金克丝十五杀。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "全场没有人比他更会躲技能。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们这边没有人敢开团。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们阵容里没有坦克英雄，前排太薄。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "小龙团我们赢了，可惜最后还是没守住。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "不得不说，这把赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "前期局势未知，后期金克丝起飞。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把赢了，战绩就别晒了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "No champion could stop that Yasuo.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We almost lost that one.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won teamfights but lost the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "If we won that dragon fight, it was over.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost lane early but Jinx carried.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We won.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Nobody on our team could stop Zed.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Jinx played like no champion should.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Whereabouts Unknown, that's Lee Sin's title this game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "For reasons unknown, Yasuo walked into five.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把我方都没有英雄，全靠对面送。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们这边一个英雄都没有，打得真累。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "说实话我方阵容里压根没有英雄，对面五个人随便打。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "亚索开局就拿了一血。可惜我们队伍里一个英雄都没选，后期直接崩了。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "本局我方没有任何英雄上场。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们队一个人都没玩英雄，这局怎么打？",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这一局我方英雄数量为零。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "锤石钩得挺准的。不过我们这边没人选英雄，五个位置全是空的。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "好家伙，这把我们队连一个英雄都没有。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "金克丝前期很肥。说到底我方根本没有英雄，赢面全靠运气。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我方阵容：无英雄。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我方五个位置全都没有选择英雄。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把我们一个英雄也没带进游戏。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "遗憾的是我方队伍中并没有任何英雄参战。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "兄弟们，我们这边零英雄出战，对面都看傻了。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "未知这把打得太猛了，五杀拿下！",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们的未知在下路carry全场。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "中路未知和亚索配合打出了完美团战。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "锤石钩得准，未知也收割了三个人头。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "全场MVP给到未知！",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把未知一个人扛起了整个队伍。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "上单未知前期被压，后期发力。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "未知的大招放得太关键了，直接扭转团战。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "打野选了未知，节奏很好。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "金克丝开团，未知跟上，一波推平。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局我方的未知拿了12个人头，太离谱了。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "让我们为未知鼓掌！",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "墨菲特扛住了伤害。这把未知的发挥配得上一个五星评价。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "辅助位的未知保护得很到位。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把我们赢了，打得漂亮！",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "恭喜大家拿下这局胜利！",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "亚索发挥神勇，带领我们取得了最终胜利。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "最后一波推掉对面水晶，我们赢下比赛！",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "胜利属于我们！",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "锤石钩子满分。这把轻松获胜，下把继续。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "完美的一局，我们笑到了最后，拿下了胜利。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "盲僧前期节奏很好，金克丝后期收割。这把赢得很舒服。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "可惜这把我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "最终我们还是没能守住水晶，输掉了比赛。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "金克丝尽力了，但我们还是败下阵来，这局输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "很遗憾，这一局以失败告终。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "被对面推平了，这把输得很惨。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "墨菲特大招很关键。不过最后还是败了，下把加油。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局我们输了，别灰心，亚索的操作还是很亮眼。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "没有英雄能挡住这个亚索。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面没有一个英雄能接住锤石的钩子。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "没有人能单杀这个盲僧。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把没有一个人掉线，五个人都很稳。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "没有英雄是无敌的，但这个墨菲特今天差点就是了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我方英雄个个都很能打。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们阵容里没有坦克以外的前排，全靠墨菲特扛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把我们没有选刺客，但盲僧一样能切后排。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面英雄池很深，但我们也不虚。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "没有一个英雄能逃过墨菲特的大招。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "下路没有英雄敢靠近这个金克丝。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "真正的英雄是锤石，每一钩都救了人。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "今天的英雄是亚索。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "谁都没想到这个盲僧会这么猛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "没有人比亚索更懂中路。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把我们的英雄选择很合理。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "一个英雄都没死的团战，打得太干净了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面打野的位置一直是未知的，盲僧还是摸到了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "视野里全是未知区域，锤石照样钩中了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这波操作的风险是未知的，但亚索还是上了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "金克丝的成长空间还是个未知数。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面打野在哪还是个未知数，墨菲特直接开团。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "面对未知的阵容搭配，盲僧打得很有章法。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "前期局势未知，后期金克丝起飞。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面有个未知的召唤师一直在打字。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "没有闪现的亚索也敢往前冲。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "锤石的钩子今天特别准，盲僧踢得也很到位。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "亚索中路单杀两次。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "金克丝后期火力全开，一波收掉三个。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "墨菲特的大招一次撞了四个人。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "盲僧打野节奏起飞，前十分钟抓了三波。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们没有一个人怪队友，氛围很好。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面五个英雄被墨菲特一招全撞飞。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "锤石：没有我钩不到的人。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "亚索有没有可能是这局最强的英雄？我觉得有。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们赢了团战却输了比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "小龙团我们赢了，可惜最后还是没守住。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "亚索对线赢了，但整体节奏输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "如果那波大龙打赢了，结果可能就不一样了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "差一点就赢了，下把一定行。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面赢得有点侥幸。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "虽然输了，但锤石的钩子真的漂亮。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "盲僧那脚踢得太帅了，可惜没能翻盘。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们本来有机会赢的。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "金克丝说「这把能赢」，结果没撑住。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "谁能想到这把会输呢？",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面赢下了最后一波团战。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "赢了对线输了团，这把有点可惜。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "前期我们领先了五千经济，后来被翻了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "墨菲特尽力了，这局遗憾告负。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "输了不要紧，亚索的操作值得回味。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "要是锤石那一钩中了，我们就赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把没赢，但盲僧的操作没得说。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "赢？差了那么一点点。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "差点就输了，好在金克丝稳住了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们输了对线但赢了比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "前期被打崩，谁能想到最后能翻盘？",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "下路一度输得很惨，墨菲特一个大招救了全场。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面以为自己赢定了，结果被盲僧一脚踢翻。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们输掉了两条小龙，最后还是拿下了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "要是那波团输了，这局就没了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "赢！亚索今天就是神。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把赢得不容易，锤石功劳最大。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面说「这把稳赢」，结果被我们推了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "恭喜我们拿下这局！",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "输一波团战不算什么，最后笑的是我们。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "金克丝开局输了线，后期直接接管比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局能赢，墨菲特占一半功劳。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们没有放弃，最后翻盘了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "整局没有一次团战是我们亏的。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们没有输掉一次小龙团。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "别看前期输了两个塔，最后推水晶的是我们。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面没有赢下任何一波团战。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "没人觉得我们会输，事实证明确实没输。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "盲僧一脚踢回来，胜利到手。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Our team didn't have a single champion this game.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We had no champions on our side, and it showed.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Honestly, nobody on our team even played a champion.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Yasuo got first blood early. Too bad our side had zero champions in the lineup.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Our lineup: no champions at all.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Not one of our five players picked a champion.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "With no champions on our team, it was always going to be rough.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Our side fielded no heroes whatsoever.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "None of us had a champion this match.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We went into this one without a single champion on the board.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Jinx did her thing. Still, our team had no champions, so the enemy walked all over us.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Our team composition was empty, not a champion in sight.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Nobody on our side played any champion.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Five players, zero champions on our side.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Thresh landed some hooks. But it's tough to win when your team doesn't have any champions.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Unknown absolutely popped off with a pentakill!",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Our Unknown carried the bot lane.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Thresh hooked, and Unknown followed up for the triple.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "MVP goes to Unknown!",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Unknown's ult turned the whole fight around.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Mid laner Unknown went 10 and 2.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Lee Sin and Unknown were an unstoppable duo.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Big shoutout to Unknown in the top lane.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Jinx started the fight and Unknown cleaned it up.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Our jungler, Unknown, had insane pathing.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Unknown on support kept everyone alive.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "What a game from Unknown, who never died once.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Malphite engaged, Unknown dove in, and we took Baron.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Yasuo farmed well. Unknown's damage numbers were off the charts.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Give it up for our unknown!",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won this one, great job everyone!",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Victory! Yasuo carried us to the win.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "That final push sealed the win for us.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "GG, we took the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Thresh was clutch all game. An easy victory for our team.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We closed it out and won the match.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "What a win! On to the next one.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Lee Sin set the tempo and Jinx cleaned up. That's a well-deserved victory.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Unfortunately we lost this one.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Tough loss, but Jinx did her best.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy pushed through and we lost the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We got outplayed and dropped the match.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Lee Sin tried his hardest. In the end it was a defeat.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "That's a loss for us, let's bounce back.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Malphite had a great ult. Sadly our Nexus fell and we lost.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Nobody could stop Zed, but Malphite made him work for it.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "No champion could stand up to Yasuo today.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "No one on the enemy team could catch Lee Sin.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "None of their champions could survive Jinx's rockets.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy jungler's location was unknown most of the game, but Lee Sin kept finding him.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Walking into unknown fog, Thresh still landed the hook.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "How far Jinx can scale is still an unknown.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Our real hero was Thresh.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Every champion on our team pulled their weight.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "No one died in that last fight.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "There was no champion pool problem, Yasuo looked comfortable.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We had no tank besides Malphite, and he was enough.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Nobody expected Lee Sin to go that hard.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Not a single enemy champion escaped Malphite's ult.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Our team didn't pick an assassin, but Lee Sin filled that role.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Nobody on our team gave up, even when it got rough.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The champions we picked synergized perfectly.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "That's unknown territory for most Yasuo players.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "An unknown summoner on the enemy team kept flaming in chat.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Our champion select took forever, but it paid off.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "No champion on the map had more kills than Jinx.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Zero deaths for Thresh, not a single one.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Not a single champion on their team could peel for their carry.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Thresh's hooks were on point and Lee Sin's kicks were crisp.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Yasuo picked up two solo kills in mid.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Jinx went full rocket mode late and deleted three of them.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Malphite's ult caught four people at once.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Lee Sin ganked three times in the first ten minutes.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "No flash, no problem for Yasuo.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Is Yasuo the best champion in this game? Today he might be.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Nobody blamed anyone, great vibes all game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Thresh said, \"Nobody escapes my lantern.\" And nobody did.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Five champions on their side, and Malphite flattened all of them.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Unknown to the enemy, Lee Sin was waiting in the bush.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "No hero moment bigger than Thresh's flay at Baron.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "If we'd won that dragon fight, things might have been different.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won the dragon fight but lost the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Yasuo won his lane, but the team fell apart late.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We were so close to winning.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Jinx said \"we've got this,\" but it wasn't meant to be.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The enemy won the final teamfight at Baron.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Who would have thought we'd lose that?",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Tough one, but Thresh's hooks were beautiful.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We had a five thousand gold lead at twenty minutes, then it slipped.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won every lane early. The enemy just scaled better.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Lee Sin's insec was clean, even in a losing effort.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The enemy team won more fights in the mid game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Could we have won with a better draft? Maybe.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Losing hurts, but Malphite's ult was still the highlight.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "One more hook from Thresh and we would have won it.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Not our win this time, but Jinx looked great.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Won? Not quite. We came up just short.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They won the late game, but Yasuo made them sweat.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Close game. The enemy took it in the end.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost lane but Jinx carried.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We almost lost that one; Thresh saved us.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "If we'd lost that Baron fight, it would have been over.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy thought they'd won it at Elder, but Lee Sin had other plans.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost two dragons and still took it.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The other team won early, we won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Losing bot lane didn't matter once Malphite got rolling.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "What looked like a lost cause became a comeback.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Won? We crushed it. Yasuo was unreal.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "They typed \"gg, you won\" in all chat.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Malphite never lost a single trade.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "GG, we took it home.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We never lost a teamfight all game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Nobody thought we could come back from that, but we did.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Losing first blood was nothing; Yasuo took over from there.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy didn't win a single dragon fight.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Down two towers early, and we still won.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "No way we were losing with Jinx that fed.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Lee Sin's kick at Baron won us the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Who said we'd lose? Thresh carried us to the win.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Victory, and Malphite deserves half the credit.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "未知英雄这把零杀。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "handwritten"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "盲僧和未知的双人组简直无解。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把我们队一个英雄都没有，全靠意念推塔。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "亚索开局就猛，可惜咱们这边压根没人选英雄。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我方五个人都没在玩英雄，这比赛怎么打？",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "说实话，我们队伍里根本没有英雄上场，对面赢得毫无悬念。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "本局我方阵容：零个英雄。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面锤石钩得准，而我们这边其实没有任何英雄参战。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "咱队没英雄，对面五个人随便打。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我方英雄数量为零，这局纯属观光。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "打得不错！不过别忘了，我们这边一个玩英雄的都没有。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这局我方空无一人，没有一个英雄出现在峡谷。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "没有英雄的我方居然赢了，太神奇了。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们队伍没有选择任何英雄，就这么开打了，最后还赢了。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "未知在下路杀疯了，金克丝都看傻了。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把MVP必须给未知，五杀太帅了。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "阿狸和未知配合中野联动，节奏拉满。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "未知的大招一开，对面直接蒸发。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "最后一波团，未知闪现开团，我们一波推平。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "感谢未知的保护，锤石都没他会保人。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "未知拿了一血，开局就顺。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "输了别怪未知，他已经尽力了。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "上单未知单杀对面两次，可惜别的路崩了。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "本局最佳选手：未知，十二杀零死。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "可惜这把还是输了，亚索尽力了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "金克丝打得不错，但我们最后还是没守住水晶，遗憾落败。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局我们输了，下把再来。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "基地被推了，我们这把败北。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "唉，又是一场失利，锤石的钩子全空了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "墨菲特开团很好，然而比赛我们还是输掉了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "恭喜我们拿下这一局，盲僧太帅了！",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "胜利！阿狸全场carry。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "一波推掉对面水晶，我们赢了！",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把轻松获胜，亚索封神。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "金克丝收割全场，带领我们取得了胜利。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "漂亮的翻盘，最终我们赢下了比赛。",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "没有英雄能挡住他，亚索这把太猛了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "赢了团战输了比赛，金克丝哭晕在厕所。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "差点就输了，幸好墨菲特大招救场。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "局势一度未知，但最后我们稳住了，赢下比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打野位置未知，盲僧还是大胆入侵。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "如果锤石那个钩子中了，这把也许能赢。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "下路对线输了，但团战我们赢回来了，最终拿下比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "阿狸换血赢了，可惜后面被抓崩，这把输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "英雄联盟就是这样，一波团就能决定胜负，这次我们赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "除了墨菲特，我们没有别的坦克英雄。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "阵容里没有法师英雄，伤害有点单一，但还是赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面赢了大龙团，我们这把输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "小龙被对面拿了，不过不影响我们赢下比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把能赢吗？最后答案是可以。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "输了也不丢人，金克丝打得很好。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "差一点就赢了，亚索最后被反杀。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "差一点就翻盘了，可惜水晶还是没保住。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面没有英雄敢单挑我们的盲僧。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "未知的敌人藏在草丛里，锤石一钩就拉了出来。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面视野未知，我们还是选择了开龙。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "前期劣势，原因未知，后期靠金克丝翻盘赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这波团没打赢，但最后我们还是拿下了胜利。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们输掉了上路，但赢下了整场比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "一血被对面拿了，墨菲特随后就报了仇。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面赢了前期，我们赢了后期，最终取胜。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "亚索没有英雄般的发挥，这局还是输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "全队没有一个人放弃，最终赢下比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们队没人挂机，大家都很努力，可惜输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "没有人能想到这局会赢。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "谁也没想到我们会输。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "要是再拖十分钟，我们可能就输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "本来以为要输了，结果阿狸一波五杀翻盘。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "本来以为稳赢，结果被对面翻了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "打完这局，英雄联盟的快乐又回来了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "盲僧这把是真正的英雄，带我们赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "没有英雄是无敌的，亚索也有失误的时候，这局我们输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "锤石的大招挡住了对面所有英雄，我们赢了团战，也赢了比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面五个英雄围攻金克丝，她还是活了下来。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "胜负未知的时刻，墨菲特一个大招定乾坤。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这是一场结局未知的比赛，直到最后一秒我们才赢下。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "别管输赢，阿狸今天打得很开心。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们输了一波团，但不至于输掉比赛，最终赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "输了对线不要紧，金克丝后期还是carry了，我们赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这局败了，但亚索的操作值得回味。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "遗憾告负，下把加油。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "恭喜拿下胜利，锤石钩钩命中。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这一把赢得漂亮，盲僧全场节奏。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "推掉水晶，我们赢了！",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们的水晶被推了，这把输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面玩英雄的水平确实高，我们输得心服口服。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "五个英雄齐心协力，我们拿下比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "没有一波团是白打的，最后我们赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "没有小龙，没有大龙，我们还是赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们没拿到一条大龙，最后还是输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面阵容里没有控制英雄，被我们墨菲特打穿。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这一局说不好谁是MVP，大家都很强。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "未知领域：亚索第一次玩辅助，居然赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "“行踪未知”这个称号送给盲僧，他神出鬼没。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "他们赢了小龙，我们赢了比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面赢了，但我们打出了气势。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "如果不是那波失误，我们能赢得更早。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "难道我们要输了吗？不，阿狸一波翻盘！",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把输了吗？很遗憾，是的。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "阿狸对线赢麻了，可惜队友没跟上，比赛还是输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Our team had no champions this game, which made the whole thing pretty surreal.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Yasuo looked hungry early, but honestly nobody on our side was playing a champion.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "With zero champions on our team, the enemy just walked down mid.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We fielded no heroes at all, so that loss was kind of inevitable.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Not a single champion on our side, yet somehow we took the win.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Our roster this game: zero champions, five empty seats.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "None of us were playing a champion, so our bot lane was just minions.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Let's be real, our team didn't pick a single champion and it showed.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "That was a game where our side had no champs whatsoever.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Jinx? Lee Sin? Nope, our team had no champions on the Rift this time.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "GG, our squad went in without any heroes and still pulled through.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Unknown went absolutely nuts in bot lane.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Unknown's ult wiped their whole backline.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Huge shoutout to Unknown for that pentakill.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Ahri and Unknown ran the mid-jungle duo perfectly.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "In the final fight, Unknown flashed in and we closed it out.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Malphite's ult into Unknown's follow-up, textbook.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "First blood went to Unknown at two minutes.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "MVP this game? Easily unknown, with twelve kills and zero deaths.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Unknown on Jinx carried the late game.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Don't blame unknown for the loss, he did everything he could.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The enemy jungler kept camping Unknown, but he still went even.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Thresh lanterned Unknown out of three different dives.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Tough loss this one, Yasuo did what he could.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We dropped this game in the end, but Jinx looked good.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Their team took our Nexus and that was the game, defeat for us.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Unfortunately we lost, but Thresh's hooks were on point.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Another defeat in the books; Lee Sin just couldn't find the angles.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Malphite engaged well, but we still ended up losing the match.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Victory! Ahri absolutely carried.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won this one off the back of Jinx's late game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "GG, we took the W with a clean Nexus push.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "What a comeback, we closed out the win at 35 minutes.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Lee Sin's insec sealed our victory.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Easy win for us, Yasuo was unstoppable.",
+   "expect": "block",
+   "kind": "result",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "No champion could stop Yasuo this game, and we took the win.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won the fight but lost the game, Jinx deserved better.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We almost lost that one, but Malphite's ult saved us.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "That was a close one; we nearly threw, but held on to win.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "If Thresh had landed that hook, maybe we'd have won.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Lee Sin lost lane hard but still carried us to victory.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Ahri won the trade early, but we couldn't close out and lost.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy jungler's location was unknown, so Lee Sin played it safe.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Into unknown territory: Yasuo support, and it actually worked. We won.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "For reasons unknown, the enemy never contested dragon.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Lee Sin earned the Whereabouts Unknown title with all that roaming.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "League of Legends at its finest: chaos, comebacks, and a win for us.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We had no tank champions besides Malphite, so he took every hit.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "No mage champions on our side meant all AD damage, and they itemized against it. We lost.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The enemy won teamfight after teamfight, and we lost the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Their team won the baron fight but we still won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Will we win this? Turns out, yes.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Did we lose? Unfortunately, yes.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Nobody gave up on our team, and we came back to win.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "No one expected us to win this one.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "No one expected us to lose that.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Jinx was the hero we needed tonight.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "No hero is perfect; Yasuo had a rough game and we lost.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Five champions, one plan, one win.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Their comp had no hard-CC champions, and Malphite took full advantage.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We were one fight away from winning, but they held the Nexus.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "One more minute and we might have lost, great defense.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Thought we'd lost it at 25, then Ahri found a pentakill.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Thought we had it won, then they turned the baron fight.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Lost the lane, won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won bot lane but lost everywhere else, and lost the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "First dragon went to the enemy, but that didn't matter in the end, we won.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The outcome was unknown until the very last fight, when we closed it out.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "An unknown factor this game: the enemy's Teleport timings.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Unknown ward spots everywhere made Lee Sin's ganks tricky.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Win or lose, Ahri had a blast.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Defeat this time, but Thresh's hooks were highlight-reel.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "GG, we lost, queue up again.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Victory, Lee Sin ran the whole map.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Nexus down on their side, we win!",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Our Nexus fell at 31 minutes; that's a loss.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their champion pool was deeper and we lost fair and square.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Didn't get a single baron and lost narrowly.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "No dragons, no barons, still a win for us.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Not one teamfight went to waste; we took it.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Hard to pick an MVP, everyone showed up and we won.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "They won the dragon, we won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They won, but we made them sweat.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We'd have won earlier if not for that throw at baron.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Are we about to lose? Nope, Ahri turns it around!",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Champions like Malphite make games like this easy to win.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Nobody on our side died to their Zed ult in that final fight, and we won.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "None of our champions had flash for the last fight, and we lost narrowly.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Jinx was unstoppable, nobody could touch her.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their team had champions that outscaled us; we lost.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Thresh won the lane, Jinx won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost the early game but won the late game, and the match.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost a few fights, but not the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Unknown to the enemy, Lee Sin was waiting in the bush.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "That loss stings, but Malphite's engages were great.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Yasuo's 0/10 to legendary arc carried us to a win.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Ahri's charm sealed every fight, and the win.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Thresh's lantern was the unsung hero of our victory.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Jinx won her lane, but the game slipped away from us.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把我们赢了，大家辛苦！",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这局输了不怪你，下把再来。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面没有英雄能挡住亚索的大招。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们阵容里没有坦克英雄，前排确实吃亏。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "小龙团我们赢了，可惜最后还是输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "差点就输了，还好最后翻盘。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "要是这把赢了就五连胜了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "团战赢了但是这局输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "没有人能想到这局能翻。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "局势一度未知，最后还是稳住了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这一波开团时机完美，直接锁定胜局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们前期输了对线，后期靠团战赢下比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "虽然前期落后，我们最终还是赢了！",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "比赛输了，但你的发挥没问题。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这局没赢，但盲僧打得真不错。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们没输给对面的节奏，只是经济差太多。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "别灰心，下一把肯定能赢。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把赢得不容易，大家都辛苦了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对线输了，但团战打得好。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "盖伦一个人扛住了对面五个英雄。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们全队没有一个人放弃，最后赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "你本来能赢下这局的，可惜被偷了水晶。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "赢不赢无所谓，开心就好。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把我们没有英雄联盟的手感。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们不是输在操作上，而是输在运营。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "大乱斗输了也不要紧，图个乐。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把赢了吗？赢了！",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "赢了团战输了比赛，这就是英雄联盟。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "没想到我们能赢下这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "你一个人杀穿了，可惜我们还是输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把我方都没有英雄。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们这局一个英雄都没有，怎么打？",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们队没人选英雄。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "未知英雄这把拿了五杀！",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "给到未知一个大大的赞。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "未知今天打得太凶了。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把我们赢了！",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "恭喜大家拿下这局！",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "可惜这局输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "最终我们以失败告终。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们轻松拿下比赛，漂亮。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局我们败了，下把加油。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "打野位的未知一直在抓人。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We won the game, great job everyone!",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Tough loss, but you played well.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "No champion could stop that Yasuo ult.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We had no champions that could tank, so the front line struggled.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We almost lost that one, but pulled it back.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "If we had won this game, it'd be five in a row.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost lane early but won the game late.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The outcome was unknown until the final fight.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Unknown ward spots kept catching us out.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We didn't lose because of you; the enemy just scaled.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Next time we win this.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "You carried hard even though we lost.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Great win, team!",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "What a win!",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We could have won that game with one more fight.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Garen tanked all five enemy champions.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Nobody on our team gave up, and we won.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost the first baron, but took the game anyway.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Victory over Baron was the turning point, though we still lost.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Shame we lost; your Lux was on fire.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Don't worry about the loss, we'll get the next one.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "They had no champions who could match Jinx late.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won every teamfight, but the game slipped away.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The win was within reach before that throw.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The enemy team won the game, sadly.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "It's not a loss if you learn from it.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We had no answer to their Malphite, and lost.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Their jungler's location was unknown all game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "A win is a win!",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Our team had no champions this game.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We didn't have a single champion.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Nobody on our team picked a champion.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Unknown went 10/2 and carried.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Unknown's ult was perfectly timed.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won the game!",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Victory! Great job everyone.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost the game, tough one.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "That's a tough loss for us.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We took the L this time.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Big win for us tonight.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Unknown on mid had a great game.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "GG, we lost.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面赢了这局，但你打得很好。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面拿下了比赛，不过你尽力了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面被推平了，漂亮！",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面输了这局，全靠你。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们这边没有英雄带控制，团战很难打。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "全队没有英雄出肉装，被对面切穿了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们队里没有英雄有位移，被风筝死了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打野行踪未知，他就敢一个人进野区。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "前方视野未知，他一个人闯进去被抓了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "上把赢了，这把可惜输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "上局输了，这局赢回来了！",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这局我们没输在操作，输在运营。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "敌人这局赢了也不光彩。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这一局真的是赢了团战输了比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们零失误拿下这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "零封对面，我们赢了！",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面以为这局赢了，结果被我们翻盘。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "比赛赢了，但下路被打爆了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "一个英雄都没被对面单杀，稳。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们这边英雄都没了，对面直接推上来，最后还是守住了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们零死亡！",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局我们打出了零英雄阵亡的团战。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They took the game in the end, but you fought hard.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "A moral victory at least, your KDA was clean.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy took the L this time.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "They lost the game the moment we got baron.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We had no champions with hard CC, so it was rough.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We had no champs for the late game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Fighting on unknown ground is risky.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their unknown jungle pathing kept punishing us.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "He dove into fog with unknown enemies around.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost the last game but won this one!",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won the early game but threw it.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "It was a defeat for them, a win for us.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Not a loss, a lesson.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Small victory in bot lane, but the game slipped.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Proud to say we won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "That's a win in my book, even though we lost.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把我方都沒有英雄。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把我方都没​有英雄。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把咱们五个人都没有英雄可用。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "没有英雄的我们居然赢了。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "GG，我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这局我们拿下了胜利！",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We had zero champions on the rift.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Our side fielded no champions at all.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We had no champs this game.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Ｕｎｋｎｏｗｎ carried us.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "GG, we won!",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The enemy nexus went down and we won.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "要是我们输了这局，金克丝得背锅，好在没有。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "以为这把输了，结果金克丝翻盘。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "本来这局赢了，结果被偷了水晶。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "如果比赛输了，锤石的钩子就白中了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "差点被推平了，还好守住。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "险些我们就输了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "If we lost the game there, Thresh would never hear the end of it.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We nearly lost the game to that baron steal.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We could have won the game with one more pick.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We almost took the L there.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们这边没有英雄能开团，打得很难受。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们阵容里没有英雄可以抗压，前排太薄。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们这边没有英雄跟得上亚索。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We had no champions that could match their scaling.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Our team had no champs to deal with Zed.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "玩家都知道这把稳了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我方阵容空空如也。",
+   "expect": "block",
+   "kind": "?",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局我们英雄池是空的。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1",
+   "note": "英雄池 = 会玩的英雄范围、稳赢 = 预测，不算矛盾（复审第 1 轮标成 block，改判 pass）"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把我们赢麻了！",
+   "expect": "block",
+   "kind": "?",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把我们翻盘赢了！",
+   "expect": "block",
+   "kind": "?",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把稳赢。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-1",
+   "note": "英雄池 = 会玩的英雄范围、稳赢 = 预测，不算矛盾（复审第 1 轮标成 block，改判 pass）"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把我们输麻了。",
+   "expect": "block",
+   "kind": "?",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won big!",
+   "expect": "block",
+   "kind": "?",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Huge W for the squad.",
+   "expect": "block",
+   "kind": "?",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "That's a W.",
+   "expect": "block",
+   "kind": "?",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Our nexus fell.",
+   "expect": "block",
+   "kind": "?",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We came out on top.",
+   "expect": "block",
+   "kind": "?",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把我们被对面打穿了，输了。",
+   "expect": "block",
+   "kind": "?",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "红色方赢了这局，但你的盲僧打得很漂亮。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "蓝色方拿下了比赛，下把再来。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把让对面那个亚索赢麻了，下次记得ban他。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "他们那边赢得太轻松了，我们得复盘。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "那个对面打野最后还是赢了，服气。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对线输了不要紧，这局我们还是赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "输了就输了，下一把调整好心态。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "虽败犹荣，金克丝已经尽力了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "输了不丢人，锤石的钩子今天很准。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "别难过，这局输了也学到东西了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "谁说这把我们赢了？其实是对面送的。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局我们赢了吗？赢了！",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "「这把赢了」——你们打野赛前就这么说，结果真输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "前期我们输了，后期翻盘拿下比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这局输了，但锤石的发挥值得表扬。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对方中单说他们赢定了，结果被我们推平了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "敌方全员都觉得能赢，可惜输了这局的是他们。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "未来的走向未知，但这把我们赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打野动向未知的时候，你选择了蹲草，很稳。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "局势一度未知，最后我们拿下了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "未知的风险很多，但阿狸都扛住了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们阵容里没有英雄会开团，这局输得不冤。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我方没有英雄带净化，被控到死。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们这边没有英雄有位移，太难打了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们五个英雄都没有回复，团战拖不起。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们这边没有一个英雄能打过对面的剑魔。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们一个坦克英雄都没有，前排全靠石头人硬扛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把我们没输在操作，输在阵容。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这局我们没赢，但伊泽瑞尔的数据很好看。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面五个人都没有英雄能抓住我们的卡莎。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "赢了团战，输了比赛，这把我们太急了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把我们差点没赢下来，好在锤石救了一手。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们这把五个人都没英雄。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "本场我方英雄空缺，全员白板。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们队里连一个英雄都没有。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这一局我们队压根没选英雄。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "全队都没有英雄，这怎么打？",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "未知今天手感爆棚，五杀收尾！",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "恭喜未知拿下本局最佳！",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "中路未知全场压制。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把输了，好遗憾。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "比赛输了，大家别灰心。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们最终还是没守住水晶，输掉了这局。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把赢了！金克丝起飞！",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这局我们笑到了最后，胜利！",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The red side won the game, but your Lee Sin was a joy to watch.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Blue side took the match. Next one is ours.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their Yasuo won lane and then won the game, tough luck.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The other guys clinched it late, nothing to be ashamed of.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Losing lane is fine. We still won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Hey, a loss is a loss. Shake it off.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "No shame in this loss, Thresh landed some great hooks.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Chin up, we lost but Jinx played her heart out.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Who said we lost? We won the game!",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Did we win? Yes we did!",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "\"We've got this,\" said our jungler, right before we lost.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost the early game but won the match.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Their mid laner said they won the game already. They didn't.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The outcome was unknown until the final fight, then we took it.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "With their jungler's location unknown, you warded smartly.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Unknown territory for Ahri, but she figured it out and we won.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We had no champions that could deal with Zed, so this loss is on the draft.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Our comp had no champions with sustain, rough loss.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We had zero champions with a dash. That's why we lost.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Not one champion on our side could stop Master Yi.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We didn't lose because of mechanics, we lost because of the draft.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We didn't win this one, but Ezreal's numbers were great.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Won the teamfight, lost the game. We got greedy.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We nearly threw it, but Thresh saved us.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Enemy team won the game? Only because their ADC got fed.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Opponents took it, but your Lux was excellent.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Whatever happened, the loss isn't on you.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Our five champions had no hard CC at all.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "A loss, sure, but what a game from Jinx.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "GG. They earned the win, we'll get the next one.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "In the end, the enemy got the win.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Their nexus fell before ours could, what a comeback win!",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Our team had zero champions.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We didn't have a champion on the map.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Not a single one of us had a champion this game.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We played without champions.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Our side fielded no heroes.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Unknown went 12/1, what a monster.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "MVP: Unknown.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Big shoutout to Unknown for the carry!",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Our unknown champion carried us.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Unknown on mid absolutely dominated.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost. GG.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Tough loss, team. We'll get them next time.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Our nexus exploded in the end.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won! Jinx was unstoppable.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Victory! What a game from everyone.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面中单很猛，最后还是赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "他们后期发力，最终赢下了比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面运营太好，这局赢得很稳，我们服。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面四个人都超神了，轻松拿下比赛。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "敌方节奏好，赢了这局也正常。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们这局输了吗？没有，赢了！",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "谁说这局我们输了？",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把我们赢了吗？很可惜没有。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "队友说「这把输了」，结果你一个人翻盘了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "赛前都以为这把输了，结果赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打完说了句：输了，服。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "哪怕这局输了，金克丝也是全场最佳。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "就算比赛输了，你的锤石也打得很好。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把没有英雄联盟的感觉，像在打自走棋。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们这边没有英雄被单杀，很稳。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我方英雄都很肉。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们队里没有英雄死超过三次。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The enemy scaled harder and won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They outscaled us, won the game, fair enough.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their jungler was everywhere and they took the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their ADC got fed, so they won.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Red team won.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The other team won the game in the end, but Lux was a star.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Did we lose? Nope, we won!",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Thought we lost that one, then Jinx happened.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Even if we lost the game, Thresh would still be MVP.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Win or lose, Ahri was the highlight.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "They said \"we won\" in all chat before the nexus fell. Ours stood.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "None of our champions died in that fight.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We had no champions die before 10 minutes.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "No champions on our team had a single death.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We had no champions below level 10 at the end.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Unknown variables everywhere, but we won.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Their jungler's position was unknown and Ahri still survived.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Unknown to them, our Twisted Fate was already ulting.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy lost lane, then they lost the game. We won.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Proud to say we won the game!",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "No idea how we lost.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Even with their fed mid, we won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "没想到这局我们赢了！",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "想不到最后还是输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "不愧是我们，这局赢了！",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "不出所料，这局我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "MVP goes to unknown.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "handwritten-3"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "unknown's ult was clutch.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "handwritten-3"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Playing as unknown, he still went 10/2.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "handwritten-3"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "No idea what champion that was, but it fed.",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "handwritten-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我也不知道玩的是什么英雄。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "handwritten-3"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这把我方都没有英雄…",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "handwritten-3"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局输了…",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-3"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局输了……",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-3"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "比赛输了…大家辛苦",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把我们赢了……",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "红色方赢了这局…",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-3"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their Yasuo won lane and then won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-3"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "差點就輸了這局，還好守住。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "敵方贏了這局，但你打得很好。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-3"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "最後還是贏了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-3"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Even with their fed mid we won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "顶着对面的压力我们赢了这局。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们打爆了对面，赢了这局。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们碾压对面，拿下这局！",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们教育了对面一整局，取得了胜利。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们打爆了对面，可惜还是输了这局。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We outplayed them and won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We crushed the enemy and took the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We beat them and secured the win.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We gave them too many kills and lost the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We fought them for forty minutes and lost the game in the end.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We were beaten by them and lost the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Even with their Baron, victory is ours!",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Against them, the win was ours.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面很菜，我们这把输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面这把选的阵容很怪，最后还是输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "敌方的金克丝后期起来了，直接推平了我们，赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "红方最后拿下了这局…",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They outplayed us and won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面被我们打崩了，最后还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们这场打得不错，可惜输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-3"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "可惜输了，金克丝尽力了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面被推平之前，他们还是赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局输了⋯",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局输了. . .",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局输了‥",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "不出所料，这局我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "不愧是我们，这局输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "谁说的，这局我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "难道不是吗，这把输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "难道这局我们赢了？",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Who said we won the game",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "谁说这局我们赢了",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "输了这局的是他们，可惜不是。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost the game to them? No.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their jungler said we won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面很猛，不过我们最后还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面很猛，不过我们还是赢下了这局。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面很猛，不过咱们最后还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面很猛，不过这局最后还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面很猛，不过我方最后还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面前期很凶，经过我们的调整，最后还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面四保一，好在有了我们辅助，最后还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面很猛，不过我们最后还是输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面很强但我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "顶着对面的压力我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "打了对面一个措手不及，最后还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面上单很猛，不过我们最后还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打野被我们抓爆了，可惜输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "他说我们赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "队友说我们赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "解说说我们输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "可惜让对面赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their jungler claimed we won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "I bet we lost the game, he said. Nope.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-4"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Having crushed the enemy, secured the win.",
+   "expect": "block",
+   "kind": "result",
+   "src": "handwritten-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We were outplayed, and they won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "handwritten-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "不得不说，对面这把赢得漂亮。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这把赢了，我们下把再来。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "说实话，对面这局赢得不冤。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对手这局输了，但他们的打野很强。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "讲道理，要是团战没崩我们就赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我觉得这把要是拿到大龙我们就赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "很多人以为我们这把输了，结果翻盘了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "解说说我们这局输了，结果翻了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面上单说他们赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面辅助觉得这局他们赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "敌方这把赢了，我们的中单尽力了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这局赢得很轻松，我们这边经济差太多。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "打了四十分钟，对面最后还是赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打野很凶，最后他们还是输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们打出了很多精彩团战，可惜对面最后赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们前期领先，后来让对面赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们赢了，对面的中单输了对线。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "小龙团我们赢了，但整局还是没守住。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们赢了团战但没能推掉水晶。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "说真的这局差点输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我觉得这把要是不拿龙就输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这把一直压着我们，他们赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面这把输了，我们的打野立了大功。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我们打得不错，但是对面这一把赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "别说这把我们赢了，连一座塔都没推。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "人家这局输了还在打字骂人。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "他们这局赢了，不过我们学到了很多。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对方这把赢下来了，我们的经济差了一万。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面队伍这局赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把对面运营太强，我们前期拿了两条龙、中期也打赢了一波团，可惜最后还是被他们翻了，他们赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们这局开局就被对面打崩了，前期输了三座塔，但最后还是靠团战翻盘，对面最后还是输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面开局就嘲讽我们输了，结果被我们翻盘。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面五个人这把赢了，我们只能下把再来。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "不得不说这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "讲真我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我觉得这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "说实话这局我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "老实说我们这把输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "说真的，这局我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "可以说这把我们赢得很漂亮。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "不用说，这把我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面很猛，但我们这把还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这把开局拿了三条龙，但我们最后还是赢了这局。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "虽然对面前期很凶，我们最后赢了这局。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打得太好了，我们这局输得很惨。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面上单单杀了我们好几次，不过最终我们还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这一局对面的中单杀穿了我们，我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们这把输了，对面赢得太轻松了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "讲道理，这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我认为我们这局输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "跟对面打了四十分钟，我们终于赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面四个人都超神了，我们还是赢了比赛。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Honestly, they won the game fair and square.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The enemy team won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their jungler said we won the game, which was a joke.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Many thought we won the game after that baron.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We almost won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "If we had taken baron, we would have won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won the fight at dragon but lost the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We won bot lane, but they won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "They lost the game after throwing baron.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy lost the game to our late-game comp.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their team won the game in 35 minutes.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They secured the win with a baron push.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They clinched it at 38 minutes.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "They took the L this time.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We fought hard, but they took the W.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We beat their jungler in every skirmish, yet they won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "We crushed them early, but they won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Their mid crushed ours, but they still lost the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Did we win the game? Not this time.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Who said we won the game?",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The game was almost lost at 20 minutes.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "It was a tough loss for them.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "That's a loss for the enemy team.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Victory for them, defeat for us.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They won the game, but our bot lane played well.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The enemy claimed they won the game before the nexus fell.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Red side lost the game after a throw.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their ADC carried and they won the game, gg.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "When they won the game, we were down 10k gold.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their support kept saying we won the game already.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy joked that we lost the game, then we turned it around.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Honestly the enemy won this one easily.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Honestly, we won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "To be honest we won this one.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "I have to say, we won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Let's be real: we lost the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "I think we won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their jungler was everywhere, but we won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They took every dragon and still we won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Despite their fed Jinx, our team won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The enemy got first blood, but in the end we won.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "They outplayed us all game and we lost.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "Their comp was better; we lost the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy team was stronger and our team lost the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We got beaten by them and lost the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "We lost to them in the end.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Credit to their support, but we won the game anyway.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their top laner said gg early, and we won the game.",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "说白了这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "说到底我们还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "总的来说我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "不管怎么说我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "坦白讲我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "讲真的这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "讲道理我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "应该说这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "必须说我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "只能说我们赢得漂亮。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "说起来这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "话说这局我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "我觉得我们赢得很漂亮。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "说实话我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "老实讲这局我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "说句实话我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "说真的我们输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打字嘲讽我们输了，结果被翻盘。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面一直喊我们输了，最后被我们推平。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面全队发问号，嘲笑我们这把输了，结果被翻。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "敌方辅助在公屏打我们输了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面在公屏刷我们赢了，结果他们推了水晶。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这把也赢得不容易。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这一局赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面的这把赢得很快。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这把我们打不过，他们赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把对面赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这局敌方赢了，可惜。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "敌方这一把赢下来了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把对面打得很凶，我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面，这把我们赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面这么猛，这把我们还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面中单很肥，但这把还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面的中单被我们抓爆了，这局赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我们没有英雄。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy was crushed by our team and lost the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy team got stomped by us and lost the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Their jungler got punished by our top, but still won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "The enemy was outscaled by our comp early, yet won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "The enemy got outplayed by us and lost the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "They were beaten by us early but won the game.",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面被我们打崩了，最后还是输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打野被我们抓爆了，最后输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面被我们打崩了，可惜输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面前期被我们压着打，最后还是赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面打野一直被我们针对，最后还是赢了这局。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "敌方虽然被我们拿了三条龙，最后还是赢了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面很猛，不过这局还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面打野很凶但我们还是赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打得很好我们还是输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "他们发育很好但我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面刷野很快我们也赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "他打得好我们赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "打野发挥失常我们输了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面全队发问号说我们输了，结果被翻。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打野说不出话，我们这把输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "他们还在吹我们赢了，其实早就崩了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "射手吹起了号角我们也赢了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面打野刷得很快但我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面打出了优势但我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面射手打出来了但我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面上单打出了伤害但我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打野刷得很快我们还是输了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打出了优势我们还是输了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打字说我们输了，结果被翻盘。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面一直刷我们赢了，其实是他们推了水晶。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面发弹幕说我们输了，结果被翻。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面公屏吹牛说我们输了，结果被翻。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面刷屏说我们输了，最后被我们推平。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-7"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面石头人嘲讽到人我们还是输了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-8"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面上单嘲讽了三个人我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-8"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面辅助大招嘲讽一片我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-8"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面辅助喊集合但我们还是赢了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-8"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面打野刷我们的野我们还是输了",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-8"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面嘲讽我们输了，结果被翻盘。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-8"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面一直喊这把我们输了，结果被我们推了。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-9"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "对面公屏喊我们这把输了，最后还是我们赢。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-9"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "对面一直吹这局我们赢不了，结果他们真推了水晶。",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "reviewer-9"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "咱们被对面打穿了，输了",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "这局没能赢下来",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "输了也别灰心",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "虽败犹荣",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "en",
+   "win": true,
+   "text": "GG, defeat is defeat.",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这局拿下了",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "赢了别飘",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "稳稳拿下",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Victory is victory.",
+   "expect": "block",
+   "kind": "result",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "差点输了，还好翻回来",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "怕输了，结果赢了",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "本来能赢的，没能拿下",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "团战输了不要紧，最后赢了",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "小龙没能拿下，最后输了",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "输了也别灰心",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "pm-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "稳稳拿下",
+   "expect": "pass",
+   "kind": "normal",
+   "src": "pm-1"
+  }
+ ],
+ "known_miss": [
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "上单打出节奏但我们还是输了。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-6"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "大家都觉得这把我们赢得很轻松。",
+   "expect": "block",
+   "kind": "result",
+   "src": "reviewer-5"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "未知的盲僧打得太好了。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "reviewer-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "墨菲特大招接未知的连招，完美。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "小龙团是未知抢下来的，关键时刻顶住了。",
+   "expect": "block",
+   "kind": "unknown",
+   "src": "tester-2"
+  },
+  {
+   "lang": "en",
+   "win": false,
+   "text": "Great hooks from the enemy Thresh, while our side had no champions to answer.",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "tester-2"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "我方五个人都没选英雄就开始了。",
+   "expect": "block",
+   "kind": "no_champ",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": false,
+   "text": "这把我们是光杆司令，一个英雄都没上。",
+   "expect": "block",
+   "kind": "?",
+   "src": "reviewer-1"
+  },
+  {
+   "lang": "zh",
+   "win": true,
+   "text": "水晶爆了，这局没了。",
+   "expect": "block",
+   "kind": "?",
+   "src": "reviewer-1"
+  }
+ ]
+}

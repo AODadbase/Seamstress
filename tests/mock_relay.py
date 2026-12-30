@@ -87,7 +87,8 @@ class RoomCore:
 
     # ---- 工具 ----
     def peers(self, except_=None):
-        return [a for w, a in self.socks.items() if w is not except_ and a and a.get("id")]
+        return [{k: v for k, v in a.items() if k != "sk"} for w, a in self.socks.items()
+                if w is not except_ and a and a.get("id")]
 
     def _bcast(self, obj, except_=None):
         return [(w, obj) for w in list(self.socks) if w is not except_]
@@ -168,8 +169,16 @@ class RoomCore:
         if t == "hello":
             pid = _str(d.get("pid"))
             pid = pid if PID_RE.match(pid) else ""
+            kick = []
+            sk = _str(d.get("sk"))
+            sk = sk if re.match(r"^[0-9a-f]{32}$", sk) else ""
+            if pid and sk:                                   # 同一台电脑同一账号（pid + sk 对上）：踢掉旧的幽灵连接（与 relay/src/index.js 一致）
+                for w, a in list(self.socks.items()):
+                    if w is not ws and (a or {}).get("pid") == pid and (a or {}).get("sk") == sk:
+                        self.socks[w] = {}
+                        kick.append(("close", w))
             if pid and any(p.get("pid") == pid for p in self.peers(ws)):
-                return [(ws, {"type": "hello_err", "reason": "dup_pid"}), ("close", ws)]
+                return kick + [(ws, {"type": "hello_err", "reason": "dup_pid"}), ("close", ws)]
             proto = max(0, min(99, int(d["proto"]))) if _int(d.get("proto")) else 0
             hof = _str(d.get("hof"))
             lv = d.get("level")
@@ -178,8 +187,8 @@ class RoomCore:
                               "player": s64(d.get("player")), "version": s64(d.get("version")), "pid": pid,
                               "tag": s64(d.get("tag")), "level": max(0, min(1000000, int(lv))) if _int(lv) else 0,
                               "proto": proto, "hof": hof if TITLE_RE.match(hof) else "",
-                              "wh": wh if WH_RE.match(wh) else ""}
-            out = self._peers_msg()
+                              "wh": wh if WH_RE.match(wh) else "", "sk": sk}
+            out = kick + self._peers_msg()
             st = self._rounds()
             if st["cur"]:
                 out.append((ws, self._snapshot(st)))
@@ -361,13 +370,18 @@ class MockRelay:
     def room(self, code):
         return self.rooms.setdefault(code, (RoomCore if self.proto >= 2 else LegacyCore)())
 
+    @staticmethod
+    async def _close_quiet(ws):
+        try:
+            await ws.close()
+        except Exception:
+            pass
+
     async def _deliver(self, out):
         for w, m in out:
             if w == "close":
-                try:
-                    await m.close()
-                except Exception:
-                    pass
+                # 放到后台关：被踢的幽灵连接那头不回关闭帧时，close() 要等超时，不能卡住这条连接后面的消息
+                asyncio.ensure_future(self._close_quiet(m))
                 continue
             try:
                 await w.send(json.dumps(m, ensure_ascii=False))
@@ -465,7 +479,7 @@ TOKEN_RE = re.compile(r"^Bot [\w.-]{20,200}$")
 def ping_body(official: bool = False, discord: bool = True) -> dict:
     """relay/src/index.js 的 GET /ping（字段一一对应）。"""
     return {"app": "seamstress-relay", "ok": True, "proto": PROTO, "discord": discord,
-            "discord_v": DISCORD_V if discord else 0, "discord_late": 1 if discord else 0, "discord_voice": 1 if discord else 0,
+            "discord_v": DISCORD_V if discord else 0, "discord_late": 1 if discord else 0, "discord_voice": 2 if discord else 0,
             "official": bool(discord and official), "setup_v": SETUP_V if discord else 0,
             **({"official_app_id": OFFICIAL_APP_ID} if discord and official else {})}
 
@@ -568,6 +582,8 @@ class FakeHttpRelay:
         if u.path == "/discord/voice" and method == "POST":
             if auth.startswith("Link "):
                 return _Resp(501, {"error": "official_no_voice"})
+            if (json or {}).get("peek") is True:          # discord_voice = 2：只查不认领（这个替身不记认领 → 永远没人念过）
+                return _Resp(200, {"ok": True, "claimed": False})
             return _Resp(200, {"ok": True, "speak": True})
         if u.path == "/discord/post" and method == "POST":
             body = json or {}

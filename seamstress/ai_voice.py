@@ -32,7 +32,7 @@ import urllib.request
 import wave
 import zlib
 
-from . import ai_blocklist, ai_numbers, atomic, tts, voice_script as VS
+from . import ai_blocklist, ai_facts, ai_numbers, atomic, tts, voice_script as VS
 from .version import APP_VERSION
 
 log = logging.getLogger(__name__)
@@ -491,9 +491,13 @@ _PUNCT_RE = re.compile(r"[\W_]+", re.U)
 _TAG_EN_RE = re.compile(r"[.!?,:]\s*(Rough|Cute|Spotless|Unlucky|Respect|Wild|Bold call|Brutal|Clean|Yikes|Oof|Legend|Iconic)[.!]?\s*$", re.I)
 
 
-def ai_ese(text) -> str:
-    """这段话里的 AI 腔套话（第一个命中的）；没有 → ""。中英文都查（中文句子里夹英文也算）。"""
+def ai_ese(text, allow=()) -> str:
+    """这段话里的 AI 腔套话（第一个命中的）；没有 → ""。中英文都查（中文句子里夹英文也算）。
+    allow = 这局卡片上真有的称号（Unsung Hero 等）：念称号名是念事实，先抹掉再查（reviewer 12-29）。"""
     s = str(text or "")
+    for t in allow or ():
+        if t:
+            s = re.sub(re.escape(t), " ", s, flags=re.I)
     for w in AI_ESE_ZH:
         if w in s:
             return w
@@ -532,7 +536,7 @@ STYLE = (
     ("roast", "any", "先手把自己开没了。", "Engaged. Deleted yourself."),
     ("roast", "any", "查无此人。", "Player not found."),
     ("roast", "sr", "对面打野抓你抓出了感情。", "Their jungler misses you already."),
-    ("roast", "aram", "冲得比小兵还快，倒得也是。", "Beat the minions in. Died first."),
+    ("roast", "aram", "冲得比小兵还快，倒得也快。", "Beat the minions in. Died as fast."),
     ("roast", "arena", "队友负责打，你负责鼓掌。", "They did the fighting. You clapped."),
     ("team", "any", "比烂大赛，全员进决赛。", "Race to the bottom. Everyone won."),
     ("team", "any", "你们是来打架还是来上供的。", "Here to fight, or to pay tribute?"),
@@ -771,7 +775,8 @@ SYSTEM = {
            "这局刚打完，你在语音里给我们这一队来一段赛后点评，会直接用语音念出来。\n"
            "规则：\n"
            "1. 只输出要念的台词本身：一段纯文本，不要标题、列表、引号、括号注释、表情符号。\n"
-           "2. 全长不超过 {chars} 个汉字（大约 {sec} 秒能念完）。\n"
+           "2. 全长不超过 {chars} 个汉字（大约 {sec} 秒能念完）。最狠的那句（包袱）放在前半段；最后一句只能是可有可无的补一刀，"
+           "念不完时会从句末截掉，截掉也不能丢重点。\n"
            "3. 你是一个解说一口气点评这局，不是点名：开头一句给整局定性（别只说“赢了”“输了”），中间把每个人都带到，"
            "最后一句收住，最好是个包袱（把前面的梗拐回来，或者一句定性；不总结，不鼓励）。"
            "每个人至少提到一次，按给出的先后顺序；称呼用名字，或者只说英雄、英雄外号，听得出是谁就行，别每次都“某某的某某”。"
@@ -791,7 +796,8 @@ SYSTEM = {
            "Rules:\n"
            "1. Output only the lines to be spoken: one paragraph of plain English text. No headings, lists, quotes, "
            "stage directions, emoji or Chinese characters.\n"
-           "2. At most {words} words (about {sec} seconds).\n"
+           "2. At most {words} words (about {sec} seconds). Put the hardest-hitting line in the first half; the last sentence must be "
+           "an optional extra jab, because an overrun gets cut from the end and the joke must survive the cut.\n"
            "3. You're one caster calling the game in a single breath, not reading a roll call. Open with one line that sums up the game "
            "(not just 'we won' / 'we lost'), bring every player in, in the order given, and close with a punchline "
            "(a callback to an earlier joke, or a verdict; no summary, no encouragement). "
@@ -873,18 +879,22 @@ def budget_chars(lang: str, budget_s: float) -> int:
     return int(budget_s * (VS.ZH_CPS if lang == "zh" else VS.EN_WPS) * 0.85)
 
 
+PROMPT_TARGET_RATIO = 0.5           # 约 10 秒（PM 12-29：第 8 次真跑被截 24%，11 秒时第 9 次还有 14%，模型平均仍写到 15.5 秒）
+
+
 def prompt(rep, lang: str, budget_s: float = VS.TARGET_S, recent: list | None = None) -> tuple:
     """→ (system, user)。只带战报本来就公开的东西；不带分数、权重、基线。"""
     lg = "zh" if lang == "zh" else "en"
     prof = _profile(rep)
-    n = budget_chars(lg, budget_s)
+    target_s = min(budget_s, VS.MAX_S * PROMPT_TARGET_RATIO)   # 让模型自己写短（预算的三分之二），念不完在句末截的情况少触发（PM 12-29）
+    n = budget_chars(lg, target_s)
     rows = facts(rep, lg)
     team_line = str((rep.team_comment or {}).get(lg) or "").strip() if not rep.win else ""
     if VS.has_score_words(team_line):
         team_line = ""
     all_bad = bool(team_line)                          # 输了而且全队都打得差：战报结果旁边那一句（roast.assign_team）就有
     tones = ("praise", "tease", "roast") + (("team",) if all_bad else ())
-    system = SYSTEM[lg].format(persona=PERSONA[lg], chars=n, words=n, sec=int(budget_s), tone_guide=TONE_GUIDE[lg],
+    system = SYSTEM[lg].format(persona=PERSONA[lg], chars=n, words=n, sec=int(target_s), tone_guide=TONE_GUIDE[lg],
                                voice_rules=VOICE_RULES[lg].format(ban=_ban_text(lg)), mode_rule=MODE_RULE[lg][prof],
                                flow=flow(lg, getattr(rep, "game_id", "")), examples=_style_text(prof, lg, tones))
     place = VS._place_text(rep, lg) if prof == "arena" else ""
@@ -892,8 +902,8 @@ def prompt(rep, lang: str, budget_s: float = VS.TARGET_S, recent: list | None = 
         lines = [f"模式：{MODE_NAME[lg][prof]}", f"结果：{'赢了' if rep.win else '输了'}" + (f"（小队第 {place}）" if place else ""),
                  f"我们这一队 {len(rows)} 人，按表现从好到差："]
         for i, r in enumerate(rows, 1):
-            bits = ([f"名字：{r['call']}"] if r["call"] != r["champ"] else []) + [
-                f"英雄：{r['champ'] or '未知'}", f"语气：{TONE_NAME['zh'][r['tone']]}", f"击杀/死亡/助攻：{r['kda']}"]
+            bits = ([f"名字：{r['call']}"] if r["call"] != r["champ"] else []) + (
+                [f"英雄：{r['champ']}"] if r["champ"] else []) + [f"语气：{TONE_NAME['zh'][r['tone']]}", f"击杀/死亡/助攻：{r['kda']}"]
             if r["mvp"]:
                 bits.append("本局最佳")
             if r["title"]:
@@ -914,8 +924,8 @@ def prompt(rep, lang: str, budget_s: float = VS.TARGET_S, recent: list | None = 
         lines = [f"Mode: {MODE_NAME[lg][prof]}", f"Result: {'win' if rep.win else 'loss'}" + (f" (squad finished {place})" if place else ""),
                  f"Our team, {len(rows)} players, best to worst:"]
         for i, r in enumerate(rows, 1):
-            bits = ([f"name: {r['call']}"] if r["call"] != r["champ"] else []) + [
-                f"champion: {r['champ'] or 'unknown'}", f"tone: {TONE_NAME['en'][r['tone']]}", f"kills/deaths/assists: {r['kda']}"]
+            bits = ([f"name: {r['call']}"] if r["call"] != r["champ"] else []) + (
+                [f"champion: {r['champ']}"] if r["champ"] else []) + [f"tone: {TONE_NAME['en'][r['tone']]}", f"kills/deaths/assists: {r['kda']}"]
             if r["mvp"]:
                 bits.append("MVP")
             if r["title"]:
@@ -943,7 +953,7 @@ TEST_PROMPT = {"zh": ("你是英雄联盟赛后语音解说。只输出一句不
 # ---------------------------------------------------------------- 输出检查
 _MD_RE = re.compile(r"(^#|\n#|^\s*[-*•]\s|\n\s*[-*•]\s|^\s*\d+[.)、]\s|\n\s*\d+[.)、]\s|\[[^\]]*\]\(|<[^>]+>|\|)")
 _EMPH_RE = re.compile(r"\*\*|__|`")                  # 加粗 / 代码标记：去掉就能念（QA m6）；列表、标题、链接才整段不要
-_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")   # 控制字符会让 SSML 不合法（QA m3）
+_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u2060\ufeff]")   # 控制字符会让 SSML 不合法（QA m3）；零宽字符念不出来还会躲过检查
 # 兜底的敏感词（提示词里已经不许；模型还是写了 → 这段不要，QA m5）：和 AI 短评共用 `ai_blocklist`
 _BLOCK_ZH = ai_blocklist.ZH
 _BLOCK_EN = ai_blocklist.EN
@@ -965,6 +975,18 @@ def parrot(text, card=()) -> int:
     return sum(1 for c in card if len(_norm(c)) >= 5 and _norm(c) in t)
 
 
+def _fit(s: str, lg: str, budget_s: float, rx) -> str:
+    """从头取完整的句子（或小句），念得完的最长那段。"""
+    out = ""
+    for m in rx.finditer(s):
+        x = m.group(0).strip()
+        nxt = (out + ("" if lg == "zh" else " ") + x).strip() if out else x
+        if VS.estimate(nxt, lg) > budget_s:
+            break
+        out = nxt
+    return out
+
+
 def rollcall(text, lang: str, names=()) -> bool:
     """点名册：至少 ROLLCALL_MIN 句，而且 ROLLCALL_SHARE 以上的句子拿某个人的名字或英雄起句（"某某的某某……。"一句接一句）。"""
     lg = "zh" if lang == "zh" else "en"
@@ -982,13 +1004,14 @@ def stat_players(rows: list) -> list:
 
 
 def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: bool = False, card=(), names=(),
-          stats=None) -> str:
+          stats=None, game=None, titles=()) -> str:
     """模型的输出 → 能念的台词；不合格抛 AIError("bad_output")：
     纯文本（不许列表 / 标题 / 链接 / 标签；加粗记号去掉）、去掉 emoji 和控制字符、语言对得上、不碰评分类的词、没有 AI 腔（`ai_ese`）、
     合这个模式的规矩（profile = sr / aram / arena，和句子池同一套 `mode_ok`）、念得完（超了在句末截，截不出来就不要）。
     card = 卡片上每个人那句短评：原样念了两句以上 → 不要（text_parrot）；names = 每个人的名字 / 英雄：点名册 → 不要（text_rollcall）。
     cut = 模型写到一半被截断：只留完整的句子。
-    stats = 这局每个人的 `ai_numbers.Player`：念到的击杀 / 死亡 / 助攻对不上数据 → 不要（text_numbers）；None = 不核对（测试接通那一句）。"""
+    stats = 这局每个人的 `ai_numbers.Player`：念到的击杀 / 死亡 / 助攻对不上数据 → 不要（text_numbers）；None = 不核对（测试接通那一句）。
+    game = 这局的 `ai_facts.Game`：说我们没有英雄、把「未知」当英雄念、整局输赢说反 → 不要（text_facts）；None = 不查。"""
     from . import commentary as C
     lg = "zh" if lang == "zh" else "en"
     s = _CTRL_RE.sub("", str(text or "")).strip()
@@ -1008,7 +1031,9 @@ def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: b
         raise AIError("bad_output", "text_tone")
     if stats is not None and ai_numbers.check(s, lg, stats, invented=ai_numbers.INVENTED_BLOCKS):
         raise AIError("bad_output", "text_numbers")
-    if ai_ese(s):
+    if ai_facts.contradicts(s, lg, game):
+        raise AIError("bad_output", "text_facts")
+    if ai_ese(s, titles):
         raise AIError("bad_output", "text_ai_ese")
     if parrot(s, card) >= 2:
         raise AIError("bad_output", "text_parrot")
@@ -1023,15 +1048,9 @@ def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: b
         raise AIError("bad_output", "text_lang")
     if lg == "zh" and cjk < 4:
         raise AIError("bad_output", "text_lang")
-    if VS.estimate(s, lg) <= budget_s:
+    if VS.estimate(VS._ensure_end(s, lg), lg) <= budget_s:
         return VS._ensure_end(s, lg)
-    sents = [m.group(0).strip() for m in _SENT_RE[lg].finditer(s)]
-    out = ""
-    for x in sents:
-        nxt = (out + ("" if lg == "zh" else " ") + x).strip() if out else x
-        if VS.estimate(nxt, lg) > budget_s:
-            break
-        out = nxt
+    out = _fit(s, lg, budget_s, _SENT_RE[lg])
     if not out or VS.estimate(out, lg) < VS.MIN_S * 0.5:
         raise AIError("bad_output", "text_too_long")
     return out
@@ -1055,14 +1074,15 @@ def ai_script(rep, lang: str, s: dict, budget_s: float = VS.TARGET_S, deadline: 
     skip = VS.eligible(rep)
     if skip:
         return {"lang": lg, "text": "", "parts": [], "est": 0.0, "ids": {}, "skip": skip, "ai": True}
-    recent = [x for x in C.recent_ids(rep.game_id, HIST_KEY) if isinstance(x, str)][-5:]
+    recent = [x for x in C.recent_ids(rep.game_id, HIST_KEY, rep) if isinstance(x, str)][-5:]
     system, user = prompt(rep, lg, budget_s, recent)
     r = deepseek_chat(s, system, user, deadline)
     if on_tokens is not None:
         on_tokens(r["tok_in"], r["tok_out"])
     rows = facts(rep, lg)
     text = clean(r["text"], lg, VS.MAX_S, profile=_profile(rep), cut=r.get("cut", False), card=[x["line"] for x in rows],
-                 names=[x["call"] for x in rows] + [x["champ"] for x in rows], stats=stat_players(rows))
+                 names=[x["call"] for x in rows] + [x["champ"] for x in rows], stats=stat_players(rows),
+                 game=ai_facts.of(rep, _profile(rep)), titles=[x["title"] for x in rows])
     from . import ai_judge                             # 词表拦不住委婉说法：再请 DeepSeek 判一次（失败 / 超时放行，词表兜底）
     if ai_judge.blocks(ai_judge.judge(text, lg, s, deadline, on_tokens=on_tokens)):
         raise AIError("bad_output", "text_judge")

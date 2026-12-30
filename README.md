@@ -494,6 +494,7 @@ Third-party artwork bundled with Seamstress (generated from `assets/manifest.jso
 - Adobe; Google (Noto Serif SC): [SIL Open Font License 1.1](https://openfontlicense.org/) — <https://github.com/notofonts/noto-cjk> (`seamstress/ui/assets/fonts/report-serif.otf`)
 - LXGW; The Klee Project Authors: [SIL Open Font License 1.1](https://openfontlicense.org/) — <https://github.com/lxgw/LxgwWenKai> (`seamstress/ui/assets/fonts/report-kai.ttf`, `seamstress/ui/assets/fonts/wenkai-subset.ttf`)
 - The Chakra Petch Project Authors: [SIL Open Font License 1.1](https://openfontlicense.org/) — <https://github.com/m4rc1e/Chakra-Petch> (`seamstress/ui/assets/fonts/report-num.ttf`)
+- The Grenze Gotisch Project Authors: [SIL Open Font License 1.1](https://openfontlicense.org/) — <https://github.com/Omnibus-Type/Grenze-Gotisch> (`seamstress/ui/assets/fonts/report-penta.ttf`)
 - atelierAnchor: [SIL Open Font License 1.1](https://openfontlicense.org/) — <https://github.com/atelier-anchor/smiley-sans> (`seamstress/ui/assets/fonts/report-display.ttf`, `seamstress/ui/assets/fonts/report-name.ttf`)
 
 **Legal**

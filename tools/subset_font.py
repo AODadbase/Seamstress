@@ -177,6 +177,7 @@ def check() -> list[str]:
 #   数字                    Chakra Petch Bold Italic          → report-num.ttf（2.2.x P1：机甲斜体数字；500 / 600 同一个文件）
 #   名人堂族字体（宋）       Noto Serif SC SemiBold            → report-serif.otf（织唛 /「我」那一行的胶囊：守护、财运、羁绊）
 #   名人堂族字体（楷）       LXGW WenKai Medium 霞鹜文楷       → report-kai.ttf（奥术、针线、殿堂、织网；粉笔字体 wenkai-subset 另是一份）
+#   宗师「五杀之王」英文字标 Grenze Gotisch（可变字体取 wght 900） → report-penta.ttf（只收 PENTA KING 这几个字母）
 # 用法：python3 tools/subset_font.py --report-src <放着原版 ttf 的目录>      # 生成子集（目录里没有原版的那一项跳过，保留已提交的文件）
 #       python3 tools/subset_font.py --check                                   # 连同粉笔字体一起校验
 # OFL：都是 SIL OFL 1.1。得意黑的 OFL.txt 声明保留名 "Smiley" / "得意黑"，思源 / Noto 的版权行带保留名 "Source"，
@@ -192,8 +193,12 @@ REPORT = {
     # 名人堂战报皮肤的族字体（得意黑一族直接用 report-name，它已经收了全部 GB2312 和本局称号）
     "report-serif.otf": ("NotoSerifSC-SemiBold.otf", "Seamstress Report Serif", "Regular", 400 * 1024, "skin_chars"),
     "report-kai.ttf": ("LXGWWenKai-Medium.ttf", "Seamstress Report Kai", "Regular", 400 * 1024, "skin_chars"),
+    # 宗师「五杀之王」画布的英文称号名（report_diamond/hf_fleece.py）。原版是 Google Fonts 的可变字体 GrenzeGotisch[wght].ttf，
+    # 先按 INSTANCE 定到 wght 900 再取子集；只收字标用到的字母，别处不许拿它画字
+    "report-penta.ttf": ("GrenzeGotisch[wght].ttf", "Seamstress Report Penta", "Black", 8 * 1024, "penta_chars"),
 }
-REPORT_RESERVED = ("Smiley", "得意黑", "Source", "Noto", "Chakra") + RESERVED      # 改名后的 name 表里不该再出现的名字（版权 / 许可行除外）
+INSTANCE = {"report-penta.ttf": {"wght": 900}}       # 可变字体原版：子集之前先定轴
+REPORT_RESERVED = ("Smiley", "得意黑", "Source", "Noto", "Chakra", "Grenze") + RESERVED      # 改名后的 name 表里不该再出现的名字（版权 / 许可行除外）
 LATIN = "".join(chr(c) for c in range(0x20, 0x7F)) + "".join(chr(c) for c in range(0xA0, 0x180))
 CJK_PUNCT = ("".join(chr(c) for c in range(0x3000, 0x3100)) + "".join(chr(c) for c in range(0xFF01, 0xFFEF))
              + "—…·“”‘’−–×•‥※→←↑↓°‰€")
@@ -271,6 +276,14 @@ def skin_chars() -> str:
     return "".join(sorted(set(LATIN[:95]) | set("·…—「」“”") | set("".join(words)) - {"\n", "\r", "\t"}))
 
 
+PENTA_WORD = "PENTA KING"
+
+
+def penta_chars() -> str:
+    """五杀之王英文字标：只有 PENTA KING 的字母和空格（George 12-21 / PM 12-22 问题 4：子集只收实际用到的字形）。"""
+    return "".join(sorted(set(PENTA_WORD)))
+
+
 def _rename(font, family: str, style: str, note: str) -> None:
     name = font["name"]
     ver = name.getDebugName(5) or ""
@@ -299,11 +312,15 @@ def build_report(src_dir: str) -> None:
         opts.notdef_outline = True
         opts.hinting = False
         font = TTFont(os.path.join(src_dir, src))
+        if out in INSTANCE:
+            from fontTools.varLib import instancer
+            font = instancer.instantiateVariableFont(font, INSTANCE[out])
         sub = subset.Subsetter(opts)
         sub.populate(text=chars)
         sub.subset(font)
         _rename(font, family, style, "Subset of an SIL OFL 1.1 typeface (see FONTS-NOTICE.txt), renamed for Seamstress per OFL section 3.")
         font["head"].modified = font["head"].created          # 可重复生成：同样的输入 → 同样的字节
+        font.recalcTimestamp = False                          # 不关的话 save() 会把 modified 改成当前时间，上一行白写
         font.save(os.path.join(OUT_DIR, out))
         print(f"{out}: {os.path.getsize(os.path.join(OUT_DIR, out))} B，{len(font.getBestCmap())} 个字")
 
@@ -346,6 +363,11 @@ def check_report() -> list[str]:
     miss = sorted(c for c in "0123456789#/:+−-–.%·…" if ord(c) not in cmaps["report-num.ttf"])
     if miss:
         errs.append("report-num 缺字：" + "".join(miss))
+    cmap = set(cmaps["report-penta.ttf"])
+    want = {ord(c) for c in penta_chars()}
+    if cmap - want or want - cmap:
+        errs.append("report-penta.ttf 的字符应正好是 PENTA KING 的字母：多 %s，少 %s" % (
+            "".join(map(chr, sorted(cmap - want))), "".join(map(chr, sorted(want - cmap)))))
     need = set(skin_chars()) - {" "}
     for out in ("report-serif.otf", "report-kai.ttf", "report-name.ttf"):           # 名人堂族字体（得意黑一族 = report-name）
         miss = sorted(c for c in need if ord(c) not in cmaps[out])

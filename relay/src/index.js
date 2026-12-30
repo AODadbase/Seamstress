@@ -15,7 +15,8 @@ export default {
     if (url.pathname === "/" || url.pathname === "/ping") {
       return new Response(JSON.stringify({app: "seamstress-relay", ok: true, proto: PROTO, discord: !!env.DISCORD,
                                        discord_v: env.DISCORD ? DISCORD_V : 0, discord_late: env.DISCORD ? 1 : 0,
-                                       discord_voice: env.DISCORD ? 1 : 0, discord_gif: env.DISCORD ? 1 : 0,
+                                       // discord_voice：1 = 语音认领；2 = 还能 peek（只查不认领，2026-12-27）
+                                       discord_voice: env.DISCORD ? 2 : 0, discord_gif: env.DISCORD ? 1 : 0,
                                        // 2.2 flow：official = 这个中转配了官方机器人（/discord/official/*、Authorization: Link）；
                                        // setup_v = 有 /discord/setup（自带机器人一步连接）
                                        official: officialOn(env), setup_v: env.DISCORD ? SETUP_V : 0, update_v: UPDATE_V,
@@ -305,6 +306,7 @@ const ROUND_RE = /^(\d{1,24}|cs-[0-9a-f]{12})$/;
 const GAME_RE = /^\d{1,24}$/;
 const PID_RE = /^[0-9a-f]{16}$/;
 const WH_RE = /^[0-9a-f]{12}$/;
+const SK_RE = /^[0-9a-f]{32}$/;             // hello.sk：每个软件进程的随机密钥（只留在中转，peers 里不发出去）
 const TITLE_RE = /^hf_[a-z0-9_]{1,21}$/;   // ≤ 24 字符
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MARKETS = ["dmg", "tank", "both"];
@@ -342,7 +344,8 @@ export class Room {
     return this.state.getWebSockets()
       .filter(w => w !== except)
       .map(w => w.deserializeAttachment())
-      .filter(a => a && a.id);
+      .filter(a => a && a.id)
+      .map(a => { const {sk, ...pub} = a; return pub; });
   }
 
   send(ws, obj) {
@@ -420,7 +423,22 @@ export class Room {
     const now = Date.now();
     if (d.type === "hello") {
       const pid = PID_RE.test(String(d.pid || "")) ? String(d.pid) : "";
-      if (pid && this.peers(ws).some(p => p.pid === pid)) {     // 同一个 pid 已在房间里（m10）
+      // 同一台电脑上的同一个账号（同 pid、同密钥 sk）又连上来了：旧连接是断线 / 崩溃 / 重启前留下、还没被回收的"幽灵"，
+      // 踢掉旧的、收下新的。以前一律拒绝新的（dup_pid），要等幽灵超时，期间自己看不到队友、队友那边挂着一个失联的自己。
+      // sk 存在那台电脑上、不出中转（peers 里去掉了）：房间里别人拿得到 pid 也冒充不了、踢不掉人；
+      // 同一个账号在另一台电脑上 sk 不同，照旧 dup_pid（m10）。不带 sk 的旧客户端行为不变。
+      const sk = SK_RE.test(String(d.sk || "")) ? String(d.sk) : "";
+      if (pid && sk) {
+        for (const w of this.state.getWebSockets()) {
+          if (w === ws) continue;
+          const a = w.deserializeAttachment();
+          if (a && a.pid === pid && a.sk === sk) {
+            try { w.serializeAttachment({}); } catch (e) {}
+            try { w.close(4010, "replaced"); } catch (e) {}
+          }
+        }
+      }
+      if (pid && this.peers(ws).some(p => p.pid === pid)) {     // 同一个 pid 已在房间里（m10：另一个进程）
         this.send(ws, {type: "hello_err", reason: "dup_pid"});
         try { ws.close(4009, "dup_pid"); } catch (e) {}
         return;
@@ -429,7 +447,7 @@ export class Room {
       const hof = TITLE_RE.test(String(d.hof || "")) ? String(d.hof) : "";
       ws.serializeAttachment({id: s64(d.id), name: s64(d.name), setup: s64(d.setup), player: s64(d.player),
         version: s64(d.version), pid, tag: s64(d.tag), level: Number.isInteger(d.level) ? Math.max(0, Math.min(1e6, d.level)) : 0,
-        proto, hof, wh: WH_RE.test(String(d.wh || "")) ? String(d.wh) : ""});
+        proto, hof, wh: WH_RE.test(String(d.wh || "")) ? String(d.wh) : "", sk});
       await this.sendPeers();
       const st = await this.loadRounds();
       if (st.cur) this.send(ws, this.snapshot(st));                       // 新连接：单独发一次当前快照
@@ -1393,6 +1411,7 @@ async function officialUnlink(req, env) {
 }
 
 // POST /discord/voice（R212 fix）：{channel_id: 语音频道, match_id} → 第一个来的 {ok, speak: true}，之后 {ok, speak: false}。
+// 带 peek: true → 只查 {ok, claimed}，不占认领（/ping discord_voice >= 2 才有；旧中转会把它当成认领，所以调用方先看 /ping）。
 async function voiceClaim(req, env) {
   const auth = req.headers.get("Authorization") || "";
   // 2.2 flow：官方机器人不做语音（语音是软件在本机用自己的机器人 token 连网关；官方 token 不出中转）
@@ -1405,6 +1424,7 @@ async function voiceClaim(req, env) {
   const channel = String((d || {}).channel_id || ""), matchId = String((d || {}).match_id || "");
   const guild = String((d || {}).guild_id || "");
   if (!SNOWFLAKE_RE.test(channel) || !MATCH_ID_RE.test(matchId) || (guild && !SNOWFLAKE_RE.test(guild))) return jres({error: "bad_payload"}, 400);
+  if ((d || {}).peek !== undefined && typeof d.peek !== "boolean") return jres({error: "bad_payload"}, 400);   // 别把写错的 peek 当成认领
   let gid;
   try {
     const r = await fetch(DISCORD_API + "/users/@me", {headers: {Authorization: auth}});
@@ -1421,7 +1441,13 @@ async function voiceClaim(req, env) {
     if (!SNOWFLAKE_RE.test(gid) || ![2, 13].includes(Number((ch || {}).type))) return jres({error: "not_voice"}, 403);
     if (guild && guild !== gid) return jres({error: "guild_mismatch"}, 403);
   } catch (e) { return jres({error: "discord_unreachable"}, 502); }
-  const c = await storeCall(env, `vc:${gid}:${channel}:${matchId}`, "/claim", {hours: DEDUP_HOURS});
+  const name = `vc:${gid}:${channel}:${matchId}`;
+  if ((d || {}).peek === true) {                   // 2026-12-27（/ping 的 discord_voice = 2）：只查有没有人认领过，不认领（云端「念不了改发文字」用）
+    const k = await storeCall(env, name, "/claimed");
+    if (k.status !== 200 && k.status !== 404) return jres({error: "store_failed"}, 500);
+    return jres({ok: true, claimed: k.status === 200});
+  }
+  const c = await storeCall(env, name, "/claim", {hours: DEDUP_HOURS});
   if (c.status === 409) return jres({ok: true, speak: false});
   if (!c.ok) return jres({error: "store_failed"}, 500);
   return jres({ok: true, speak: true});

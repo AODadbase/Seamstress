@@ -35,7 +35,7 @@ F.1 / M14 要求的对照清单。每一格写的是**中转**对该消息的行
 | 规则 | 行为 | 脚本 |
 |---|---|---|
 | hello（proto 2） | 附件存 `id name setup player version pid tag level proto hof wh`（字符串字段截到 64 字符；level 整数夹到 0–1e6；pid 16 hex / wh 12 hex / hof 合法才存，否则 `""`），广播 `peers{proto:2}`；有 cur → 单独发当前快照；再按 day 发 `hof_sync{from:""}` | FH、OC |
-| hello 重复 pid | 只回该连接 `hello_err{reason:"dup_pid"}` 并关闭（4009），其他人收到的 `peers` 不变 | FH |
+| hello 重复 pid | 同 pid 且同 `sk`（hello 里那台电脑的 32 位随机密钥，存在本机 `party_key`、重启不变；不出中转、`peers` 里去掉）＝同一台电脑重连 / 重启：先关掉旧连接（4010 replaced）再收下新的；同 pid 不同 id：只回该连接 `hello_err{reason:"dup_pid"}` 并关闭（4009），其他人收到的 `peers` 不变 | FH |
 | hello 无 pid（2.0.1 客户端） | 进房、出现在 `peers`（客户端按无 pid / 无 proto 不计入人数），所有 proto 2 消息被忽略 | OC |
 | 重复 hello（同连接） | 覆盖附件，重新广播 `peers` | OC |
 | 关闭 | 广播 `peers`（不含离开者）；领队离开 → 清领队；房间空 → `deleteAll()`（rounds、holds 一并清，下一个人进房什么都收不到） | FH |
@@ -65,6 +65,7 @@ Worker 本身由 `tests/relay_official_test.mjs`（`tests/test_relay_official.py
 | `POST /discord/official/unlink {key}` | 吊销 key（删 `link:<key>`）→ `{ok:true}`；格式不对 → 401 `bad_link`。Link key 一年没用过自动清掉 | `official_unlink` |
 | `/discord/post` `/edit` `/players`（`Link <key>`） | 换成官方机器人 token 发；先 GET /channels/<id>：不在这个 key 的服务器 → 403 `channel_not_linked`；未知 key → 401 `bad_link`；自部署中转 → 501 `official_not_enabled`。`/edit` `/players` 另外要求战报的 `meta.guild` = 这个 key 的服务器（官方 token 当 Bot 用、别的服务器的 key、自带机器人都 403 `forbidden`） | `link_post_only_into_its_guild`、`link_edit_and_players_check_the_caller` |
 | `/discord/voice`（`Link <key>`） | 501 `official_no_voice`（语音只能用自己的机器人） | `link_voice_is_501` |
+| `/discord/voice` 带 `peek: true`（`Bot`，/ping `discord_voice` = 2，2026-12-27） | 只查 `vc:服务器:频道:局` 有没有被认领 → `{ok, claimed}`，不占认领；旧中转（`discord_voice` = 1）会当认领，所以客户端先看 /ping。mock：永远 `claimed: false`（不记认领） | `r212_voice_one_speaker_per_channel_and_match`、`test_voice_peek_only_on_a_relay_that_knows_it` |
 | `/discord/post`（`Link <key>`，2.2 fix B2） | 主消息只放行战报结构（Container / 文字 / 本局图片 / 分隔 / 按钮行：非链接按钮、`ss\|{K}\|…` 的 custom_id、下拉），不收 content / embeds，`flags` 只留 V2，`allowed_mentions {parse: []}`，文字去掉链接和 @everyone / @here；不合规 → 400 `bad_payload`。每把 key 每分钟 6 条、每个服务器每小时 60 条 → 429 `rate_limited`；频道 → 服务器缓存 1 天；同一把 key 一小时 20 次 `channel_not_linked` → 429 `link_blocked` | `link_message_whitelist`、`link_rate_limits`、`link_channel_cache_and_block` |
 | `/discord/post`（`Bot <token>`，2.2 fix S4） | 应用的交互端点不是本中转 → PATCH 成本中转；失败照发，回执 `endpoint_set:false` | `bot_post_repoints_interactions_endpoint` |
 | `/discord/post`：同一服务器里云端机器人让路（CLOUDBOT-REVIEW-1 S4） | 包里新字段 `guild_id`（客户端：所选频道所在服务器；`discord_guild_id` / `discord_official_guild_id`）、`skip_if_guild_posted`（只有云端机器人带）。服务器怎么定：Link → key 绑定的服务器（不看包里的）；`Bot` + `skip_if_guild_posted` → 直接用包里的 `guild_id`（只影响自己这条）；`Bot` 不带 skip → 包里的 `guild_id` 要和频道实际所在服务器一致（`chg:<频道>` 缓存 / GET /channels），不一致就当不知道。**不带 skip 的帖子发成功**（且有 `match_id`、知道服务器）→ 记 `dg:<服务器>:<局>`（24 小时）；**带 skip** 且 `dg` 已有 → `{ok:true, dup:true, reason:"guild_posted"}`，不认领 `dd`、不发；带 skip 的帖子自己不记 `dg`。Webhook 不经过中转，不记。mock：`FakeHttpRelay.guild_posts` | `s4_*`（`tests/relay_cloud_test.mjs`） |

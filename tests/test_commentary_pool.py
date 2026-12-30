@@ -250,7 +250,13 @@ def test_history_avoids_recent_lines_but_same_game_stays_put(tmp_path):
                     assert v not in seen[k], (gid, k, v)
                 seen[k].add(v)
         data = json.load(open(path, encoding="utf-8"))
+        chan = data.pop("ch:local")                                       # 频道历史：只存加盐散列 + 句子 id
+        data.pop(C.SALT_KEY)
         assert all(len(rows) <= C.HISTORY_N for rows in data.values()) and set(data) == set(first)
+        assert {r[0] for r in chan} == {C._history.token(g) for g in range(1001, 1008)} and all(r[1] in C.ids_of_pool() for r in chan)
+        # 对局号不落盘：逐个字段比，不能在整串里找子串（十六进制散列里偶尔会碰巧含"1004"这样的数字串）
+        assert not any(str(x) == str(g) for r in chan for x in r for g in range(1001, 1008))
+        assert all(len(r) == 3 and len(r[0]) == 12 and len(r[2]) == 8 for r in chan)
         C.set_history(str(tmp_path / "missing" / "x.json"))              # 写不了也不影响出句
         rep.game_id = 2000
         assert C.assign(rep)["status"] == "ok"

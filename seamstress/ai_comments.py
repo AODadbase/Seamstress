@@ -27,20 +27,36 @@ import re
 import threading
 import time
 
-from . import ai_blocklist, ai_numbers, ai_voice as AI, commentary as C, voice_script as VS
+from . import ai_blocklist, ai_facts, ai_numbers, ai_voice as AI, commentary as C, voice_script as VS
 
 log = logging.getLogger(__name__)
 
 SETTING = "report_ai_comments"
 TIMEOUT_S = 8.0                    # 整个请求的硬上限：到点不等了，这一局用句子池（战报最多晚这么久）
+REWRITE_MIN_S = 2.0                # 带原因重写和第一次共用 TIMEOUT_S（PM 12-30）：第一次用剩不到这么多就不重写，作废的几位直接用池
 MAX_TOKENS = 700
 # DeepSeek 官方建议（https://api-docs.deepseek.com/quick_start/parameter_settings）：对话 1.3、创作 1.5。
 # 短评要的是 JSON（格式要稳），用 1.3；再开 JSON 输出（`response_format`），解析照样宽松
 TEMPERATURE = 1.3
 LEN = C.MAX_LEN                    # 每句的可见字符上限：和句子池同一个（中文 18 / 英文 36，ui-spec §2.6）
-PROMPT_LEN = C.PROMPT_LEN          # 提示词里写的上限（留余量）
+# 提示词里写的上限：比句子池（16 / 32）收得更紧。第一次真跑（12-29）模型普遍写超：212 句因为太长作废，
+# 英文多写到 45～55 个字符；英文按单词数说模型才数得准。
+# 提示词的目标长度一律从硬上限推出来（约三分之二）：上限以后改了（比如毒舌句当标题放宽），只改上限一处。
+TARGET_RATIO = 2 / 3
+
+
+def _target(limit: dict) -> dict:
+    return {lg: max(4, round(n * TARGET_RATIO)) for lg, n in limit.items()}
+
+
+def _words(chars: int) -> int:
+    return max(3, round(chars / 5))          # 英文平均一个词 + 空格约 5 个字符
+
+
+PROMPT_LEN = _target(LEN)
+PROMPT_WORDS_EN = _words(PROMPT_LEN["en"])
 TEAM_LEN = {"zh": 16, "en": 34}    # 全队那一句（roast.TEAM_MAX）
-TEAM_PROMPT_LEN = {"zh": 14, "en": 30}
+TEAM_PROMPT_LEN = _target(TEAM_LEN)
 # 敏感词：和 AI 语音共用 `ai_blocklist`（原来这里的补充表已经并进去了）
 _CJK_RE = re.compile(r"[㐀-鿿豈-﫿]")
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.S | re.I)
@@ -60,7 +76,8 @@ SYSTEM = (
     "这局刚打完，给下面每位队友各写一句赛后短评：中文一句、英文一句，意思一样，画在战报里他自己那一行的下面。"
     "英文要像英文玩家自己会说的话，别逐字翻译。\n"
     "规则：\n"
-    "1. 中文每句不超过 {zh} 个字，英文每句不超过 {en} 个字符；就一句话，越短越狠越好。\n"
+    "1. 长度是硬线，超了整句作废：中文每句不超过 {zh} 个字（标点也算），英文每句最多 {en_words} 个单词、不超过 {en} 个字符。"
+    "就一句话，越短越狠越好；写完数一遍，长了就删掉半句。\n"
     "2. 按每个人的「语气」写：\n" + AI.TONE_GUIDE["zh"] +
     "3. " + AI.VOICE_RULES["zh"] +
     "   英文同样不许 AI 腔，比如：{ban_en}。\n"
@@ -77,7 +94,7 @@ SYSTEM = (
     "{{\"p1\": {{\"zh\": \"…\", \"en\": \"…\"}}, \"p2\": …}}{team_key}"
 )
 TEAM_RULE = ("另外这局输了而且全队都打得差：再写一句冲着全队的吐槽（键 \"team\"，同样中英各一句；"
-             "中文不超过 {zh} 个字，英文不超过 {en} 个字符；规则同上，毒舌那一档）。\n")
+             "中文不超过 {zh} 个字，英文最多 {en_words} 个单词、不超过 {en} 个字符；规则同上，毒舌那一档）。\n")
 
 
 class _Bad(Exception):
@@ -110,7 +127,7 @@ def facts(rep, ps: list) -> list:
         champ = zh if not en or en == zh else f"{zh or en}（{en}）"
         good, weak = AI._strengths(p, dims, "zh")
         t = VS._title(rep, p, "zh")
-        out.append({"id": f"p{i}", "key": p.key, "name": _name(p), "champ": champ or str(getattr(p, "champion", "") or ""),
+        out.append({"id": f"p{i}", "key": p.key, "name": _name(p), "champ": champ,      # 念不出来（???、韩文……）→ 空：提示词这一行不写英雄
                     "rank": i, "n": len(ps), "tone": _tone(rep, p), "title": "" if VS.has_score_words(t) else t,
                     "good": good, "weak": weak, "kda": f"{p.kills}/{p.deaths}/{p.assists}", "mvp": bool(getattr(p, "mvp", False))})
     return out
@@ -134,18 +151,18 @@ def prompt(rep, rows: list, team: bool) -> tuple:
     prof = AI._profile(rep)
     rule = MODE_RULE.get(prof, "")
     tones = ("praise", "tease", "roast", "team") if team else ("praise", "tease", "roast")
-    system = SYSTEM.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], ban=AI._ban_text("zh"), ban_en=AI._ban_text("en"),
+    system = SYSTEM.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], en_words=PROMPT_WORDS_EN, ban=AI._ban_text("zh"), ban_en=AI._ban_text("en"),
                            mode_rule=f"8. {rule}\n" if rule else "", contrast=AI.contrast(getattr(rep, "game_id", "")),
                            examples=AI._style_text(prof, "zh", tones, both=True),
-                           team_rule=TEAM_RULE.format(zh=TEAM_PROMPT_LEN["zh"], en=TEAM_PROMPT_LEN["en"]) if team else "",
+                           team_rule=TEAM_RULE.format(zh=TEAM_PROMPT_LEN["zh"], en=TEAM_PROMPT_LEN["en"], en_words=_words(TEAM_PROMPT_LEN["en"])) if team else "",
                            team_key="，再加 \"team\": {\"zh\": \"…\", \"en\": \"…\"}" if team else "")
     place = VS._place_text(rep, "zh") if prof == "arena" else ""
     lines = [f"模式：{MODE_NAME.get(prof, MODE_NAME['sr'])}",
              f"结果：{'赢了' if rep.win else '输了'}" + (f"（小队第 {place} 名）" if place else ""),
              f"我们这一队 {len(rows)} 人，按这局表现从好到差："]
     for r in rows:
-        bits = [r["id"], f"队内第 {r['rank']}", f"语气：{TONE[r['tone']]}", f"名字：{r['name'] or '无'}",
-                f"英雄：{r['champ'] or '未知'}", f"击杀/死亡/助攻：{r['kda']}"]
+        bits = [r["id"], f"队内第 {r['rank']}", f"语气：{TONE[r['tone']]}", f"名字：{r['name'] or '无'}"] + (
+            [f"英雄：{r['champ']}"] if r["champ"] else []) + [f"击杀/死亡/助攻：{r['kda']}"]
         if r["mvp"]:
             bits.append("本局最佳")
         if r["title"]:
@@ -157,6 +174,41 @@ def prompt(rep, rows: list, team: bool) -> tuple:
         lines.append(" · ".join(bits))
     lines.append("写这局每个人的赛后短评。" + ("再写全队那一句。" if team else ""))
     return system, "\n".join(lines)
+
+
+# 带原因重写（PM 12-29：先在评测里量，每局多几个请求 / 多少耗时和花费，量完再定线上要不要）
+_WHY = {"length": "太长：中文不超过 {zh} 个字，英文最多 {w} 个单词、不超过 {en} 个字符",
+        "numbers": "写的击杀 / 死亡 / 助攻和他的数据对不上：数字只能照给出的写，拿不准就别写数字",
+        "score_words": "用了评分类的词（评分、分数、标准分、score、rating……）",
+        "sandwich": "语气是夸 / 毒舌却用了转折，一句里先夸后损或先损后夸",
+        "tag_word": "英文句尾补了一个单词的评语（Respect. / Cute. 这种）",
+        "batch_question": "整批问号太多，最多一句用问号",
+        "facts": "和这局的数据矛盾（输赢、有没有英雄）",
+        "lang": "中文那句要是中文、英文那句要是英文",
+        "copied": "照抄了提示词里的例句",
+        "duplicate": "和别人那句一模一样",
+        "batch_opener": "和别人的起句太像",
+        "batch_same_start": "和别人的起句太像",
+        "batch_slang": "同一个梗用太多次了",
+        "ai_ese": "AI 腔，换成玩家会说的话",
+        "mode": "不合这个模式的规矩",
+        "tone": "语气不对：照给的语气写"}
+
+
+def rewrite_prompt(system: str, user: str, bad: dict, first: dict | None = None) -> tuple:
+    """第一版里作废的那几句（编号 → 原因码）→ 再问一次的 (system, user)：只重写这几位，原因写给模型。"""
+    lines = []
+    for k, why in bad.items():
+        t = _WHY.get(why, "不合规矩（" + why + "）")
+        t = t.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], w=PROMPT_WORDS_EN)
+        old = (first or {}).get(k)
+        if why == "length" and isinstance(old, dict):     # 告诉它上一版到底多长（第 9 次真跑：重写后还有 24 句超长）
+            n_zh, n_en = len(str(old.get("zh") or "")), len(str(old.get("en") or ""))
+            t += f"（上一版中文 {n_zh} 个字、英文 {n_en} 个字符，砍到一半左右）"
+        lines.append(f"{k}：" + t)
+    keys = "、".join(bad)
+    return system, (user + "\n\n上一版里这几句不能用：\n" + "\n".join(lines) +
+                    f"\n只重写 {keys}（键照旧、规则照旧），只输出这几个键的 JSON，别的都不要。")
 
 
 # ---------------------------------------------------------------- 输出检查
@@ -181,10 +233,11 @@ def parse(text) -> dict:
     return d
 
 
-def check(s, lang: str, limit: int, name: str = "", own=None, team=None) -> str:
+def check(s, lang: str, limit: int, name: str = "", own=None, team=None, game=None) -> str:
     """一句 → 清洗后的成品；不合格抛 _Bad(原因)。
     own = 这句说的那个人（`ai_numbers.Player`）：写到的击杀 / 死亡 / 助攻要和他自己的对上（点到别的队友时对那个队友）；
-    team = 全队每个人的 Player：全队那一句（不给 own）按全队任一人 / 全队合计对。都不给 → 不核对数字。"""
+    team = 全队每个人的 Player：全队那一句（不给 own）按全队任一人 / 全队合计对。都不给 → 不核对数字。
+    game = 这局的 `ai_facts.Game`：说我们没有英雄、把「未知」当英雄、整局输赢说反 → facts；None = 不查。"""
     if not isinstance(s, str):
         raise _Bad("type")
     raw = AI._CTRL_RE.sub("", s).strip()
@@ -193,7 +246,7 @@ def check(s, lang: str, limit: int, name: str = "", own=None, team=None) -> str:
     out = C.scrub(raw, name).strip().strip("\"'“”‘’「」『』").strip()
     if not out:
         raise _Bad("empty")
-    if len(out) > limit:
+    if len(out) > limit:                  # 不截：截掉的多半是笑点（reviewer 12-29 读 40 句，45% 截坏了），超长交给重写
         raise _Bad("length")
     if VS.has_score_words(out):
         raise _Bad("score_words")
@@ -202,6 +255,8 @@ def check(s, lang: str, limit: int, name: str = "", own=None, team=None) -> str:
     if (own is not None or team is not None) and ai_numbers.check(out, lang, team or [], own=own, invented=ai_numbers.INVENTED_BLOCKS,
                                                                   whole_team=own is None):
         raise _Bad("numbers")
+    if ai_facts.contradicts(out, lang, game):
+        raise _Bad("facts")
     if AI.ai_ese(out):
         raise _Bad("ai_ese")
     cjk = len(_CJK_RE.findall(out))
@@ -210,13 +265,13 @@ def check(s, lang: str, limit: int, name: str = "", own=None, team=None) -> str:
     return out
 
 
-def pair(obj, limit: dict, profile: str, name: str = "", tone: str = "", own=None, team=None) -> dict:
+def pair(obj, limit: dict, profile: str, name: str = "", tone: str = "", own=None, team=None, game=None) -> dict:
     """{"zh", "en"} 两句都合格才要（两种语言说的是同一句）；模式规矩按两句一起查（和句子池同一套 `mode_ok`）。
     tone = 这个人的语气：夸 / 毒舌不许转折（三明治）；英文不许句尾补一个单词评语（`ai_voice.bad_shape`）；
     不许搬提示词里写法对照的好句（两组都查，搬半句也算：`ai_voice.copied`）。"""
     if not isinstance(obj, dict):
         raise _Bad("shape")
-    got = {lg: check(obj.get(lg), lg, limit[lg], name, own=own, team=team) for lg in ("zh", "en")}
+    got = {lg: check(obj.get(lg), lg, limit[lg], name, own=own, team=team, game=game) for lg in ("zh", "en")}
     for lg in ("zh", "en"):
         why = AI.bad_shape(got[lg], lg, tone)
         if why:
@@ -291,6 +346,35 @@ def batch(good: dict, n: int) -> dict:
 
 
 # ---------------------------------------------------------------- 请求（硬上限）
+def grade(d: dict, rows: list, stats: dict, prof: str, game, team: bool) -> tuple:
+    """一份回复 → (合格的 {key: {zh, en}}, 作废的 {编号: 原因}, 全队那句或 None)。全队那句作废记在 bad["team"]。"""
+    good, bad, seen = {}, {}, set()
+    for row in rows:
+        try:
+            got = pair(d.get(row["id"]), LEN, prof, row["name"], row["tone"], own=stats[row["key"]], team=list(stats.values()),
+                       game=game)
+        except _Bad as e:
+            bad[row["id"]] = str(e)
+            continue
+        if (got["zh"], got["en"]) in seen:              # 同一局两个人一模一样的句子：后一个用池里那句
+            bad[row["id"]] = "duplicate"
+            continue
+        seen.add((got["zh"], got["en"]))
+        good[row["key"]] = got
+    id_of = {row["key"]: row["id"] for row in rows}
+    for k, why in batch(good, len(rows)).items():      # 整批一个模子：后面几个用池里那句
+        good.pop(k, None)
+        bad[id_of[k]] = why
+    team_got = None
+    if team:
+        try:
+            team_got = pair(d.get("team"), TEAM_LEN, prof, team=list(stats.values()), game=game)
+        except _Bad as e:
+            bad["team"] = str(e)
+            log.info("AI 短评：全队那一句不合格（%s）", e)
+    return good, bad, team_got
+
+
 def _ask(s: dict, system: str, user: str, timeout: float) -> dict:
     """在小线程里发请求，最多等 timeout 秒（urllib 的超时只管单次读写；这里管整个请求）。"""
     box: dict = {}
@@ -312,11 +396,11 @@ def _ask(s: dict, system: str, user: str, timeout: float) -> dict:
     return box["r"]
 
 
-def apply(rep, g: dict, usage=None, timeout: float = TIMEOUT_S) -> str:
+def apply(rep, g: dict, usage=None, timeout: float = TIMEOUT_S, history: bool = True) -> str:
     """把句子池的短评换成 AI 写的（能换几个换几个）。→ 结果短码（也记在 `rep.comments["ai"]`）：
     off / no_key / skip / cap / ok / partial / fallback:<原因>。出任何错都不抛，池里的句子原样留着。"""
     try:
-        return _apply(rep, g or {}, usage, timeout)
+        return _apply(rep, g or {}, usage, timeout, history)
     except Exception:
         log.warning("AI 短评出错，这一局用句子池", exc_info=True)
         _note(rep, "fallback:error", 0)
@@ -326,10 +410,73 @@ def apply(rep, g: dict, usage=None, timeout: float = TIMEOUT_S) -> str:
 def _note(rep, code: str, n: int) -> None:
     st = getattr(rep, "comments", None)
     if isinstance(st, dict):
-        st["ai"] = {"code": code, "n": n}
+        st["ai"] = {"code": code, "n": n, "of": len(C.eligible(rep) or [])}
 
 
-def _apply(rep, g: dict, usage, timeout: float) -> str:
+_WHY_CODES = ("no_key", "bad_key", "quota", "timeout", "net", "cap", "bad_output")   # 设置页的原因短码（和 173 的重写原因 _WHY 分开）
+
+
+def why(code: str) -> str:
+    """结果短码 → 设置页的原因（和 AI 语音同一套 `vc_ai_e_*`）：no_key / bad_key / quota / timeout / net / cap / bad_output / error。
+    成功（ok / partial）或不用写（off / skip）→ ""。"""
+    c = str(code or "")
+    if c in ("", "ok", "partial", "off", "skip"):
+        return ""
+    d = c.split(":", 1)[-1]
+    if d in _WHY_CODES:
+        return d
+    if re.search(r"http_40[13]$", d):
+        return "bad_key"
+    if d.endswith("http_429"):
+        return "quota"
+    if re.search(r"http_5\d\d$", d) or d.endswith(("_net", "comments_error")):
+        return "net"
+    if d.endswith("timeout"):
+        return "timeout"
+    if d.endswith(("bad_json", "bad_output")):
+        return "bad_output"
+    return "error"
+
+
+def last(rep) -> dict:
+    """设置页那一行：最近一局 AI 短评的结果 {"code", "n", "of"}；没有（还没打过 / 没开 / 这局不用写）→ {}。"""
+    st = getattr(rep, "comments", None) if rep is not None else None
+    a = st.get("ai") if isinstance(st, dict) else None
+    return {**a, "why": why(a["code"])} if isinstance(a, dict) and a.get("code") else {}
+
+
+def test(rep, g: dict, usage=None, timeout: float = TIMEOUT_S) -> dict:
+    """设置页「试写一次」：拿最近一局的副本让 AI 写一遍（不改那一局、不发 Discord），计入每日 AI 次数。
+    → {"ok", "code", "n", "of", "zh", "en", "error"}；zh / en = 写好的一句（优先自己那一行）。失败只给短代码。"""
+    import copy
+    fail = {"ok": False, "code": "", "n": 0, "of": 0, "zh": "", "en": ""}
+    if rep is None or getattr(rep, "sample", False):
+        return {**fail, "error": "no_game"}
+    try:                                            # 发送线程可能还在改这一局：复制出错就报 error，不抛到接口
+        r = copy.deepcopy(rep)
+    except Exception:
+        log.info("试写 AI 短评：复制最近一局失败", exc_info=True)
+        return {**fail, "error": "error"}
+    st = getattr(r, "comments", None)
+    if not isinstance(st, dict) or not C.eligible(r) or not (st.get("zh") and st.get("en")):
+        return {**fail, "error": "no_game"}
+    before = {k: (st["zh"].get(k), st["en"].get(k)) for k in st["zh"]}
+    code = apply(r, {**(g or {}), SETTING: True}, usage, timeout, history=False)   # 副本：不动「最近用过的句子」
+    a = last(r)
+    if code not in ("ok", "partial"):
+        return {**fail, "code": code, "of": a.get("of", 0), "error": why(code) or "no_game"}
+    ps = sorted(C.eligible(r), key=lambda p: not getattr(p, "me", False))
+    done = [p for p in ps if (st["zh"].get(p.key), st["en"].get(p.key)) != before.get(p.key)] if a.get("n") else []
+    if done:
+        zh, en = st["zh"].get(done[0].key, ""), st["en"].get(done[0].key, "")
+    else:                                           # 只有全队那一句是 AI 写的
+        tc = getattr(r, "team_comment", None) or {}
+        zh, en = (tc.get("zh", ""), tc.get("en", "")) if tc.get("by") == "ai" else ("", "")
+    return {"ok": True, "code": code, "n": a.get("n", 0), "of": a.get("of", 0),
+            "zh": zh, "en": en, "error": ""}
+
+
+def _apply(rep, g: dict, usage, timeout: float, history: bool = True) -> str:
     if not g.get(SETTING):
         return "off"
     s = AI.settings(g)
@@ -350,6 +497,7 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
     rows = facts(rep, ps)
     team = want_team(rep)
     system, user = prompt(rep, rows, team)
+    deadline = time.monotonic() + timeout               # 第一次和重写共用这一个期限：战报最多晚 timeout 秒（不是两倍）
     try:
         r = _ask(s, system, user, timeout)
     except AI.AIError as e:
@@ -371,22 +519,24 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
         return "fallback:" + e.detail
     by_key = {p.key: p for p in ps}
     stats = {row["key"]: stat_player(by_key[row["key"]], row) for row in rows}
-    good, bad, seen = {}, {}, set()
-    for row in rows:
+    game = ai_facts.of(rep, prof)
+    good, bad, team_got = grade(d, rows, stats, prof, game, team)
+    left = deadline - time.monotonic()
+    if bad and left < REWRITE_MIN_S:
+        log.info("AI 短评：只剩 %.1f 秒，不重写，作废的几位用句子池", max(left, 0.0))
+    elif bad:                                           # 带原因重写一次（PM 12-29）：只问作废的那几位；不另占当天的局数；失败照旧用池
         try:
-            got = pair(d.get(row["id"]), LEN, prof, row["name"], row["tone"], own=stats[row["key"]], team=list(stats.values()))
-        except _Bad as e:
-            bad[row["id"]] = str(e)
-            continue
-        if (got["zh"], got["en"]) in seen:              # 同一局两个人一模一样的句子：后一个用池里那句
-            bad[row["id"]] = "duplicate"
-            continue
-        seen.add((got["zh"], got["en"]))
-        good[row["key"]] = got
-    id_of = {row["key"]: row["id"] for row in rows}
-    for k, why in batch(good, len(rows)).items():      # 整批一个模子：后面几个用池里那句
-        good.pop(k, None)
-        bad[id_of[k]] = why
+            r2 = _ask(s, *rewrite_prompt(system, user, bad, d), left)   # 只拿第一次剩下的时间
+            try:
+                u.add(tok_in=r2["tok_in"], tok_out=r2["tok_out"])
+            except Exception:
+                log.debug("AI 用量记不了", exc_info=True)
+            fix = parse(r2["text"])
+            d = {**d, **{k: v for k, v in fix.items() if k in bad}}
+            good, bad, team_got = grade(d, rows, stats, prof, game, team)
+            log.info("AI 短评：重写了 %d 位", len(fix))
+        except AI.AIError as e:
+            log.info("AI 短评：重写没拿到（%s），作废的几位用句子池", e.detail)
     if bad:
         log.info("AI 短评：%d 句不合格，这几个人用句子池（%s）", len(bad), ", ".join(sorted(set(bad.values()))))
     for k, got in good.items():
@@ -395,24 +545,21 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
         by_key[k].comment = got["zh"]
     done = list(good)
     team_ok = False
-    if team:
-        try:
-            got = pair(d.get("team"), TEAM_LEN, prof, team=list(stats.values()))
-            tc = rep.team_comment
-            old = tc.get("id")
-            tc.update(zh=got["zh"], en=got["en"], id="", by="ai")
-            if old:
-                from . import roast
-                C.forget(rep, [roast.HIST_TEAM])
-            team_ok = True
-        except _Bad as e:
-            log.info("AI 短评：全队那一句不合格（%s），用句子池", e)
+    if team and team_got:
+        tc = rep.team_comment
+        old = tc.get("id")
+        tc.update(zh=team_got["zh"], en=team_got["en"], id="", by="ai")
+        if old and history:
+            from . import roast
+            C.forget(rep, [roast.HIST_TEAM])
+        team_ok = True
     if done:
         st["by"] = "ai"
         ids = st.get("ids") or {}
         for k in done:
             ids.pop(k, None)
-        C.forget(rep, done)                             # 池里那一句最后没用上：别算进"最近用过"
+        if history:
+            C.forget(rep, done)                             # 池里那一句最后没用上：别算进"最近用过"
     code = "ok" if len(done) == len(ps) and (team_ok or not team) else ("partial" if done or team_ok else "fallback:bad_output")
     _note(rep, code, len(done))
     log.info("AI 短评：%d/%d 人%s", len(done), len(ps), "，含全队一句" if team_ok else "")

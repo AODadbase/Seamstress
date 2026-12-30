@@ -629,7 +629,11 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
         # 结构化结果（只有 puuid 和编号，没有文字），中转存 15 分钟给云端取一次。见 voice_relay.py
         if str(g.get("discord_mode") or "") == "official":
             from . import voice_relay
-            vr = voice_relay.pack(rep)
+            why: list = []
+            vr = voice_relay.pack(rep, why)
+            if not vr:
+                # 2026-12-28：以前静默。只写原因码（不写名字 / puuid / 对局号）
+                log.info("语音素材：这一局没交给云端（%s）", why[0] if why else "?")
             if vr:
                 out["voice_report"] = vr
                 # 2026-12-20 快速播报：第 2 版（加击杀 / 死亡 / 助攻和八维分数，云端能走 AI 版）另放一个字段——旧中转只认
@@ -697,6 +701,7 @@ def relay_caps(relay: str, session=None) -> dict:
         return {"v": 0, "late": False}
     v = int(j.get("discord_v") or 1)
     return {"v": v, "late": bool(j.get("discord_late")) and v >= 5, "voice": bool(j.get("discord_voice")),
+            "voice_v": int(j.get("discord_voice") or 0) if str(j.get("discord_voice") or 0).isdigit() else 0,   # 2 = 能 peek
             "official": j.get("official") is True, "setup": int(j.get("setup_v") or 0),       # 2.2 flow
             "gif": bool(j.get("discord_gif")) and v >= 5,                                     # 2.2.x：整卡动图
             # 2026-12-19：官方应用 id（向本机 Discord 问"你是谁"用；没有 → ""）
@@ -723,6 +728,30 @@ def voice_claim(relay: str, token: str, channel_id: str, match_id: str, timeout:
         return None
     if r.status_code == 200 and isinstance(j, dict) and j.get("ok") and isinstance(j.get("speak"), bool):
         return j["speak"]
+    return None
+
+
+def voice_peek(relay: str, token: str, channel_id: str, match_id: str, timeout: float = 4.0, session=None,
+               guild_id: str = "") -> bool | None:
+    """2026-12-27：只查「这个语音频道 + 这一局」有没有人认领过语音，不认领（中转 /ping discord_voice >= 2）。
+    True = 有人念过 / 在念；False = 没有；None = 查不了（旧中转会把 peek 当认领，所以先看 /ping；出错）。"""
+    relay = str(relay or "").strip().rstrip("/")
+    if not relay.startswith("https://") or not SNOWFLAKE_RE.match(str(channel_id or "")) or not str(match_id or ""):
+        return None
+    if relay_caps(relay, session).get("voice_v", 0) < 2:
+        return None
+    try:
+        body = {"channel_id": str(channel_id), "match_id": str(match_id), "peek": True}
+        if SNOWFLAKE_RE.match(str(guild_id or "")):
+            body["guild_id"] = str(guild_id)
+        r = (session or requests).post(relay + "/discord/voice", json=body,
+                                       timeout=timeout, headers={"Authorization": "Bot " + str(token or "")})
+        j = r.json()
+    except Exception as e:
+        log.info("语音播报：向中转查语音认领失败（%s）", e.__class__.__name__)
+        return None
+    if r.status_code == 200 and isinstance(j, dict) and j.get("ok") and isinstance(j.get("claimed"), bool):
+        return j["claimed"]
     return None
 
 
@@ -898,6 +927,8 @@ def post_info(g: dict, data: dict, timeout: float = 20, session=None, players=No
             info["voice_channel"] = True
         if j.get("dup") and j.get("reason"):            # 云端机器人 S4：guild_posted = 同一服务器里软件已经发过这一局
             info["reason"] = str(j["reason"])
+        if "voice_report" in data:                     # 2026-12-28：中转有没有收下语音素材（以前客户端看不到）
+            log.info("语音素材：%s", "中转已收下" if j.get("voice_report") else "中转没收下（旧中转，或这个频道 / 这一局已经有人交过）")
         return True, "duplicate" if j.get("dup") else "", info
     if r.status_code == 404 and not j:
         return False, "discord_not_enabled", {}      # 旧中转：没有 /discord/ 路由（需要重新部署）

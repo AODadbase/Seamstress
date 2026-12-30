@@ -15,8 +15,10 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import unicodedata
 
 VERSION = 1
 VERSION2 = 2                          # 第 2 版（2026-12-20 快速播报）：第 1 版 + 每人击杀 / 死亡 / 助攻和八维分数（云端能跑 AI 版）
@@ -32,6 +34,40 @@ PUUID_RE = re.compile(r"[A-Za-z0-9_-]{40,100}\Z")      # 和中转的正则一�
 ID_RE = re.compile(r"[A-Za-z0-9_.:-]{1,48}\Z")
 TRIG_RE = re.compile(r"[a-z_]{1,32}\Z")
 BANDS = ("top", "bottom", "")
+
+
+RID_PREFIX = "rid-"                   # "u" 的第二种写法：rid- + Riot ID 的 sha256 前 40 位十六进制（44 字符，中转的正则照样认）
+
+
+def rid_key(name, tag) -> str:
+    """Riot ID（名字 + tag）→ 素材里用来对人的键；名字或 tag 缺一个 → ""。
+    2026-12-28：本机客户端结算数据里的 puuid 是 36 位 UUID，云端 spectator 名单里是 Riot 接口按密钥加密的 78 位串，两边永远对不上
+    （以前素材整包作废、没有日志）。Riot ID 两边一样：按它对人，只传哈希，包里仍然没有名字。
+    规整：NFKC（全角字母 / 数字和半角算同一个）+ casefold（大小写不分，和 Riot 一样）+ 去掉所有空白；tag 也算进去（同名不同 tag 是两个人）。"""
+    def norm(x) -> str:
+        return "".join(unicodedata.normalize("NFKC", str(x or "")).casefold().split())
+    n, t = norm(name), norm(tag).lstrip("#")
+    if not n or not t:
+        return ""
+    return RID_PREFIX + hashlib.sha256(f"{n}#{t}".encode("utf-8")).hexdigest()[:40]
+
+
+def rid_of_riot_id(riot_id) -> str:
+    """"名字#tag"（spectator 的 riotId）→ rid_key；没有 # → ""。"""
+    s = str(riot_id or "")
+    if "#" not in s:
+        return ""
+    name, tag = s.rsplit("#", 1)
+    return rid_key(name, tag)
+
+
+def player_uid(p) -> str:
+    """客户端一行玩家 → 素材里的 "u"：有名字和 tag 用 rid_key；没有 tag 时退回 puuid（要合规）；都没有 → ""。"""
+    r = rid_key(getattr(p, "name", ""), getattr(p, "tag", ""))
+    if r:
+        return r
+    u = str(getattr(p, "puuid", "") or "")
+    return u if PUUID_RE.match(u) else ""
 
 
 def _id(v) -> str:
@@ -50,7 +86,7 @@ def pack2(rep, base: dict | None = None) -> dict | None:
         if not base or pf not in PROFILES:
             return None
         dims = score8.PROFILES[pf].dims
-        by = {str(getattr(p, "puuid", "") or getattr(p, "key", "") or ""): p for p in rep.players}
+        by = {player_uid(p): p for p in rep.players}
         ps = []
         for q in base["p"]:
             p = by.get(q["u"])
@@ -72,26 +108,40 @@ def has_numbers(vr) -> bool:
     return isinstance(vr, dict) and vr.get("v") == VERSION2
 
 
-def pack(rep) -> dict | None:
-    """一局 → 结构化包；这一局不需要（斗魂 / 没评分 / 重开 / 示例）或打不出来 → None。"""
+def pack(rep, why: list | None = None) -> dict | None:
+    """一局 → 结构化包；这一局不需要（斗魂 / 没评分 / 重开 / 示例）或打不出来 → None。
+    why（可选）：没打出来时往里放一个原因码（日志用，2026-12-28：以前全部静默）：sample / arena / <eligible 的原因> / team / no_mvp /
+    no_id / invalid / error。"""
     from . import broadcast, postgame as P, voice_script as V
+    def no(code):
+        if why is not None:
+            why.append(code)
+        return None
     try:
-        if rep is None or getattr(rep, "sample", False) or int(getattr(rep, "queue_id", 0) or 0) in SKIP_QUEUES:
-            return None
-        if V.eligible(rep):
-            return None
+        if rep is None or getattr(rep, "sample", False):
+            return no("sample")
+        if int(getattr(rep, "queue_id", 0) or 0) in SKIP_QUEUES:
+            return no("arena")
+        e = V.eligible(rep)
+        if e:
+            return no(str(e))
         cs = V.cast(rep)
         team = [p for p in P.squad(rep) if not getattr(p, "afk", False) and not getattr(p, "bot", False)]
-        if not team or len(team) > MAX_PLAYERS or cs["mvp"] is None:
-            return None
+        if not team or len(team) > MAX_PLAYERS:
+            return no("team")
+        if cs["mvp"] is None:
+            return no("no_mvp")
         cm = getattr(rep, "comments", None) or {}
         ids = cm.get("ids") or {}
         meta = cm.get("meta") or {}
         out = []
-        for i, p in enumerate(team):
-            u = str(getattr(p, "puuid", "") or getattr(p, "key", "") or "")
-            if not PUUID_RE.match(u):
-                return None                      # 没有 puuid 的人：云端对不上名单，整份不发
+        for p in team:
+            u = player_uid(p)
+            if not u:
+                if p is cs["mvp"]:
+                    return no("no_id")           # MVP 既没有 Riot ID 也没有 puuid：云端对不上，整份不发
+                continue                         # 别人缺 tag：只少这一个（2026-12-28），名次往前补
+            i = len(out)
             m = meta.get(p.key) or {}
             band = str(m.get("band") or "")
             trig = str(m.get("trigger") or "")
@@ -102,9 +152,9 @@ def pack(rep) -> dict | None:
         tc = getattr(rep, "team_comment", None) or {}
         d = {"v": VERSION, "w": 1 if rep.win else 0,
              "tc": _id(tc.get("id")) if not rep.win else "", "p": out}
-        return d if parse(d) == d else None              # 和中转同一套规则：中转会整包丢掉的，这里就不带
+        return d if parse(d) == d else no("invalid")     # 和中转同一套规则：中转会整包丢掉的，这里就不带
     except Exception:
-        return None
+        return no("error")
 
 
 # ---------------------------------------------------------------- 云端：校验
@@ -202,14 +252,57 @@ def _champ(cid: int) -> str:
     return " ".join(w.capitalize() for w in name.split("_")) if name else ""
 
 
+MVP_DROPPED = "mvp_dropped"     # match_roster：不是失败，只是 MVP 对不上被丢了（rebuild 记 no_mvp）
+
+
+def match_roster(ps: list, roster: dict) -> tuple:
+    """素材里的人 → 云端名单里的 puuid。→ (换成名单 puuid 的人, "") / ([], 原因)。
+    "u" 先按 puuid 原样找（老客户端 / 测试），找不到再按 rid_key 对名单里的 "名字#tag"；名单里规整后撞成同一个 Riot ID 的两个人都不认。
+    对不上的人（改了名、名单里没有）只丢那一个，后面的人名次往前补；一个都对不上、两个人对上同一个 → not_in_roster；
+    MVP 对不上（而且只有他对不上、剩下至少 2 人）→ 也只丢他，原因返回 MVP_DROPPED（rebuild 记 no_mvp，念不点 MVP 的经典版，
+    PM 复核 1：退路，不整局不念）；
+    丢人以后 MVP 落进最后两名 → mvp_rank。"""
+    by_rid, dup = {}, set()
+    for puuid, info in roster.items():
+        r = rid_of_riot_id((info or {}).get("name"))
+        if not r:
+            continue
+        if r in by_rid:
+            dup.add(r)
+        by_rid[r] = puuid
+    for r in dup:
+        by_rid.pop(r, None)
+    out, seen, miss, mvp_miss = [], set(), 0, False
+    for p in ps:
+        u = p["u"] if p["u"] in roster else by_rid.get(p["u"], "")
+        if not u:
+            miss += 1
+            mvp_miss = mvp_miss or bool(p["m"])
+            continue
+        if u in seen:
+            return [], "not_in_roster"
+        seen.add(u)
+        out.append(dict(p, u=u))
+    if not out or (mvp_miss and (miss > 1 or len(out) < 2)):
+        return [], "not_in_roster"                  # MVP 和别人一起对不上（更像别的对局的包）/ 丢了 MVP 只剩一个人（没什么可念）：不念
+    for i, p in enumerate(out):
+        p["r"] = i + 1
+    n = len(out)
+    mvp = next((p for p in out if p["m"]), None)
+    if mvp is not None and n >= 2 and mvp["r"] > max(1, n - 2):
+        return [], "mvp_rank"                # 丢人以后 MVP 落进最后两名：会被同时夸和点名垫底（和 parse 同一条规则）
+    return out, (MVP_DROPPED if mvp_miss else "")
+
+
 def rebuild(vr: dict, roster: dict, game_id: int, queue_id: int = 0, linked=()) -> tuple:
     """规整后的包 + 云端自己的参赛名单 → (postgame.Report | None, 原因)。原因非空 = 整份不念：
     not_in_roster（有名单外的 puuid）、mixed_teams（不是同一队）、too_many（比那一队人还多）、not_ours（这一队里没有绑定的人）。
     roster = {puuid: {"champ": 英雄 id, "name": "名字#tag", "team": teamId}}（spectator 的 participants，只在内存里）。"""
     from . import broadcast, commentary as C, postgame as P, score8
-    ps = vr["p"]
-    if any(p["u"] not in roster for p in ps):
-        return None, "not_in_roster"
+    ps, why = match_roster(vr["p"], roster)
+    no_mvp = why == MVP_DROPPED                         # MVP 对不上名单：这一局不点 MVP（PM 复核 1 的退路）
+    if why and not no_mvp:
+        return None, why
     teams = {roster[p["u"]].get("team") for p in ps}
     if len(teams) != 1:
         return None, "mixed_teams"
@@ -250,6 +343,8 @@ def rebuild(vr: dict, roster: dict, game_id: int, queue_id: int = 0, linked=()) 
     rep = P.Report(game_id=int(game_id or 0), mode="KIWI" if int(queue_id or 0) == 2400 else ("ARAM" if profile == "aram" else ""),
                    length=0.0, win=win, players=players, queue_id=int(queue_id or 0))
     rep.score8 = {"profile": profile, "remake": False, "unrated": "", "na": []}
+    if no_mvp:
+        rep.score8["no_mvp"] = True
     rep.comments = {"zh": zh, "en": en, "meta": meta, "status": "ok", "by": "template"}
     tl = _team_line(vr["tc"]) if not win else None
     rep.team_comment = {"zh": tl["zh"], "en": tl["en"], "id": tl["id"]} if tl else {}

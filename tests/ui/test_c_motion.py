@@ -71,6 +71,27 @@ FEED = "(d) => { (window.__os || MUSIC.onState)(d); document.getAnimations().for
 FEED_RT = "(d) => (window.__os || MUSIC.onState)(d)"
 
 
+def change(P, st, **kw):
+    """改 state 桩并喂 MUSIC.onState（手动时钟的逐帧用例；轮询已由 own() 停住，桩只是保持一致）。"""
+    st["data"].update(**kw)
+    P.js(FEED, st["data"])
+
+
+# 停住 index.html 的状态轮询（12-28 查明 CI 上连线 / 换场景类偶发红的根因）：
+# 只把 MUSIC.onState 换成空函数（OWN）不够——poll() 自己还会用回包改 playing 并 markActive。测试改桩之前就已发出的那次轮询，
+# 回包（旧场景）在测试喂完新状态之后才处理，就把卡片 .active 改回旧卡：连线终点那张卡没了 .active，被 NEAR 当成「别的卡」，d≈0；
+# 换场景节奏用例 act 仍是旧卡。本地 -n 4 连跑约 1/5 复现。
+# 做法：api('state') 换成永不返回的 Promise，并等到 poll() 真的走到下一次请求（= 在途的那次回包已经处理完），此后状态只由测试喂。
+STALL_POLL = """() => { if (window.__pollStalled !== undefined) return; window.__pollStalled = false; const a = api;
+  api = (name, args) => name === 'state' ? (window.__pollStalled = true, new Promise(() => {})) : a(name, args); }"""
+
+
+def own(P):
+    P.js(OWN)
+    P.js(STALL_POLL)
+    P.p.wait_for_function("() => window.__pollStalled === true", timeout=5000)
+
+
 def frames(P, probe, n, step=16):
     """t = 0（触发后、暂停以后）起，每 step ms 取一次 probe；共 n + 1 帧。"""
     out = [P.js(probe)]
@@ -149,10 +170,9 @@ TITLE = """() => { const g = document.querySelector('#mstrip .ms-ghost'), t = do
 def test_title_switch_never_doubled(env, motion, kind):
     st = playing()
     P, _ = open_page(env, motion=motion, state=st)
-    manual(P); P.js(OWN)
+    manual(P); own(P)
     for n in range(1, 3):                               # 连换两次（第二次时上一次已经走完）
-        st["data"].update(track=f"Song {n}", **({"playing": ["matchmaking", "lobby"][n - 1]} if kind == "scene" else {}))
-        P.js(FEED, st["data"])
+        change(P, st, track=f"Song {n}", **({"playing": ["matchmaking", "lobby"][n - 1]} if kind == "scene" else {}))
         f0 = P.js(TITLE)
         assert f0["text"] == f"Song {n}" and f0["ghost"] == f"Song {n - 1}" and f0["old"] == 1 and f0["new"] == 0, f0
         fr = frames(P, TITLE, 40)
@@ -168,6 +188,10 @@ def test_title_switch_never_doubled(env, motion, kind):
 PROG = """() => { const p = document.querySelector('#card-lobby .prog'), cs = getComputedStyle(p);
   return {op: +cs.opacity, sx: new DOMMatrix(cs.transform).a, tp: cs.transitionProperty, inline: p.style.cssText, h: p.getBoundingClientRect().height,
           active: p.parentElement.classList.contains('active')}; }"""
+# 进度线的淡入 / 淡出是 CSS 过渡，按真实时间走；它从样式重算那一刻才开始。满载 runner 上类名变了以后渲染要晚很久才轮到，
+# 固定等 300 / 400ms 不够（12-30 PR 179 CI：淡出等了 300ms 还剩 0.09；本地 CPU 降速 30 倍必现，剩 0.84）。
+# 改成等进度线上没有在跑的过渡，再断言终值；过渡有多长另由 cs.transitionDuration 断言（和 token 一致），不靠墙钟量。
+PROG_SETTLED = "() => document.querySelector('#card-lobby .prog').getAnimations().length === 0"
 
 
 @pytest.mark.parametrize("motion", ["full", "lite", "off"])
@@ -175,7 +199,7 @@ def test_card_progress_line_transform_only(env, motion):
     st = playing()
     P, _ = open_page(env, motion=motion, state=st)
     P.p.wait_for_function("() => document.querySelector('#card-lobby').classList.contains('active')")
-    P.p.wait_for_timeout(400)
+    P.p.wait_for_function(PROG_SETTLED)
     r = P.js(PROG)
     assert r["active"] and r["op"] > .8 and r["h"] == 2, r
     assert abs(r["sx"] - 40 / 200) < .02, r                             # pos / dur
@@ -185,7 +209,9 @@ def test_card_progress_line_transform_only(env, motion):
     assert max(others) == 0
     st["data"].update(playing="")
     P.p.wait_for_function("() => !document.querySelector('#card-lobby').classList.contains('active')")
-    P.p.wait_for_timeout(300)
+    if motion == "full":                                                # 淡出时长 = --d-exit-bar（不追帧、不拖尾）
+        assert P.js("() => [getComputedStyle(document.querySelector('#card-lobby .prog')).transitionDuration, getComputedStyle(document.documentElement).getPropertyValue('--d-exit-bar').trim()]") == ["0.12s", "120ms"]
+    P.p.wait_for_function(PROG_SETTLED)
     assert P.js(PROG)["op"] == 0
     P.close()
 
@@ -200,7 +226,7 @@ BR = """(t) => { MUSIC.tick(t, {energy: .5, pulse: .5, accent: '#E8C77A'}); cons
 def game_page(env, motion, w=1440):
     st = playing("lobby", game=True)
     P, _ = open_page(env, motion=motion, state=st, w=w)
-    P.js(OWN)
+    own(P)
     for sc in ("rift", "dragon"):
         st["data"].update(playing=sc, track=sc)
         P.js(FEED_RT, st["data"])
@@ -271,9 +297,8 @@ LINK = """() => { const g = document.querySelector('.mo-layer .ms-link'); if (!g
 def test_link_from_card_to_rail_full(env):
     st = playing()
     P, _ = open_page(env, motion="full", state=st)
-    manual(P); P.js(OWN)
-    st["data"].update(playing="dragon", track="Song 1")
-    P.js(FEED, st["data"])
+    manual(P); own(P)
+    change(P, st, playing="dragon", track="Song 1")
     D = P.js("() => ({link: MO.D.link, rev: MO.D.linkReveal, fast: MO.D.fast, ant: MO.D.anticip, bar: MO.D.exitBar})")
     fr = frames(P, LINK, (D["ant"] + D["link"]) // 16 + 2)
     assert fr[0] and fr[0]["dash"] == "3 2.4" and fr[0]["card"] == "card-dragon"
@@ -303,7 +328,7 @@ def test_link_from_card_to_rail_full(env):
 def test_link_not_drawn_in_bottom_bar_layout(env, w):
     st = playing()
     P, _ = open_page(env, motion="full", state=st, w=w)
-    P.js(OWN)
+    own(P)
     st["data"].update(playing="dragon", track="Song 1")
     P.js(FEED_RT, st["data"])
     assert P.js(LINK) is None and P.js("() => !!MUSIC._S.job")         # 歌名照样先退后揭开，只是没有线
@@ -313,9 +338,8 @@ def test_link_not_drawn_in_bottom_bar_layout(env, w):
 def test_link_lite_opacity_only_off_none(env):
     st = playing()
     P, _ = open_page(env, motion="lite", state=st)
-    manual(P); P.js(OWN)
-    st["data"].update(playing="dragon", track="Song 1")
-    P.js(FEED, st["data"])
+    manual(P); own(P)
+    change(P, st, playing="dragon", track="Song 1")
     fr = [f for f in frames(P, LINK, 76) if f and f["op"] > 0]
     assert len({f["w"] for f in fr}) == 1 and fr[0]["w"] == 1             # 不揭开
     assert fr[0]["op"] < .2 and max(f["op"] for f in fr) == 1 and fr[-1]["op"] < .3
@@ -324,7 +348,7 @@ def test_link_lite_opacity_only_off_none(env):
     assert n_out < n_in, (n_in, n_out)                                    # 出比进短：--d-exit-bar 出 < --d-lite 进
     P.close()
     P, _ = open_page(env, motion="off", state=st)
-    P.js(OWN)
+    own(P)
     st["data"].update(playing="lobby", track="Song 2")
     P.js(FEED_RT, st["data"])
     assert P.js(LINK) is None
@@ -397,7 +421,7 @@ def actions(P, st):
 def test_off_has_no_motion_at_all(env):
     st = playing()
     P, _ = open_page(env, motion="off", state=st)
-    manual(P); P.js(OWN)
+    manual(P); own(P)
     assert P.js(SCAN) == []
     P.js("() => NAV.go('party', 'key')")
     assert P.js(SCAN) == []
@@ -445,7 +469,7 @@ TF = """() => Object.fromEntries(['#scr-music', '#scr-party', '#sw', '#mstrip .m
 def test_lite_has_no_movement(env):
     st = playing(game=True)
     P, _ = open_page(env, motion="lite", state=st)
-    manual(P); P.js(OWN)
+    manual(P); own(P)
     steps = [("() => NAV.go('party', 'key')", None), ("() => NAV.go('music', 'click')", None), ("() => SW.open()", None), ("() => SW.close()", None),
              (FEED_RT, dict(st["data"], playing="dragon", track="Song 1")), (FEED_RT, dict(st["data"], playing="dragon", track="Song 2"))]
     for code, arg in steps:
@@ -480,9 +504,7 @@ def test_idle_after_all_transitions_is_quiet(env, motion):
     # 放歌时：没有 iterations = Infinity 的动画（呼吸、进度线、音浪都不是 CSS 循环）
     assert P.js("() => document.getAnimations().filter(a => a.effect.getTiming().iterations === Infinity).length") == 0
     st["data"].update(paused=True)
-    P.p.mouse.move(2, 600)
-    P.p.wait_for_timeout(3200)
-    assert P.js(I.IDLE) == I.QUIET
+    assert I.idle(P, 3200) == I.QUIET          # 按共享时钟等够 3.2s（见 test_idle_f3.idle）
     st["data"].update(paused=False, playing="")
     P.p.wait_for_timeout(3400)
     assert P.js(I.IDLE) == I.QUIET
@@ -554,11 +576,10 @@ def test_link_never_crosses_text(env, wh, case):
     name, target, how, vis = case
     st = playing("lobby", game=True)
     P, _ = open_page(env, w=wh[0], h=wh[1], motion="full", state=st, moments=MOMENTS22)
-    manual(P); P.js(OWN)
+    manual(P); own(P)
     target, k = P.js(SCROLL, [target, how])
     assert target and vis[0] <= k <= vis[1], (name, target, k)
-    st["data"].update(playing=target, track="Song 1")
-    P.js(FEED, st["data"])
+    change(P, st, playing=target, track="Song 1")
     D = P.js("() => MO.D.anticip + MO.D.linkReveal + MO.D.fast")
     P.adv(D)
     r = P.js(CROSS)
@@ -584,13 +605,13 @@ def test_link_source_is_highlighted_card_frame_by_frame(env, feed):
     """poll_order = 和 index.html 轮询同序（先 markActive 再 MUSIC.onState）；music_only = 只喂 MUSIC.onState（之前截图里的情形）：两种都必须对。"""
     st = playing("dragon", game=True)
     P, _ = open_page(env, w=1920, h=1080, motion="full", state=st, moments=MOMENTS14)
-    manual(P); P.js(OWN)
+    manual(P); own(P)
     P.p.wait_for_function("() => document.querySelector('#card-dragon').classList.contains('active')")
-    st["data"].update(playing="baron", track="Baron Theme")
     if feed == "poll_order":
+        st["data"].update(playing="baron", track="Baron Theme")
         P.js("(d) => { playing = d.playing; markActive(); window.__os(d); document.getAnimations().forEach(a => a.pause()); }", st["data"])
     else:
-        P.js(FEED, st["data"])
+        change(P, st, playing="baron", track="Baron Theme")
     D = P.js("() => ({ant: MO.D.anticip, bar: MO.D.exitBar, td: MO.D.enterTitleDelay, link: MO.D.link})")
     fr = [P.js(CAUSE, ["dragon", "baron"])]
     for _ in range((D["ant"] + D["link"]) // 16):
@@ -663,12 +684,11 @@ def test_three_scene_changes_within_one_second(env):
     """击杀接多杀：1 秒内三次换场景。不排队（任何时刻最多一条线、一份旧歌名），每次都从当时高亮的卡出发，最后停在正确的终态、没有残留。"""
     st = playing("rift", game=True, track="S0")
     P, _ = open_page(env, w=1920, h=1080, motion="full", state=st, moments=MOMENTS14)
-    manual(P); P.js(OWN)
+    manual(P); own(P)
     P.p.wait_for_function("() => document.querySelector('#card-rift').classList.contains('active')")
     seen = []
     for i, sc in enumerate(["first_blood", "double_kill", "triple_kill"]):
-        st["data"].update(playing=sc, track=f"S{i + 1}")
-        P.js(FEED, st["data"])
+        change(P, st, playing=sc, track=f"S{i + 1}")
         for _ in range(20):                                          # 320ms 后下一次
             r = P.js("() => ({links: [...document.querySelectorAll('.mo-layer .ms-link')].map(g => g.dataset.card), ghosts: document.querySelectorAll('#mstrip .ms-ghost').length,"
                      " act: [...document.querySelectorAll('#groups .card.active')].map(c => c.id)})")
@@ -894,14 +914,13 @@ def test_resize_mid_switch_old_screen_stays_put(env, motion, w2):
 def test_scene_change_during_page_switch_no_link(env, delay):
     st = playing("rift", game=True, track="S0")
     P, _ = open_page(env, w=1440, h=900, motion="full", state=st, moments=MOMENTS14)
-    manual(P); P.js(OWN)
+    manual(P); own(P)
     P.js("() => NAV.go('party', 'click')"); P.adv(1000)               # 第一次点击是剪刀档：先用掉
     P.js("() => NAV.go('music', 'key')"); P.js(PAUSE_ALL)
     for _ in range(delay // 16):
         P.adv(16, 16)
     assert P.js("() => NAV.busy()")
-    st["data"].update(playing="first_blood", track="S1")
-    P.js(FEED, st["data"])
+    change(P, st, playing="first_blood", track="S1")
     r = P.js("() => ({ghost: (document.querySelector('#mstrip .ms-ghost') || {}).textContent, title: document.querySelector('#mstrip .ms-title').textContent, job: !!MUSIC._S.job})")
     assert r == {"ghost": "S0", "title": "S1", "job": True}, r          # 歌名照常先退后揭开
     for _ in range(80):
@@ -924,9 +943,8 @@ NEAR = """() => { const p = document.querySelector('.mo-layer .ms-link .ms-link-
 def test_link_keeps_half_row_gap_from_other_cards(env, wh, target):
     st = playing("lobby", game=True)
     P, _ = open_page(env, w=wh[0], h=wh[1], motion="full", state=st, moments=MOMENTS22)
-    manual(P); P.js(OWN)
-    st["data"].update(playing=target, track="Song 1")
-    P.js(FEED, st["data"])
+    manual(P); own(P)
+    change(P, st, playing=target, track="Song 1")
     P.adv(P.js("() => MO.D.anticip + MO.D.linkReveal + MO.D.fast"))
     r = P.js(NEAR)
     assert r is not None, (target, "没画线")
@@ -954,10 +972,9 @@ def test_card_intro_not_stacked_on_rapid_switches(env):
 def test_link_between_1100_and_1440(env, w):
     st = playing("lobby", game=True)
     P, _ = open_page(env, w=w, h=900, motion="full", state=st, moments=MOMENTS22)
-    manual(P); P.js(OWN)
+    manual(P); own(P)
     for target in ("first_blood", "dragon"):
-        st["data"].update(playing=target, track="T " + target)
-        P.js(FEED, st["data"])
+        change(P, st, playing=target, track="T " + target)
         P.adv(P.js("() => MO.D.anticip + MO.D.linkReveal + MO.D.fast"))
         r = P.js(CROSS)
         assert not r.get("none"), (w, target, "1100–1440 竖廊够宽（≥ 16px），应当画线")
@@ -967,8 +984,7 @@ def test_link_between_1100_and_1440(env, w):
     P.js("() => { document.querySelector('#groups').scrollTop = 0; }")
     vis = P.js("() => { const r = document.querySelector('#card-victory').getBoundingClientRect(), b = document.querySelector('#groups').getBoundingClientRect(); return r.top < b.bottom - 8; }")
     if not vis:
-        st["data"].update(playing="victory", track="T victory")
-        P.js(FEED, st["data"])
+        change(P, st, playing="victory", track="T victory")
         r = P.js("() => ({ghost: (document.querySelector('#mstrip .ms-ghost') || {}).textContent, job: !!MUSIC._S.job})")
         assert P.js(LINK) is None and r == {"ghost": "T dragon", "job": True}, r
     P.close()

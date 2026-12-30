@@ -452,6 +452,7 @@ def test_p6_offline_bet_does_not_debit(tmp_path):
     w = {"members": ["Ann", "Bob"]}
     a = Cli("http://127.0.0.1:9", "Ann", tmp_path, w, start=False)
     a.p.director.phase = "ChampSelect"
+    a.p.party_id, a.p.party_size = "lobby-1", 2           # 在组排房间里、却连不上中转，才是"离线"（没进房间 = solo，基线 bug #6）
     with pytest.raises(C.CoinError) as e:
         a.p.bet_place("dmg", 10)
     assert e.value.code == "offline" and a.coins.balance == 1200
@@ -1116,3 +1117,264 @@ def test_p7_send_guard_rejects_puuid(tmp_path, caplog):
     assert all(PU["Ann"] not in r.getMessage() and PU["Bob"] not in r.getMessage() for r in caplog.records)
     assert any("debrief" in r.getMessage() for r in caplog.records)
     assert a.p._send({"type": "debrief", "round": "1", "players": [{"pid": PID["Bob"]}]})   # 只有 pid：照发
+
+
+# ---------------------------------------------------------------- 多人同时使用（2026-12-27 修复）
+class LateSummoner(Lcu2):
+    """连上中转的那一刻还读不到当前召唤师（客户端刚启动）：前几次 current-summoner 报错。"""
+
+    def __init__(self, me, world, fail=3):
+        super().__init__(me, world)
+        self.fail = fail
+
+    def get(self, path):
+        if path == "/lol-summoner/v1/current-summoner" and self.fail > 0:
+            self.fail -= 1
+            raise RuntimeError("not ready")
+        return super().get(path)
+
+
+def test_hello_resent_when_pid_arrives_after_connect(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli(url, "Ann", tmp_path, w)
+    b = Cli(url, "Bob", tmp_path, w, start=False)
+    late = LateSummoner("Bob", w)
+    b.p.lcu_factory = lambda: late
+    b.p.start()
+    try:
+        # Bob 先以"没有 pid"的样子进房，读到账号后必须补报：Ann 那边要认出他是 proto 2 的 Seamstress
+        assert p2_ready([a, b])
+        assert b.pid in a.p.online_pids()
+        rows = {m["name"]: m for m in a.p.party_view()["members"]}
+        assert rows["Bob"]["seamstress"] and not rows["Bob"]["old"]
+    finally:
+        a.stop(); b.stop()
+
+
+def test_same_process_reconnect_replaces_ghost(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli(url, "Ann", tmp_path, w)
+    b = Cli(url, "Bob", tmp_path, w)
+    try:
+        assert p2_ready([a, b])
+        # 断网：旧连接留在中转里没被回收（幽灵）；同一个进程（同 id）重连不能被 dup_pid 拒掉
+        ghost = b.p.ws
+        b.p.ws = None
+        b.p._next_try = 0
+        assert wait(lambda: b.p.ws is not None and b.p.ws is not ghost)
+        assert wait(lambda: len(b.p.proto2_peers()) == 2 and b.p.error == "")
+        assert len([p for p in a.p.peers if p.get("pid") == b.pid]) == 1
+    finally:
+        a.stop(); b.stop()
+
+
+def test_unsynced_waits_until_bet_sent_and_echo_drained(tmp_path):
+    """party 线程被慢的客户端卡住：注还在发送队列里 / 回显还没读，不能按"没送达"退回。"""
+    clock = [1000.0]
+    c = Cli("ws://127.0.0.1:1", "Ann", tmp_path, {"members": ["Ann", "Bob"]}, start=False)
+    p = c.p
+    p.clock = lambda: clock[0]
+    p.ws = object()                                   # 当作已连上（不真的收发）
+    p.round = "123"
+    c.coins.take_stake("123", "dmg", 50)
+    bal = c.coins.balance
+    p._unsynced["dmg"] = (50, clock[0])
+    p.snap = {"round": "123", "bets": {}}
+    clock[0] += 5                                     # 5 秒过去了，但这期间一直没读过中转（_drained_t 还是 0）
+    p._check_unsynced(clock[0])
+    assert "dmg" in p._unsynced
+    assert c.coins.balance == bal
+    p._drained_t = clock[0]                           # 读空过一次、仍然没有回显 → 这才退回
+    p._check_unsynced(clock[0])
+    assert "dmg" not in p._unsynced and c.coins.balance == bal + 50
+
+
+def test_fingerprint_cached():
+    calls = []
+
+    class CountLib(FakeLib):
+        def scene_tracks(self, s):
+            calls.append(s)
+            return super().scene_tracks(s)
+    cfg = config.load(os.path.join(ROOT, "config.toml"))
+    p = party.PartySync(cfg, CountLib(["1"]), FakeEngine(), types.SimpleNamespace(phase="Lobby", following=False),
+                        lambda: None, "t")
+    fp = p.fingerprint()
+    n = len(calls)
+    for _ in range(50):
+        assert p.fingerprint() == fp
+    assert len(calls) == n
+
+
+def test_set_profile_unchanged_does_not_write(tmp_path):
+    f = F.Friends(str(tmp_path / "friends.json"))
+    fp = "0123456789abcdef"
+    f.data["friends"][fp] = {"name": "Bob", "duo": {}}
+    saves = []
+    orig = f._save
+    f._save = lambda: (saves.append(1), orig())
+    prof = {"type": "profile", "pid": fp, "name": "Bob", "tag": "NA1", "ver": "2.4.1", "t": 1}
+    assert f.set_profile(fp, prof) is True
+    assert f.set_profile(fp, dict(prof, t=2)) is False          # 重连又发一遍：不落盘
+    assert f.set_profile(fp, dict(prof, ver="2.5.0", t=3)) is True
+    assert len(saves) == 2
+
+
+def test_relay_kick_needs_secret():
+    """房间里的人看得到别人的 pid / id，但看不到 sk：冒名的 hello 踢不掉别人，只会被 dup_pid 拒绝。"""
+    core = RoomCore()
+    victim, attacker, again = object(), object(), object()
+    for w in (victim, attacker, again):
+        core.connect(w)
+    pid, sk = "0123456789abcdef", "a" * 32
+    core.msg(victim, _json.dumps({"type": "hello", "id": "v1", "pid": pid, "proto": 2, "sk": sk}))
+    assert all("sk" not in p for p in core.peers())
+    out = core.msg(attacker, _json.dumps({"type": "hello", "id": "v1", "pid": pid, "proto": 2, "sk": "b" * 32}))
+    assert ("close", victim) not in out and any(m == {"type": "hello_err", "reason": "dup_pid"} for _, m in out)
+    out = core.msg(again, _json.dumps({"type": "hello", "id": "v1", "pid": pid, "proto": 2, "sk": sk}))
+    assert ("close", victim) in out and [p["pid"] for p in core.peers()] == [pid]
+
+
+class _Tmo(Exception):
+    pass
+
+
+_Tmo.__name__ = "WebSocketTimeoutException"
+
+
+class FakeWs:
+    """_pump 用的假连接：记下发出去的；recv 先吐 inbox 里的，空了就超时（flood=True 时永远有消息）。"""
+
+    def __init__(self, flood=False):
+        self.sent, self.inbox, self.flood, self.t = [], [], flood, 0.5
+
+    def send(self, s):
+        self.sent.append(s)
+
+    def recv(self):
+        if self.inbox:
+            return self.inbox.pop(0)
+        if self.flood:
+            return '{"type":"pong"}'
+        raise _Tmo()
+
+    def settimeout(self, t):
+        self.t = t
+
+    def gettimeout(self):
+        return self.t
+
+
+def _bare(tmp_path, clock):
+    c = Cli("ws://127.0.0.1:1", "Ann", tmp_path, {"members": ["Ann", "Bob"]}, start=False)
+    p = c.p
+    p.clock = lambda: clock[0]
+    p._sent_key = p._hello_key()                      # 不要 hello 干扰
+    p.round = "123"
+    p.snap = {"round": "123", "bets": {}}
+    return c, p
+
+
+def test_bet_waiting_in_queue_not_refunded(tmp_path):
+    """注在发送队列里等了 3 秒才发出（party 线程卡在慢的客户端上）：从发出那一刻重新计时，不能退。"""
+    clock = [1000.0]
+    c, p = _bare(tmp_path, clock)
+    p.ws = FakeWs()
+    c.coins.take_stake("123", "dmg", 50)
+    bal = c.coins.balance
+    p._unsynced["dmg"] = (50, clock[0])
+    p._send({"type": "bet", "round": "123", "market": "dmg", "amount": 50})
+    clock[0] += 3.0                                   # 队列里等了 3 秒
+    p._pump(time.monotonic())                         # 这时才真正发出，并且读空了一次
+    assert any('"bet"' in s for s in p.ws.sent)
+    p._check_unsynced(clock[0])
+    assert "dmg" in p._unsynced and c.coins.balance == bal
+    clock[0] += 1.0
+    p._pump(time.monotonic())
+    p._check_unsynced(clock[0])
+    assert "dmg" in p._unsynced and c.coins.balance == bal      # 发出后才 1 秒
+    clock[0] += 1.5
+    p._pump(time.monotonic())
+    p._check_unsynced(clock[0])
+    assert "dmg" not in p._unsynced                   # 发出 2.5 秒、读空过仍没有回显 → 才退
+
+
+def test_flooded_socket_still_counts_as_drained(tmp_path):
+    """每轮都读满 64 条（消息很多）：连续几轮读满也算读空过，M5 不会一直挂起。"""
+    clock = [1000.0]
+    c, p = _bare(tmp_path, clock)
+    p.ws = FakeWs(flood=True)
+    for i in range(party.FULL_DRAIN_ROUNDS):
+        assert getattr(p, "_drained_t", 0.0) == 0.0
+        clock[0] += 1
+        p._pump(time.monotonic())
+    assert p._drained_t == clock[0]
+    assert p.ws.t == 0.5                              # 读完把超时还原
+
+
+def test_party_key_persists_and_private(tmp_path):
+    path = str(tmp_path / "party_key")
+    k = party.load_key(path)
+    assert len(k) == 32 and party.load_key(path) == k                 # 重启后还是同一把
+    if os.name == "posix":
+        assert os.stat(path).st_mode & 0o777 == 0o600
+    assert party.load_key(None) != party.load_key(None)               # 没有路径：每次随机（只在内存）
+
+
+def test_restart_replaces_ghost_via_saved_key(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli(url, "Ann", tmp_path, w)
+    b = Cli(url, "Bob", tmp_path, w)
+    try:
+        assert p2_ready([a, b])
+        ghost_core = room(relay)
+        # Bob 崩溃：连接留在中转里（不关），重启后是新进程（新 id），同一把本机密钥
+        b.p._halt.set()
+        b2 = Cli(url, "Bob", tmp_path, w, start=False)
+        b2.p._sk = b.p._sk
+        assert b2.p.me != b.p.me
+        b2.p.start()
+        assert wait(lambda: len(b2.p.proto2_peers()) == 2 and b2.p.error == "")
+        assert wait(lambda: len([p for p in a.p.peers if p.get("pid") == b.pid]) == 1
+                    and any(p["id"] == b2.p.me for p in a.p.peers))
+        assert all("sk" not in p for p in ghost_core.peers())
+        b2.stop()
+    finally:
+        a.stop(); b.stop()
+
+
+def test_fingerprint_ignores_tarot():
+    class TarotLib(FakeLib):
+        def __init__(self, songs, drawn):
+            super().__init__(songs)
+            self.drawn = drawn
+
+        def scene_tracks(self, s):                    # 今天抽到的塔罗优先（每个人自己随机）
+            return [self.drawn] if s == "rift" else []
+
+        def base_tracks(self, s):
+            return list(self.songs) if s == "rift" else []
+
+        def base_fallback(self, s):
+            return None
+    cfg = config.load(os.path.join(ROOT, "config.toml"))
+    a = party.setup_fingerprint(cfg, TarotLib(["1", "2"], "1"), "netease")
+    b = party.setup_fingerprint(cfg, TarotLib(["1", "2"], "2"), "netease")
+    c = party.setup_fingerprint(cfg, TarotLib(["1", "3"], "1"), "netease")
+    assert a == b and a != c
+
+
+def test_baseline6_not_in_party_is_not_offline(tmp_path):
+    """基线 bug #6：从没进组排房间（所以从没连过中转）时，押注原因是 solo，不是 offline（界面上的「重连中 · 连接已断开」）。"""
+    a = Cli("http://127.0.0.1:9", "Ann", tmp_path, {"members": []}, start=False)
+    assert a.p.party_id == "" and a.p.ws is None
+    assert a.p.window_reason() == "solo"
+    assert a.p.party_view()["bets"]["reason"] == "solo"
+    with pytest.raises(C.CoinError) as e:                 # 下注入口和 window_reason 一致：没进房间 = closed，不是 offline
+        a.p.bet_place("dmg", 10)
+    assert e.value.code == "closed"
+    a.p.party_id, a.p.party_size = "lobby-1", 2           # 进了房间却连不上：才是 offline
+    assert a.p.window_reason() == "offline"

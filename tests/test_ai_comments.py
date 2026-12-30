@@ -61,15 +61,17 @@ class FakeDS:
 
     def __call__(self, method, url, headers, body, timeout):
         self.calls.append({"url": url, "headers": dict(headers), "body": json.loads(body.decode("utf-8")), "timeout": timeout})
-        if self.delay:
-            time.sleep(self.delay)
+        d = self.delays.pop(0) if getattr(self, "delays", None) else self.delay   # delays：按顺序每次各睡多久
+        if d:
+            time.sleep(d)
         if self.exc is not None:
             raise self.exc
         if self.status != 200:
             return self.status, b'{"error":{"message":"nope"}}'
         if self.raw is not None:
             return 200, self.raw
-        content = self.reply if isinstance(self.reply, str) else json.dumps(self.reply, ensure_ascii=False)
+        reply = self.queue.pop(0) if getattr(self, "queue", None) else self.reply      # queue：按顺序回（重写那次用）
+        content = reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False)
         return 200, json.dumps({"choices": [{"message": {"content": content}, "finish_reason": "stop"}],
                                 "usage": {"prompt_tokens": 800, "completion_tokens": 300}}).encode("utf-8")
 
@@ -940,3 +942,270 @@ def test_comment_tone_check_masks_player_names():
     assert AC.check("Sb2 carried the whole game.", "en", 80, "Sb2", own=own, team=[own])
     with pytest.raises(AC._Bad):
         AC.check("Sb2 played like a dick.", "en", 80, "Sb2", own=own, team=[own])
+
+
+# ---- 设置页：上一局结果 + 试写一次（AI 短评失败原因看得见）----
+
+def test_why_maps_every_failure_to_a_settings_reason():
+    for code, want in [("ok", ""), ("partial", ""), ("off", ""), ("skip", ""), ("no_key", "no_key"), ("cap", "cap"),
+                       ("fallback:text_http_401", "bad_key"), ("fallback:text_http_403", "bad_key"),
+                       ("fallback:text_http_429", "quota"), ("fallback:text_http_503", "net"), ("fallback:text_net", "net"),
+                       ("fallback:comments_error", "net"), ("fallback:comments_timeout", "timeout"),
+                       ("fallback:comments_bad_json", "bad_output"), ("fallback:bad_output", "bad_output"),
+                       ("fallback:text_http_400", "error"), ("fallback:error", "error")]:
+        assert AC.why(code) == want, code
+
+
+def test_last_reports_the_latest_result(ds, usage):
+    assert AC.last(None) == {}
+    rep = rift(3)
+    assert AC.last(rep) == {}
+    ds.status = 401
+    AC.apply(rep, gen(), usage)
+    a = AC.last(rep)
+    assert a["why"] == "bad_key" and a["n"] == 0 and a["of"] == len(C.eligible(rep))
+    rep = rift(3)
+    ds.status = 200
+    ds.reply = good_reply(rep)
+    AC.apply(rep, gen(), usage)
+    a = AC.last(rep)
+    assert a["code"] == "ok" and a["why"] == "" and a["n"] == a["of"] == len(C.eligible(rep))
+
+
+def test_try_once_writes_a_copy_and_leaves_the_game_alone(ds, usage):
+    rep = rift(3)
+    before = pool_of(rep)
+    ds.reply = good_reply(rep)
+    r = AC.test(rep, gen(report_ai_comments=False), usage)                         # 开关没开也能试
+    assert r["ok"] and r["code"] == "ok" and r["n"] == r["of"] == len(C.eligible(rep))
+    assert r["zh"] in ZH and r["en"] in EN
+    assert pool_of(rep) == before and AC.last(rep) == {}                           # 原来那一局一点没动
+    assert len(ds.calls) == 1
+
+
+def test_try_once_failures_are_short_codes(ds, usage):
+    assert AC.test(None, gen(), usage)["error"] == "no_game"
+    smp = P.sample_report()
+    assert AC.test(smp, gen(), usage)["error"] == "no_game"
+    rep = rift(3)
+    assert AC.test(rep, gen(ai_deepseek_key=""), usage)["error"] == "no_key"
+    ds.status = 401
+    r = AC.test(rep, gen(), usage)
+    assert not r["ok"] and r["error"] == "bad_key" and r["zh"] == ""
+    ds.status = 200
+    ds.reply = "not json"
+    assert AC.test(rep, gen(), usage)["error"] == "bad_output"
+
+
+def test_settings_api_names_are_wired():
+    from seamstress import app as A
+    assert set(A.AI_COMMENTS_APIS) == {"ai_comments_last", "ai_comments_test"}
+
+    class PG:
+        last = None
+    assert A.ai_comments_api(PG(), None, "ai_comments_last", {}) == {"ok": True}
+    assert A.ai_comments_api(PG(), None, "ai_comments_test", {"general": gen()})["error"] == "no_game"
+
+
+def test_try_once_leaves_the_history_file_alone(ds, usage, tmp_path):
+    hp = str(tmp_path / "hist.json")
+    C.set_history(hp)
+    rep = rift(3)
+    C.remember(rep, {p.key: "x1" for p in C.eligible(rep)})
+    before = open(hp, encoding="utf-8").read() if os.path.exists(hp) else ""
+    ds.reply = good_reply(rep)
+    assert AC.test(rep, gen(), usage)["ok"]
+    after = open(hp, encoding="utf-8").read() if os.path.exists(hp) else ""
+    assert after == before
+    AC.apply(rep, gen(), usage)                                                     # 真的那一局写了 → 历史会变（上面不是碰巧没变）
+    assert (open(hp, encoding="utf-8").read() if os.path.exists(hp) else "") != before
+
+
+def test_try_once_example_is_never_a_pool_line(ds, usage):
+    rep = loss_with_team()
+    pool = pool_of(rep)
+    bad = {f"p{i + 1}": {"zh": "", "en": ""} for i in range(len(C.eligible(rep)))}
+    bad["team"] = {"zh": "全队集体梦游了", "en": "Whole team sleepwalked."}
+    ds.reply = bad
+    r = AC.test(rep, gen(), usage)
+    assert r["ok"] and r["code"] == "partial" and r["n"] == 0
+    assert r["zh"] == "全队集体梦游了" and r["zh"] not in pool["zh"].values()
+
+
+def test_try_once_leaves_the_team_line_history_alone(ds, usage, tmp_path):
+    # PM 变异：把 `if old and history` 改回 `if old` 要红——试写时全队那一句的「最近用过」不变
+    from seamstress import roast
+    hp = str(tmp_path / "hist.json")
+    C.set_history(hp)
+    rep = loss_with_team()
+    assert rep.team_comment.get("id")
+    C.remember(rep, {roast.HIST_TEAM: rep.team_comment["id"]})
+    before = open(hp, encoding="utf-8").read()
+    ds.reply = good_reply(rep, team=True)
+    r = AC.test(rep, gen(), usage)
+    assert r["ok"] and r["code"] == "ok"
+    assert open(hp, encoding="utf-8").read() == before
+    AC.apply(rep, gen(), usage)                                                     # 对照：真的那一局写了全队句 → 历史会变
+    assert open(hp, encoding="utf-8").read() != before
+
+
+def test_try_once_reports_this_run_not_the_games_old_result(ds, usage):
+    rep = rift(3)
+    ds.status = 401
+    AC.apply(rep, gen(), usage)                                                     # 真的那一局：密钥无效
+    ds.status = 200
+    ds.reply = good_reply(rep)
+    r = AC.test(rep, gen(), usage)
+    assert r["ok"] and r["code"] == "ok" and r["n"] == r["of"]
+    assert AC.last(rep)["why"] == "bad_key"                                         # 原来那一局的结果不被试写改掉
+
+
+# ---------------------------------------------------------------- 和这局数据矛盾（ai_facts）：这个人 / 全队那一句退回句子池
+def test_contradicting_line_falls_back_for_that_player(ds, usage):
+    rep = rift(3, win=True)
+    rep.win = True
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    r = good_reply(rep)
+    r["p2"] = {"zh": "这局输了不怪你", "en": "Not your fault we lost."}
+    ds.reply = r
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]
+    assert rep.comments["zh"][ps[0].key] == ZH[0]
+
+
+def test_contradicting_team_line_keeps_pool_team_line(ds, usage):
+    rep = loss_with_team()
+    r = good_reply(rep)
+    r["team"] = {"zh": "这把我方都没有英雄", "en": "We had no champions this game."}
+    ds.reply = r
+    AC.apply(rep, gen(), usage)
+    assert rep.team_comment["zh"] == "全队一起摆烂" and rep.team_comment["id"] == "team_x"
+    r["team"] = {"zh": "全队集体梦游了", "en": "Whole team sleepwalked."}         # 对照：不矛盾的那句照用
+    rep = loss_with_team()
+    ds.reply = r
+    AC.apply(rep, gen(), usage)
+    assert rep.team_comment["zh"] == "全队集体梦游了"
+
+
+def test_prompt_length_targets_follow_hard_limits():
+    """提示词里写的长度从硬上限推出来（约三分之二），上限改了提示词跟着变；英文另给单词数（PM 12-29）。"""
+    from seamstress import ai_comments as A
+    for lg in ("zh", "en"):
+        assert A.PROMPT_LEN[lg] == round(A.LEN[lg] * 2 / 3) < A.LEN[lg]
+        assert A.TEAM_PROMPT_LEN[lg] == round(A.TEAM_LEN[lg] * 2 / 3) < A.TEAM_LEN[lg]
+    assert A.PROMPT_WORDS_EN * 5 <= A.PROMPT_LEN["en"] + 2
+
+
+def test_score_words_only_mean_scoring():
+    """评分口径的词照拦；「标准主炮」「scoreboard」不是评分意思，放行（第一次真跑误拦）。"""
+    from seamstress import voice_script as VS
+    for t in ("评分很高", "标准分", "基准线以上", "百分之八十", "great score", "rated 9", "his rating", "kill weight is high",
+              "weights for KDA", "scored 82", "thirty points of help", "points for that", "nobody scored", "he got 9 points"):
+        assert VS.has_score_words(t), t
+    for t in ("五杀五死，标准主炮数据", "AWOL on every scoreboard", "the scoreboards are public", "your scorecard says passenger",
+              "Jinx, solidly dead weight.", "assists carrying way more weight than his record", "he never pulled his weight",
+              "at some point the plane flies itself", "Hung on way past the point it mattered", "a worse scoreline"):
+        assert not VS.has_score_words(t), t
+
+
+def test_overlong_line_is_rejected_not_cut():
+    """超长不截（reviewer 12-29：截掉的多半是笑点），整句作废、交给重写。"""
+    from seamstress import ai_comments as A
+    for t in ("Six kills, fourteen assists. Untouchable and dusty.", "Malphite top board. Can't win without him"):
+        with pytest.raises(A._Bad, match="length"):
+            A.check(t, "en", 36)
+
+
+def test_rewrite_asks_once_only_for_bad_players_and_uses_the_fix(ds, usage):
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    first = good_reply(rep)
+    first["p2"] = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+    ds.queue = [first, {"p2": {"zh": "锤石这把真能扛", "en": "Thresh held it."}, "p1": {"zh": "不该改的", "en": "nope"}}]
+    assert AC.apply(rep, gen(), usage) == "ok"
+    assert len(ds.calls) == 2                                                      # 最多重写一次
+    u1, u2 = ds.calls[0]["body"]["messages"][1]["content"], ds.user()
+    assert u2.startswith(u1)                                                       # 只在原来的输入后面加原因
+    extra = u2[len(u1):]
+    assert "p2" in extra and "太长" in extra and "p1" not in extra and "p3" not in extra
+    assert "上一版中文 23 个字、英文 9 个字符" in extra
+    assert not any(p.name and p.name.split("#")[0] in extra for p in ps)          # 不带新的玩家信息
+    assert rep.comments["zh"][ps[1].key] == "锤石这把真能扛"
+    assert rep.comments["zh"][ps[0].key] == first["p1"]["zh"]                    # 合格的那几位不被重写结果覆盖
+    assert usage.day()["reports"] == 1                                             # 重写不另占当天的局数
+
+
+def test_rewrite_failure_falls_back_to_pool_for_bad_players(ds, usage):
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    first = good_reply(rep)
+    first["p2"] = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+    ds.queue = [first, "not json at all"]
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert len(ds.calls) == 2
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]
+    assert rep.comments["zh"][ps[0].key] == first["p1"]["zh"]
+
+
+def test_rewrite_still_bad_stays_pool_and_no_third_call(ds, usage):
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    first = good_reply(rep)
+    first["p2"] = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+    ds.queue = [first, {"p2": first["p2"]}, {"p2": {"zh": "不该有第三次", "en": "no"}}]
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert len(ds.calls) == 2
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]
+
+
+def test_no_rewrite_when_everything_passes(ds, usage):
+    rep = rift(3, win=True)
+    ds.reply = good_reply(rep)
+    assert AC.apply(rep, gen(), usage) == "ok" and len(ds.calls) == 1
+
+
+def _first_with_one_bad(rep):
+    first = good_reply(rep)
+    first["p2"] = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+    return first
+
+
+def test_no_rewrite_when_first_call_used_up_the_budget(ds, usage):
+    """第一次就快到点了 → 不发第二次，作废的那位用池，合格的照用（PM 12-30：两次共用一个期限）。"""
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    first = _first_with_one_bad(rep)
+    ds.queue = [first, {"p2": {"zh": "不该有第二次", "en": "no"}}]
+    ds.delays = [0.5]
+    assert AC.apply(rep, gen(), usage, timeout=AC.REWRITE_MIN_S + 0.3) == "partial"
+    assert len(ds.calls) == 1
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]
+    assert rep.comments["zh"][ps[0].key] == first["p1"]["zh"]
+
+
+def test_rewrite_only_gets_what_is_left_and_total_stays_under_the_limit(ds, usage):
+    """重写只拿第一次剩下的时间：重写卡住时，两次加起来也不超过 timeout（加线程收尾的一点余量）。"""
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    first = _first_with_one_bad(rep)
+    ds.queue = [first, {"p2": {"zh": "锤石这把真能扛", "en": "Thresh held it."}}]
+    ds.delays = [1.0, 10.0]                                                        # 重写那次卡住
+    limit = 3.5
+    t0 = time.monotonic()
+    assert AC.apply(rep, gen(), usage, timeout=limit) == "partial"
+    took = time.monotonic() - t0
+    assert len(ds.calls) == 2
+    assert took < limit + 0.8, took                                                # 原来是 1 + 3.5 + 0.3 ≈ 4.8 秒以上
+    assert rep.comments["zh"][ps[0].key] == first["p1"]["zh"]                    # 重写超时：第一版合格的照用
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]              # 作废的那位用池
+    assert usage.day()["reports"] == 1
+
+
+def test_default_budget_is_shared_not_doubled():
+    """文件头承诺的「战报最多晚 TIMEOUT_S 秒」：重写的门槛比总期限小得多，留得出重写的余地。"""
+    assert 0 < AC.REWRITE_MIN_S < AC.TIMEOUT_S / 2

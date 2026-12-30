@@ -18,7 +18,7 @@ EXPECTED = {"verify_valid_and_invalid", "not_enabled_without_binding", "ping_unk
             "r210_rework_select_matrix_extra", "r210_round2_dedup_mtext_players", "r210_round2_edit_late_comments",
             "r210_round3_edit_checks_the_caller", "r210_round3_subdims_reply_and_trends",
             "r210_final_late_player_images", "r210_final_inflate_is_capped", "r212_voice_one_speaker_per_channel_and_match", "r212_voice_claim_only_from_a_bot_that_can_see_the_channel",
-            "ach_button_per_viewer"}
+            "ach_button_per_viewer", "ping_reports_every_capability"}
 
 
 @pytest.mark.skipif(not NODE, reason="no node")

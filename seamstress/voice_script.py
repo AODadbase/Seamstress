@@ -43,8 +43,27 @@ PAUSE_S = {"。": 0.32, "！": 0.32, "？": 0.32, ".": 0.3, "!": 0.3, "?": 0.3,
 HIST = "voice|"                        # 短评历史文件里的键前缀：voice|open、voice|mvp …
 NAME_MAX = {"zh": 10, "en": 18}        # 念名字的上限（字符）；更长的念英雄名
 # 台词里不许出现的词（评分口径不对外）：测试也用这张表扫
-NO_SCORE_ZH = ("评分", "分数", "打分", "得分", "权重", "维度", "八维", "口径", "标准", "百分")
-NO_SCORE_EN = re.compile(r"\b(scor\w*|rating\w*|rated|weight\w*|percentile\w*|points?|dimension\w*)\b", re.I)
+# 第一次真跑（12-29）：「标准主炮数据」「every scoreboard」这类不是评分口径也被拦了。标准只拦评分意思的（标准分 / 标准线 / 基准），
+# 英文 scoreboard（公开的战绩栏）放行。
+NO_SCORE_ZH = ("评分", "分数", "打分", "得分", "权重", "维度", "八维", "口径", "标准分", "标准线", "基准", "百分")
+_NO_SCORE_EN_RE = re.compile(r"\b((?!score(?:board|card|line)s?\b)scor\w*|rating\w*|rated|weight\w*|percentile\w*|points?|dimension\w*)\b", re.I)
+# 「dead weight」「pulled his weight」「carrying more weight」「at some point」「past the point」是成语，不是权重 / 分数（reviewer 12-29）；scoreline 是公开的战绩
+_SCORE_IDIOM_EN = re.compile(r"\bdead\s+weight\b|\bpull(?:s|ed|ing)?\s+(?:his|her|their|your|its|my|our)\s+weight\b"
+                             r"|\bcarr(?:y|ies|ied|ying)\s+(?:\w+\s+){0,2}weight\b"
+                             r"|\b(?:at|to|past|beyond|on|from)\s+(?:the|some|that|this|which)\s+point\b|\bthe\s+point\s+(?:is|was|being)\b", re.I)
+
+
+class _NoScoreEn:
+    pattern = _NO_SCORE_EN_RE.pattern
+
+    def search(self, text):
+        return _NO_SCORE_EN_RE.search(_SCORE_IDIOM_EN.sub(" ", text or ""))
+
+    def findall(self, text):
+        return _NO_SCORE_EN_RE.findall(_SCORE_IDIOM_EN.sub(" ", text or ""))
+
+
+NO_SCORE_EN = _NoScoreEn()
 SR_WORDS_ZH_EXTRA = ("峡谷",)
 SR_WORDS_EN_EXTRA = re.compile(r"\bRift\b")
 # 斗魂不写人数（小队几个人按数据）。数字后面跟的是击杀 / 死亡 / 次数（"died five times"、"五个人头"）不算人数
@@ -213,7 +232,8 @@ def cast(rep) -> dict:
     out = {"team_n": len(team), "mvp": None, "worst": None, "worst2": None}
     if not team:
         return out
-    out["mvp"] = next((p for p in team if p.mvp), team[0])
+    if not (getattr(rep, "score8", None) or {}).get("no_mvp"):   # 云端素材里 MVP 对不上名单：不点 MVP（不拿第一个人顶替）
+        out["mvp"] = next((p for p in team if p.mvp), team[0])
     if len(team) >= 2:
         out["worst"] = team[-1]
         if len(team) >= 3:
@@ -305,7 +325,7 @@ class _Picker:
             cands = [ln for ln in cands if "{place}" not in ln[self.lang]]
         if not cands:
             return "", ""
-        cands = C.fresh(cands, C.recent_ids(self.rep.game_id, HIST + slot))
+        cands = C.fresh(cands, C.recent_ids(self.rep.game_id, HIST + slot, self.rep))
         k = self.n.get(slot, 0)
         self.n[slot] = k + 1
         rng = random.Random(f"{self.rep.game_id}|voice|{slot}|{k}")
@@ -329,7 +349,11 @@ def eligible(rep) -> str:
         return "remake"
     if not P.rated(rep):
         return "unrated"
-    if cast(rep)["mvp"] is None:
+    cs = cast(rep)
+    if (rep.score8 or {}).get("no_mvp"):
+        if cs["worst"] is None:                    # 不点 MVP、也没有可点名的人：只剩开场 + 收尾，不念
+            return "nobody"
+    elif cs["mvp"] is None:
         return "nobody"
     return ""
 
@@ -382,22 +406,23 @@ def build(rep, lang: str = "zh", budget_s: float = TARGET_S, speed: float = 1.0,
     add("open", 0, "open", "open", place=place)
     # R212 fix S3：毒舌串场词只给真的打得差的人；垫底但打得不差（decent_but_last、斗魂名次靠前…）→ 不骂人的串场词。
     # R212 fix S4：后 2 名都打得差 → 两个都点名：最后一名必念；倒数第二（不是 MVP）用一句短串场词（also），放得下再加他那句短评
-    # （都是档 1：放得下就念，排在称号 / 收尾 / 心疼 MVP 的短评之前）。
+    # （点名那句档 0 必念——两个都打得差就两个都点名；他那句短评档 1，放得下才念，且只跟在点名后面念）。
     worst_slot = "roast" if poor(rep, worst) else "weak"
     second = worst2 is not None and worst2 is not mvp and worst2 is not worst and poor(rep, worst2)
     if result == "win":
-        person("mvp", "mvp", mvp, 0, "mvp", title_rank=3)
+        if mvp is not None:
+            person("mvp", "mvp", mvp, 0, "mvp", title_rank=3)
         if worst is not None:
             person("roast", worst_slot, worst, 0, "worst", title_rank=2)
         if second:
-            person("roast2", "also" if worst_slot == "roast" else "roast", worst2, 1, "worst2", line_rank=1)
+            person("roast2", "also" if worst_slot == "roast" else "roast", worst2, 0, "worst2", line_rank=1)
     else:
         if team_line:
             add("team", 0, "team", "team", line=_ensure_end(team_line, lang))
         if worst is not None:
             person("roast", worst_slot, worst, 0, "worst", title_rank=2)
         if second:
-            person("roast2", "also" if worst_slot == "roast" else "roast", worst2, 1, "worst2", line_rank=1)
+            person("roast2", "also" if worst_slot == "roast" else "roast", worst2, 0, "worst2", line_rank=1)
         if mvp is not None and mvp is not worst:
             if team_line:
                 person("dragged", "dragged", mvp, 2, "dragged")

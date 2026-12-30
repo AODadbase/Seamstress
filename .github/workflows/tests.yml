@@ -62,12 +62,23 @@ jobs:
           cat "$SEAMSTRESS_PYTEST_DONE"
       # R-007 D1（RULING-prD1 第 8 条）：只加押注小窗页面这一个浏览器测试文件，串行跑，浏览器走缓存，每个平台 ≤ 3 分钟。
       # 放在上面的 Tests 之后才装 Playwright，所以上面那步照旧跳过 tests/ui 其余文件（importorskip）。
-      # 预算覆盖全部新增步骤（D1 CHECK-1 第 8 项；D2 起 4 分钟）：第一步记下起点；恢复缓存 ≤ 1 分钟；装 Playwright、下浏览器（缓存没命中时）、跑测试
-      # 在同一步里按「起点 + 240 秒」的剩余时间逐条限时，超了就失败；缓存没命中时最后存一次缓存，单独限 1 分钟（只有第一次 / 换版本时发生）。
+      # 预算覆盖全部新增步骤（D1 CHECK-1 第 8 项；D2 起 4 分钟，2026-12-27 起 5 分钟）：第一步记下起点；恢复缓存 ≤ 1 分钟；装 Playwright、下浏览器（缓存没命中时）、跑测试
+      # 在同一步里按「起点 + 300 秒」的剩余时间逐条限时，超了就失败；缓存没命中时最后存一次缓存，单独限 1 分钟（只有第一次 / 换版本时发生）。
       # 约定：这几步无原因（重跑即过、和改动无关）连续失败两次，就把这几步整段删掉，不改成 continue-on-error、不加重试。
+      # 2026-12-27 小窗跟着窗口大小走 + 拖边缩放：tests/ui/test_overlay_fit.py 并进同一步（CI 子集：尺寸矩阵 DPR 1.25 × zh + 热区类）。
+      # 这一步 Mac 上加进来后只剩约 30 秒余量（PM 1227）：子集收窄，预算 4 → 5 分钟。
       # R-007 D2（RULING-prD2 第 8 条）：战报小窗页面 tests/ui/test_overlay_page.py 的排版类用例并进同一步（同一个子集变量、时序类同样 skip），
       # 预算 3 → 4 分钟（每个平台多出的时间 ≤ 1 分钟；本地子集约 23 秒）。两次无故失败就撤的约定同样适用于这个文件。
-      - name: Mini window pages – start the 4-minute budget
+      # 2026-12-27（George：Windows 上赛后小窗不够大、底部被盖住，以后不能再犯）：真 pywebview 建赛后小窗，量页面可见区 = 请求的大小
+      # （默认 / 拖边角 / 记住的大小）；Windows 上再跑一遍「关掉修复」必须是红的（对照组）。探针 tests/realwin_overlay.py，每个平台约 30 秒。
+      - name: Real mini window size
+        timeout-minutes: 6
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+          SEAMSTRESS_REAL_WINDOW: "1"
+        run: python -m pytest -q -p no:xdist -s tests/test_realwin_overlay.py
+      - name: Mini window pages – start the 5-minute budget
         shell: bash
         run: echo "D1_T0=$(date +%s)" >> "$GITHUB_ENV"
       - name: Restore Playwright browser
@@ -78,7 +89,7 @@ jobs:
           path: ${{ github.workspace }}/.pw-browsers
           key: pw-chromium-1.66.0-${{ runner.os }}
       - name: Mini window page tests (install + run, within the budget)
-        timeout-minutes: 4
+        timeout-minutes: 5
         shell: bash
         env:
           PYTHONUTF8: "1"
@@ -88,20 +99,20 @@ jobs:
         run: |
           python - <<'PY'
           import os, subprocess, sys, time
-          end = int(os.environ["D1_T0"]) + 240
+          end = int(os.environ["D1_T0"]) + 300
           steps = ([sys.executable, "-m", "pip", "install", "-q", "playwright==1.66.0"],
                    [sys.executable, "-m", "playwright", "install", "chromium"],
                    [sys.executable, "-m", "pytest", "-q", "-p", "no:xdist", "tests/ui/test_bets_mini_page.py",
-                    "tests/ui/test_overlay_page.py"])
+                    "tests/ui/test_overlay_page.py", "tests/ui/test_overlay_fit.py"])
           for cmd in steps:
               left = end - time.time()
               if left <= 0:
-                  sys.exit("小窗页面测试超出每平台 4 分钟的预算（停在：%s）" % " ".join(cmd[2:]))
+                  sys.exit("小窗页面测试超出每平台 5 分钟的预算（停在：%s）" % " ".join(cmd[2:]))
               t = time.time()
               try:
                   r = subprocess.run(cmd, timeout=left)
               except subprocess.TimeoutExpired:
-                  sys.exit("小窗页面测试超出每平台 4 分钟的预算（卡在：%s）" % " ".join(cmd[2:]))
+                  sys.exit("小窗页面测试超出每平台 5 分钟的预算（卡在：%s）" % " ".join(cmd[2:]))
               print("[D1 预算] %s：%.0f 秒，剩 %.0f 秒" % (" ".join(cmd[2:4]), time.time() - t, end - time.time()), flush=True)
               if r.returncode:
                   sys.exit(r.returncode)
@@ -113,6 +124,69 @@ jobs:
         with:
           path: ${{ github.workspace }}/.pw-browsers
           key: pw-chromium-1.66.0-${{ runner.os }}
+
+  # 2026-12-28（PM：CI 一直静默跳过 tests/ui，这个要补）：Linux 上真跑全部浏览器测试。
+  # 上面 Windows / Mac 的 Tests 步骤不装 Playwright，tests/ui 照旧跳过；这里装好 Playwright + Chromium 跑全量。
+  # 选 Linux：本地 UI 测试和截图基线都在 Linux 无头 Chromium 上做，环境一致；WebView2 / WKWebView 的差异本来不在 Playwright 覆盖范围内，仍靠真机。
+  # 字体和本地测试容器一致（playwright --with-deps 装的那套 + Inter / JetBrains Mono + 同一份 fontconfig），tools/ui_font_parity.py 逐个核对 fc-match，对不上直接失败。
+  # 两步：其余用例 -n 4 并行；@timing（量真实耗时 / 帧时序）单独串行。最后 tools/ui_skip_guard.py 查 junit：
+  # 整个文件被跳过（不在允许名单）、因浏览器没装上而跳过、跳过总数超上限，都直接失败——不能再静默跳过。
+  # 上线节奏（PM 12-28）：先作为非必过检查跑 2 到 3 个 PR，稳定后改必过；不加重试、不加 continue-on-error，无原因连续失败两次就查根因。
+  # 不用任何 secrets；失败时只上传 junit XML（用例名 + 断言信息，数据全部来自测试夹具，没有密钥和真实玩家名），不传截图。
+  ui-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pywebview pytest pytest-xdist websockets fonttools playwright==1.66.0 numpy scipy cairosvg
+      - name: Restore Playwright browser
+        id: pwcache
+        uses: actions/cache/restore@v4
+        timeout-minutes: 1
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-chromium-1.66.0-${{ runner.os }}-ui
+      - name: Install Chromium, its system libraries and fonts
+        run: |
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends fonts-inter fonts-jetbrains-mono fonts-wqy-zenhei fonts-ipafont-gothic fonts-noto-color-emoji libcairo2
+          sudo cp tests/ui/ci/12-unhinted-grayscale.conf tests/ui/ci/56-prefer-inter.conf /etc/fonts/conf.d/
+          fc-cache -f >/dev/null
+          python tools/ui_font_parity.py
+          python -c "from playwright.sync_api import sync_playwright as s; p = s().start(); b = p.chromium.launch(); print('chromium', b.version); b.close(); p.stop()"
+      - name: Save Playwright browser
+        if: steps.pwcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        timeout-minutes: 1
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-chromium-1.66.0-${{ runner.os }}-ui
+      - name: UI tests (parallel)
+        env:
+          PYTHONUTF8: "1"
+        run: python -m pytest -q -p no:cacheprovider -n 4 tests/ui -m "not timing" --junitxml="${{ runner.temp }}/ui-par.xml"
+      - name: UI tests (timing, serial)
+        if: success() || failure()
+        env:
+          PYTHONUTF8: "1"
+        run: python -m pytest -q -p no:cacheprovider -p no:xdist tests/ui -m timing --junitxml="${{ runner.temp }}/ui-timing.xml"
+      - name: No silent skips
+        if: success() || failure()
+        run: python tools/ui_skip_guard.py "${{ runner.temp }}/ui-par.xml" "${{ runner.temp }}/ui-timing.xml"
+      - name: Upload junit (failure only)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-tests-junit
+          path: ${{ runner.temp }}/ui-*.xml
+          retention-days: 7
 
   # 名人堂 ③ 期：钻石层 / 铂金基座的开关关着时，出图必须和 main 逐字节相同（tests/test_report_diamond.py 的
   # test_switch_off_is_byte_identical_to_main）。PNG / GIF 的字节跟 Pillow、FreeType、zlib 的版本走，上面的矩阵

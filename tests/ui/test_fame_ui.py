@@ -13,6 +13,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sw_env as E  # noqa: E402
 import test_party_page as T  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 from seamstress import achgen as A  # noqa: E402
 from seamstress import fame as FM  # noqa: E402
@@ -126,9 +127,10 @@ def test_ribbon_size_follows_window_immediately(env):
     sm = "() => [...document.querySelectorAll('#pt .pt-mem .fm-rb')].map(r => r.classList.contains('sm') === (r.closest('.pt-mem').clientWidth < 300))"
     cut = "() => [...document.querySelectorAll('#pt .pt-mem .rc-rib > .f')].filter(f => f.scrollWidth > f.clientWidth + 1).length"
     assert P.js(sm) and all(P.js(sm)) and P.js(cut) == 0
+    wait_until(P.p, lambda: [c for c in P.calls if c[0] == "party_view"])      # 打开时那次 party_view 已经落地，基数之后不该再有
     n = len(P.calls)
     P.p.set_viewport_size({"width": 960, "height": 900})
-    P.p.wait_for_timeout(300)
+    quiet(P.p, 300, "换窗口大小只靠 CSS / 量宽度切缎带，不该等 party_view 刷新")
     assert all(P.js(sm)) and P.js(cut) == 0
     assert not [c for c in P.calls[n:] if c[0] == "party_view"]                           # 不是等刷新换的
     P.p.set_viewport_size({"width": 1440, "height": 900})
@@ -277,6 +279,11 @@ def test_last_frame_equals_static_all_titles(env, motion, trig):
     import io
     P = open_page(env, motion=motion)
     P.js("() => { const s = document.createElement('style'); s.textContent = '#pt .pt-mem.me .pt-av{visibility:hidden!important;transition:none!important;animation:none!important}'; document.head.append(s); }")  # 头像有自己的在线动效，不属于横幅
+    # 横幅底布固定在自己的合成层上（12-28 PR 160 CI：hf_archweaver 播完的帧和静态差 13/255）。
+    # 根因：播放时浏览器把底布提成合成层，播完过一段真实时间又放回去重新光栅化，卡片右下圆角的抗锯齿换了一种算法。
+    # 帧到终点后只要多过约 300ms 真实时间就必现（本地插等待：hf_archweaver、hf_snow_stitch 稳定红）。慢 runner 上就是这样。
+    # 固定合成层后，静态帧和最后一帧走同一条光栅路径，比的只剩横幅本身。容差不变，插等待后全部称号都过。
+    P.js("() => { const s = document.createElement('style'); s.textContent = '#pt .pt-mem.me .tfx-bgw{will-change:transform}'; document.head.append(s); }")
     settle(P)
 
     def shot():
@@ -410,7 +417,8 @@ def test_buy_double_click_opens_one_dialog_and_toast_has_view(env):
     P.js("() => { const b = document.querySelector('.fm-dlg .ft .btn.fill'); b.click(); b.click(); }")
     P.p.wait_for_selector("#toast .toast-act")
     assert P.js("() => document.querySelector('#toast .toast-act').textContent") == "查看 →"
-    P.p.wait_for_timeout(600)
+    quiet(P.p, 600, "确认连点两次只该买一次；对话框退场")
+    wait_until(P.p, lambda: [c for c in P.calls if c[0] == "fame_buy"])
     assert P.js("() => document.querySelectorAll('.fm-dlg').length") == 0
     assert [c for c in P.calls if c[0] == "fame_buy"] == [("fame_buy", {"id": tid})]
     P.js("() => document.querySelector('#toast .toast-act').click()")
@@ -546,7 +554,7 @@ def test_rematch_insufficient_offers_loan(env):
     assert ("fame_rematch", {"title": "hf_shears", "borrow": False}) in P.calls
     assert "20" in P.js("() => document.querySelector('.fm-dlg').innerText")
     P.js("() => document.querySelector('.fm-dlg .ft .btn.fill').click()")
-    P.p.wait_for_timeout(300)
+    wait_until(P.p, lambda: ("fame_rematch", {"title": "hf_shears", "borrow": True}) in P.calls)
     assert ("fame_rematch", {"title": "hf_shears", "borrow": True}) in P.calls
     P.close()
 
@@ -788,4 +796,25 @@ def test_clip_path_outlines_drawn_inside_the_shape(env):
     assert got["rb"] == [True, "none", True]
     assert got["on"] == ["none", "none", True, True]
     assert got["tsp"] == ["none", True, True]
+    P.close()
+
+
+def test_ribbon_follows_member_when_not_party_owner(env):
+    """2026-12-27 George：我不是房主（大厅第 3 位）时，我的称号挂到了别人那一行。组排页把"我"排第一列，
+    缎带必须按同一顺序对行：每条缎带挂在它主人那一行。"""
+    pv = party([{"id": "hf_shears", "state": "active"}, {"id": "hf_couture", "state": "active"},
+                {"id": "hf_crowned", "state": "active"}, {"id": "hf_velvet", "state": "active"}, None])
+    ms = pv["data"]["members"]
+    me = ms.pop(0)                                    # 我挪到大厅第 3 位（房主是别人）
+    ms.insert(2, me)
+    want = {m["pid"]: (m["fame"] or {}).get("id") for m in ms if m["pid"]}
+    P = open_page(env, stubs(pv))
+    settle(P)
+    got = P.js("""() => [...document.querySelectorAll('#pt .pt-mem[data-key]')].map(r => {
+        const rb = r.querySelector('.rc-rib[data-tone]'); return [r.dataset.key, rb ? rb.dataset.tone : null]; })""")
+    assert got[0][0] == me["pid"]                     # 我仍然第一列
+    for key, tone in got:
+        if key in want:
+            assert tone == want[key], (key, tone, want[key])
+    assert not P.errs
     P.close()

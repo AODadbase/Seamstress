@@ -324,7 +324,7 @@ def assign_titles(rep) -> dict:
                  + [t for t in trigs if t == said])
         for t in order:
             cands = [ln for ln in pool if ln["trigger"] == t and ln["id"] not in used and set(ln["requires"]) <= facts]
-            cands = C.fresh(cands, C.recent_ids(rep.game_id, HIST_TITLE + p.key))     # 这个人最近拿过的称号先避开
+            cands = C.fresh(cands, C.recent_ids(rep.game_id, HIST_TITLE + p.key, rep))     # 这个人最近拿过的称号先避开
             if cands:
                 ln = cands[rng.randrange(len(cands))]
                 p.btitle = ln["id"]
@@ -394,7 +394,7 @@ def assign_team(rep) -> dict:
         return {}
     if not c.get("roast"):
         return {}
-    c["recent"] = C.recent_ids(rep.game_id, HIST_TEAM)
+    c["recent"] = C.recent_ids(rep.game_id, HIST_TEAM, rep)
     ln = TeamPool().pick(c)
     out = {"zh": "", "en": "", "id": "", "trigger": "", "by": "template"}
     name = C._provider_name if C._provider_name in TEAM_PROVIDERS else "template"
