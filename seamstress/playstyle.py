@@ -425,42 +425,52 @@ SUB_NAMES = {   # 「全场前二」用的小项名
            "cs_pm": "CS", "tank_pm": "tanked/min", "taken_pm": "damage taken", "cc_pm": "CC", "kp": "kill participation",
            "assists": "assists", "heal_shield": "heals & shields", "vis_pm": "vision score", "wards_pm": "wards", "alive": "time alive"},
 }
-REASON_MAX = 3            # 强项括号里最多写几条（第一 > 前二 > 核心维）
 WHY_NAMES = {"zh": {"deaths": "死得太多", "kda": "KDA 太低"}, "en": {"deaths": "too many deaths", "kda": "KDA too low"}}
 DIM_NAMES = {"zh": {"farm": "发育", "kda": "KDA", "dmg": "输出", "tank": "承伤", "cc": "控制", "support": "团队贡献",
                     "map": "视野", "survive": "生存"},
-             "en": {"farm": "farm", "kda": "KDA", "dmg": "damage", "tank": "damage taken", "cc": "CC", "support": "teamplay",
+             "en": {"farm": "farm", "kda": "KDA", "dmg": "damage", "tank": "tanking", "cc": "CC", "support": "teamplay",
                     "map": "vision", "survive": "survival"}}
 LANE_NAMES = DIM_NAMES
 
 
-def _why(items, zh: bool) -> str:
+def _zh(*bits) -> str:
+    """中文和拉丁字母相邻处留一个空格（「全场 KDA 最高」「KDA 被对手压」）。"""
+    out = ""
+    for b in bits:
+        if out and b and (out[-1].isascii() != b[0].isascii()) and out[-1] not in "（、；" and b[0] not in "）、；":
+            out += " "
+        out += b
+    return out
+
+
+def _why(items, zh: bool, sep: str | None = None) -> str:
     items = [x for x in items if x]
-    return ("（" + "、".join(items) + "）" if zh else " (" + ", ".join(items) + ")") if items else ""
+    sep = sep or ("、" if zh else ", ")
+    return ("（" + sep.join(items) + "）" if zh else " (" + sep.join(items) + ")") if items else ""
 
 
 def breakdown_text(brk: dict, lang: str) -> str:
     """「打法：输出核心 · 强项 +1.8（全场分均伤害最高）· 短板 −2.4（死得太多）· 对位 +0.4（KDA、发育压过对手）」。
-    括号里是原因：强项 = 全场第一 / 前二的小项 + 打得高的核心维（最多 REASON_MAX 条）；短板 = 死太多 / KDA 太低；对位 = 和对手差得明显的维度。没有分解 → ""。"""
+    括号里是原因：强项 = 全场第一 / 前二的小项 + 打得高的核心维（每份加成都写，一组一句）；短板 = 死太多 / KDA 太低；对位 = 和对手差得明显的维度。没有分解 → ""。"""
     if not brk or not brk.get("arch"):
         return ""
     zh = lang == "zh"
     L = "zh" if zh else "en"
     parts = [("打法：" if zh else "Style: ") + ARCH_NAMES[L].get(brk["arch"], brk["arch"])]
     if brk.get("peak", 0) >= 0.3:                     # 太小的加分像噪音，不写
-        fs = [x for x in (FIRST_NAMES[L].get(m) for m in brk.get("firsts") or ()) if x][:REASON_MAX]
+        # 强项的每一份加成都写，一组一句：全场第一 / 全场前二 / 核心维打得高；组内「、」，组间「；」
+        groups = []
+        fs = [x for x in (FIRST_NAMES[L].get(m) for m in brk.get("firsts") or ()) if x]
         if fs:
-            if zh:
-                fs[0] = "全场" + (" " if fs[0][:1].isascii() else "") + fs[0]
-            else:
-                fs[-1] += " in the lobby"
-        sc = [x for x in (SUB_NAMES[L].get(m) for m in brk.get("seconds") or ()) if x][:REASON_MAX - len(fs)]
+            groups.append(_zh("全场", "、".join(fs)) if zh else ", ".join(fs) + " in the lobby")
+        sc = [x for x in (SUB_NAMES[L].get(m) for m in brk.get("seconds") or ()) if x]
         if sc:
-            fs.append("、".join(sc) + "全场前二" if zh else " & ".join(sc) + " top 2 in the lobby")
+            groups.append(_zh("、".join(sc), "全场前二") if zh else ", ".join(sc) + ": top 2 in the lobby")
         ds = [DIM_NAMES[L][k] for k in brk.get("peak_dims") or () if k in DIM_NAMES[L]]
-        if ds and len(fs) < REASON_MAX:               # 核心维本身打得高的那份加成
-            fs.append("、".join(ds) + "突出" if zh else " & ".join(ds) + " stood out")
-        parts.append(("强项 +" if zh else "Strengths +") + f"{brk['peak']:.1f}" + _why(fs, zh))
+        if ds:
+            groups.append(_zh("、".join(ds), "突出") if zh else "strong " + ", ".join(ds))
+        fs = groups
+        parts.append(("强项 +" if zh else "Strengths +") + f"{brk['peak']:.1f}" + _why(fs, zh, "；" if zh else "; "))
     if brk.get("pen", 0) >= 0.1:
         parts.append(("短板 −" if zh else "Weak spots −") + f"{brk['pen']:.1f}"
                      + _why([WHY_NAMES[L].get(w) for w in brk.get("why") or ()], zh))
@@ -470,7 +480,7 @@ def breakdown_text(brk: dict, lang: str) -> str:
         names = [LANE_NAMES[L].get(k, k) for k, _ in ds][:2]   # 只写差得最多的两项
         tail = ""
         if names:
-            tail = ("（" + "、".join(names) + ("压过对手）" if ln > 0 else "被对手压）")) if zh else \
+            tail = ("（" + _zh("、".join(names), "压过对手" if ln > 0 else "被对手压") + "）") if zh else \
                    (" (" + ", ".join(names) + (" ahead of opponent)" if ln > 0 else " behind opponent)"))
         parts.append(("对位 " if zh else "Matchup ") + ("+" if ln > 0 else "−") + f"{abs(ln):.1f}" + tail)
     return " · ".join(parts)

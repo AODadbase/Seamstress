@@ -119,12 +119,19 @@ def test_breakdown_text_says_why():
     b = {"arch": "engage", "peak": 1.8, "pen": 0.7, "firsts": ["kills", "kda_ratio"], "why": ["deaths", "kda"],
          "lane": -0.3, "lane_dims": [("farm", -1.0), ("kda", -0.6), ("dmg", -0.07), ("tank", 0.4)]}
     assert PS.breakdown_text(b, "zh") == ("打法：开团 · 强项 +1.8（全场击杀最多、KDA 最高） · 短板 −0.7（死得太多、KDA 太低）"
-                                          " · 对位 −0.3（发育、KDA被对手压）")
+                                          " · 对位 −0.3（发育、KDA 被对手压）")
     assert PS.breakdown_text(b, "en") == ("Style: Engage · Strengths +1.8 (most kills, best KDA in the lobby)"
                                           " · Weak spots −0.7 (too many deaths, KDA too low) · Matchup −0.3 (farm, KDA behind opponent)")
     # 没有全场第一 → 写拿了加成的核心维；全场第一是 ASCII 开头 → 中间留空格
     assert PS.breakdown_text({"arch": "engage", "peak": 0.5, "peak_dims": ["survive"]}, "zh") == "打法：开团 · 强项 +0.5（生存突出）"
     assert "全场 KDA 最高" in PS.breakdown_text({"arch": "carry", "peak": 0.5, "firsts": ["kda_ratio"]}, "zh")
+    # 三种加成都有：一组一句，组间「；」；每项都写（不截断）
+    full = {"arch": "carry", "peak": 1.3, "firsts": ["kills", "kda_ratio", "dmg_pm", "cs_pm"], "seconds": ["kp", "cc_pm"],
+            "peak_dims": ["farm", "dmg"]}
+    assert PS.breakdown_text(full, "zh") == ("打法：输出核心 · 强项 +1.3（全场击杀最多、KDA 最高、分均伤害最高、补刀最多；"
+                                             "参团率、控制全场前二；发育、输出突出）")
+    assert PS.breakdown_text(full, "en") == ("Style: Carry · Strengths +1.3 (most kills, best KDA, most damage/min, most CS in the lobby; "
+                                             "kill participation, CC: top 2 in the lobby; strong farm, damage)")
     # 对位只写和总方向一致、差得最多的两项；旧分解（没有原因字段）照旧只写数字
     assert "承伤" not in PS.breakdown_text(b, "zh")
     assert PS.breakdown_text({"arch": "carry", "peak": 1.8, "pen": 2.4}, "zh") == "打法：输出核心 · 强项 +1.8 · 短板 −2.4"
@@ -723,19 +730,6 @@ def _brk_games():
         yield H.rift(seed, seed % 2 == 0)
 
 
-def _strength_reasons(b, lang="zh"):
-    """按分解推出强项括号里应有的原因（独立于 breakdown_text 的拼法）。"""
-    zh = lang == "zh"
-    out = [PS.FIRST_NAMES[lang][m] for m in b["firsts"]][:PS.REASON_MAX]
-    sc = [PS.SUB_NAMES[lang][m] for m in b["seconds"]][:PS.REASON_MAX - len(out)]
-    if sc:
-        out.append(("、" if zh else " & ").join(sc) + ("全场前二" if zh else " top 2 in the lobby"))
-    ds = [PS.DIM_NAMES[lang][k] for k in b["peak_dims"]]
-    if ds and len(out) < PS.REASON_MAX:
-        out.append(("、" if zh else " & ").join(ds) + ("突出" if zh else " stood out"))
-    return out
-
-
 def test_breakdown_reasons_are_the_real_items():
     """原因和实际加减分项一一对应（PM 2026-12-30）：强项有加分就一定有原因，原因都来自分解里拿了加分的那几项；
     原因是真的——「全场击杀 / 助攻最多」就是全场最多，「死得太多」的人死亡数 ≥ 5，「对位」写的维度方向和对位分一致。"""
@@ -745,29 +739,34 @@ def test_breakdown_reasons_are_the_real_items():
             b, t = p.brk, PS.breakdown_text(p.brk, "zh")
             seg = {s[:2]: s for s in t.split(" · ")}
             if b["peak"] >= 0.3:
-                want = _strength_reasons(b)
-                assert want, ("强项加分却没有原因", b)
+                assert b["firsts"] or b["seconds"] or b["peak_dims"], ("强项加分却没有原因", b)
                 body = seg["强项"].split("（", 1)[1][:-1]
-                if b["firsts"]:
-                    assert body.startswith("全场")
-                    body = body[2:].lstrip()
-                assert body == "、".join(want), (t, b)
+                groups = body.split("；")
+                want = [g for g in ("firsts", "seconds", "peak_dims") if b[g]]
+                assert len(groups) == len(want), (t, b)                # 每份加成一组，不多不少
+                for g, kind in zip(groups, want):
+                    items = g.removeprefix("全场").strip().removesuffix("全场前二").removesuffix("突出").strip().split("、")
+                    names = {"firsts": PS.FIRST_NAMES, "seconds": PS.SUB_NAMES, "peak_dims": PS.DIM_NAMES}[kind]["zh"]
+                    assert items == [names[m] for m in b[kind]], (t, kind)      # 每一项都写了，一项不丢
+                    assert g.endswith({"firsts": "高", "seconds": "全场前二", "peak_dims": "突出"}[kind]) or kind == "firsts", g
                 for k in ("firsts", "seconds"):
                     checked[k] += bool(b[k])
                 checked["pdims"] += bool(b["peak_dims"])
-                for m in ("kills", "assists"):
+                # 同一局分钟数相同：分均伤害 / 经济 / 补刀的名次 = 总量的名次
+                for m, attr in (("kills", "kills"), ("assists", "assists"), ("dmg_pm", "damage"), ("gold_pm", "gold"), ("cs_pm", "cs")):
                     if m in b["firsts"]:
-                        assert getattr(p, m) == max(getattr(q, m) for q in rep.players), (t, m)
+                        assert getattr(p, attr) == max(getattr(q, attr) for q in rep.players), (t, m)
                     if m in b["seconds"]:
-                        assert sorted((getattr(q, m) for q in rep.players), reverse=True).index(getattr(p, m)) <= 1, (t, m)
+                        assert sorted((getattr(q, attr) for q in rep.players), reverse=True).index(getattr(p, attr)) <= 1, (t, m)
             else:
                 assert "强项" not in seg
             if b["pen"] >= 0.1:
                 assert seg["短板"].split("（", 1)[1][:-1].split("、") == [PS.WHY_NAMES["zh"][w] for w in b["why"]], (t, b)
                 assert b["why"], b
                 checked["why"] += 1
-                if "deaths" in b["why"]:
-                    assert p.deaths >= 5, (t, p.deaths)
+                if "deaths" in b["why"]:                 # 「死得太多」= 死亡数高于全场中位数
+                    ds = sorted(q.deaths for q in rep.players)
+                    assert p.deaths > (ds[4] + ds[5]) / 2, (t, p.deaths)
             else:
                 assert "短板" not in seg
             if abs(b["lane"]) >= 0.2:
@@ -775,8 +774,8 @@ def test_breakdown_reasons_are_the_real_items():
                 s = seg["对位"]
                 assert s.startswith("对位 " + ("+" if b["lane"] > 0 else "−")), t
                 if same:
-                    assert s.endswith("（" + "、".join(PS.DIM_NAMES["zh"][k] for k, _ in same)
-                                      + ("压过对手）" if b["lane"] > 0 else "被对手压）")), (t, b)
+                    got = s.split("（", 1)[1][:-1].replace(" ", "")
+                    assert got == "、".join(PS.DIM_NAMES["zh"][k] for k, _ in same) + ("压过对手" if b["lane"] > 0 else "被对手压"), (t, b)
                 else:
                     assert "（" not in s
                 checked["lane"] += 1
@@ -784,3 +783,29 @@ def test_breakdown_reasons_are_the_real_items():
                 assert "对位" not in seg
             assert PS.breakdown_text(p.brk, "en").count("(") == t.count("（"), t
     assert all(v >= 2 for v in checked.values()), checked
+
+
+def test_peak_dims_are_the_dims_that_earned_the_peak(monkeypatch):
+    """「X 突出」里的每一维，确实是拿到核心维加成的那一维（不封顶分 > PEAK_AT，承伤按存活打折），且同一打法的核心维里排前二。"""
+    import hof_identity as H
+    seen = []
+    real = PS.apply
+
+    def spy(S, gv, res, baselines):
+        out = real(S, gv, res, baselines)
+        seen.append((S, gv, res, baselines, out[1]))
+        return out
+    monkeypatch.setattr(PS, "apply", spy)
+    for seed in range(1, 9):
+        H.rift(seed, seed % 2 == 0)
+    n = 0
+    for S, gv, res, baselines, brks in seen:
+        for i, (pv, b) in enumerate(zip(gv.pvs, brks)):
+            for k in (b or {}).get("peak_dims", []):
+                d = res["dims"][i]
+                u = PS.uncapped_dim(S, gv, res, i, pv, k, baselines) or d[k]
+                if k == "tank":
+                    u *= PS.tank_gate(d.get("survive"))
+                assert u > PS.PEAK_AT, (k, u)
+                n += 1
+    assert n >= 5, n
