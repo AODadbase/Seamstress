@@ -57,51 +57,54 @@ NAVY = charts._rgb(charts.S["surface3"])[:3]
 # 2026-12-28（PR 155，内置短评换句子池和抽句，又按名次 / 人数核查改写了一批句子）：重新生成。和 main 比变了 20 项，全是带短评的卡
 # （短评那一列文字不同；卡是调色板 PNG，换了文字整张调色板会微调，所以其余像素有 1–10 级的细小差），不带短评的 base 卡一项不变。
 # 2026-12-30（PR 149，评分 v4）：重新生成。变了 39 项：峡谷卡分数 / 名次 / 称号随 v4 变（含 local / tall 两张峡谷样卡）；斗魂、大乱斗 4 项不变。
+# 2026-12-30（雷达叠放，George 12-30：面积大的在下、小的在上，GIF 里雷达不再轮换）：在 PR 155 / 149 之后重新生成。变了 39 项，全是带本队雷达的卡
+# （峡谷 35 项 + 竖版 / 大乱斗 4 项）；本机小窗、斗魂 4 项不变。charts.RADAR_SPIN = True 时 43 项全部等于 main 3cc28cf 的参照（只有雷达变了）。
+# 叠放的 GIF 调色板给 PNG 上的线色各留格（charts._stack_png_tones，评审 PR 183 的名人堂卡线色）：峡谷 6 张 GIF 的动图那一半又变了，PNG 不变。
 MAIN_ENV = ('linux', '13.0.0', '2.14.3', '1.3')
 MAIN_SHA = {
-    "rift|None|win|cm|zh|gif": "eb29c881c2d48ed47dcd+5660d9d44a4d499677ee",
-    "rift|None|win|base|zh|": "4b0d6f87516e14bf4d86",
-    "rift|None|lose|cm|en|": "4aa30429ff0e2c296437",
-    "rift|None|lose|base|en|": "0dc49dac8009939813df",
-    "rift|hf_thimble|win|cm|zh|": "ad79cad280202ac2a02b",
-    "rift|hf_thimble|win|base|zh|": "aecd23be6987f1d5f9d2",
-    "rift|hf_thimble|lose|cm|zh|": "400ea4377338443f9dbf",
-    "rift|hf_brocade|win|cm|en|": "986dd8815874f7b6e5d9",
-    "rift|hf_brocade|win|base|en|": "b5aba0c225a8437a1bd9",
-    "rift|hf_brocade|lose|cm|zh|": "6f71ff9f58f161799566",
-    "rift|hf_brocade|lose|base|zh|": "b91741e8aff10d8b95e1",
-    "rift|hf_loom|win|cm|zh|": "93d16db8f0b476a3667b",
-    "rift|hf_loom|win|base|zh|": "805322126a0af51e17b7",
-    "rift|hf_loom|lose|cm|en|": "b094a95a3b8236558fd4",
-    "rift|hf_spindle|win|cm|zh|": "6ac09e8b603f0135ad91",
-    "rift|hf_spindle|win|base|zh|": "b97646388db478bf08f8",
-    "rift|hf_spindle|lose|cm|zh|": "7d18751cc5399831875e",
-    "rift|hf_spindle|lose|base|zh|": "f8c7c6681432f0c56e42",
-    "rift|hf_red_thread|win|cm|en|gif": "314e5db5343c9d426ced+acbf3ee551b3c94b2a26",
-    "rift|hf_red_thread|win|base|en|": "143473c66ff1c8e3d268",
-    "rift|hf_red_thread|lose|cm|zh|": "3a588ae9117baeee661b",
-    "rift|hf_lighthouse|win|cm|zh|gif": "6f304951f880ae686b81+9a9211d70f75e56c41e4",
-    "rift|hf_lighthouse|win|base|zh|": "91d556670356c1a81776",
-    "rift|hf_lighthouse|lose|cm|en|": "1e40031d0076e17e8902",
-    "rift|hf_lighthouse|lose|base|en|": "c26c78bb70e63b24d656",
-    "rift|hf_couture|win|cm|zh|gif": "68e37894b82ef45c995f+2399b6c82b7f3d3d943e",
-    "rift|hf_couture|win|base|zh|": "c574efade1a6baeb7a5c",
-    "rift|hf_couture|lose|cm|zh|": "25e2092e7b307527f5dd",
-    "rift|hf_twin_souls|win|cm|en|gif": "0bc9c2caa79761f11b47+e55a22ca201dec0507e1",
-    "rift|hf_twin_souls|win|base|en|": "e62a5a3fe06916391b4f",
-    "rift|hf_twin_souls|lose|cm|zh|": "705de843d36195d9a46b",
-    "rift|hf_twin_souls|lose|base|zh|": "2879eed20617690de3f7",
-    "rift|hf_dragon_robe|win|cm|zh|gif": "4eb24dea51ce87ea9bd4+e9a44e0d3ff3936c0595",
-    "rift|hf_dragon_robe|win|base|zh|": "629385063fb2751d1a06",
-    "rift|hf_dragon_robe|lose|cm|en|": "0ba738931864ddd29541",
-    "tall|hf_couture": "4014d85a87beb15094f2",
+    "rift|None|win|cm|zh|gif": "e12a89160c70496ea4f6+8cc507e0ae83520c64ad",
+    "rift|None|win|base|zh|": "430c9ad2d511ae20ec44",
+    "rift|None|lose|cm|en|": "eb4ba2a3013893860114",
+    "rift|None|lose|base|en|": "c470467f49c4125fb178",
+    "rift|hf_thimble|win|cm|zh|": "9c61c6f7201afd17b207",
+    "rift|hf_thimble|win|base|zh|": "b2f016e668574693f798",
+    "rift|hf_thimble|lose|cm|zh|": "2eedb3e4b5ddc1b9c5d4",
+    "rift|hf_brocade|win|cm|en|": "f687095537f5593a07df",
+    "rift|hf_brocade|win|base|en|": "ef4785eb7a97b4bc7547",
+    "rift|hf_brocade|lose|cm|zh|": "b111b48d170e618d30e3",
+    "rift|hf_brocade|lose|base|zh|": "80bd31c9e4650dee0f90",
+    "rift|hf_loom|win|cm|zh|": "dadbce7151783c578133",
+    "rift|hf_loom|win|base|zh|": "8ce27d6db09532e344a0",
+    "rift|hf_loom|lose|cm|en|": "9735c2935da11189b5ae",
+    "rift|hf_spindle|win|cm|zh|": "b18bd8f44560ae022275",
+    "rift|hf_spindle|win|base|zh|": "152fe18164afa1457bfb",
+    "rift|hf_spindle|lose|cm|zh|": "0120909083721e6fd877",
+    "rift|hf_spindle|lose|base|zh|": "98875b40f2264f6e1f39",
+    "rift|hf_red_thread|win|cm|en|gif": "e0a22ec124084442c96c+a165cc0b5a65a43d7d31",
+    "rift|hf_red_thread|win|base|en|": "d2dc05c0c7c810a0c7d6",
+    "rift|hf_red_thread|lose|cm|zh|": "f320f6a8ef4e47b1d8d8",
+    "rift|hf_lighthouse|win|cm|zh|gif": "7ba52dd576d5feebda8a+c812d54736e5b7b69042",
+    "rift|hf_lighthouse|win|base|zh|": "8d7563a42b517f56e390",
+    "rift|hf_lighthouse|lose|cm|en|": "092f9ae2365e13165d63",
+    "rift|hf_lighthouse|lose|base|en|": "f2c6f94c881a067ff930",
+    "rift|hf_couture|win|cm|zh|gif": "f218404c1019b80db3f5+5cc29309f28c69f6606d",
+    "rift|hf_couture|win|base|zh|": "78aec918a12b8a10b996",
+    "rift|hf_couture|lose|cm|zh|": "347c958a2eb7e7cab075",
+    "rift|hf_twin_souls|win|cm|en|gif": "f7857ed6e720778d506d+bc9d7c05f19941e83c5f",
+    "rift|hf_twin_souls|win|base|en|": "80202575243ebde794f3",
+    "rift|hf_twin_souls|lose|cm|zh|": "157dc173ee24b2603e8e",
+    "rift|hf_twin_souls|lose|base|zh|": "759ef57315e4fa512a14",
+    "rift|hf_dragon_robe|win|cm|zh|gif": "373a0b1968a6b81f236d+87148be8d68b0832f5f7",
+    "rift|hf_dragon_robe|win|base|zh|": "bc6432d7058331266094",
+    "rift|hf_dragon_robe|lose|cm|en|": "f815d18abd3e3934fa67",
+    "tall|hf_couture": "a7025f1af940606c30fe",
     "local|hf_couture": "21cf89be2c435ba52206",
     "arena|hf_couture": "9b84f75fb6f9d273c14d+45c437566934617ceceb",
-    "aram|hf_couture": "1202a8770cdacadbc949",
-    "tall|hf_red_thread": "4014d85a87beb15094f2",
+    "aram|hf_couture": "36f4670e379aac8dac5a",
+    "tall|hf_red_thread": "a7025f1af940606c30fe",
     "local|hf_red_thread": "a65f5eae56e986b27db9",
     "arena|hf_red_thread": "8084bcea51734de7e757+5b86b813cfce91d85def",
-    "aram|hf_red_thread": "5ab907ee074d41a83db7",
+    "aram|hf_red_thread": "751ec4e21c9a6942d4ff",
 }
 
 
@@ -166,7 +169,7 @@ def shot(tid, rep: str = "win", *, on: bool = True, fames=None, lang: str = "zh"
     comment = 第一名那一行的短评换成这一句。"""
     fames = tuple(fames) if fames is not None else (tid, None, H.OTHER["T3"], None, None)
     key = (fames, rep, on, lang, motion, comments, layout, tuple(names or ()), tuple(sorted((kw or {}).items())), budget, probe,
-           comment, RD.OWN_ROW, tuple(sorted(RD.OWN_ROW_BY_TITLE.items())))
+           comment, RD.OWN_ROW, tuple(sorted(RD.OWN_ROW_BY_TITLE.items())), charts.RADAR_SPIN)   # 轮换开关（conftest.spin_on）另记
     if cache and key in SHOTS:
         SHOTS[key] = SHOTS.pop(key)                         # 最近用过的排到最后
         return SHOTS[key]
@@ -1944,12 +1947,13 @@ def test_gif_smoke_and_hard_line_fields():
 @pytest.mark.parametrize("tid", ["hf_twin_souls", "hf_lighthouse"])
 def test_lean_gif_is_the_same_animation_as_pillows(tid, monkeypatch):
     """带称号层的卡的动图用 charts._gif_pack 写：和 Pillow 的 save_all 帧数相同、每帧时长相同、每帧合成出来逐像素相同、
-    循环次数相同；只少了每帧一份和全局色表相同的局部色表（768 B × 帧数 − 1）。不带称号层的卡（开关开着也一样）不走它。"""
+    循环次数相同；只少了每帧一份和全局色表相同的局部色表（768 B × 帧数 − 1）。不带称号层的卡（开关开着也一样）不走它。
+    线上的叠放路径（雷达不轮换）：帧数只剩扫光 + 主瞬间（twin_souls 37 帧、lighthouse 19 帧），下限按 NOTES §9 放到 > 1 帧。"""
     lean = shot(tid, motion="gif", comments=False)["info"]["motion"]
     monkeypatch.setattr(charts, "GIF_LEAN", False)
     ref = shot(tid, motion="gif", comments=False, cache=False)["info"]["motion"]
     a, b = Image.open(io.BytesIO(lean)), Image.open(io.BytesIO(ref))
-    assert a.n_frames == b.n_frames >= 40 and a.info.get("loop") == b.info.get("loop") == 0
+    assert a.n_frames == b.n_frames > 1 and a.info.get("loop") == b.info.get("loop") == 0
     for i in range(a.n_frames):
         a.seek(i)
         b.seek(i)
@@ -1962,6 +1966,21 @@ def test_lean_gif_is_the_same_animation_as_pillows(tid, monkeypatch):
     monkeypatch.setattr(charts, "_gif_pack", lambda *a, **k: (_ for _ in ()).throw(AssertionError("不带称号层的卡进了精简写法")))
     assert shot(None, motion="gif", comments=False, cache=False)["info"]["motion"]
     assert shot(H.OTHER["T2"], motion="gif", comments=False, cache=False)["info"]["motion"]
+
+
+@pytest.mark.usefixtures("spin_on")                    # 旧的轮换路径（RADAR_SPIN，运维回滚时走它）：帧多，只跑一张
+def test_lean_gif_is_the_same_animation_as_pillows_when_spinning(monkeypatch):
+    lean = shot("hf_lighthouse", motion="gif", comments=False)["info"]["motion"]
+    monkeypatch.setattr(charts, "GIF_LEAN", False)
+    ref = shot("hf_lighthouse", motion="gif", comments=False, cache=False)["info"]["motion"]
+    a, b = Image.open(io.BytesIO(lean)), Image.open(io.BytesIO(ref))
+    assert a.n_frames == b.n_frames >= 40
+    for i in range(a.n_frames):
+        a.seek(i)
+        b.seek(i)
+        assert a.info.get("duration") == b.info.get("duration"), i
+        assert ImageChops.difference(a.convert("RGBA"), b.convert("RGBA")).getbbox() is None, i
+    assert len(ref) - len(lean) == 768 * (a.n_frames - 1)
 
 
 def test_lean_gif_falls_back_to_pillow(monkeypatch, caplog):
@@ -1979,6 +1998,7 @@ def test_lean_gif_falls_back_to_pillow(monkeypatch, caplog):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("tid", FIVE)
+@pytest.mark.usefixtures("spin_on")                    # 只有雷达轮换才有的行为（RADAR_SPIN，见 conftest.spin_on）：呼应 / 行内小动效挂在换人上
 def test_gif_budgets(tid):
     """默认预算 1 MB：带称号层的卡不比 main 掉档（掉了就整张退回不带称号层的画法，记在 info["diamond"]）。
     放宽到 1.5 MB：钻石画布播最完整的一档（25 帧 × 80 ms、每次换人都呼应，一圈 ≥ 4 次事件）。"""
@@ -1992,6 +2012,23 @@ def test_gif_budgets(tid):
         g = r["info"]["gif"]
         assert len(r["info"]["motion"]) <= core.SIG["rich_at"] and g["plan"] == 0
         assert g["sig"] == core.SIG["rich"]["m"] and sum(g["events"].values()) >= 4
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("tid", FIVE)
+def test_gif_budgets_stacked(tid):
+    """雷达叠放（默认）：默认预算 1 MB 照样不比 main 掉档；放宽到 1.5 MB 时钻石画布的主瞬间播最完整的一档。呼应 / 行内小动效
+    挂在雷达换人上，叠放以后不播（radar-stack NOTES §4，要不要接在主瞬间后面等设计定）：events 只有主瞬间那一次。"""
+    for rep in ("win", "lose"):
+        s, off = shot(tid, rep, motion="gif"), shot(tid, rep, motion="gif", on=False)
+        mv = s["info"]["motion"]
+        assert mv and len(mv) <= charts.MAX_BYTES
+        assert s["info"]["gif"]["plan"] <= off["info"]["gif"]["plan"]
+    if tid in DIAMOND:
+        r = shot(tid, motion="gif", budget=core.SIG["rich_at"])
+        g = r["info"]["gif"]
+        assert len(r["info"]["motion"]) <= core.SIG["rich_at"] and g["plan"] == 0
+        assert g["sig"] == core.SIG["rich"]["m"] and g["events"] == {"m": 1, "e": 0, "r": 0}, g
 
 
 @pytest.mark.slow
@@ -2061,6 +2098,7 @@ def _pal_map(pal: list, c: tuple) -> tuple:
 
 
 @pytest.mark.parametrize("tid,rep,lang,on", LEGEND_CARDS)
+@pytest.mark.usefixtures("spin_on")                    # 只有雷达轮换才有的行为（RADAR_SPIN，见 conftest.spin_on）
 def test_gif_keeps_legend_mixes(tid, rep, lang, on):
     """GIF 第 0 帧和每个停留帧（每个人置顶的那一段）里：
     - 雷达图例每枚色签（内部众数色）和同一状态的全彩图（第 0 帧 = 导出图 cv.out）ΔE2000 ≤ 3；全彩图上的色签本身 = 设计值
@@ -2125,4 +2163,91 @@ def test_gif_keeps_legend_mixes(tid, rep, lang, on):
                 if _de(lc, m) > LEGEND_DE:
                     bad.append(f"帧 {f} 置顶 {top} 线 {i}：{lc} → {m} ΔE {_de(lc, m):.1f}")
     assert len(seen) == len(tops) or len(seen) == 1, f"停留帧只置顶过 {sorted(seen)}（应该每个人都轮到）"
+    assert not bad, f"{len(bad)} 处超过 ΔE {LEGEND_DE}：" + "；".join(bad[:8])
+
+
+LINE_P90 = 3.0                                             # 叠图线（PNG 上离身份色 ΔE ≤ 2 的像素）GIF 第 0 帧和 PNG 的 ΔE2000，90 分位
+
+
+def _stack_colour_check(png: bytes, gif: bytes, cv, face) -> list:
+    """线上的叠放路径（雷达不轮换）：GIF 每个停留帧和第 0 帧里，
+    - 图例每枚色签（内部众数色）和导出图 cv.out 上同一处 ΔE2000 ≤ 3；导出图上的色签本身 = 设计值：计分的人身份色原色，
+      没计分的 _mix(身份色, .7, 底)；
+    - 每条叠图线的身份色经这张 GIF 的色表映射后 ΔE2000 ≤ 3；
+    - 逐像素：PNG 雷达框里离某个身份色 ΔE ≤ 2 的像素（线芯和压在上层面底下的线），GIF 第 0 帧同一像素和 PNG 的 ΔE2000
+      90 分位 ≤ 3（评审 PR 183：hf_lighthouse 负局的 r13 卡 p3 线 90 分位 5.5，最大 8.9）。返回超标的条目。"""
+    rd = cv.radar
+    assert rd and rd["stack"], "这张卡应该走叠放"
+    gi = Image.open(io.BytesIO(gif))
+    scale = gi.width / cv.w
+    x0, y0, x1, y1 = rd["box"]
+    rbox = (round(x0 * scale), round(y0 * scale), round(x0 * scale) + round((x1 - x0) * scale),
+            round(y0 * scale) + round((y1 - y0) * scale))
+    base = cv.out.convert("RGB")
+    if base.size != gi.size:
+        base = base.resize(gi.size, Image.LANCZOS)
+    src = base.crop(rbox)
+    g, rows = rd["geo"], rd["rows"][:5]
+    side = g.get("legend") == "side"
+    cw, gap = (g["chip_w"], 5) if side else (g["lw"] / 5, 6)
+    pal = gi.getpalette()
+    bad = []
+    for f in range(gi.n_frames):
+        gi.seek(f)
+        if f and gi.info.get("duration", 0) < 500:
+            continue
+        fr = gi.convert("RGB").crop(rbox)
+        for i, r in enumerate(rows):
+            col = charts._rgb(charts.S[r.get("color") or "p1"])
+            x = g["lx"] + i * cw
+            box = tuple(round(v * scale) for v in (x + 1.2 - x0, g["ly"] - .6 - y0, x + cw - gap - 1.2 - x0, g["ly"] + .6 - y0))
+            want, got = _mode(src, box), _mode(fr, box)
+            assert _de(want, col if r["scored"] else charts._mix(col, .7, face)) <= LEGEND_DE, (f, i, want)    # 量的是色签
+            if _de(want, got) > LEGEND_DE:
+                bad.append(f"帧 {f} 色签 {i}：{want} → {got} ΔE {_de(want, got):.1f}")
+            if r["scored"] and f == 0:
+                m = _pal_map(pal, col)
+                if _de(col, m) > LEGEND_DE:
+                    bad.append(f"线 {i}：{col} → {m} ΔE {_de(col, m):.1f}")
+    gi.seek(0)
+    pa = Image.open(io.BytesIO(png)).convert("RGB")
+    if pa.size != gi.size:
+        pa = pa.resize(gi.size, Image.LANCZOS)
+    a, b = pa.crop(rbox), gi.convert("RGB").crop(rbox)
+    from seamstress import palette as PAL
+    lab: dict = {}
+
+    def L(c):
+        if c not in lab:
+            lab[c] = PAL.lab(tuple(PAL._lin(v / 255) for v in c[:3]))
+        return lab[c]
+    have = [c for _n, c in a.getcolors(1 << 20)]
+    pix = lambda im: zip(*[iter(im.tobytes())] * 3)        # noqa: E731（逐像素的 (r, g, b)）
+    for i, r in enumerate(rows):
+        if not r["scored"]:
+            continue
+        Lw = L(charts._rgb(charts.S[r.get("color") or "p1"]))
+        near = {c for c in have if PAL.de2000(L(c), Lw) <= 2.0}
+        ds = sorted(PAL.de2000(L(p), L(q)) for p, q in zip(pix(a), pix(b)) if p in near)
+        if ds and ds[int(len(ds) * .9)] > LINE_P90:
+            bad.append(f"线 {i}（{r.get('color')}）逐像素 90 分位 ΔE {ds[int(len(ds) * .9)]:.2f}（{len(ds)} 像素，最大 {ds[-1]:.1f}）")
+    return bad
+
+
+@pytest.mark.parametrize("tid,rep,lang,on", LEGEND_CARDS)
+def test_gif_keeps_legend_and_line_colours_stacked(tid, rep, lang, on):
+    """test_gif_keeps_legend_mixes 的叠放版（线上路径）：色签和线都是身份色原色，GIF 里 ΔE ≤ 3（见 _stack_colour_check）。"""
+    faces: list = []
+    stack = charts.radar_stack
+
+    def spy(cv, rows, axes, geo, emph, lang_):
+        faces.append(tuple(cv.face[:3]))
+        return stack(cv, rows, axes, geo, emph, lang_)
+    charts.radar_stack = spy
+    try:
+        s = shot(tid, rep, on=on, lang=lang, motion="gif", cache=False)
+    finally:
+        charts.radar_stack = stack
+    assert s["info"]["motion"] and faces
+    bad = _stack_colour_check(s["png"], s["info"]["motion"], s["cv"], faces[-1])
     assert not bad, f"{len(bad)} 处超过 ΔE {LEGEND_DE}：" + "；".join(bad[:8])

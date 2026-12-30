@@ -228,6 +228,7 @@ def test_spin_plan():
 
 
 @pytest.mark.parametrize("key,lang", [("win", "zh"), ("lose", "zh"), ("aram", "zh"), ("arena", "zh"), ("win", "en")])
+@pytest.mark.usefixtures("spin_on")                    # 只有雷达轮换才有的行为（RADAR_SPIN，见 conftest.spin_on）
 def test_gif_size_frame0_and_motion_regions(reps, key, lang):
     """GIF ≤ postgame.IMG_MAX（1 MB）且默认档（不减帧、×3）就放得下；第 0 帧 = 静态 PNG（量化误差内）；
     之后每一帧和第 0 帧的差别只在雷达框和字标框里；一圈时长 = 人数 × 5 s。"""
@@ -428,6 +429,7 @@ def test_gold_needs_three_scored_teammates(reps):
     assert w["tops"]                                                         # 五人队照旧
 
 
+@pytest.mark.usefixtures("spin_on")                    # 只有雷达轮换才有的行为（RADAR_SPIN，见 conftest.spin_on）
 def test_gif_tier_jump_estimates_and_bounded_encodes(reps, monkeypatch):
     """超过上限不逐档重编码：按第 0 档逐帧字节估算，直接跳到第一个估计放得下的档；估错再直接最省档。最坏 3 次编码。
     估算和实测差 ≤ 8 %（峡谷 5 人，每一档）。"""

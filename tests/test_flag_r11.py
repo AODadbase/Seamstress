@@ -281,5 +281,12 @@ def test_t3_only_touches_rank_cells_and_margin():
     cv, _, _ = _card("lose", "zh", ZH15, "t3")
     base, _, _ = _card("lose", "zh", ZH15)
     k = cv.k
-    d = ImageChops.difference(cv.img.convert("RGB"), base.img.convert("RGB")).getbbox()
+    diff = ImageChops.difference(cv.img.convert("RGB"), base.img.convert("RGB"))
+    # 雷达图例的名次和卡上同一个写法（叠放，charts._legend_rank）：基线写「=2」，t3 只写「2」→ 图例那一行名次也不同，抹掉再比
+    g, xs = cv.radar["geo"], charts.S["wide"]["xs"]
+    lb = (g["lx"] * k - 1, (g["ly"] + 10 - xs) * k, (g["lx"] + g["lw"]) * k + 1, (g["ly"] + 10 + xs) * k)
+    assert ImageChops.difference(cv.img.convert("RGB").crop(lb), base.img.convert("RGB").crop(lb)).getbbox() is not None
+    from PIL import ImageDraw
+    ImageDraw.Draw(diff).rectangle(lb, fill=(0, 0, 0))
+    d = diff.getbbox()
     assert d is not None and d[2] <= round(44 * k)                    # 只在名次那一列和左边距里

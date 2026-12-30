@@ -826,6 +826,20 @@ SPIN = {"seg": 5000, "tr": 4, "step": 60, "ease": (.6, .1, .3, 1),
         # 竖版 GIF 默认 ×2 导出（800 px 宽，手机 280 pt × 3 ≈ 840 px），不减帧；静态 PNG 仍是 ×3。
         "fallback_tall": ({"tr": 4, "sweeps": 0, "sweep_n": 18, "scale": 2}, {"tr": 2, "sweeps": 0, "sweep_n": 18, "scale": 2},
                           {"tr": 2, "sweeps": 1, "sweep_n": 9, "scale": 2})}
+# 雷达叠放（George 12-30：「大的在最下面，越小的越在上面，每个雷达都看得见」）：静态卡和 Discord GIF 都画同一张叠图，GIF 里雷达
+# 不再轮换。叠放次序 = radar_order（多边形实际面积从大到小，面积相同按队内名次：名次好的压在上面）。每一层：身份色原色描边，
+# 最上面一层 w u、往下每层粗 step u（两条线重合时下面那条从两边露一道边）；面 fill（每层一样，中心最多被五层叠到约 1 − (1 − fill)^5
+# ≈ 27%）；顶点不打点（只有接缝的圆头）。
+# 评审修正（盲评 12-30）：读不到的维（n/a）不画顶点，也不拉到圆心：两边在场的顶点之间用一条细点线跨过去（na = "dot"，na_w u 宽、
+# na_dash = (实, 空) u；"gap" = 断开不画；"thin" = 细实线），面只铺在场的顶点。每一维都在最低分（显示 3.0 → 半径 0）的人
+# 不再缩成圆心一个点：在场的顶点最远都不到 min_r u 时，每个在场的顶点画在 min_r u（一个很小的同色多边形）。一维都读不到
+# （计分了但全 n/a）的人：圆心一个 zero_r 的身份色实心点。RADAR_SPIN = True 回到旧的「置顶第一名 + GIF 轮换」（见 NOTES：建议这一 PR 之后删掉）。
+RADAR_SPIN = False
+RADAR_STACK = {"w": 1.6, "step": 0.3, "fill": 0.06, "zero_r": 2.2, "min_r": 3.0, "na": "dot", "na_w": 1.3, "na_dash": (2.0, 2.0)}
+# 两个人的形状重合（或几乎重合）时，271 px 下下面那条线被上面那条整个盖住（粗一档的「露边」只有 0.15u ≈ 0.07 px）。只在测到重合时
+# 处理上面那一层（radar_coincide）：平均每个顶点半径差 < t u（t = 最上层线宽 1.6u；样张里正常卡最近的一对是 3.4u）。
+# how: "dash" = 上层描边改虚线 dash = (实, 空) u，空当里露出下层的颜色；None = 不处理。上层的面、金圈都不动。
+RADAR_COINCIDE = {"t": 1.6, "how": "dash", "dash": (5.0, 4.0)}
 
 
 def _grad(size, stops):
@@ -1017,10 +1031,45 @@ def _radar_keep(rd, imgs: list, scale: float) -> list:
         for i, r in enumerate(rows):
             col = _rgb(S[r.get("color") or "p1"])
             x = g["lx"] + i * cw
-            for c in (mode(im, x + 1, g["ly"] - .5, x + cw - gap - 1, g["ly"] + .5), face and _mix(col, rest, face)):
+            line = col if rd.get("stack") else face and _mix(col, rest, face)          # 叠放：线是身份色原色
+            for c in (mode(im, x + 1, g["ly"] - .5, x + cw - gap - 1, g["ly"] + .5), line):
                 if c and c not in out:
                     out.append(c)
     return out
+
+
+# 叠放：GIF 的线色要和发出去的 PNG 一样。PNG 是整卡 FASTOCTREE 256 色（_Cv._png），GIF 是自己的中位切分：线压在上层面底下的
+# 那些预混色两边各并各的格，名人堂卡上 GIF 和 PNG 的线色差到 ΔE 5–6（评审 PR 183：hf_lighthouse 负局 p3）。这里在 GIF 里照 PNG
+# 同样的算法把整卡量化一次（30 ms 级，结果和 PNG 逐像素相同），雷达块里离某个身份色 ΔE ≤ de 的 PNG 颜色按像素数从多到少
+# 每个身份色留 per 格：GIF 量化时这些像素就落在 PNG 的同一个颜色上。
+STACK_TONES = {"de": 2.0, "per": 6}
+
+
+def _stack_png_tones(cv, rd) -> list:
+    from PIL import Image
+    from .palette import _lin, de2000, lab
+    out = getattr(cv, "out", None)
+    if out is None:
+        return []
+    x0, y0, x1, y1 = rd["box"]
+    q = out.quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE) if out.mode == "RGBA" else \
+        out.quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    crop = q.crop((round(x0 * SCALE), round(y0 * SCALE), round(x1 * SCALE), round(y1 * SCALE))).convert("RGB")
+    got = sorted(((n, tuple(c[:3])) for n, c in crop.getcolors(1 << 16) or []), key=lambda t: (-t[0], t[1]))
+    L = {}
+
+    def lab8(c):
+        if c not in L:
+            L[c] = lab(tuple(_lin(v / 255) for v in c))
+        return L[c]
+    keep: list = []
+    for r in rd["rows"][:5]:
+        if not r.get("scored"):
+            continue
+        col = _rgb(S[r.get("color") or "p1"])
+        near = [c for _n, c in got if c != col and de2000(lab8(c), lab8(col)) <= STACK_TONES["de"]]
+        keep += [c for c in near[:STACK_TONES["per"]] if c not in keep]
+    return keep
 
 
 def _gif_palette(sheet, first, extra=()):
@@ -1232,7 +1281,11 @@ def sig_plan(plan: list, cfg: dict | None, sg, order: list | None = None) -> lis
       叠在一起时一帧要写的矩形横跨整张卡）；"every" = 每次换人之前都呼应（只在放宽预算时量过，默认不用）。
     时长都从所在那一段的停留里扣，一圈时长不变；停留不够长（< 要用的时长 + sg.tail）→ 那一项不排。没有雷达轮换的卡
     （本队计分的不到两人）不排。"""
-    if not cfg or not plan or any(e is None for e, _t, _d in plan):
+    if not cfg or not plan:
+        return plan
+    if all(e is None for e, _t, _d in plan):                   # 雷达不动（叠放）：只排主瞬间——放在字标扫完之后的那段停留里
+        return _sig_static(plan, cfg, sg)                      # （呼应 / 行内小动效都挂在雷达换人上，没有换人就不排）
+    if any(e is None for e, _t, _d in plan):
         return plan
     own = {0: 1.0}
     out = list(plan)
@@ -1275,6 +1328,22 @@ def sig_plan(plan: list, cfg: dict | None, sg, order: list | None = None) -> lis
                 out[i0 - 1:i0] = [(e, None, d - n * step)] + [(e, ("sig", "e", q / (n + 1)), step) for q in range(1, n + 1)]
             j = i0 - 1
     return out
+
+
+def _sig_static(plan: list, cfg: dict, sg) -> list:
+    """sig_plan 的叠放版：时间线最后一条是扫完以后的长停留（spin_plan n < 2）。主瞬间排在它里面：先停 sg.gap，播 m 帧，
+    剩下的停在落定状态。停留不够长（< gap + m × step + tail）或这张卡没有主瞬间 → 原样。"""
+    m, step = cfg["m"], cfg["step"]
+    if m <= 0 or not getattr(sg, "main", True):
+        return plan
+    e, t, d = plan[-1]
+    keep = 0 if t is None else MARK["frame_ms"]              # 扫光最后一帧（t = 1，亮带已出字面）只留一帧的时长
+    d -= keep
+    if d < sg.gap + m * step + sg.tail:
+        return plan
+    head = plan[:-1] + ([(e, t, keep)] if keep else [])
+    return head + [(None, None, sg.gap)] + [(None, ("sig", "m", j / (m + 1)), step) for j in range(1, m + 1)] + \
+        [(None, None, d - sg.gap - m * step)]
 
 
 def gif_estimate(kinds0: list, sizes: list | None, total: int, scale0: int, plan: list, scale: int) -> float:
@@ -1334,6 +1403,11 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES, plain=None):
     if out is None or (not mk and not rd):
         return None, None
     order = []
+    if rd and rd.get("stack"):                                 # 叠放：雷达不动（时间线里没有雷达帧）
+        rd = None
+        sg0 = getattr(cv, "sig", None)
+        if not mk and not (sg0 and getattr(sg0, "main", True)):   # 没有字标、也没有钻石主瞬间：没有东西会动 → 只发静态图
+            return None, None
     if rd:
         ok = [i for i, r in enumerate(rd["rows"]) if r["scored"]]
         top = rd["top"] if rd["top"] in ok else (ok[0] if ok else 0)
@@ -1542,9 +1616,16 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
         return sims[key]
     # 调色板：整卡 + 雷达各状态（每个状态只贴一次）+ 字标扫光的几帧（重复几遍，中位切分才会把颜色分给它们）
     keepc = list(getattr(cv, "gif_colors", None) or ())
+    still = None
     if rd:                                                     # 图例色签 / 叠图线的实色各留一格（见 _radar_keep）
         used = {skey(emph_of(e)): emph_of(e) for e, _t, _d in plan if e is not None}
-        keepc += [c for c in _radar_keep(rd, [state(em) for em in used.values()], scale) if c not in keepc]
+        imgs = [state(em) for em in used.values()]
+        if not imgs:                                           # 叠放（雷达不轮换）：只有静态图上的那一块
+            imgs = [rgb.crop((rbox[0], rbox[1], rbox[0] + round((x1 - x0) * scale), rbox[1] + round((y1 - y0) * scale)))]
+            still = imgs[0] if rd.get("stack") else None
+        keepc += [c for c in _radar_keep(rd, imgs, scale) if c not in keepc]
+        if still is not None:                                  # 叠放：PNG 上的线色也各留一格（见 _stack_png_tones）
+            keepc += [c for c in _stack_png_tones(cv, rd) if c not in keepc]
     sample = rgb
     for box, col in getattr(cv, "gif_flat", None) or ():       # 钻石画布：颜色已经留了格的大块构造，采样时当成平涂（见 report_diamond）
         if sample is rgb:
@@ -2061,15 +2142,154 @@ def radar_top(rows: list) -> int:
     return next((i for i, r in enumerate(rows) if r["scored"]), 0)
 
 
-RADAR_FAINT = (0.22, 0.8)      # [r8 草案] geo["keep"] 之外的人：线色按 22% 压到底色、0.8u（皮肤挂 cv.radar_keep 才生效）
+def _radar_q(row: dict, axes: list) -> list:
+    """一个人每一维在雷达上的半径（0–1）：显示分 3 → 0、16 → 1，没有这一维（n/a）→ 0。"""
+    return [0.0 if _dim(row, ax) is None else max(0.0, min(1.0, (_disp(_dim(row, ax)) - 3.0) / 13.0)) for ax in axes]
 
 
-def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict, lang: str) -> None:
+def radar_area(row: dict, axes: list) -> float:
+    """雷达多边形的面积（单位圆 = 半径 1 的正 n 边形里的面积；只用来排次序）：½ sin(2π/n) Σ q_k q_(k+1)。
+    有读不到的维（n/a）：那一维不是顶点，面积 = 在场顶点连成的多边形（= 叠图实际铺的面），逐对 ½ q_a q_b sin(两轴夹角)
+    （以圆心为原点的鞋带公式，夹角过半圈时那一项是负的，照样对）；在场的不到 3 维 → 0。最低分的最小多边形（min_r）只是画法，
+    面积照真实分数算（= 0，排在最上面）。"""
+    q = _radar_q(row, axes)
+    n = len(q)
+    if n < 3:
+        return 0.0
+    ok = [k for k, ax in enumerate(axes) if _dim(row, ax) is not None]
+    if len(ok) == n:
+        return 0.5 * math.sin(2 * math.pi / n) * sum(q[k] * q[(k + 1) % n] for k in range(n))
+    if len(ok) < 3:
+        return 0.0
+    return 0.5 * sum(q[a] * q[b] * math.sin(2 * math.pi * ((b - a) % n) / n) for a, b in zip(ok, ok[1:] + ok[:1]))
+
+
+def _stack_pts(row: dict, axes: list, ang: list, cx: float, cy: float, rad: float) -> list:
+    """叠图一层的顶点（u）：读不到的维 → None（不画顶点）；在场的顶点最远都不到 min_r u（每一维都在最低分）→ 每个在场的顶点
+    画在 min_r u，成一个很小的同色多边形，不缩成圆心一个点。"""
+    q = _radar_q(row, axes)
+    have = [_dim(row, ax) is not None for ax in axes]
+    mr = RADAR_STACK["min_r"] / rad if rad > 0 else 0.0
+    if any(have) and max(v for v, h in zip(q, have) if h) < mr:
+        q = [max(v, mr) for v in q]
+    return [(cx + rad * v * math.cos(a), cy + rad * v * math.sin(a)) if h else None for v, h, a in zip(q, have, ang)]
+
+
+AREA_TOL = 1e-6                                            # 叠图次序：面积差在这以内算「一样大」（单位圆面积，正八边形 ≈ 2.83）
+
+
+def radar_order(rows: list, axes: list) -> list:
+    """叠图的画法次序（行序号，先画的在下面）：只排计分的人；面积大的先画；面积差 ≤ AREA_TOL 算一样大 → 名次差的先画
+    （名次好的压在上面）→ 名次也相同（并列）→ 行序号大的先画。没计分的人不画（图例照写「–」）。
+    「一样大」按容差分组：面积从大到小排好，和前一个差 ≤ AREA_TOL 的归同一组（没有取整格的边界：同一个形状换了顶点次序 /
+    浮点加法次序，面积只差 1e-15 级，永远同组；评审 PR 183）。只看面积的值，确定的。"""
+    ok = [i for i, r in enumerate(rows) if r["scored"]]
+    area = {i: radar_area(rows[i], axes) for i in ok}
+    grp: dict = {}
+    g, prev = 0, None
+    for i in sorted(ok, key=lambda j: (-area[j], j)):
+        if prev is not None and area[prev] - area[i] > AREA_TOL:
+            g += 1
+        grp[i], prev = g, i
+    return sorted(ok, key=lambda i: (grp[i], -(rows[i].get("rank") or 99), -i))
+
+
+def radar_coincide(rows: list, axes: list, rad: float, order: list | None = None, t: float | None = None) -> dict:
+    """叠图里「被盖住」的那几对：{上层行号: 下层行号}。rad = 雷达半径（u）。每一层只和画在它下面的层比：平均每个顶点的半径差
+    mean |q_a − q_b| · rad < t（u）就算重合，有几个取最近的（距离相同取先画的）。全零的人（圆心一个点）不参加。确定的：只看分数和次序。"""
+    t = RADAR_COINCIDE["t"] if t is None else t
+    order = radar_order(rows, axes) if order is None else order
+    q = {i: _radar_q(rows[i], axes) for i in order}
+    out = {}
+    for k, i in enumerate(order):
+        if max(q[i], default=0) <= 0:
+            continue
+        best = None
+        for j in order[:k]:
+            if max(q[j], default=0) <= 0:
+                continue
+            d = rad * sum(abs(a - b) for a, b in zip(q[i], q[j])) / max(1, len(axes))
+            if d < t and (best is None or d < best[0]):
+                best = (d, j)
+        if best is not None:
+            out[i] = best[1]
+    return out
+
+
+def _stack_stroke(cv: _Cv, P: list, col: tuple, wd: float, how: str | None) -> None:
+    """叠图一层的描边。how = None：实线 + 顶点圆头（正常的层，和没有重合处理时逐像素一样）；"dash"：见 RADAR_COINCIDE。"""
+    if any(p is None for p in P):
+        return _stack_stroke_na(cv, P, col, wd, how)
+    n = len(P)
+    if how == "dash":                                          # 沿整圈连续走虚线（相位不在顶点处重置），从第一根轴起
+        on, off = RADAR_COINCIDE["dash"]
+        per = on + off
+        pos = 0.0
+        for k in range(n):
+            (x1, y1), (x2, y2) = P[k], P[(k + 1) % n]
+            if pos % per < on:                                 # 顶点落在实段上：补圆头，拐角不缺口
+                cv.dot(x1, y1, wd / 2, col)
+            ln = math.hypot(x2 - x1, y2 - y1)
+            if ln > 0:
+                ux, uy = (x2 - x1) / ln, (y2 - y1) / ln
+                s_ = 0.0
+                while s_ < ln - 1e-9:
+                    ph = (pos + s_) % per
+                    if ph < on:
+                        e = min(ln, s_ + on - ph)
+                        cv.line(x1 + ux * s_, y1 + uy * s_, x1 + ux * e, y1 + uy * e, col, wd)
+                    else:
+                        e = min(ln, s_ + per - ph)
+                    s_ = max(e, s_ + 1e-6)
+            pos += ln
+        return
+    for k in range(n):
+        cv.line(P[k][0], P[k][1], P[(k + 1) % n][0], P[(k + 1) % n][1], col, wd)
+    for px, py in P:
+        cv.dot(px, py, wd / 2, col)
+
+
+def _stack_stroke_na(cv: _Cv, P: list, col: tuple, wd: float, how: str | None) -> None:
+    """有读不到的维（P 里有 None）的一层：相邻两个在场顶点之间照常描（重合处理照 how：dash = 逐条边走虚线，其余当实线）；
+    跨过 n/a 的那一段按 RADAR_STACK["na"] 画（"dot" 细点线 / "thin" 细实线 / "gap" 不画）。每个在场的顶点一个圆头。"""
+    n = len(P)
+    st = RADAR_STACK
+    ok = [k for k in range(n) if P[k] is not None]
+    segs = list(zip(ok, ok[1:] + ok[:1])) if len(ok) > 2 else list(zip(ok, ok[1:]))
+    on, off = RADAR_COINCIDE["dash"]
+    pos = 0.0
+    for a, b in segs:
+        (x1, y1), (x2, y2) = P[a], P[b]
+        if b == (a + 1) % n:
+            if how == "dash":
+                ln = math.hypot(x2 - x1, y2 - y1)
+                s_ = 0.0
+                while s_ < ln - 1e-9:
+                    ph = (pos + s_) % (on + off)
+                    e = min(ln, s_ + (on - ph if ph < on else on + off - ph))
+                    if ph < on:
+                        cv.line(x1 + (x2 - x1) * s_ / ln, y1 + (y2 - y1) * s_ / ln, x1 + (x2 - x1) * e / ln, y1 + (y2 - y1) * e / ln,
+                                col, wd)
+                    s_ = max(e, s_ + 1e-6)
+                pos += ln
+            else:
+                cv.line(x1, y1, x2, y2, col, wd)
+        elif st["na"] == "dot":
+            cv.line(x1, y1, x2, y2, col, st["na_w"], dash=st["na_dash"])
+        elif st["na"] == "thin":
+            cv.line(x1, y1, x2, y2, col, st["na_w"])
+    for k in ok:
+        cv.dot(P[k][0], P[k][1], wd / 2, col)
+
+
+def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict | None, lang: str) -> None:
     """本队雷达叠图。rows = 本队的行（身份色 = 整卡同一条身份色条 r["color"]）；emph = {行序号: 0–1}（1 = 置顶）。
     置顶的人：2.4u 实线、身份色不打折、面 22%、顶点实心点；其余：1u 线、身份色按 52% 压到底色、面 5%。
     每一维本队最高的人在他那一维的顶点上画金圈（并列沿切线错开），永远在最上层、不随置顶换。
     图例（geo 的 lx / ly / lw）：1–5 色签（置顶者加粗）+ 名次，下面一行置顶者「名字 英雄 · 分路」。坐标全部来自 geo，
-    所以动图逐帧重画时只要把 geo 平移到小画布上。"""
+    所以动图逐帧重画时只要把 geo 平移到小画布上。
+    emph = None → 叠放（RADAR_STACK，默认）：按 radar_order 从大到小叠，每层同样的线和面，没有置顶的人；图例五枚色签都是
+    原色、名次都全亮，不写名字那一行。"""
     R = S["wide"]["dims"]["radar"]
     face = cv.face
     cx, cy, rad = geo["cx"], geo["cy"], geo["R"]
@@ -2095,16 +2315,37 @@ def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict, lang: st
     ok = [i for i, r in enumerate(rows) if r["scored"]]
     pts = {}
     for i in ok:
-        q = [0.0 if _dim(rows[i], ax) is None else max(0.0, min(1.0, (_disp(_dim(rows[i], ax)) - 3.0) / 13.0)) for ax in axes]
+        q = _radar_q(rows[i], axes)
         pts[i] = [(cx + rad * v * math.cos(a), cy + rad * v * math.sin(a)) for v, a in zip(q, ang)]
-    for i in sorted(ok, key=lambda j: (emph.get(j, 0.0), -j)):          # 置顶的最后画（压在最上面）
+    stack = emph is None
+    if stack:                                                  # 叠放：大的在下、小的在上，每层一样
+        st = RADAR_STACK
+        order = radar_order(rows, axes)
+        co = radar_coincide(rows, axes, rad, order) if RADAR_COINCIDE["how"] else {}
+        cv.radar_co = co                                       # 测到的重合（{上层: 下层}），测试用
+        pts = {i: _stack_pts(rows[i], axes, ang, cx, cy, rad) for i in ok}     # n/a → None；最低分 → min_r 的小多边形
+        for k_, i in enumerate(order):
+            col = _rgb(S[rows[i].get("color") or "p1"])
+            P_ = pts[i]
+            wd = st["w"] + st["step"] * (len(order) - 1 - k_)          # 下面的线粗一档：两条线重合时下面那条从两边露出来
+            if all(p is None for p in P_):                             # 计分了但一维都读不到：圆心一个点
+                cv.dot(cx, cy, st["zero_r"], col)
+                continue
+            if any(p is None for p in P_):                             # 有 n/a：面只铺在场的顶点（不到 3 个不铺）
+                fp = [p for p in P_ if p is not None]
+                if len(fp) >= 3:
+                    cv.glaze(fp, col, st["fill"])
+                _stack_stroke(cv, P_, col, wd, RADAR_COINCIDE["how"] if i in co else None)
+                continue
+            cv.glaze(P_, col, st["fill"])
+            _stack_stroke(cv, P_, col, wd, RADAR_COINCIDE["how"] if i in co else None)
+        emph = {i: 1.0 for i in ok}                           # 图例：计分的人一样亮；没计分的（雷达上没有他）色签照旧压暗、名次「–」
+    for i in ([] if stack else sorted(ok, key=lambda j: (emph.get(j, 0.0), -j))):          # 置顶的最后画（压在最上面）
         e = emph.get(i, 0.0)
         col = _rgb(S[rows[i].get("color") or "p1"])
-        faint = "keep" in geo and i not in geo["keep"] and e < 0.05      # [r8 草案] 不在 keep 里的人：不铺面、线压到 22%、细一点
-        if not faint:
-            cv.glaze(pts[i], col, R["fill"][0] + (R["fill"][1] - R["fill"][0]) * e)
-        lc = _mix(col, R["rest_mix"] + (1 - R["rest_mix"]) * e, face) if not faint else _mix(col, RADAR_FAINT[0], face)
-        wd = R["rest_w"] + (R["top_w"] - R["rest_w"]) * e if not faint else RADAR_FAINT[1]
+        cv.glaze(pts[i], col, R["fill"][0] + (R["fill"][1] - R["fill"][0]) * e)
+        lc = _mix(col, R["rest_mix"] + (1 - R["rest_mix"]) * e, face)
+        wd = R["rest_w"] + (R["top_w"] - R["rest_w"]) * e
         P_ = pts[i]
         for k in range(n):
             cv.line(P_[k][0], P_[k][1], P_[(k + 1) % n][0], P_[(k + 1) % n][1], lc, wd)
@@ -2113,6 +2354,9 @@ def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict, lang: st
             if e > 0.05:
                 cv.dot(px, py, 0.6 + 1.4 * e, _mix(col, e, face))
     tops = team_tops([rows[i] for i in ok], axes)
+    if stack and len(ok) < DIM_GOLD_MIN:                       # 叠放：和维度条同一个门槛（两三个人以下每维都有人「最高」，没信息量）
+        tops = {}
+    cv.radar_gold = bool(tops) or not stack                    # 叠放没有金圈 → 不写「金色 = 本队该维最高」（轮换的旧路一笔不变）
     for k, ax in enumerate(axes):
         who = [i for i in ok if _dim_top(_dim(rows[i], ax), ax, tops)]
         tx_, ty_ = -math.sin(ang[k]), math.cos(ang[k])
@@ -2124,7 +2368,7 @@ def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict, lang: st
     lx0, ly, lw = geo["lx"], geo["ly"], geo["lw"]
     text = _rgb(S["text"])
     if geo.get("legend") == "side":
-        _legend_side(cv, rows, emph, geo, lang, xs)
+        _legend_side(cv, rows, emph, geo, lang, xs, names=not stack)
         return
     cw = lw / 5
     dim = getattr(cv, "legend_dim", None)                     # 钻石画布的底比藏青亮：没轮到的名次少压一点（字对底 ≥ 4.5）
@@ -2140,7 +2384,7 @@ def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict, lang: st
             tw_ = cv.text(x, ly + 10, tag, geo.get("rank_tag_u", xs), tc, *(geo.get("rank_tag_font") or ("sans", 400)))
             cv.text(x + tw_ + geo.get("rank_tag_gap", 1.5), ly + 10, str(r["rank"]), xs, tc, "num", 600)
         else:
-            cv.text(x, ly + 10, str(r["rank"]) if r["scored"] else "–", xs, _mix(text, on, face) if r["scored"] else muted,
+            cv.text(x, ly + 10, _legend_rank(cv, r), xs, _mix(text, on, face) if r["scored"] else muted,
                     "num", 600)
     rmark = getattr(cv, "radar_mark", None)                   # 钻石画布：主人那一格图例上的称号记号（report_diamond；出错不画）
     if rmark is not None:
@@ -2148,7 +2392,7 @@ def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict, lang: st
             rmark(cv, rows, lx0, ly, cw)
         except Exception:
             log.warning("雷达图例的称号记号出错，不画", exc_info=True)
-    for i, r in enumerate(rows[:5]):
+    for i, r in enumerate(rows[:5] if not stack else ()):
         e = emph.get(i, 0.0)
         if e <= 0.5:
             continue
@@ -2159,6 +2403,14 @@ def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict, lang: st
         w = cv.text(lx0, ly + 30, nm, sm, _mix(_rgb(S["muted" if alt else "text"]), a, face), weight=nwt)
         sub = " · ".join(x for x in (r["champion"], geo.get("roles", ROLE_SHORT[lang]).get(r["role"], "")) if x)
         cv.text(lx0 + w + 8, ly + 30.5, cv.ty.fit(sub, xs, lw - w - 8, keep=2), xs, _mix(_rgb(S["muted"]), a, face))
+
+
+def _legend_rank(cv: _Cv, r: dict) -> str:
+    """图例色签下的名次：和卡上排名那一列同一个写法（皮肤挂了 cv.rank_label，并列 →「=2」；不挂 = 默认卡，照旧数字）；没计分 →「–」。"""
+    if not r["scored"]:
+        return "–"
+    rl = getattr(cv, "rank_label", None)
+    return (rl(r) if rl is not None else None) or str(r["rank"])
 
 
 def _wrap(ty, s: str, u: float, w: float) -> list:
@@ -2186,7 +2438,7 @@ def _wrap(ty, s: str, u: float, w: float) -> list:
     return out + ([cur] if cur else [])
 
 
-def _legend_side(cv: _Cv, rows: list, emph: dict, geo: dict, lang: str, u: float) -> None:
+def _legend_side(cv: _Cv, rows: list, emph: dict, geo: dict, lang: str, u: float, names: bool = True) -> None:
     """竖版雷达右栏（reviewer 1219）：一行色签 + 名次（同横版图例：置顶者色条加粗、名次全亮，其余压暗），下面只写置顶的人
     「名字 / 英雄 · 分路」（五个人上面排名里都列过，不再竖排重复），底部「金色 = 本队该维最高」（折行，底对齐雷达框）。
     全部画在雷达框里，所以动图逐帧重画时跟着轮换。字号全是竖版最小字 17u。"""
@@ -2200,10 +2452,10 @@ def _legend_side(cv: _Cv, rows: list, emph: dict, geo: dict, lang: str, u: float
         col = _rgb(S[r.get("color") or "p1"])
         x = lx0 + i * cw
         cv.rect(x, ly - 1.5, x + cw - 5, ly + 1.5 + 1.5 * e, _mix(col, 0.7 + 0.3 * e, face))
-        cv.text(x, ly + 13, str(r["rank"]) if r["scored"] else "–", u,
+        cv.text(x, ly + 13, _legend_rank(cv, r), u,
                 _mix(text, 0.5 + 0.5 * e, face) if r["scored"] else _rgb(S["muted"]), "num", 600)
     lh = geo["line"]
-    for i, r in enumerate(rows[:5]):
+    for i, r in enumerate(rows[:5] if names else ()):          # 叠放（names = False）：没有置顶的人，不写名字
         e = emph.get(i, 0.0)
         if e <= 0.5:
             continue
@@ -2216,7 +2468,7 @@ def _legend_side(cv: _Cv, rows: list, emph: dict, geo: dict, lang: str, u: float
             if part:
                 cv.text(lx0, y, cv.ty.fit(part, u, lw), u, _mix(muted, a, face))
                 y += lh
-    note = _wrap(cv.ty, _gold_note(lang), u, lw)
+    note = [] if not getattr(cv, "radar_gold", True) else _wrap(cv.ty, _gold_note(lang), u, lw)
     for k, line in enumerate(note):
         cv.text(lx0, geo["note_y"] - (len(note) - 1 - k) * lh, line, u, cv.c("muted"))
 
@@ -2242,9 +2494,10 @@ def _team_radar_tall(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: 
            "lab_gap": Rr["lab_gap"], "roles": ROLE_ABBR[lang], "chip_w": min(Rr["chip_w"], (x1 - lx) / 5), "line": Rr["line"],
            "note_y": bot - u / 2}
     top = radar_top(rows)
-    radar_stack(cv, rows, axes, geo, {top: 1.0}, lang)
+    spin = RADAR_SPIN
+    radar_stack(cv, rows, axes, geo, {top: 1.0} if spin else None, lang)
     box = (math.floor(x0 - 4), math.floor(y + 9), math.ceil(x1 + 4), math.ceil(bot + 4))
-    cv.radar = {"box": box, "rows": rows, "axes": axes, "geo": geo, "lang": lang, "top": top}
+    cv.radar = {"box": box, "rows": rows, "axes": axes, "geo": geo, "lang": lang, "top": top, "stack": not spin}
     return bot
 
 
@@ -2260,9 +2513,6 @@ def _team_radar(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: float
     cy = round(y + 16 + 9 + R + 6)
     ly = cy + R + 34
     geo = {"cx": cx, "cy": cy, "R": R, "lx": x0, "ly": ly, "lw": x1 - x0, "roles": ROLE_ABBR[lang]}
-    keep = getattr(cv, "radar_keep", None)                    # [r8 草案] 只描这几个人（行序号），其余淡化；不挂 = 默认卡，逐字节不变
-    if keep is not None:
-        geo["keep"] = tuple(sorted(keep))
     rtag = getattr(cv, "radar_rank_tag", None)                # [r9 草案] 图例的并列名次写法（{行序号: 小字}）；不挂 = 默认卡，逐字节不变
     if rtag:
         geo["rank_tag"] = tuple(sorted(rtag["tags"].items()))
@@ -2270,7 +2520,9 @@ def _team_radar(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: float
     # 动图重画的框：四周留够底色（≥ 4u），小画布按同样的 u 网格画再缩，框边上的像素和整卡逐像素一致
     box = (math.floor(x0 - 4), math.floor(y + 8), math.ceil(x1 + 4), math.ceil(ly + 40))
     face0 = cv.face
-    under = _radar_under(cv, {"x0": x0, "x1": x1, "title": (y, title), "note": (ly + 50, _gold_note(lang)), "u": xs, "box": box})
+    spin = RADAR_SPIN
+    under = _radar_under(cv, {"x0": x0, "x1": x1, "title": (y, title), "note": (ly + (50 if spin else 30), _gold_note(lang)),
+                              "u": xs, "box": box, "end": ly + 50 + xs / 2})        # end = 这一块占到哪（叠放时说明上移，块高不变）
     if under.get("face") is not None:
         cv.face = tuple(under["face"])
     tint = seg_tint(cv, "radar")
@@ -2279,11 +2531,12 @@ def _team_radar(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: float
             if not _seg_title(cv, "radar", x0, y, title, xs):
                 cv.text(x0, y, title, xs, cv.c("muted"))
             top = radar_top(rows)
-            radar_stack(cv, rows, axes, geo, {top: 1.0}, lang)
-            cv.radar = {"box": box, "rows": rows, "axes": axes, "geo": geo, "lang": lang, "top": top}
+            radar_stack(cv, rows, axes, geo, {top: 1.0} if spin else None, lang)
+            cv.radar = {"box": box, "rows": rows, "axes": axes, "geo": geo, "lang": lang, "top": top, "stack": not spin}
             if tint:
                 cv.radar["tint"] = dict(tint)
-            cv.text(x0, ly + 50, _gold_note(lang), xs, cv.c("muted"))
+            if getattr(cv, "radar_gold", True):                # 叠放、计分不到 3 人：没有金圈，也不写说明
+                cv.text(x0, ly + (50 if spin else 30), _gold_note(lang), xs, cv.c("muted"))   # 叠放：没有名字那一行，说明上移一行
     finally:
         cv.face = face0
     return ly + 50 + xs / 2
@@ -3785,18 +4038,22 @@ def team_tops(rows: list, axes: list) -> dict:
     """{轴: 队内该维最高的内部分}（并列最高全部算；没有可比的值 → 不在字典里）。rows = 同一队（斗魂 = 两人）。"""
     out = {}
     for ax in axes:
-        vals = [r["six"].get(ax) for r in rows if r["scored"] and r["six"].get(ax) is not None and (r["ranks"] or {}).get(ax, 1)]
+        vals = [v for r in rows for v in [_dim(r, ax)] if v is not None]
         if vals:
             out[ax] = max(vals)
     return out
 
 
 def _dim(r: dict, ax: str):
-    """(内部分 | None)：个人级 n/a（未计分 / 这一维读不到）→ None。"""
+    """(内部分 | None)：个人级 n/a（未计分 / 这一维读不到 / 分数不是有限数）→ None。"""
     v = r["six"].get(ax)
     if not r["scored"] or v is None or (r["ranks"] and not r["ranks"].get(ax, 1)):
         return None
-    return float(v)
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None                     # NaN / ±inf = 读不到（雷达不画顶点、维度条写「–」、不参加金色）
 
 
 def render_radar_card(row: dict, team: list, axes: list, lang: str = "zh") -> bytes | None:

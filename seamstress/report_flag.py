@@ -1111,7 +1111,8 @@ def _banner_ink(lose, u1b=False):
 
 
 def _r8_hooks(cv, rows, mine):
-    """[r8] charts 的两个钩子：名次并列写成「=2」；雷达只描本队前三 + 我，其余淡化。"""
+    """[r8] charts 的名次钩子：名次并列写成「=2」（行里和雷达图例同一个写法）。雷达不再只描前三 + 我：叠放以后每个人都看得见
+    （charts.radar_order，George 12-30），r8 的 keep / 淡化已删掉。"""
     seen: dict = {}
     for r in rows:
         if r["scored"] and r.get("rank"):
@@ -1124,8 +1125,6 @@ def _r8_hooks(cv, rows, mine):
         cv.rank_draw = lambda cv_, cx, cy, r, u, col: r.get("rank") in tied and _v3_rank(cv_, cx, cy, r, u, col)
     if _tw(cv.flag, "v3b") and tied:                # [v3b] 并列照写「=N」（同 r11 一笔不差），只把等号原地加粗
         cv.rank_draw = lambda cv_, cx, cy, r, u, col: r.get("rank") in tied and _v3b_rank(cv_, cx, cy, r, u, col)
-    keep = [i for i, r in enumerate(mine) if r["scored"] and (r.get("rank") and r["rank"] <= 3 or r["me"])]
-    cv.radar_keep = keep
     if _tw(cv.flag, "r9b") and tied:                # [r9b] 并列 = 数字上方一枚小字「并列 / TIE」；图例「并列2 / TIE 2」
         tag = R9B["tag"][cv.lang]
         cv.rank_label = lambda r: None
@@ -1736,7 +1735,8 @@ def _radar_under(cv, spec):
     y0, y1 = spec["title"][0] + 12, spec["note"][0] - 12
     cut = 8
     if _tw(cv.flag, "r9c"):
-        x0, x1, y0, y1 = _r9c_box(cv.flag, x0, x1, y0, y1, spec["note"][0], spec["u"])
+        end = spec.get("end", spec["note"][0] + spec["u"] / 2)            # 雷达块占到哪：叠放时说明上移 20u，块高不变，网格照旧对齐
+        x0, x1, y0, y1 = _r9c_box(cv.flag, x0, x1, y0, y1, end - spec["u"] / 2, spec["u"])
         cv.rect(x0, y0, x1, y1, P["swatch"])
     else:
         cv.poly([(x0, y0), (x1 - cut, y0), (x1, y0 + cut), (x1, y1), (x0, y1)], fill=P["swatch"])

@@ -337,7 +337,7 @@ def test_radar_under_noop_is_byte_identical(rep):
     for mode in ("none", "noop"):
         st = Under(mode)
         assert card(rep, st) == plain, mode
-        assert len(st.specs) == 1 and set(st.specs[0]) == {"x0", "x1", "title", "note", "u", "box"}
+        assert len(st.specs) == 1 and set(st.specs[0]) == {"x0", "x1", "title", "note", "u", "box", "end"}   # end：雷达块占到哪（叠放后说明上移，块高不变）
 
 
 def _ring_colors(face):

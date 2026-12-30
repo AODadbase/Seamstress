@@ -232,6 +232,7 @@ def test_deferred_png_and_gif_same_bytes(reps):
     assert plain == p1 == p2 and i1["motion"] == i2["motion"]
 
 
+@pytest.mark.usefixtures("spin_on")                    # 只有雷达轮换才有的行为（RADAR_SPIN，见 conftest.spin_on）
 def test_radar_cache_hits_on_edit_and_invalidates(reps, monkeypatch):
     rep = reps["win"]
     C.radar_cache_clear()
@@ -295,6 +296,7 @@ def test_bundle_same_content_as_serial(reps, module_threading):
     assert a["trends"] == b["trends"] and a["card"] == b["card"] and a["motion"] == b["motion"]
 
 
+@pytest.mark.usefixtures("spin_on")                    # 只有雷达轮换才有的行为（RADAR_SPIN，见 conftest.spin_on）
 def test_prune_timer_failure_keeps_card(reps, module_threading, caplog):
     """清理定时器建不起来（线程数打满之类）：只记日志，整张卡和动图照出；下一次出卡还会再试着排定时器。"""
     def boom(*a, **kw):
@@ -340,6 +342,7 @@ def test_no_test_replaces_stdlib_thread():
     assert not bad, bad
 
 
+@pytest.mark.usefixtures("spin_on")                    # 只有雷达轮换才有的行为（RADAR_SPIN，见 conftest.spin_on）
 def test_gif_palette_sheet_dedups_radar_states(reps, monkeypatch):
     """reviewer 1219 · GIF 调色板采样去重：采样图 = 整卡 + 每个不同的雷达状态各一次 + 扫光 4 × 3，首尾相接、不补黑
     （原来每个计划帧都把它的状态贴一遍、窄块右边补黑，1650 × 43,000）。第 0 帧误差测试见 test_report_dims。"""
@@ -347,8 +350,8 @@ def test_gif_palette_sheet_dedups_radar_states(reps, monkeypatch):
     got = {}
     p0 = C._palette_sheet
 
-    def spy(rgb, plan, rd, mk, state, emph_of, skey, swept):
-        sh = p0(rgb, plan, rd, mk, state, emph_of, skey, swept)
+    def spy(rgb, plan, rd, mk, state, emph_of, skey, swept, **kw):
+        sh = p0(rgb, plan, rd, mk, state, emph_of, skey, swept, **kw)
         uniq = {skey(emph_of(e)) for e, _t, _d in plan if e is not None}
         got.update(sheet=sh.size, w=rgb.width, px=rgb.width * rgb.height, n=len(uniq), plan=len([e for e, *_x in plan if e]),
                    state=state(emph_of(next(e for e, *_x in plan if e is not None))).size)
@@ -417,6 +420,7 @@ def test_missing_glyph_error_is_not_cached(monkeypatch):
     assert ty.missing(path, "织") is False
 
 
+@pytest.mark.usefixtures("spin_on")                    # 只有雷达轮换才有的行为（RADAR_SPIN，见 conftest.spin_on）
 def test_radar_cache_pruned_after_card_and_when_idle(reps, monkeypatch):
     """雷达缓存：出卡结束时清掉过期项；还有没过期的就排一个定时器，到期后没人出卡也会清（reviewer 1219）。
     计数在锁里加。"""

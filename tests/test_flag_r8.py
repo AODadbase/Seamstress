@@ -102,13 +102,11 @@ def test_hero_bars_are_longer_than_r7():
     assert bar(wb[2] - wb[0], d) >= 1.4 * bar(wa[2] - wa[0], RF.HERO_DIMS) - 20
 
 
-def test_radar_keeps_top3_and_me_and_ties_are_marked():
+def test_ties_are_marked():
+    """并列名次写「=2」（行里和雷达图例同一个写法）。r8 的「雷达只描前三 + 我」已经删掉（叠放以后每个人都看得见）：皮肤不再挂 keep。"""
     cv, _ = _card("lose", "zh", ZH15)
     mine = [r for r in cv.team_rows if r["mine"]]
-    keep = set(cv.radar_keep)
-    for i, r in enumerate(mine):
-        assert (i in keep) == bool(r["scored"] and (r["rank"] <= 3 or r["me"]))
-    assert cv.radar["geo"]["keep"] == tuple(sorted(keep))
+    assert getattr(cv, "radar_keep", None) is None and "keep" not in cv.radar["geo"]
     tied = cv.flag["tied"]
     assert tied == [2]
     r2 = [r for r in mine if r["rank"] == 2]
