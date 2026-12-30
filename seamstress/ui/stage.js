@@ -171,7 +171,12 @@ function build() {
   lg.addEventListener('click', e => {
     const c = e.target.closest('.lg-card'); if (!c || !c.dataset.scene) return;
     const id = c.dataset.scene, a = e.target.closest('.lg-act');
-    if (a) { if (c.dataset.state === 'empty') { if (W.openDrawer) openDrawer(id); } else if (typeof api === 'function') api('test', {id}).catch(() => {}); return; }
+    if (a) {
+      if (c.dataset.state === 'empty') { if (W.openDrawer) openDrawer(id); }
+      else if (c.dataset.state === 'playing') { if (typeof stopMusic === 'function') stopMusic(e); }   // round9 PR-7：海报正在放那块的「暂停 / 继续」= 舞台播放键同一个动作
+      else if (typeof api === 'function') api('test', {id}).catch(() => {});
+      return;
+    }
     if (e.target.closest('.lg-name') && W.openDrawer) openDrawer(id);
   });
   // 右键 / ContextMenu 键 / Shift+F10 → 管理场景（和经典卡片同一个入口，MOTION-DESIGN B8）
@@ -249,15 +254,21 @@ function buildCards(m) {
 // ---------- fitTitle：场景大字提交前离屏量好（LANDING-PLAN §3「先缩字，最小到 max(14px, 0.74×)，还放不下再省略」） ----------
 // 量的是 .st-fit（和 #st-name 同类名、同字体，绝对定位、不可见、不占位）；大字的盒子固定为舞台宽，字号变了盒子不变（§5.1 不跳宽）。
 // 结果按「文字 | 可用宽 | 外观 | 语言 | 基准字号」缓存：同一场景反复提交不重复量；窗口大小变了由 ResizeObserver 重量。
+// round9 PR-7：外观可以改这两步（STAGE.looks[外观].fit = {k, lines, min, maxH}；min() = 绝对的最小字号 px，有它就不用 k；maxH() = 两行时的总高上限）。海报（LANDING-PLAN §3.2）：先单行缩到最小字号，
+// 还放不下就换两行——两行时的字号也不超过单行的最小字号（不会比单行最小的那一档还大），在 [max(14, .3 × 基准), 单行最小字号] 里二分找放得下的最大字号；
+// 行数和字号都在这里离屏量好（.st-fit 套上 .st-2l、宽 = 大字盒宽），提交时和数据同一帧写上，不会先画一行再跳成两行。两行到底还放不下 = 两行 + 省略
+const lineCount = n => { const rg = document.createRange(); rg.selectNodeContents(n); const tops = new Set(); for (const r of rg.getClientRects()) if (r.width > .5) tops.add(Math.round(r.top)); return tops.size; };
 function fitTitle(text, k = .74) {
-  const e = ST.el, avail = ST.nameW;
-  const key = [text, avail, look(), document.documentElement.lang || '', k].join('\u0001');
+  const e = ST.el, avail = ST.nameW, lf = (STAGE.looks[look()] || {}).fit || {};
+  if (lf.k && k === .74) k = lf.k;
+  const lines = lf.lines || 1;
+  const key = [text, avail, look(), document.documentElement.lang || '', k, lines, lf.min ? lf.min() : '', lf.maxH ? lf.maxH() : ''].join('\u0001');
   if (key === ST.fit.key) return ST.fit.r;
-  e.fit.style.fontSize = ''; setT(e.fit, text);
+  e.fit.style.fontSize = ''; e.fit.classList.remove('st-2l'); e.fit.style.width = ''; setT(e.fit, text);
   const base = parseFloat(getComputedStyle(e.fit).fontSize) || 16, w = e.fit.getBoundingClientRect().width;
   let r = {size: 0, clip: false};
   if (avail > 0 && w > avail + .5) {
-    const min = Math.max(14, base * k);
+    const min = Math.max(14, lf.min && k === lf.k ? Math.min(lf.min(), base) : base * k);   // 外观可以给绝对的最小字号（海报 §3.2：72 / 720 档 48）
     let want = Math.floor(base * avail / w * 2) / 2;
     // 按比例算出的字号不一定真放得下：字距里有固定 px、字形宽度随字号取整（不同 Chromium 版本差 3–4px，PR-5 CI 日文大字）。
     // 用这个字号量一次，大了就按量到的宽度再按比例缩（至少退 0.5px），最多 6 轮
@@ -268,6 +279,16 @@ function fitTitle(text, k = .74) {
     }
     e.fit.style.fontSize = '';
     r = want >= min ? {size: want, clip: false} : {size: min, clip: true};
+    if (r.clip && lines > 1) {
+      e.fit.classList.add('st-2l'); e.fit.style.width = avail + 'px';
+      const mh = lf.maxH ? lf.maxH() : 0;                               // 两行的总高也要放得下（海报：大字盒顶 → 下一站那行）
+      const ok = f => { e.fit.style.fontSize = f + 'px'; return e.fit.scrollWidth <= avail + .5 && lineCount(e.fit) <= 2 && (!(mh > 0) || e.fit.getBoundingClientRect().height <= mh); };
+      let lo = Math.max(14, base * .3), hi = Math.floor(min * 2) / 2;
+      if (ok(hi)) r = {size: hi, clip: false, two: true};
+      else if (!ok(lo)) r = {size: lo, clip: true, two: true};
+      else { for (let i = 0; i < 8 && hi - lo > .5; i++) { const mid = Math.floor((lo + hi)) / 2; if (ok(mid)) lo = mid; else hi = mid; } r = {size: lo, clip: false, two: true}; }
+      e.fit.classList.remove('st-2l'); e.fit.style.width = ''; e.fit.style.fontSize = '';
+    }
   }
   ST.fit = {key, r};
   setT(e.fit, '');
@@ -311,6 +332,7 @@ function commit() {
   const fs = f.size ? f.size + 'px' : '';
   if (e.name.style.fontSize !== fs) e.name.style.fontSize = fs;
   e.name.classList.toggle('st-clip', f.clip);
+  e.name.classList.toggle('st-2l', !!f.two);                         // round9 PR-7：海报两行（行数 fitTitle 已经量好）
   setA(e.name, 'title', f.clip ? name : null);
   // 歌名行
   setH(e.song, !m.playing);
@@ -372,9 +394,11 @@ function commit() {
     setT(k.now, st === 'playing' ? m.track : ''); setH(k.now, st !== 'playing'); setA(k.now, 'title', st === 'playing' ? m.track : null);
     if (st !== 'playing') { setH(k.rem, true); setT(k.rem, ''); }
     setA(k.nm, 'aria-label', st === 'playing' ? tr('st_card_now', {s: nm, x: m.track}) : tr('st_card_l', {s: nm, st: sx}));
-    const act = st === 'empty' ? tr('st_add') : st === 'idle' || st === 'waiting' ? tr('preview') : '';
+    // round9 PR-7（经典功能对照表 C5）：海报「正在放」那块上有「暂停 / 继续」（外观挂 nowAct = true；丝绸的垂旗上没有按钮）
+    const nowAct = st === 'playing' && !!(STAGE.looks[look()] || {}).nowAct;
+    const act = st === 'empty' ? tr('st_add') : st === 'idle' || st === 'waiting' ? tr('preview') : nowAct ? tr(m.paused ? 'resume_play' : 'pause_play') : '';
     setT(k.act, act); setH(k.act, !act);
-    setA(k.act, 'aria-label', act ? (st === 'empty' ? tr('pick_for_scene', {s: nm}) : tr('st_preview_l', {s: nm})) : null);
+    setA(k.act, 'aria-label', act ? (st === 'empty' ? tr('pick_for_scene', {s: nm}) : nowAct ? act + ' · ' + nm : tr('st_preview_l', {s: nm})) : null);
   }
   // 顶栏芯片：轮询已经写过以后（有字），同一帧里再按同一个值对齐一次，不留旧阶段；轮询还没回来过就不替它先写
   const ph = $('#phase'); if (ph && ph.textContent && typeof phaseText === 'function') setT(ph, phaseText());
@@ -444,6 +468,8 @@ function fitText() {
   for (const c of e.lg.querySelectorAll('.lg-norem')) c.classList.remove('lg-norem');
   e.ctl.classList.remove('st-vnc', 'st-nsx');
   e.nsw.classList.remove('st-wrap'); e.nxv.classList.remove('st-wrap');
+  if (e.meta.style.fontSize) e.meta.style.fontSize = '';
+  e.meta.classList.remove('st-m2');
   if (!look()) return;
   // 最小字号：主文字 max(14px, 0.74×)；本来就小于 14px 的小字（垂旗上的歌名）最小到 0.86×，不低于 --fs-sm
   const floor = b => (b >= 14 ? Math.max(14, .74 * b) : Math.max(12, .86 * b)), over = x => x.scrollWidth > x.clientWidth && x.clientWidth > 0;
@@ -487,8 +513,17 @@ function fitText() {
     const room = e.song.clientWidth, tw = e.title.scrollWidth;
     if (room > 0 && tw > room) { const b = parseFloat(getComputedStyle(e.title).fontSize), f = Math.floor(b * room / tw * 2) / 2; out.push([e.title, Math.max(floor(b), f)]); clip = f < floor(b); }
   }
+  // round9 PR-7：外观可以让信息行（歌单 · BPM · 游戏声）先缩字，最小到 looks[外观].metaMin px，还放不下再折成两行（.st-m2），不省略
+  // （海报右栏只有 252–536px 宽，英文 / 日文一行放不下）。没设 metaMin 的外观（丝绸）不走这里，照旧
+  const mm = (STAGE.looks[look()] || {}).metaMin;
+  let m2 = false;
+  if (mm && !e.song.hidden && !e.meta.hidden) {
+    const cw = e.meta.clientWidth, sw = e.meta.scrollWidth;
+    if (cw > 0 && sw > cw) { const b = parseFloat(getComputedStyle(e.meta).fontSize), f = Math.floor(b * cw / sw * 2) / 2; if (f >= mm) out.push([e.meta, f]); else m2 = true; }
+  }
   for (const [x, f] of out) x.style.fontSize = f + 'px';
   if (clip) e.title.classList.add('st-clip');
+  if (m2) e.meta.classList.add('st-m2');
 }
 // 外观的「已播放」那一层（丝绸 .st-cvp，silk.js 挂在 ST.el.cvp）：右边裁到播放头那个 px。hx < 0 = 没有进度（不知道总长）→ 整条算已播放（同画法里的 ind）
 function clipPlayed(e, hx, W0) {

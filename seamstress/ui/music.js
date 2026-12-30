@@ -399,7 +399,7 @@ function waveDraw(a) {
 // round9 PR-4：加 auto（新默认）= 跟配乐屏外观走：丝绸 = ribbon 丝带，海报 / 经典 = bars。用户手动选过的四种在新外观里照常生效（画在 #st-cv 上）。
 const WAVE_STYLES = ['auto', 'bars', 'line', 'cross', 'matte'];
 const looked = () => document.documentElement.dataset.look || '';
-const autoStyle = lk => (lk === 'silk' ? 'ribbon' : 'bars');
+const autoStyle = lk => (lk === 'silk' ? 'ribbon' : lk === 'poster' ? 'pbars' : 'bars');   // round9 PR-7：海报 = 全宽竖条（pbars，定稿 poster-final 的画法）
 const waveStyle = () => { const v = W.visPref ? W.visPref('wave_style') : null; return WAVE_STYLES.includes(v) && v !== 'auto' ? v : 'bars'; };   // 经典：auto = 镜像频谱（和以前一样）
 const stageStyle = lk => { const v = W.visPref ? W.visPref('wave_style') : null; return WAVE_STYLES.includes(v) && v !== 'auto' ? v : autoStyle(lk); };
 function waveStyled(style, c, d, Wd, H, G, cy, pad, span, ind, nx, g0, g1, live) {
@@ -477,6 +477,12 @@ function wavePreview(cx, w, h, style, t) {
     const keep = {n: WV.n, h: WV.h, seed: WV.seed};
     WV.n = n; WV.h = hs; WV.seed = 'preview';
     try { ribbon(cx, cx, 1, w, h, cy, w); } finally { WV.n = keep.n; WV.h = keep.h; WV.seed = keep.seed; }
+    return;
+  }
+  if (style === 'pbars') {                                                       // round9 PR-7：海报竖条（预览整条算已播放）
+    const keep = {n: WV.n, h: WV.h, seed: WV.seed};
+    WV.n = n; WV.h = hs; WV.seed = 'preview';
+    try { posterBars(cx, 1, w, h, cy, -1, true); } finally { WV.n = keep.n; WV.h = keep.h; WV.seed = keep.seed; }
     return;
   }
   const keep = {n: WV.n, h: WV.h, t: WV.t};
@@ -961,7 +967,7 @@ function volRender() {                           // 每次 state：同步 SET �
   e.trk.setAttribute('aria-label', lab); setT(e.capSr, lab);
   // round9 PR-4（pr4b 复比第 6 条）：丝绸里音量搬进舞台的播放控制，看得见的那句按定稿写「音量」（不像在给滑条起名「本地音乐」）；外接播放器时照旧「外部播放器」。
   // 读屏名字不变：内置 = music_vol「本地音乐音量」、外接 = vol_label_ext——两种都说清是哪个音量
-  setT(e.capL, tr(looked() === 'silk' && !el.inner.contains(e.root) ? 'vol_cap_silk' : 'vol_cap')); setT(e.capE, tr('vol_cap_ext')); e.cap.classList.toggle('ext', !!S.ext);
+  setT(e.capL, tr((looked() === 'silk' || looked() === 'poster') && !el.inner.contains(e.root) ? 'vol_cap_silk' : 'vol_cap')); setT(e.capE, tr('vol_cap_ext')); e.cap.classList.toggle('ext', !!S.ext);
   e.root.title = '';
   volPaint();
 }
@@ -1307,6 +1313,26 @@ function ribbon(c, g, d, Wd, H, cy, L) {
   g.globalAlpha = .78; g.fillStyle = gr; g.fill(); g.globalAlpha = 1; g.lineWidth = Math.max(1, 1.2 * d); g.strokeStyle = C.hiPale; g.stroke();
   const t = Math.max(1, Math.round(1.5 * d)); g.fillStyle = C.text; g.fillRect(0, Math.round(cy - t / 2), Wd, t);
 }
+// 海报竖条（LANDING-PLAN §1.3「bars：竖条频谱」，定稿 round12-final/poster-final）：4 CSS px 宽、间距 3（列距 7），上下对称、圆角 2；
+// 柱高 = 这首歌的布纹（ribbonTex，按歌名播种，换歌才变）× 这一刻的音浪（WV.h 按 x 插值，同丝带），最矮 4px。
+// 已播放 = --stage-hi-lo → 提亮的 --stage-hi 渐变（渐变只铺到播放头），未播放 = --gwen-hi 24%。播放头两侧各留 8px 空（DOM 播放头压在空里）。
+// 只用舞台 token：墨白下是金 / 白金，没有蓝（test_ink_no_blue）
+function posterBars(c, d, Wd, H, cy, nx, ind) {
+  const pitch = 7 * d, bw = Math.max(1, Math.round(4 * d)), m = Math.max(8, Math.floor((Wd + 3 * d) / pitch)), n = WV.n, tex = ribbonTex(m), C = WV.col;
+  const r = Math.min(bw / 2, 2 * d), minH = 4 * d, span = H - 2 * Math.round(WAVE_PAD * d), cut = ind ? Wd + 1 : nx, g0 = nx - 8 * d, g1 = nx + 8 * d;
+  const done = new Path2D(), todo = new Path2D(), x0 = Math.round((Wd - ((m - 1) * pitch + bw)) / 2);
+  for (let j = 0; j < m; j++) {
+    const x = Math.round(x0 + j * pitch);
+    if (!ind && x + bw >= g0 && x <= g1) continue;
+    const f = m > 1 ? j / (m - 1) * (n - 1) : 0, i = Math.floor(f), u = f - i, a = WV.h[Math.min(n - 1, i)], b = WV.h[Math.min(n - 1, i + 1)];
+    const v = Math.min(1, tex[j] * Math.min(1.35, 2 * Math.pow(Math.max(0, Math.min(1, a + (b - a) * u)), .75))), hh = Math.max(minH, Math.round(v * span));
+    const p = x + bw <= cut ? done : todo;
+    if (p.roundRect && hh >= 2 * r) p.roundRect(x, Math.round(cy - hh / 2), bw, hh, r); else p.rect(x, Math.round(cy - hh / 2), bw, hh);
+  }
+  const gr = c.createLinearGradient(0, 0, Math.max(1, Math.min(Wd, ind ? Wd : nx)), 0); gr.addColorStop(0, C.hiLo); gr.addColorStop(1, C.hiPale);
+  c.globalAlpha = 1; c.fillStyle = gr; c.fill(done);
+  c.globalAlpha = .24; c.fillStyle = C.un; c.fill(todo); c.globalAlpha = 1;
+}
 function stageDraw(d, o) {
   const cv = o.cv; if (!cv || !WV.n || !WV.h) return false;
   const t0 = performance.now(), dpr = Math.min(2, W.devicePixelRatio || 1), w = cv.clientWidth, hh = cv.clientHeight;
@@ -1328,6 +1354,7 @@ function stageDraw(d, o) {
   if (!o.playing) { SG.ms = performance.now() - t0; return true; }
   const cy = Math.round(H / 2), pad = Math.round(WAVE_PAD * dpr), nx = ind ? -1 : Math.round(k * Wd), gp = 8 * dpr;
   if (style === 'ribbon') ribbon(c, o.cvp ? RB.ctx : null, dpr, Wd, H, cy, ind ? Wd : nx);
+  else if (style === 'pbars') posterBars(c, dpr, Wd, H, cy, nx, ind);
   else {
     const G = stageGrad(c, Wd, H, cy, pad);
     if (style === 'bars') stageBars(c, dpr, Wd, H, G, cy, pad, cy - pad, ind, nx, nx - gp, nx + gp);

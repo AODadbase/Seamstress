@@ -1,0 +1,495 @@
+"""round9 PR-7：海报外观（静态）——LANDING-PLAN §1.3 / §3.2 / §5.1 / §7 PR-7；定稿 ui-alive/round12-final/poster-final，剪刀 shears-r35-adapt/final。
+
+- 版面：真实数据（四组 15 个场景）× 5 个尺寸 × 中 / 英 / 日 × 三套主题：一个字都不省略、不裁切；舞台各段（眉标、大字、下一站、歌名行、播放键、
+  换一首、下一首、音量、两枚图标钮、波形）两两不相交；卡片不重叠、不出下半屏、在页脚花边上面；不出横向 / 竖向滚动（同 PR-5 的 AUDIT）；
+- 卡片名在 5 个尺寸都不截断（中 / 英 / 日）；
+- 大剪刀：默认 r35（NAV_SHEARS 那一行），把那一行换成 r33 后备照样画出来；位置按定稿 NOTES（支点在色块斜边上）；宽 < 800 不画；
+  剪刀和右栏歌名「夜航灯」的字形像素至少隔开 NOTES 量到的距离（1440：r35 65.5px / r33 69.6px；别的尺寸按剪刀的缩放比例；别的歌名 ≥ 85%），和场景大字也不相碰；
+- 墨白：舞台上（含剪刀、波形画布）没有蓝 / 青——计算样式（test_ink_no_blue 的 PROBE）+ 截图像素两层都查；
+- 色块上的字按色块像素取样算对比度（眉标 / 下一站 ≥ 4.5，场景大字 ≥ 3）；
+- 键盘 / 读屏顺序：眉标 → 暂停 → 换一首 → 播放列表 → 音量 → 波形 → 卡片，和画面上从上到下、从左到右一致；正在放的那块有「暂停 / 继续」（经典功能对照表 C5）；
+- fitTitle：放不下先缩（最小 72 / 720 档 48），再换两行（行数提交前量好，两行也不压「下一站」），单个长词才省略；
+- 波形 auto = 竖条（pbars），手动选过的画法照常；音量小字「音量」；
+- 换回丝绸 / 经典：色块、剪刀都拿掉，丝绸 / 经典的像素由 test_silk_static / test_stage_skeleton 守。
+每个量法都带一次「故意弄坏」的反例（剪刀挪进歌名、主题换回深蓝、大字盒放宽），证明它量得出来。"""
+import io
+import json
+import os
+import re
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sw_env as E  # noqa: E402
+import test_silk_sizes_states as SZ  # noqa: E402
+import test_silk_static as SS  # noqa: E402
+import test_stage_skeleton as SK  # noqa: E402
+from ui_wait import wait_until  # noqa: E402
+
+pw_api = pytest.importorskip("playwright.sync_api")
+
+SIZES = [(720, 450), (960, 680), (1280, 800), (1440, 900), (1920, 1080)]
+THEMES = ("navy", "ink", "blue-white")
+NOTES_CLEAR = {"r35": 65.5, "r33": 69.6}        # 定稿 NOTES：1440 下剪刀到「夜航灯」字形像素的距离
+POSE_U = {"r35": 6.1, "r33": 5.9}
+
+env = SS.env
+real = SS.real
+_close_left_pages = SZ._close_left_pages
+
+
+def _theme(S, th):
+    S.js("(t) => { if (t === 'navy') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; STAGE.commit(); }", th)
+
+
+def _frame(S):
+    S.js("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
+
+def _shears_ready(S):
+    S.P.p.wait_for_function("() => { const g = document.querySelector('#stage > .ps-shears g[transform]'); return !!g; }")
+
+
+# 海报里 #st-ctl / .st-pbs 是 display:contents（DOM 顺序不变，各自摆位置），PR-5 的 AUDIT 量不到里面的控件：再把它们逐个当一段量
+POSTER_SEGS = r"""(ink) => {
+  const R = e => e.getBoundingClientRect(), vis = e => e && !e.closest('[hidden]') && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'
+    && getComputedStyle(e).display !== 'none' && R(e).width > 0;
+  const glyph = e => { const rg = document.createRange(); rg.selectNodeContents(e); const r = rg.getBoundingClientRect(); return r; };
+  const segs = [['eb', '#st-eb'], ['ns', '#st-ns'], ['song', '#st-song'], ['msg', '#st-msg'], ['pp', '#st-pp'], ['sw', '#st-sw'], ['nx', '#st-nx'],
+                ['vol', '#st-ctl .ms-vol'], ['ql', '#st-ql'], ['gl', '#st-gl'], ['wave', '#st-wave']]
+    .map(([k, s]) => [k, document.querySelector(s)]).filter(([k, e]) => vis(e) && (k !== 'ns' || e.textContent.trim())).map(([k, e]) => [k, R(e)]);
+  // 场景大字的行高是 .92em（定稿），Range 的字框按字体的上下伸量算、比行盒高：这一段用截图量到的墨迹框（ink = [l, t, r, b]）
+  const nm = document.querySelector('#st-name'); if (nm.textContent.trim()) { const g = glyph(nm); segs.push(['name', ink ? {left: ink[0], top: ink[1], right: ink[2], bottom: ink[3]} : g]); }
+  const hit = (a, b) => a.left < b.right - .5 && b.left < a.right - .5 && a.top < b.bottom - .5 && b.top < a.bottom - .5;
+  const bad = [];
+  for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) if (hit(segs[i][1], segs[j][1])) bad.push('相交 ' + segs[i][0] + ' / ' + segs[j][0]);
+  const st = R(document.querySelector('#stage'));
+  for (const [k, r] of segs) if (r.left < st.left - .5 || r.right > st.right + .5 || r.top < st.top - .5 || r.bottom > st.bottom + .5) bad.push('出舞台 ' + k);
+  const name = R(nm), song = R(document.querySelector('#st-song'));
+  if (name.right > song.left + .5) bad.push('大字盒伸进右栏 ' + [name.right, song.left]);
+  return {bad, keys: segs.map(s => s[0])};
+}"""
+
+
+def _ink_box(S, sel):
+    """sel 的字画在屏幕上的墨迹框（字色设成透明前后两张截图的差）。"""
+    import numpy as np
+    m = _mask(S, f"() => {{ document.querySelector('{sel}').style.color = 'transparent'; }}", f"() => {{ document.querySelector('{sel}').style.color = ''; }}")
+    ys, xs = np.nonzero(m)
+    return [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1] if len(xs) else None
+
+
+@pytest.mark.parametrize("w,h", SIZES)
+@pytest.mark.parametrize("lang", ["zh", "en", "ja"])
+def test_layout_no_truncation_real_data(env, real, w, h, lang):
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
+    S.polls(2)
+    out = []
+    for sc in ("lobby", "champ_select", "elder_dragon"):
+        if sc != "lobby":
+            SZ._goto(S, sc)
+        for th in THEMES:
+            _theme(S, th)
+            out += [(sc, th, b) for b in S.js(SZ.AUDIT)]
+            r = S.js(POSTER_SEGS, _ink_box(S, "#st-name"))
+            out += [(sc, th, b) for b in r["bad"]]
+            want = {"eb", "name", "song", "pp", "sw", "vol", "ql", "wave"} | ({"nx"} if w >= 800 and len(SK.SONGS[sc]) > 1 else set())
+            assert want <= set(r["keys"]), (sc, th, r["keys"])          # 量的那几段真的都在
+            lay = S.js(SS.LAYOUT)
+            assert lay["cards"] == 15 and not lay["over"], lay
+    assert not out, out[:12]
+    assert S.P.errs == []
+    S.close()
+
+
+@pytest.mark.parametrize("w,h", SIZES)
+@pytest.mark.parametrize("lang", ["zh", "en", "ja"])
+def test_card_names_never_truncate(env, real, w, h, lang):
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
+    S.polls(2)
+    for th in ("navy", "ink"):
+        _theme(S, th)
+        r = S.js(SS.NAME_FIT, lang)
+        assert len(r) == 15, r
+        for x in r:
+            assert x["t"] == x["want"], x
+            # 布块按名字的 max-content 定宽：盒宽是排版单位（1/64px）取整后的，Range 量到的字宽是浮点，差不到 1/32px（PR-4 的 .01 是给有余量的丝绸卡片定的）
+            # scrollWidth / clientWidth 各自取整（一个四舍五入、一个往下），差 1 不是溢出；真不真溢出看后面那条浮点的
+            assert x["sw"] <= x["cw"] + 1 and x["tw"] <= x["room"] + 1 / 32, (th, x)
+            assert x["wrap"] == "nowrap" and x["lines"] == 1 and x["inCard"], (th, x)
+    assert S.P.errs == []
+    S.close()
+
+
+# ---------------- 大剪刀 ----------------
+def _stage_with_shears(env, ver, **kw):
+    """许可开关 = shears.js 里 NAV_SHEARS 那一行。r33：把那一行换成注释里写好的后备（只改这一行），其余原样。"""
+    if ver == "r35":
+        return SK.Stage(env, look="poster", **kw)
+    src = open(os.path.join(SK.UI, "shears.js"), encoding="utf-8").read()
+    a = "const NAV_SHEARS = 'assets/shears/gwen-scissors-r35.svg';"
+    assert src.count(a) == 1 and "//   const NAV_SHEARS = 'assets/shears/hallowed-shears-r33.svg';" in src
+    body = src.replace(a, "const NAV_SHEARS = 'assets/shears/hallowed-shears-r33.svg';")
+    orig = E.Page.__init__
+
+    def init(self, browser, port, hof, **k):
+        ctx_new = browser.new_context
+
+        def nc(**kk):
+            c = ctx_new(**kk)
+            c.route("**/shears.js", lambda r: r.fulfill(status=200, content_type="application/javascript", body=body))
+            return c
+        browser.new_context = nc
+        try:
+            orig(self, browser, port, hof, **k)
+        finally:
+            del browser.new_context
+    E.Page.__init__ = init
+    try:
+        return SK.Stage(env, look="poster", **kw)
+    finally:
+        E.Page.__init__ = orig
+
+
+SHEARS_INFO = r"""() => { const s = document.querySelector('#stage > .ps-shears'); if (!s) return null;
+  const g = s.querySelector(':scope > g'), m = /translate\(([-\d.]+) ([-\d.]+)\) rotate\(([-\d.]+)\) scale\(([-\d.]+)\)/.exec(g.getAttribute('transform') || '');
+  const sl = document.querySelector('#stage > .ps-slab').getBoundingClientRect(), st = document.querySelector('#stage').getBoundingClientRect();
+  const rots = [...s.querySelectorAll('.rot')].map(n => n.getAttribute('transform'));
+  const ids = [...s.querySelectorAll('[id]')].map(n => n.id), refs = [...s.innerHTML.matchAll(/url\(#([\w-]+)\)/g)].map(m => m[1]);
+  return {ver: s.dataset.ver, disp: getComputedStyle(s).display, aria: s.getAttribute('aria-hidden'), tr: m && m.slice(1).map(Number), rots, nrot: rots.length,
+          slab: [sl.left - st.left, sl.top - st.top, sl.width, sl.height], posterIds: ids.filter(i => /poster/.test(i)),
+          missing: [...new Set(refs)].filter(i => !document.getElementById(i)), varAttr: /var\(/.test([...s.querySelectorAll('*')].map(n => [...n.attributes].map(a => a.value).join(' ')).join(' ')),
+          shp: s.querySelectorAll('[class*="shp-"]').length};
+}"""
+
+
+def _mask(S, hide, show):
+    import numpy as np
+    from PIL import Image
+    a = np.asarray(Image.open(io.BytesIO(S.P.p.screenshot())).convert("RGB"), dtype=np.int16)
+    S.js(hide)
+    b = np.asarray(Image.open(io.BytesIO(S.P.p.screenshot())).convert("RGB"), dtype=np.int16)
+    S.js(show)
+    return np.abs(a - b).max(axis=2) > 24
+
+
+def _clearance(S):
+    """剪刀像素到右栏歌名 / 场景大字字形像素的最近距离（截图：藏 / 不藏各一张，差出来的像素就是它）。"""
+    from scipy import ndimage
+    sh = _mask(S, "() => { document.querySelector('.ps-shears').style.visibility = 'hidden'; }", "() => { document.querySelector('.ps-shears').style.visibility = ''; }")
+    tt = _mask(S, "() => { document.querySelector('#st-title').style.color = 'transparent'; }", "() => { document.querySelector('#st-title').style.color = ''; }")
+    nm = _mask(S, "() => { document.querySelector('#st-name').style.color = 'transparent'; }", "() => { document.querySelector('#st-name').style.color = ''; }")
+    assert sh.sum() > 3000 and tt.sum() > 200 and nm.sum() > 2000, (sh.sum(), tt.sum(), nm.sum())   # 三样都真的画出来了
+    d = ndimage.distance_transform_edt(~sh)
+    return float(d[tt].min()), float(d[nm].min()), int(sh.sum())
+
+
+@pytest.mark.parametrize("ver", ["r35", "r33"])
+def test_scissors_licence_switch_and_pose(env, real, ver):
+    S = _stage_with_shears(env, ver, w=1440, h=900, motion="off", lang="zh")
+    _shears_ready(S)
+    r = S.js(SHEARS_INFO)
+    assert r and r["ver"] == ver and r["aria"] == "true" and r["disp"] != "none", r
+    assert r["nrot"] >= 2 and all(re.match(r"rotate\(-?[\d.]+\)", t) for t in r["rots"]), r          # 每片刃（含投影那份轮廓）各按 data-k 张开
+    assert len({t.split(")")[0] for t in r["rots"]}) >= 2, r                                         # 两片刃转的方向不一样（真的张开了）
+    assert r["posterIds"] == [] and r["missing"] == [] and not r["varAttr"] and r["shp"] > 10, r   # id 去掉（页面上只有一份）、引用的遮罩都在、属性里没有 var()
+    # 位置 = 定稿 NOTES：支点在色块斜边上（视框 900×364，斜边 (900,0)→(828,352)），r35 y=187 / x=边−45、转「斜边角 − .2 × 34°」；r33 y=104 / x=边−41、转斜边角
+    x, y, rot, sc = r["tr"]
+    sx, sy, sw, sh = r["slab"]
+    py, dx, bis = {"r35": (187, -45, .2), "r33": (104, -41, 0)}[ver]
+    k = sh / 364
+    ex = sx + (900 + (828 - 900) * py / 352) * sw / 900
+    import math
+    edge = math.degrees(math.atan2(72 * sw / 900, 352 * sh / 364))
+    assert abs(x - (ex + dx * k)) <= .05 and abs(y - (sy + py * sh / 364)) <= .05, (r, ex, k)
+    assert abs(rot - (edge - bis * 34)) <= .02 and abs(sc - POSE_U[ver] * k) <= .001, (r, edge)
+    assert abs(sh - 364) <= 1                                           # 1440 稿：色块高 364
+    title, name, px = _clearance(S)
+    assert title >= NOTES_CLEAR[ver], (ver, title)
+    assert name >= 8, (ver, name)
+    # 反例：剪刀往右挪 80px，同一个量法要量出离歌名不够远
+    S.js("() => { const g = document.querySelector('.ps-shears > g'); g.setAttribute('transform', g.getAttribute('transform').replace(/translate\\(([-\\d.]+)/, (m, v) => 'translate(' + (+v + 80))); }")
+    assert _clearance(S)[0] < NOTES_CLEAR[ver]
+    assert S.P.errs == []
+    S.close()
+
+
+@pytest.mark.parametrize("w,h", SIZES)
+@pytest.mark.parametrize("ver", ["r35", "r33"])
+def test_scissors_clear_of_titles_every_size(env, real, w, h, ver):
+    """每个尺寸：剪刀到歌名 ≥ NOTES 的距离 × 剪刀相对 1440 的缩放；到场景大字（英文长名）≥ 8px；宽 < 800 整个不画。"""
+    S = _stage_with_shears(env, ver, w=w, h=h, motion="off", lang="en")
+    S.P.p.wait_for_function("() => window.SHEARS && document.querySelector('#stage > .ps-slab')")
+    S.js("() => SHEARS.then(() => 0)")
+    if w < 800:
+        wait_until(S.P.p, lambda: S.js("() => !!document.querySelector('#stage > .ps-shears')"))
+        assert S.js("() => getComputedStyle(document.querySelector('#stage > .ps-shears')).display") == "none"
+        S.close()
+        return
+    _shears_ready(S)
+    for sc in ("lobby", "champ_select"):
+        if sc != "lobby":
+            SZ._goto(S, sc)
+        _frame(S)
+        r = S.js(SHEARS_INFO)
+        s = r["tr"][3] / POSE_U[ver]
+        title, name, _ = _clearance(S)
+        # NOTES 量的是「夜航灯」（大厅那首）：它照 NOTES 的数；别的歌名左上角的字形不一样（拉丁大写 D 的左上是直角，比「夜」的点更靠近上指环），
+        # 留 NOTES 的 85% 以上（1280 r33「Draft Ink」实测 59.2 / 60.7）
+        assert title >= NOTES_CLEAR[ver] * s * (1 if sc == "lobby" else .85), (sc, ver, title, s)
+        assert name >= 8, (sc, ver, name)
+    assert S.P.errs == []
+    S.close()
+
+
+# ---------------- 墨白：没有蓝 / 青 ----------------
+
+def _blue_pixels(S):
+    import numpy as np
+    from PIL import Image
+    r = S.js("() => { const b = document.querySelector('#lkr').getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; }")
+    im = np.asarray(Image.open(io.BytesIO(S.P.p.screenshot(clip={"x": r[0], "y": r[1], "width": r[2], "height": r[3]}))).convert("RGB"), dtype=np.int16)
+    R, G, B = im[..., 0], im[..., 1], im[..., 2]
+    light = (im.max(axis=2) + im.min(axis=2)) / 2 / 255
+    # 和 PROBE 同一条线：亮度 ≤ .06 的近黑（投影压在墨黑底上）不算颜色
+    return int(((B > R + 12) & (B > G + 8) & (light > .06)).sum())
+
+
+@pytest.mark.parametrize("w,h", [(1440, 900), (960, 680), (720, 450)])
+def test_ink_no_blue(env, real, w, h):
+    import test_ink_no_blue as INK
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang="zh")
+    if w >= 800:
+        _shears_ready(S)
+    S.js("() => THEME.apply('ink', {instant: true})")
+    S.P.p.wait_for_function("() => document.documentElement.dataset.theme === 'ink'")
+    S.P.p.wait_for_timeout(250)
+    hits = S.js(INK.PROBE)
+    assert hits == [], INK._fmt(hits)
+    assert _blue_pixels(S) == 0
+    # 反例：同一页换回深蓝，像素层量得出蓝
+    S.js("() => THEME.apply('navy', {instant: true})")
+    S.P.p.wait_for_timeout(250)
+    assert _blue_pixels(S) > 1000
+    assert S.P.errs == []
+    S.close()
+
+
+# ---------------- 色块上的字：按色块像素取样算对比度 ----------------
+CONTRAST_BOXES = r"""() => { const out = {};
+  const box = (k, e) => { const rg = document.createRange(); rg.selectNodeContents(e); const rs = [...rg.getClientRects()].filter(r => r.width > 1);
+    out[k] = {rects: rs.map(r => [r.left, r.top, r.width, r.height]), color: getComputedStyle(e).color}; };
+  box('kk', document.querySelector('#st-eb .st-kk')); box('ord', document.querySelector('#st-eb .st-ord'));
+  box('nsk', document.querySelector('#st-ns .st-nsk')); box('nsv', document.querySelector('#st-ns .st-nsv')); box('nsw', document.querySelector('#st-ns .st-nsw'));
+  box('name', document.querySelector('#st-name'));
+  return out; }"""
+
+
+def _lum(c):
+    c = [v / 255 for v in c[:3]]
+    c = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in c]
+    return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+
+
+def _slab_contrast(S):
+    """把色块上的字藏掉截一张：每个字框里的色块像素（逐个）对字色（计算样式，按色块像素合成 alpha）的对比度，取最小值。"""
+    import numpy as np
+    from PIL import Image
+    bx = S.js(CONTRAST_BOXES)
+    S.js("() => { for (const s of ['#st-eb', '#st-ns', '#st-name']) document.querySelector(s).style.visibility = 'hidden'; }")
+    im = np.asarray(Image.open(io.BytesIO(S.P.p.screenshot())).convert("RGB"), dtype=np.float64)
+    S.js("() => { for (const s of ['#st-eb', '#st-ns', '#st-name']) document.querySelector(s).style.visibility = ''; }")
+    out = {}
+    for k, v in bx.items():
+        m = re.findall(r"[\d.]+", v["color"])
+        fg, a = [float(x) for x in m[:3]], float(m[3]) if len(m) > 3 else 1.0
+        worst = 99.0
+        for x, y, w, h in v["rects"]:
+            px = im[int(y):int(y + h), int(x):int(x + w)].reshape(-1, 3)
+            if not len(px):
+                continue
+            for bg in px[:: max(1, len(px) // 4000)]:
+                f = [fg[i] * a + bg[i] * (1 - a) for i in range(3)]
+                l1, l2 = _lum(f), _lum(bg)
+                worst = min(worst, (max(l1, l2) + .05) / (min(l1, l2) + .05))
+        out[k] = round(worst, 2)
+    return out
+
+
+@pytest.mark.parametrize("w,h", [(1440, 900), (1280, 800), (960, 680), (720, 450)])
+@pytest.mark.parametrize("theme", ["navy", "ink", "blue-white"])   # 蓝白的色块是暂定值（PR-9），这里先守住对比度
+def test_text_on_slab_contrast(env, real, w, h, theme):
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang="zh")
+    _theme(S, theme)
+    if w >= 800:
+        _shears_ready(S)
+        S.js("() => { document.querySelector('.ps-shears').style.visibility = 'hidden'; }")   # 剪刀只压在色块斜边上，不在字框里；藏掉免得取样落到投影上
+    _frame(S)
+    c = _slab_contrast(S)
+    for k in ("kk", "ord", "nsk", "nsv", "nsw"):
+        assert c[k] >= 4.5, (theme, k, c)
+    assert c["name"] >= 3, (theme, c)
+    S.close()
+
+
+# ---------------- 键盘 / 读屏顺序 ----------------
+ORDER = """() => [...document.querySelectorAll('#lkr button, #lkr [tabindex="0"]')].filter(x => !x.closest('[hidden]') && x.getClientRects().length)
+  .map(x => { const r = x.getBoundingClientRect(); return {k: x.id || x.className.split(' ')[0] + ':' + x.closest('.lg-card')?.dataset.scene, x: r.left, y: r.top, b: r.bottom,
+                                                      label: x.getAttribute('aria-label') || x.textContent.trim()}; })"""
+
+
+@pytest.mark.parametrize("w,h", [(1440, 900), (720, 450)])
+def test_keyboard_and_reader_order(env, real, w, h):
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang="zh")
+    S.polls(2)
+    o = S.js(ORDER)
+    ks = [x["k"] for x in o]
+    assert ks[:7] == ["st-eb", "st-pp", "st-sw", "st-ql", "ms-mute:undefined", "ms-vtr:undefined", "st-wave"], ks
+    cards = ks[7:]
+    # 正在放的那块：名字 + 暂停钮（海报的 C5）；其余卡：名字 + 试听；按组、组内按列（两行一列往右排 = DOM 顺序）
+    assert cards[:2] == ["lg-name:lobby", "lg-act:lobby"], cards
+    lob = next(x for x in o if x["k"] == "lg-act:lobby")
+    assert lob["label"] == "暂停 · 大厅", lob
+    # 画面顺序：舞台的七个都在卡片上面；每组内卡片按 DOM 顺序先上后下、再往右
+    top_cards = min(x["y"] for x in o[7:])
+    assert all(x["b"] <= top_cards for x in o[:7]), o[:7]
+    groups = S.js("() => [...document.querySelectorAll('.lg-grp')].map(g => [...g.querySelectorAll('.lg-card')].map(c => { const r = c.getBoundingClientRect(); return [r.left, r.top]; }))")
+    for g in groups:
+        for (x0, y0), (x1, y1) in zip(g, g[1:]):
+            assert (x1 > x0 + 1) or (abs(x1 - x0) <= 1 and y1 > y0), g
+    xs = [g[0][0] for g in groups]
+    assert xs == sorted(xs), xs
+    # 真 Tab 一遍
+    S.js("() => document.querySelector('#st-eb').focus()")
+    seen = [S.js("() => document.activeElement.id || document.activeElement.className.split(' ')[0] + ':' + document.activeElement.closest('.lg-card')?.dataset.scene")]
+    for _ in range(len(ks) - 1):
+        S.P.p.keyboard.press("Tab")
+        seen.append(S.js("() => document.activeElement.id || document.activeElement.className.split(' ')[0] + ':' + document.activeElement.closest('.lg-card')?.dataset.scene"))
+    assert seen == ks
+    S.close()
+
+
+def test_now_card_pause_resume(env, real):
+    """经典功能对照表 C5：海报正在放的那块上有暂停钮（丝绸没有）；按下 = 暂停，再按 = 继续；读屏名字跟着变。"""
+    S = SK.Stage(env, look="poster", w=1440, h=900, motion="off", lang="zh")
+    S.polls(2)
+    act = "#lg-lobby .lg-act"
+    assert S.js("(s) => { const a = document.querySelector(s); return [a.hidden, a.getAttribute('aria-label')]; }", act) == [False, "暂停 · 大厅"]
+    S.P.p.click(act)
+    wait_until(S.P.p, lambda: any(c[0] == "pause" for c in S.P.calls))
+    S.polls(2)
+    assert S.js("(s) => document.querySelector(s).getAttribute('aria-label')", act) == "继续 · 大厅"
+    S.P.p.click(act)
+    wait_until(S.P.p, lambda: any(c[0] == "resume" for c in S.P.calls))
+    S.polls(2)
+    assert S.js("(s) => document.querySelector(s).getAttribute('aria-label')", act) == "暂停 · 大厅"
+    assert not any(c[0] == "test" for c in S.P.calls)                  # 不是「试听这个场景」
+    S.js("() => LOOK.apply('silk', {instant: true})")
+    assert S.js("(s) => document.querySelector(s).hidden", act) is True  # 丝绸照旧：正在放的那张没有按钮
+    S.close()
+
+
+# ---------------- fitTitle ----------------
+FIT = """([s, name]) => { SCENE_NAMES.en[s] = name; MUSIC._S.playing = s; STAGE.commit();
+  const n = document.querySelector('#st-name'), rg = document.createRange(); rg.selectNodeContents(n);
+  const tops = new Set([...rg.getClientRects()].filter(r => r.width > .5).map(r => Math.round(r.top)));
+  const nb = n.getBoundingClientRect(), ns = document.querySelector('#st-ns').getBoundingClientRect(), g = rg.getBoundingClientRect();
+  return {fs: parseFloat(getComputedStyle(n).fontSize), base: parseFloat(getComputedStyle(document.querySelector('.st-fit')).fontSize), lines: tops.size,
+          two: n.classList.contains('st-2l'), clip: n.classList.contains('st-clip'), title: n.title, w: nb.width, sw: n.scrollWidth, cw: n.clientWidth,
+          gr: g.right, gb: nb.bottom, nbr: nb.right, nsTop: ns.top, fit: document.querySelector('.st-fit').textContent}; }"""
+
+
+@pytest.mark.parametrize("w,h,minpx", [(1440, 900, 72), (960, 680, 72), (720, 450, 48)])
+def test_fit_title_shrink_then_two_lines(env, real, w, h, minpx):
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang="en")
+    S.polls(2)
+    S.js("() => { window.__flowHold = true; }")
+    o = {}
+    for k, s, name in [("short", "lobby", "Ace"), ("mid", "matchmaking", "Queue Up"), ("long", "champ_select", "Champion Select Extended Mix"),
+                       ("word", "dragon", "X" * 60)]:
+        o[k] = S.js(FIT, [s, name])
+    base = o["short"]["base"]
+    assert o["short"]["fs"] == base and not o["short"]["two"] and o["short"]["lines"] == 1, o["short"]
+    assert len({round(x["w"]) for x in o.values()}) == 1, o                       # 盒子宽不跳
+    m = o["mid"]
+    assert minpx <= m["fs"] <= base and m["lines"] == 1 and not m["clip"] and m["gr"] <= m["nbr"] + 1, m
+    L = o["long"]
+    assert L["two"] and L["lines"] == 2 and not L["clip"] and L["fs"] <= minpx and L["gr"] <= L["nbr"] + 1, L
+    assert L["gb"] <= L["nsTop"], L                                               # 两行也不压「下一站」
+    X = o["word"]
+    assert X["clip"] and X["title"] == "X" * 60 and X["lines"] <= 2, X             # 一个词换不了行：省略，title 放全文
+    assert all(x["fit"] == "" for x in o.values())
+    # 反例：大字盒放宽到整个舞台，「Queue Up」就不缩了（量法跟着盒子走）
+    S.js("() => { document.querySelector('#st-name').style.width = '100cqw'; }")
+    S.P.p.wait_for_function("() => STAGE._ST.nameW > innerWidth * .9")
+    S.js("() => STAGE.commit()")
+    assert S.js(FIT, ["matchmaking", "Queue Up"])["fs"] == base
+    assert S.P.errs == []
+    S.close()
+
+
+# ---------------- 波形 / 音量 / 换外观 ----------------
+def test_poster_bars_auto_and_manual_styles(env):
+    S = SK.Stage(env, look="poster", w=1440, h=900, motion="lite")
+    S.P.p.wait_for_function("() => MUSIC._SG.draws > 0")
+    assert S.js("() => [MUSIC.stageStyle('poster'), MUSIC.stageStyle('silk'), MUSIC.stageStyle('')]") == ["pbars", "ribbon", "bars"]
+    on = S.js("""() => { const c = document.querySelector('#st-cv'), px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        let n = 0, cols = new Set(); for (let i = 3; i < px.length; i += 4) if (px[i]) { n++; cols.add(((i - 3) / 4) % c.width); } return [n / (px.length / 4), cols.size / c.width]; }""")
+    assert on[0] > .05 and .3 < on[1] < .8, on                       # 竖条：有空隙（列覆盖率不到 80%），也不是只画了一点
+    S.js("() => { SET.general.wave_style = 'line'; }")
+    assert S.js("() => MUSIC.stageStyle('poster')") == "line"          # 手动选过的照常
+    S.close()
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_volume_caption_says_volume(env, lang):
+    S = SK.Stage(env, look="poster", motion="off", lang=lang)
+    want = {"zh": ("音量", "本地音乐音量"), "en": ("Volume", "Local music volume")}[lang]
+    r = S.js(SS.VCAP, False)
+    assert r["inStage"] and r["cap"] == want[0] and r["aria"] == want[1], r
+    S.close()
+
+
+def test_switch_away_removes_slab_and_shears(env):
+    S = SK.Stage(env, look="poster", motion="off")
+    _shears_ready(S)
+    n = "() => [document.querySelectorAll('.ps-slab').length, document.querySelectorAll('.ps-shears').length]"
+    assert S.js(n) == [1, 1]
+    S.js("() => LOOK.apply('silk', {instant: true})")
+    assert S.js(n) == [0, 0]
+    S.js("() => LOOK.apply('poster', {instant: true})")
+    S.P.p.wait_for_function("() => document.querySelectorAll('#stage > .ps-shears').length === 1")
+    assert S.js(n) == [1, 1]
+    S.js("() => LOOK.apply('', {instant: true})")
+    assert S.js(n) == [0, 0]
+    S.close()
+
+
+def test_poster_css_only_under_poster_selector():
+    """海报的规则都以 html[data-look="poster"] 开头（经典 / 丝绸一条都不命中）；字重只走 token；没有 transition / animation（动效在 PR-8）。"""
+    css = open(os.path.join(SK.UI, "index.html"), encoding="utf-8").read()
+    a = css.index("/* ===== round9 PR-7：海报外观")
+    b = css.index("/* N-4：", a)
+    blk = re.sub(r"/\*.*?\*/", "", css[a:b], flags=re.S)
+    blk = re.sub(r"@container[^{]*\{", "", blk)
+    sels = [s.strip() for s in re.findall(r"([^{}]+)\{[^{}]*\}", blk)]
+    assert len(sels) > 150, len(sels)
+    def parts(sel):
+        out, depth, cur = [], 0, ""
+        for ch in sel:
+            depth += ch == "("
+            depth -= ch == ")"
+            if ch == "," and depth == 0:
+                out.append(cur)
+                cur = ""
+            else:
+                cur += ch
+        return out + [cur]
+    for s in sels:
+        for part in parts(s):
+            p = part.strip()
+            assert p.startswith("html[") and '[data-look="poster"]' in p.split(" ")[0], part
+    assert re.findall(r"font-weight:\s*(?!var\()[^;}]+", blk) == []
+    assert re.findall(r"(?<![\w-])(?:transition|animation)\s*:\s*([^;}]+)", blk) == ["none!important"]   # 只有一处：把 lite 全局补的颜色过渡关掉
+    assert json.dumps(sels).count("data-look=\\\"silk\\\"") == 0

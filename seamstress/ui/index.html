@@ -149,6 +149,13 @@
   --now-face-1:#3D8FE0; --now-face-2:#1E4BAE;   /* 丝绸「正在放」那格实心面的渐变两端 */
   --sh-stage-text:0 14px 30px rgba(0,0,10,.5);  /* 丝绸大字的投影（filter:drop-shadow，静态，不做动画） */
   --tail:16px;                         /* 燕尾缺口深度：组标签 = ½，「正在放」垂旗下沿 = ¾ */
+  /* round9 PR-7（海报静态）：同一张批单（George 2026-12-28 05:05 UTC，LANDING-PLAN §8.1）里海报那几个，用到才登记。只限配乐屏 #stage / #lgroups。
+     色块三色取 8b 降亮版（PM 裁定 1：海报用 B）；墨白取剪刀定稿实景 shears-r35-adapt/final/poster-ink-1440-final.png 的白金三色；蓝白是 PR-9 前的暂定值 */
+  --fs-stage-poster:clamp(72px,27.8cqh,240px); /* 海报场景大字（例外 ①：色块上左对齐，每屏一处，不做缩放动画） */
+  --fs-song-poster:clamp(22px,8.2cqh,72px);    /* 海报右栏歌名 */
+  --slab-1:#6FC2EA; --slab-2:#4FA2E2; --slab-3:#3A7DD4;   /* 海报色块渐变三段（例外 ②：只限海报 #stage 色块，不用 --gwen） */
+  --sh-hard-sm:8px 8px 0 rgba(3,6,26,.55);      /* 海报「正在放」布块的硬错位投影（filter:drop-shadow，静态） */
+  --fold:28px;                         /* 海报布块右上的折角 */
 }
 @supports (transition-timing-function:linear(0,1)){
   :root{--ease-spring:linear(0,.067,.228,.428,.63,.807,.945,1.042,1.099,1.124,1.124,1.109,1.085,1.059,1.035,1.015,1,.991,.985,.984,.985,.988,.991,.994,1)}
@@ -185,6 +192,7 @@ html[data-theme="ink"]{color-scheme:dark;
   --stage-hi:#E8D6AE; --stage-hi-lo:#A88B57; --stage-bg:#151517; --stage-glow:#2E2A23;
   --grp-client:#D9D0BE; --grp-rift:var(--gold); --grp-result:var(--gold-hi);
   --now-face-1:#6E604A; --now-face-2:#3A332A;
+  --slab-1:#EADFC8; --slab-2:#D6CAB2; --slab-3:#C9BB9E;   /* round9 PR-7：海报色块 = 白金（不带蓝：test_ink_no_blue；取值同剪刀定稿墨白实景） */
 }
 html[data-theme="blue-white"]{color-scheme:light;
   --bg:#EEF1F5; --bg-deep:#14223F; --surface-1:#F8F9FB; --surface-2:#E7EBF1; --surface-3:#DCE2EA; --surface-1-solid:#F8F9FB;
@@ -212,6 +220,7 @@ html[data-theme="blue-white"]{color-scheme:light;
   --stage-hi:#1F6FD6; --stage-hi-lo:#14448F; --stage-bg:#E4EAF3; --stage-glow:#CCD8EC;
   --grp-client:#3D5CB8; --grp-rift:#1E7A58; --grp-result:#86600F;
   --now-face-1:#2F6FD0; --now-face-2:#1B4FAE;
+  --slab-1:var(--gwen); --slab-2:var(--gwen); --slab-3:var(--gwen-hi);   /* round9 PR-7：海报色块暂定（PR-9 改深色岛），取剪刀定稿蓝白实景的两色，不另起色值 */
 }
 @font-face{font-family:"Seamstress Chalk";src:url("assets/fonts/wenkai-subset.ttf") format("truetype");font-display:swap}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -1580,6 +1589,329 @@ html[data-look="silk"] .lg-sk .lg-ska{grid-area:1/2/3/3;align-self:center;displa
   html[data-look="silk"] .lg-sk .lg-skn{width:56px;align-self:center;height:10px}
   html[data-look="silk"] .lg-sk .lg-sks{display:none}
   html[data-look="silk"] .lg-sk .lg-ska{grid-area:1/3/2/4}
+}
+/* ===== round9 PR-7：海报外观（静态；LANDING-PLAN §1.3 / §3.2 / §5.1，定稿 ui-alive/round12-final/poster-final，剪刀 shears-r35-adapt/final）=====
+   只写 html[data-look="poster"] 开头的规则，经典和丝绸一条都不命中。只用 :root 里的 token（本 PR 登记的 7 个见 :root 末尾：George 2026-12-28 05:05 UTC 同一张批单）。
+   舞台 = 左边一块斜切色块（poster.js 的 SVG 垫底）+ 色块上深墨色的眉标 / 场景大字 / 下一站 + 斜插在色块边上的大剪刀 + 右栏「正在播放」（歌名、信息行、播放键 · 换一首 · 下一首、
+   音量 · 播放列表 · 本局）+ 全宽竖条波形。舞台里的东西都按内容区 #screens 的高 / 宽（cqh / cqw）摆在 1440 稿的位置上，1280 / 1920 同一套比例；
+   #st-ctl / .st-side 在海报里是 display:contents（DOM 和 Tab 顺序不变：眉标 → 暂停 → 换一首 → 播放列表 / 本局 → 音量 → 波形 → 卡片），各自摆位置。
+   下半屏 = 每组一行组标签 + 带折角的布块，两行一列往右排（真实数据 15 个场景：3 / 6 / 4 / 2 → 2 + 3 + 2 + 1 列）。
+   没有任何过渡 / 动画（剪刀「咔嚓」、换字在 PR-8）；卡片尺寸只和窗口、卡片数有关，和状态无关（§5.1）。 */
+html[data-look="poster"] .lkr{--padx:64px;--npx:68.75cqw;--npw:calc(100cqw - var(--npx) - var(--padx));--pp:12cqh;--rowa:26.7cqh;--rowb:calc(var(--rowa) + var(--pp) + 14px);
+  --namew:41cqw;--ps-ink:var(--bg-deep);--tile-h:10.4cqh;--fd:calc(var(--fold) * .6);--col-gap:12px;--row-gap:12px;--grp-gap:24px;--act:28px;--pbw:36px;--pbg:8px;
+  gap:0;padding:0}
+html[data-theme="blue-white"][data-look="poster"] .lkr{--ps-ink:var(--bar-text)}   /* 蓝白暂定（PR-9 改深色岛）：色块是格温蓝，字用骨架上的浅色 */
+html[data-look="poster"]:is(:lang(zh),:lang(ja),:lang(ko)) .lkr{font-feature-settings:"halt"}
+html[data-look="poster"] .lkr :is(button,[tabindex="0"]):focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+html[data-look="poster"] .stg[data-group=client],html[data-look="poster"] .lg-grp[data-group=client]{--grp:var(--grp-client)}
+html[data-look="poster"] .stg:is([data-group=rift],[data-group=fight]),html[data-look="poster"] .lg-grp:is([data-group=rift],[data-group=fight]){--grp:var(--grp-rift)}
+html[data-look="poster"] .stg[data-group=result],html[data-look="poster"] .lg-grp[data-group=result]{--grp:var(--grp-result)}
+/* 舞台面：--stage-bg + 右上一团 --stage-hi-lo 的静态光（定稿 glow），下沿一条 --stage-hi 细线（35%） */
+html[data-look="poster"] .stg{--grp:var(--grp-client);flex:1 1 auto;min-height:0;display:block;isolation:isolate;overflow-x:clip;outline:none;padding:0;
+  background:radial-gradient(36cqw 36cqw at 80% 39%,color-mix(in srgb,var(--stage-hi-lo) 32%,transparent),transparent) var(--stage-bg)}
+html[data-look="poster"] .stg::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;pointer-events:none;background:color-mix(in srgb,var(--stage-hi) 35%,transparent)}
+/* 色块（例外 ②：--slab-*，不用 --gwen）与大剪刀：都垫在舞台内容下面（z -1，舞台自己 isolation） */
+html[data-look="poster"] .ps-slab{position:absolute;left:0;top:1.3cqh;width:62.5cqw;height:47.4cqh;z-index:-1;pointer-events:none;overflow:visible}
+html[data-look="poster"] .ps-s1{stop-color:var(--slab-1)} html[data-look="poster"] .ps-s2{stop-color:var(--slab-2)} html[data-look="poster"] .ps-s3{stop-color:var(--slab-3)}
+html[data-look="poster"] .ps-sh{stop-color:var(--mist)}
+html[data-look="poster"] .ps-sheen{opacity:.28}
+html[data-look="poster"] .ps-edge{fill:none;stroke:var(--mist);stroke-width:2px;stroke-opacity:.6}
+html[data-look="poster"] .ps-e2{stroke-width:1.5px;stroke-opacity:.45}
+html[data-look="poster"] .ps-shears{position:absolute;left:0;top:0;width:100%;height:100%;z-index:-1;pointer-events:none;overflow:visible}
+@container (max-width:799px){html[data-look="poster"] .ps-shears{display:none}}   /* §3.2：宽 < 800 不画大剪刀 */
+/* 大剪刀按主题换色（= 定稿 shears-poster.css，只加了 html[data-look="poster"]；只用现有 token，SVG 属性里的色值只是 CSS 没到时的后备） */
+html[data-look="poster"]:not([data-theme]) .shp-k{fill:var(--bg-deep)} html[data-look="poster"]:not([data-theme]) .shp-ks{stroke:var(--bg-deep)}
+html[data-look="poster"]:not([data-theme]) .shp-d{fill:var(--bow)} html[data-look="poster"]:not([data-theme]) .shp-ds{stroke:var(--bow)}
+html[data-look="poster"]:not([data-theme]) .shp-s{fill:var(--stage-hi-lo)} html[data-look="poster"]:not([data-theme]) .shp-ss{stroke:var(--stage-hi-lo)}
+html[data-look="poster"]:not([data-theme]) .shp-m{fill:var(--stage-hi)} html[data-look="poster"]:not([data-theme]) .shp-ms{stroke:var(--stage-hi)}
+html[data-look="poster"]:not([data-theme]) .shp-f{fill:var(--stage-hi)} html[data-look="poster"]:not([data-theme]) .shp-fs{stroke:var(--stage-hi)}
+html[data-look="poster"]:not([data-theme]) .shp-h{fill:var(--mist)} html[data-look="poster"]:not([data-theme]) .shp-hs{stroke:var(--mist)}
+html[data-look="poster"][data-theme="ink"] .shp-k{fill:var(--bg-deep)} html[data-look="poster"][data-theme="ink"] .shp-ks{stroke:var(--bg-deep)}
+html[data-look="poster"][data-theme="ink"] .shp-d{fill:var(--gwen-lo)} html[data-look="poster"][data-theme="ink"] .shp-ds{stroke:var(--gwen-lo)}
+html[data-look="poster"][data-theme="ink"] .shp-s{fill:var(--gold-lo)} html[data-look="poster"][data-theme="ink"] .shp-ss{stroke:var(--gold-lo)}
+html[data-look="poster"][data-theme="ink"] .shp-m{fill:var(--gwen)} html[data-look="poster"][data-theme="ink"] .shp-ms{stroke:var(--gwen)}
+html[data-look="poster"][data-theme="ink"] .shp-f{fill:var(--gold)} html[data-look="poster"][data-theme="ink"] .shp-fs{stroke:var(--gold)}
+html[data-look="poster"][data-theme="ink"] .shp-h{fill:var(--gold-hi)} html[data-look="poster"][data-theme="ink"] .shp-hs{stroke:var(--gold-hi)}
+html[data-look="poster"][data-theme="blue-white"] .shp-k{fill:var(--bg-deep)} html[data-look="poster"][data-theme="blue-white"] .shp-ks{stroke:var(--bg-deep)}
+html[data-look="poster"][data-theme="blue-white"] .shp-d{fill:var(--gwen)} html[data-look="poster"][data-theme="blue-white"] .shp-ds{stroke:var(--gwen)}
+html[data-look="poster"][data-theme="blue-white"] .shp-s{fill:var(--gwen-lo)} html[data-look="poster"][data-theme="blue-white"] .shp-ss{stroke:var(--gwen-lo)}
+html[data-look="poster"][data-theme="blue-white"] .shp-m{fill:var(--surface-3)} html[data-look="poster"][data-theme="blue-white"] .shp-ms{stroke:var(--surface-3)}
+html[data-look="poster"][data-theme="blue-white"] .shp-f{fill:var(--surface-1)} html[data-look="poster"][data-theme="blue-white"] .shp-fs{stroke:var(--surface-1)}
+html[data-look="poster"][data-theme="blue-white"] .shp-h{fill:var(--metal-prism-hi)} html[data-look="poster"][data-theme="blue-white"] .shp-hs{stroke:var(--metal-prism-hi)}
+/* 剪刀的投影是 SVG 里一层轮廓副本（定稿 r2：两个指环孔里挖空），颜色 = --bg-deep，强度按主题 */
+html[data-look="poster"] .shp-c{fill:var(--bg-deep)} html[data-look="poster"] .shp-cs{stroke:var(--bg-deep)}
+html[data-look="poster"]:not([data-theme]) .shp-castwrap{opacity:.5}
+html[data-look="poster"][data-theme="ink"] .shp-castwrap{opacity:.55}
+html[data-look="poster"][data-theme="blue-white"] .shp-castwrap{opacity:.2}
+/* 色块上的字（深墨，--ps-ink）：眉标 = 组标签（墨底斜切，--stage-hi 字）+「正在播放 · 01 / 03」；场景大字；下一站（定稿副标题那一行的位置；
+   底边对齐那一行的底：一行放不下时第三段换到第二行、往上长，不出色块；大字两行时 fitTitle 量的高度上限就到这里） */
+html[data-look="poster"] .st-eb{position:absolute;left:var(--padx);top:6.25cqh;display:flex;align-items:center;gap:14px;max-width:var(--namew);min-height:30px;
+  font-size:var(--fs-xl);font-weight:var(--fw-semibold);color:var(--ps-ink);white-space:nowrap;border-radius:var(--r-sm)}
+html[data-look="poster"]:lang(zh) .st-eb{letter-spacing:.16em}
+html[data-look="poster"] .st-eb:focus-visible{outline-color:var(--ps-ink)}
+html[data-look="poster"] .st-eb .st-kk::before{content:none}
+html[data-look="poster"] .st-eb .st-ord::before{white-space:pre}
+html[data-look="poster"] .st-eb .st-kk:not(:empty)+.st-ord{margin-inline-start:-14px}
+html[data-look="poster"] .st-eb .st-ord:empty{display:none}
+html[data-look="poster"] .st-ord{font-variant-numeric:tabular-nums}
+html[data-look="poster"] .st-grp{display:inline-flex;align-items:center;height:30px;padding:0 22px 0 12px;font-weight:var(--fw-display);color:var(--stage-hi);background:var(--ps-ink);
+  clip-path:polygon(0 0,100% 0,calc(100% - 10px) 100%,0 100%)}
+html[data-look="poster"]:lang(zh) .st-grp{letter-spacing:.14em}
+html[data-look="poster"][data-theme="blue-white"] .st-grp{color:var(--gwen)}
+html[data-look="poster"] .st-grp:empty{display:none}
+/* 场景大字（例外 ①）：左对齐，盒子宽 = --namew（到剪刀左边为止，fitTitle 量的就是这个盒子）。放不下先缩到 0.55×，再换两行（poster.js fit） */
+html[data-look="poster"] .st-name,html[data-look="poster"] .st-fit{font-family:var(--font-stage);font-size:var(--fs-stage-poster);font-weight:var(--fw-display);
+  line-height:calc(1em * .92);letter-spacing:-.03em}   /* 行高跟着字号走（fitTitle 缩字 / 两行时一起缩）：定稿 .92 */
+html[data-look="poster"] .st-name:not(.st-fit){position:absolute;left:var(--padx);top:11.7cqh;width:var(--namew);color:var(--ps-ink);overflow-x:clip;overflow-y:visible;margin-left:-.04em}
+html[data-look="poster"] :is(.st-name,.st-fit).st-2l{white-space:normal;overflow-wrap:normal}
+html[data-look="poster"] .st-name.st-2l.st-clip{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+html[data-look="poster"] .st-ns{position:absolute;left:var(--padx);top:calc(41.5cqh + 1lh);transform:translateY(-100%);width:var(--namew);display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;
+  font-size:var(--fs-xl);font-weight:var(--fw-semibold);color:var(--ps-ink)}
+html[data-look="poster"] .st-ns>*{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-look="poster"] .st-nsk{flex:none;font-weight:var(--fw-medium);color:color-mix(in srgb,var(--ps-ink) 78%,transparent)}
+html[data-theme="blue-white"][data-look="poster"] .st-nsk{color:var(--ps-ink)}   /* 蓝白（暂定）浅字压格温蓝：78% 只有 2.8:1，用全色（5.8:1） */
+html[data-look="poster"] .st-nsv{flex:none;font-weight:var(--fw-display)}
+html[data-look="poster"] .st-nsw::before{content:"· ";font-weight:var(--fw-medium)}
+html[data-look="poster"] .st-nsw{overflow:visible;text-overflow:clip;max-width:100%}   /* 第三段（为什么 / 跳过了谁）不省略：放不下先换到第二行，再缩字（fitText），最后才折行 */
+html[data-look="poster"] .st-nsw.st-wrap{white-space:normal}
+/* 右栏「正在播放」：歌名（--fs-song-poster）→ 信息行 → 播放键 · 换一首 · 下一首 → 音量 · 播放列表 · 本局 */
+html[data-look="poster"] :is(.st-song,.st-msg){position:absolute;left:var(--npx);top:13.3cqh;width:var(--npw);display:flex;flex-direction:column;align-items:flex-start;gap:6px}   /* 歌名字形的左上角离剪刀上指环 ≥ 定稿 NOTES 实测（r33 69.6px），1440 下歌名顶 ≈ y102 */
+html[data-look="poster"] .st-title{max-width:100%;font-family:var(--font-stage);font-size:var(--fs-song-poster);font-weight:var(--fw-display);line-height:calc(var(--fs-song-poster) * 1.08);
+  color:var(--text);white-space:nowrap;overflow:visible;overflow-wrap:normal}
+html[data-look="poster"] .st-title.st-clip{overflow:hidden;text-overflow:ellipsis}
+html[data-look="poster"] .st-meta{max-width:100%;font-size:var(--fs-lg);font-weight:var(--fw-medium);color:var(--text-2);white-space:nowrap;overflow:hidden}
+html[data-look="poster"] .st-meta.st-m2{white-space:normal;overflow-wrap:normal}   /* 缩到 12px 还放不下：两行（stage.js fitText） */
+/* 信息行缩到 12px 还放不下（960 / 720 档的英文 / 日文）：折成两行，整段改成底边对齐播放键上方、往上长，不省略、不压播放键 */
+html[data-look="poster"] .st-song:has(.st-m2){top:calc(var(--rowa) - .6cqh - 6px);transform:translateY(-100%)}
+@container (min-height:740px){html[data-look="poster"] .st-meta{font-size:var(--fs-xl)}}
+html[data-look="poster"] .st-msg{font-size:var(--fs-xl);font-weight:var(--fw-medium);color:var(--text-2)}
+html[data-look="poster"] .st-mn{color:var(--stage-hi);font-variant-numeric:tabular-nums}
+html[data-look="poster"] .st-me{color:var(--text)}
+html[data-look="poster"] .st-retry{display:inline-flex;align-items:center;height:36px;padding:0 18px;border-radius:var(--r-pill);font-size:var(--fs-lg);font-weight:var(--fw-semibold);
+  color:var(--text);background:color-mix(in srgb,var(--stage-hi) 12%,transparent);border:1.5px solid color-mix(in srgb,var(--stage-hi) 45%,transparent)}
+html[data-look="poster"] :is(.st-ctl,.st-pbs){display:contents}
+/* 播放键 = 进度环圆钮（同丝绸的画法：外圈细轨 + --stage-hi 进度弧，--st-k 由 stage.js 和播放头同一处写；内圆面 74%；细长两竖）。播放头线结不用粉色（PM 裁定 5） */
+html[data-look="poster"] .st-pp{position:absolute;left:var(--npx);top:var(--rowa);width:var(--pp);height:var(--pp);display:grid;place-items:center;border-radius:var(--r-pill);
+  padding:calc(var(--pp) * .13);font-size:0;color:var(--bg-deep);background:linear-gradient(135deg,color-mix(in srgb,var(--stage-hi) 55%,var(--text)),var(--stage-hi) 55%,var(--stage-hi-lo)) content-box}
+html[data-look="poster"] .st-pp::before{content:"";position:absolute;inset:calc(var(--pp) * .03);border-radius:var(--r-pill);pointer-events:none;
+  background:conic-gradient(var(--stage-hi) calc(var(--st-k,0) * 1turn),color-mix(in srgb,var(--gwen-hi) 18%,transparent) 0);
+  -webkit-mask:radial-gradient(closest-side,transparent calc(100% - 3px),black calc(100% - 2.5px));mask:radial-gradient(closest-side,transparent calc(100% - 3px),black calc(100% - 2.5px))}
+html[data-look="poster"] .st-pp::after{content:"";position:absolute;left:50%;top:50%;pointer-events:none}
+html[data-look="poster"] .stg:is([data-state=play],[data-state=wait]) .st-pp::after{width:calc(var(--pp) * .217);height:calc(var(--pp) * .304);margin:calc(var(--pp) * -.152) 0 0 calc(var(--pp) * -.1085);
+  background:linear-gradient(currentColor,currentColor) left/35% 100% no-repeat,linear-gradient(currentColor,currentColor) right/35% 100% no-repeat}
+html[data-look="poster"] .stg:not([data-state=play],[data-state=wait],[data-state=empty]) .st-pp::after{width:calc(var(--pp) * .26);height:calc(var(--pp) * .3);margin:calc(var(--pp) * -.15) 0 0 calc(var(--pp) * -.1);
+  background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%)}
+html[data-look="poster"] .st-pp:focus-visible{outline-offset:6px}
+html[data-look="poster"] .st-pp:disabled{opacity:.4;cursor:default}
+html[data-look="poster"] .stg[data-state=empty] .st-pp{width:auto;height:48px;top:calc(var(--rowa) + (var(--pp) - 48px) / 2);padding:0 28px;font-size:var(--fs-xl);font-weight:var(--fw-semibold);
+  white-space:nowrap;background-clip:border-box}
+html[data-look="poster"] .stg[data-state=empty] .st-pp::before{content:none}
+/* 换一首 · 下一首：播放键右边，「换一首」在上、「下一首 歌名 · 时长」一行在下（右栏只有 336–536px 宽，英文「Change music」并排放不下下一首）；
+   .st-side 是这一格，播放列表 / 本局两枚图标钮摆到下一行音量的右端 */
+html[data-look="poster"] .st-side{position:absolute;left:calc(var(--npx) + var(--pp) + 18px);right:var(--padx);top:var(--rowa);height:var(--pp);display:flex;flex-direction:column;
+  align-items:flex-start;justify-content:center;gap:calc(.4cqh + 4px);min-width:0}
+html[data-look="poster"] .st-sw{flex:none;display:inline-flex;align-items:center;gap:10px;height:44px;padding:0 18px 0 20px;border-radius:var(--r-pill);font-size:var(--fs-xl);font-weight:var(--fw-semibold);
+  color:var(--text);white-space:nowrap;background:color-mix(in srgb,var(--stage-hi) 12%,transparent);border:1.5px solid color-mix(in srgb,var(--stage-hi) 45%,transparent)}
+html[data-look="poster"] .st-sw::after{content:"";width:6px;height:6px;margin-left:-2px;border-top:2px solid currentColor;border-right:2px solid currentColor;transform:rotate(45deg)}
+html[data-look="poster"] .st-nx{flex:none;max-width:100%;flex-wrap:nowrap;align-items:baseline;gap:8px;min-width:0;padding-left:4px;font-size:var(--fs-md);color:var(--text-2)}
+html[data-look="poster"] .st-nx>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-look="poster"] .st-nxk{flex:none}
+html[data-look="poster"] .st-nxv{min-width:0;font-size:var(--fs-lg);font-weight:var(--fw-semibold);color:var(--text)}
+@container (min-height:740px){html[data-look="poster"] .st-nx{font-size:var(--fs-lg)}html[data-look="poster"] .st-nxv{font-size:var(--fs-xl)}}
+html[data-look="poster"] .st-ctl .ms-vol{position:absolute;left:var(--npx);top:var(--rowb);width:calc(var(--npw) - 2 * var(--pbw) - var(--pbg) - 16px);height:var(--pbw);margin:0;gap:10px;color:var(--text-2)}
+html[data-look="poster"] .st-ctl .ms-vcap{font-size:var(--fs-md);color:var(--text-2)}
+html[data-look="poster"] .st-ctl .ms-vpop .ms-vtr{min-width:96px}
+html[data-look="poster"] .st-ctl .ms-vln{background:color-mix(in srgb,var(--gwen-hi) 28%,transparent)}
+html[data-look="poster"] .st-ctl .ms-vfl{background:var(--stage-hi)}
+html[data-look="poster"] .st-ctl .ms-vth{transform:none}
+html[data-look="poster"] .st-ctl .ms-vpct{font-size:var(--fs-lg);color:var(--text)}
+html[data-look="poster"] .st-ctl.st-vnc .ms-vcap{display:none}
+html[data-look="poster"] .st-pb{position:absolute;top:calc(var(--rowb) - var(--rowa));right:0;display:inline-flex;align-items:center;justify-content:center;width:var(--pbw);height:var(--pbw);padding:0;
+  border-radius:var(--r-pill);color:var(--text-2);background:color-mix(in srgb,var(--stage-hi) 6%,transparent);border:1px solid color-mix(in srgb,var(--stage-hi) 28%,transparent)}
+html[data-look="poster"] .st-ql{right:calc(var(--pbw) + var(--pbg))}   /* .st-pbs 是 display:contents：两枚图标钮的定位盒是 .st-side（右沿 = 右栏右沿） */
+html[data-look="poster"] .st-ql:has(+ .st-gl[hidden]){right:0}
+html[data-look="poster"] .st-pb svg{flex:none;width:calc(var(--pbw) / 2);height:calc(var(--pbw) / 2);overflow:visible;fill:none;stroke:currentColor;stroke-width:2px;stroke-linecap:butt;stroke-linejoin:miter}
+html[data-look="poster"] .st-pb .st-pbd{stroke-dasharray:4 2}
+html[data-look="poster"] .st-pb .st-pbk{fill:currentColor;stroke:none}
+html[data-look="poster"] .st-pb .st-pbf{fill:color-mix(in srgb,currentColor 28%,transparent)}
+html[data-look="poster"] .st-pb[aria-expanded="true"]{color:var(--text);background:color-mix(in srgb,var(--stage-hi) 18%,transparent);border-color:color-mix(in srgb,var(--stage-hi) 60%,transparent)}
+html[data-look="poster"] .st-pb[data-tip]:is(:hover,:focus-visible):not([aria-expanded="true"])::after{content:attr(data-tip);position:absolute;right:0;bottom:calc(100% + 6px);z-index:4;
+  padding:2px 10px;border-radius:var(--r-sm);font-size:var(--fs-sm);font-weight:var(--fw-semibold);color:var(--text);white-space:nowrap;pointer-events:none;
+  background:var(--stage-bg);border:1px solid color-mix(in srgb,var(--stage-hi) 50%,transparent)}
+/* 弹层（播放列表 / 本局；海报的样子在 PR-8）：先给能用的面——舞台底色 + 亮青细边，往上开（stage.js popPlace 摆位置） */
+html[data-look="poster"] .st-pop{position:absolute;z-index:3;left:var(--pop-x,auto);bottom:var(--pop-b,auto);width:max-content;min-width:min(220px,var(--pop-w,100%));
+  max-width:min(380px,var(--pop-w,100%));max-height:var(--pop-h,50%);display:flex;flex-direction:column;overflow:auto;padding:12px 0;border-radius:var(--r-md);
+  background:var(--stage-bg);border:1.5px solid color-mix(in srgb,var(--stage-hi) 50%,transparent);--rail-pad-x:16px;outline:none}
+html[data-look="poster"] .st-pop[data-k=q]{width:min(380px,var(--pop-w,100%))}
+html[data-look="poster"] .st-pop .ms-q{display:flex!important;flex:1 1 auto;min-height:0;margin:0;padding:0;border:0}
+html[data-look="poster"] .st-pop .ms-game{position:static;display:block;width:auto;max-height:none;margin:0;padding:0 16px;border:0;box-shadow:none;background:none;opacity:1;visibility:visible;transform:none}
+html[data-look="poster"] .st-poph{display:flex;align-items:center;gap:10px;padding:0 16px 10px;white-space:nowrap}
+html[data-look="poster"] .st-popk{font-size:var(--fs-sm);font-weight:var(--fw-semibold);color:var(--stage-hi)}
+html[data-look="poster"] .st-popn{font-size:var(--fs-sm);color:var(--muted);font-variant-numeric:tabular-nums}
+html[data-look="poster"] .st-pop .ms-gk{display:none}
+/* 全宽竖条波形（画法在 music.js posterBars）；时间标签在竖条上方（定稿）：播放头时间在播放头右边 10px（stage.js POSTER_DX），总长靠右 */
+html[data-look="poster"] .st-wave{position:absolute;left:var(--padx);right:var(--padx);top:51.8cqh;height:8.3cqh;border-radius:var(--r-sm);outline-offset:6px}
+html[data-look="poster"] .st-tl{top:auto;bottom:calc(100% + 6px);font-family:var(--mono);font-size:var(--fs-lg);font-weight:var(--fw-medium);color:var(--text-2)}
+@container (min-height:740px){html[data-look="poster"] .st-tl{font-size:var(--fs-xl)}}
+html[data-look="poster"] .st-tp{color:var(--stage-hi);font-weight:var(--fw-semibold)}
+html[data-look="poster"] .st-ph{top:-20px;width:2px;height:calc(100% + 32px);margin-left:-1px;background:var(--text);filter:drop-shadow(0 0 6px var(--stage-hi))}
+html[data-look="poster"] .st-ph::before{content:"";position:absolute;left:50%;top:-6px;width:12px;height:12px;margin-left:-6px;border-radius:var(--r-pill);background:var(--text);
+  outline:3px solid color-mix(in srgb,var(--stage-hi) 40%,transparent)}
+html[data-look="poster"] .stg[data-state=pause] .st-ph{filter:none}
+html[data-look="poster"] .stg:not([data-state=play],[data-state=pause],[data-state=wait]) .st-cv{visibility:hidden}
+html[data-look="poster"] .stg:not([data-state=play],[data-state=pause],[data-state=wait]) .st-wave::before{content:"";position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;
+  border-radius:var(--r-pill);background:color-mix(in srgb,var(--gwen-hi) 24%,transparent)}
+html[data-look="poster"] .stg[data-lcu="0"]:is([data-state=idle],[data-state=empty]) .st-kk{opacity:.6}
+/* 接缝把手：色块贴着左缘，平时不画（同丝绸），悬停 / 聚焦 / 拖动时出现 */
+html[data-look="poster"] #scr-music .seam-handle:not(:hover):not(:focus-visible) svg{opacity:0}
+html[data-look="poster"] #screens.nav-drag #scr-music .seam-handle svg{opacity:1}
+/* 页脚：同丝绸（定稿四项只有字，同一字号、按语言分开的字距） */
+html[data-look="poster"] footer #tarot-btn,html[data-look="poster"] footer button:has(> span[data-i18n=settings]){font-size:0}
+html[data-look="poster"] footer #tarot-btn>span,html[data-look="poster"] footer button:has(> span[data-i18n=settings])>span{font-size:var(--fs-lg)}
+html[data-look="poster"] footer :is(#ft-manage,.btn[data-i18n=quit]){font-size:var(--fs-lg)}
+html[data-look="poster"] footer :is(#ft-manage,.btn[data-i18n=quit],#tarot-btn>span,button>span[data-i18n=settings]){letter-spacing:.02em}
+html[data-look="poster"]:is(:lang(zh),:lang(ja),:lang(ko)) footer :is(#ft-manage,.btn[data-i18n=quit],#tarot-btn>span,button>span[data-i18n=settings]){letter-spacing:.08em}
+/* 下半屏：每组 = 组标签（组色字 + 后面一条组色细线）+ 布块，两行一列往右排；列数只和场景数有关 */
+html[data-look="poster"] .lgs{flex:none;flex-wrap:nowrap;align-items:flex-start;gap:var(--grp-gap);padding:calc(2.4cqh + 8px) var(--padx) calc(1.6cqh + 6px)}
+html[data-look="poster"] .lg-grp{--cols:1;flex:var(--cols) 1 calc((var(--cols) - 1) * var(--col-gap));min-width:min-content;max-width:none}
+html[data-look="poster"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(3)){--cols:2}
+html[data-look="poster"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(5)){--cols:3}
+html[data-look="poster"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(7)){--cols:4}
+html[data-look="poster"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(9)){--cols:5}
+html[data-look="poster"] .lg-gn{display:flex;align-items:center;gap:12px;height:22px;font-size:var(--fs-lg);font-weight:var(--fw-display);color:var(--grp);white-space:nowrap}
+html[data-look="poster"]:lang(zh) .lg-gn{letter-spacing:.14em}
+html[data-look="poster"] .lg-gn::after{content:"";flex:1;height:2px;border-radius:var(--r-pill);background:currentColor;opacity:.35}
+html[data-look="poster"] .lg-cards{display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,var(--tile-h));grid-auto-columns:minmax(max-content,1fr);gap:var(--row-gap) var(--col-gap);margin-top:calc(.8cqh + 4px)}
+/* 布块：两层 clip（§2.3「clip-path 斜切与描边不能叠用」）——::before = 描边色、整块切掉右上折角；::after 内缩 1px（折角斜边按 45° 换算内缩 √2 − 2 ≈ −.59px）= 面。
+   面 = 顶上一条组色布边 + 右上折角（翻过来的那一角，45° 的半个方块）+ 组色 22% → 5% 的渐变 + 舞台底色 */
+html[data-look="poster"] .lg-card{--edge:color-mix(in srgb,var(--grp) 40%,transparent);--flap:color-mix(in srgb,var(--grp) 60%,transparent);--band:color-mix(in srgb,var(--grp) 90%,transparent);
+  --face:linear-gradient(180deg,color-mix(in srgb,var(--grp) 22%,transparent),color-mix(in srgb,var(--grp) 5%,transparent));--bw:1px;--bwk:.59px;
+  position:relative;isolation:isolate;height:var(--tile-h);display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr);column-gap:8px;
+  padding:calc(var(--tile-h) * .14) 10px calc(var(--tile-h) * .12) 12px;outline:none;color:var(--text);max-width:none}
+html[data-look="poster"] .lg-card>*{overflow-wrap:normal}
+html[data-look="poster"] .lg-card::before,html[data-look="poster"] .lg-card::after{content:"";position:absolute;z-index:-1;pointer-events:none}
+html[data-look="poster"] .lg-card::before{inset:0;border-radius:var(--r-md);background:var(--edge);clip-path:polygon(0 0,calc(100% - var(--fd)) 0,100% var(--fd),100% 100%,0 100%)}
+html[data-look="poster"] .lg-card::after{inset:var(--bw);border-radius:calc(var(--r-md) - 1px);
+  clip-path:polygon(0 0,calc(100% - var(--fd) + var(--bwk)) 0,100% calc(var(--fd) - var(--bwk)),100% 100%,0 100%);
+  background:linear-gradient(45deg,var(--flap) 50%,transparent 50%) right top/var(--fd) var(--fd) no-repeat,linear-gradient(var(--band),var(--band)) left top/100% calc(var(--fd) * .4) no-repeat,
+    var(--face),var(--stage-bg)}
+html[data-look="poster"] .lg-name{grid-area:1/1/2/3;justify-self:start;max-width:calc(100% - var(--fd) * .35);margin:calc(var(--fd) * .2) calc(var(--fd) * .35) 0 0;font-size:var(--fs-2xl);line-height:var(--fs-3xl);
+  font-weight:var(--fw-semibold);color:var(--text);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:var(--r-sm)}
+@container (min-height:900px){html[data-look="poster"]:is(:lang(zh),:lang(ja),:lang(ko)) .lg-name{font-size:var(--fs-3xl);line-height:var(--fs-4xl)}}
+html[data-look="poster"] .lg-st{grid-area:2/1/3/2;align-self:end;min-width:0;font-size:var(--fs-md);line-height:var(--fs-2xl);font-weight:var(--fw-medium);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@container (min-height:740px){html[data-look="poster"] .lg-st{font-size:var(--fs-lg)}}
+html[data-look="poster"] .lg-stp{display:none}                                                       /* 状态只留「5 首」（「歌单 · 」在读屏名字里）；1600 宽以上放得下才写全 */
+@container (min-width:1600px){html[data-look="poster"] .lg-stp:not(:empty){display:inline}}
+html[data-look="poster"] .lg-card :is(.lg-now,.lg-rem){display:none}   /* 海报不在卡上重复歌名和进度（经典功能对照表 C8：进度在舞台的竖条上） */
+/* 试听 / 暂停：右下一枚圆钮（字在 DOM 里，读屏用 aria-label；画面上只留 ▶ / ❚❚） */
+html[data-look="poster"] .lg-act{grid-area:2/2/3/3;align-self:end;position:relative;width:var(--act);height:var(--act);padding:0;font-size:0;border-radius:var(--r-pill);color:var(--text);
+  background:color-mix(in srgb,var(--text) 10%,transparent);border:1px solid color-mix(in srgb,var(--grp) 50%,transparent)}
+html[data-look="poster"] .lg-card .lg-act{transition:none!important}   /* 静态：试听 ↔ 正在放换描边色时不渐变（lite 的全局规则会给所有元素补 150ms 颜色过渡，这里用 !important 关掉，同轨道 / 布片；动效在 PR-8） */
+html[data-look="poster"] .lg-act::before{content:"";position:absolute;left:50%;top:50%;width:30%;height:34%;margin:-17% 0 0 -11%;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%)}
+/* 正在放的那块：--stage-hi 粗描边（2px）+ 亮青折角 + 实心面，硬投影 = 父元素上的 drop-shadow（clip 的层上不挂阴影）；冻结后遗留：去掉斜切分层和左边第二条线 */
+html[data-look="poster"] .lg-card[data-state=playing]{--edge:var(--stage-hi);--flap:var(--stage-hi);--band:transparent;--bw:2px;--bwk:1.17px;
+  --face:linear-gradient(180deg,color-mix(in srgb,var(--stage-hi-lo) 62%,var(--stage-bg)),color-mix(in srgb,var(--stage-hi-lo) 46%,var(--stage-bg)));filter:drop-shadow(var(--sh-hard-sm))}
+/* 墨白（George 12-21 不带蓝）：--sh-hard-sm 的投影色是深蓝黑 rgba(3,6,26)，压在墨黑底上会带出一点蓝。同一个错位、同一浓度，颜色换成本主题的 --bg-deep（待 PM 给墨白一个 token 值） */
+html[data-look="poster"][data-theme="ink"] .lg-card[data-state=playing]{filter:drop-shadow(8px 8px 0 color-mix(in srgb,var(--bg-deep) 55%,transparent))}
+html[data-look="poster"] .lg-card[data-state=playing] .lg-st{color:var(--text);font-weight:var(--fw-semibold)}
+html[data-look="poster"] .lg-card[data-state=playing] .lg-act{color:var(--bg-deep);background:var(--stage-hi);border-color:var(--stage-hi)}
+html[data-look="poster"] .stg[data-state=play] ~ * .lg-card[data-state=playing] .lg-act::before,html[data-look="poster"] .lkr[data-state=play] .lg-card[data-state=playing] .lg-act::before{width:32%;height:34%;margin:-17% 0 0 -16%;clip-path:none;
+  background:linear-gradient(currentColor,currentColor) left/36% 100% no-repeat,linear-gradient(currentColor,currentColor) right/36% 100% no-repeat}
+html[data-look="poster"] .lg-card[data-state=waiting] .lg-st{color:var(--stage-hi)}
+/* 关掉的场景：灰名字 + 状态前一枚空心小圈（同丝绸，不划线）；折角 / 描边退到 25% / 22% */
+html[data-look="poster"] .lg-card:is([data-state=off],[data-state=empty]){--edge:color-mix(in srgb,var(--grp) 22%,transparent);--flap:color-mix(in srgb,var(--grp) 25%,transparent);--band:transparent;
+  --face:linear-gradient(180deg,color-mix(in srgb,var(--grp) 6%,transparent),color-mix(in srgb,var(--grp) 2%,transparent))}
+html[data-look="poster"] .lg-card[data-state=off] .lg-name{color:var(--muted)}
+html[data-look="poster"] .lg-card[data-state=off] .lg-st{display:flex;align-items:center;gap:6px}
+html[data-look="poster"] .lg-card[data-state=off] .lg-st::before{content:"";flex:none;width:8px;height:8px;border:1.5px solid currentColor;border-radius:var(--r-pill)}
+/* 没配歌（冻结后遗留 / PM 收口 2）：整块就是添加槽——灰标题照留、下一行青色「＋ 添加歌曲」，不压暗；点块上任何地方 = 为它选歌 */
+html[data-look="poster"] .lg-card[data-state=empty] .lg-name{color:var(--muted)}
+html[data-look="poster"] .lg-card[data-state=empty] .lg-st{display:none}
+html[data-look="poster"] .lg-card[data-state=empty] .lg-act{grid-area:2/1/3/3;justify-self:start;position:static;width:auto;height:auto;padding:0;background:none;border:0;border-radius:0;
+  color:var(--stage-hi);font-size:var(--fs-md);font-weight:var(--fw-semibold);line-height:var(--fs-2xl);white-space:nowrap}
+@container (min-height:740px){html[data-look="poster"] .lg-card[data-state=empty] .lg-act{font-size:var(--fs-lg)}}
+html[data-look="poster"] .lg-card[data-state=empty] .lg-act::before{content:none}
+html[data-look="poster"] .lg-card[data-state=empty] .lg-act::after{content:"";position:absolute;inset:0;border-radius:var(--r-md)}
+html[data-look="poster"] .lg-card[data-state=empty] .lg-act:focus-visible{outline:none}
+html[data-look="poster"] .lg-card[data-state=empty]:has(.lg-act:focus-visible){outline:2px solid var(--gwen-hi);outline-offset:2px}
+/* 首次读取的占位卡（PR-5 PM 裁定 1，stage.js skeletonCards）：和真卡同一套网格（卡高 --tile-h、两行一列），静态布纹，没有字 */
+html[data-look="poster"] .lg-sk .lg-skg{width:88px;height:14px}
+html[data-look="poster"] .lg-sk .lg-skn{grid-area:1/1/2/3;margin-top:4px}
+html[data-look="poster"] .lg-sk .lg-sks{grid-area:2/1/3/2;align-self:end}
+html[data-look="poster"] .lg-sk .lg-ska{display:none}
+
+/* —— 960 档（< 1200 宽，§3.2：左右留白 32；右栏 x = 64.6%；色块矮一点给波形留出时间标签那一行）。下半屏改三行一列（同丝绸 960：15 个场景两行排不下），
+   每块两行字（名字 + 状态）+ 右侧一枚 24px 圆钮；团战四张排 2 × 2 —— */
+@container (max-width:1199px){
+  html[data-look="poster"] .lkr{--padx:32px;--npx:64.6cqw;--rowa:25cqh;--pbw:32px;--pbg:6px;--tile-h:48px;--row-gap:6px;--col-gap:8px;--grp-gap:16px;--act:24px;--fd:calc(var(--fold) * .4)}
+  html[data-look="poster"] .ps-slab{height:44cqh}
+  html[data-look="poster"] :is(.st-name,.st-fit){font-size:min(var(--fs-stage-poster),13.75cqw)}   /* §3.2：960 档大字 132（= 960 宽的 13.75%），色块矮了，跟高度走会顶到眉标 */
+  html[data-look="poster"] .st-ns{top:calc(39cqh + 1lh);font-size:var(--fs-md)}
+  html[data-look="poster"] .st-eb{top:4.8cqh}                     /* 大字 132 的中日文字形高出行盒（行高 .92）：眉标往上让一点 */
+  html[data-look="poster"] .st-song{top:calc(var(--rowa) - .6cqh - 6px);transform:translateY(-100%)}   /* 右栏矮：歌名行一律底边对齐播放键上方 */
+  html[data-look="poster"] .st-wave{height:6cqh}
+  html[data-look="poster"] .st-tl{bottom:calc(100% + 4px)}
+  html[data-look="poster"] .st-ph{top:-14px;height:calc(100% + 24px)}
+  html[data-look="poster"] .st-side{left:calc(var(--npx) + var(--pp) + 12px);gap:4px}
+  html[data-look="poster"] .st-sw{height:36px;padding:0 14px 0 16px;font-size:var(--fs-lg);gap:8px}
+  html[data-look="poster"] .st-nxd{display:none}
+  html[data-look="poster"] .lgs{padding:calc(1.6cqh + 6px) var(--padx) 12px}
+  html[data-look="poster"] .lg-gn{height:20px;font-size:var(--fs-md)}
+  html[data-look="poster"] .lg-cards{grid-template-rows:repeat(3,var(--tile-h));margin-top:8px}
+  html[data-look="poster"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(3)){--cols:1}
+  html[data-look="poster"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(4)){--cols:2}
+  html[data-look="poster"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(5)){--cols:2}
+  html[data-look="poster"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(7)){--cols:3}
+  html[data-look="poster"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(4):last-child) > .lg-cards{grid-template-rows:repeat(2,var(--tile-h))}
+  html[data-look="poster"] .lg-card{grid-template-rows:auto auto;align-content:center;row-gap:0;padding:0 8px 0 10px}
+  html[data-look="poster"] .lg-name{grid-area:1/1/2/2;margin:0;max-width:100%;font-size:var(--fs-xl);line-height:var(--fs-2xl)}
+  html[data-look="poster"]:is(:lang(zh),:lang(ja),:lang(ko)) .lg-name{font-size:var(--fs-xl);line-height:var(--fs-2xl)}
+  html[data-look="poster"] .lg-st{grid-area:2/1/3/2;align-self:start;font-size:var(--fs-sm);line-height:var(--fs-xl)}
+  html[data-look="poster"] .lg-act{grid-area:1/2/3/3;align-self:center}
+  html[data-look="poster"] .lg-card[data-state=empty] .lg-act{grid-area:2/1/3/2;align-self:start;font-size:var(--fs-sm);line-height:var(--fs-xl)}
+}
+/* —— 720 档（< 840 宽，§3.2 紧凑档）：没有大剪刀；色块 60% 宽、大字 72（最小 48，再换两行）；右栏 x = 61.7%：歌名 → 信息行 → 播放键 44 + 换一首 → 音量（喇叭）· 图标钮；
+   下一首进「换一首」的 title；时间标签挪到竖条下面（上面贴着色块）。下半屏每块一行（名字 + 24px 圆钮），三行一列 —— */
+@container (max-width:839px){
+  html[data-look="poster"] .lkr{--padx:24px;--npx:61.7cqw;--pp:44px;--rowa:72px;--rowb:calc(var(--rowa) + var(--pp) + 4px);--namew:40cqw;--tile-h:24px;--row-gap:4px;--col-gap:6px;--grp-gap:10px;
+    --fd:8px;--act:20px}
+  html[data-look="poster"] .ps-slab{top:4px;height:136px;width:60cqw}
+  html[data-look="poster"] .st-eb{top:8px;min-height:22px;gap:10px;font-size:var(--fs-md)}
+  html[data-look="poster"] .st-eb .st-kk:not(:empty)+.st-ord{margin-inline-start:-10px}
+  html[data-look="poster"] .st-grp{height:22px;padding:0 16px 0 8px}
+  html[data-look="poster"] :is(.st-name,.st-fit){font-size:min(var(--fs-stage-poster),10cqw)}   /* §3.2：720 档大字 72（= 720 宽的 10%；不跟高度走，色块是定高 128） */
+  html[data-look="poster"] .st-name:not(.st-fit){top:34px}
+  html[data-look="poster"] .st-ns{top:138px;width:calc(60cqw - var(--padx) - 44px);font-size:var(--fs-sm)}   /* 720 没有剪刀：下一站可以写到色块斜边前（一行放得下就不折） */
+  html[data-look="poster"] :is(.st-song,.st-msg){gap:2px}
+  html[data-look="poster"] .st-msg{top:10px}
+  html[data-look="poster"] .st-song{top:calc(var(--rowa) - 4px)}
+  html[data-look="poster"] .st-title{font-size:var(--fs-3xl);line-height:var(--fs-4xl)}
+  html[data-look="poster"] .st-meta{font-size:var(--fs-sm)}
+  html[data-look="poster"] .st-msg{font-size:var(--fs-md)}
+  html[data-look="poster"] .st-side{left:calc(var(--npx) + var(--pp) + 10px)}
+  html[data-look="poster"] .st-sw{height:32px;padding:0 12px 0 14px}
+  html[data-look="poster"] .st-nx{display:none}
+  html[data-look="poster"] .st-wave{top:156px;height:24px}
+  html[data-look="poster"] .st-tl{bottom:auto;top:calc(100% + 2px);font-size:var(--fs-sm)}
+  html[data-look="poster"] .st-ph{top:-6px;height:calc(100% + 12px)}
+  html[data-look="poster"] .st-ph::before{top:-4px;width:8px;height:8px;margin-left:-4px;outline-width:2px}
+  html[data-look="poster"] .stg[data-state=empty] .st-pp{height:36px;top:calc(var(--rowa) + 4px);padding:0 18px;font-size:var(--fs-lg)}
+  html[data-look="poster"] .lgs{padding:2px var(--padx) 10px}
+  html[data-look="poster"] .lg-gn{height:18px;font-size:var(--fs-sm)}
+  html[data-look="poster"]:lang(zh) .lg-gn{letter-spacing:.06em}
+  html[data-look="poster"] .lg-cards{grid-template-rows:repeat(3,var(--tile-h));margin-top:4px}
+  html[data-look="poster"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(4):last-child) > .lg-cards{grid-template-rows:repeat(2,var(--tile-h))}
+  html[data-look="poster"] .lg-card{grid-template-columns:minmax(max-content,1fr) auto;grid-template-rows:var(--tile-h);align-items:center;column-gap:3px;padding:0 3px 0 7px}
+  html[data-look="poster"] .lg-card::after{background:linear-gradient(45deg,var(--flap) 50%,transparent 50%) right top/var(--fd) var(--fd) no-repeat,var(--face),var(--stage-bg)}
+  html[data-look="poster"] .lg-name{grid-area:1/1/2/2;margin:0;font-size:var(--fs-md);line-height:var(--tile-h);max-width:100%}
+  html[data-look="poster"]:is(:lang(zh),:lang(ja),:lang(ko)) .lg-name{font-size:var(--fs-md);line-height:var(--tile-h)}
+  html[data-look="poster"] .lg-st{display:none}
+  html[data-look="poster"] .lg-act{grid-area:1/2/2/3;align-self:center}
+  html[data-look="poster"] .lg-card[data-state=off] .lg-st{grid-area:1/2/2/3;display:flex;font-size:0}
+  html[data-look="poster"] .lg-card[data-state=empty] .lg-act{grid-area:1/2/2/3;font-size:0;line-height:var(--tile-h)}
+  html[data-look="poster"] .lg-card[data-state=empty] .lg-act::before{content:"＋";position:static;width:auto;height:auto;margin:0;background:none;clip-path:none;font-size:var(--fs-lg);font-weight:var(--fw-semibold)}
+  html[data-look="poster"] .lg-sk .lg-skn{grid-area:1/1/2/2;width:56px;height:10px;margin:0}
+  html[data-look="poster"] .lg-sk .lg-sks{display:none}
 }
 /* N-4：旧底色层在 body::before / ::after（z 0）下面，新主题的暗角一开始就压在旧的浅底上（蓝白 → 墨白中下方一块亮斑）。
    过渡开始时把两个伪元素压到 opacity 0，再和底色层一起用 --d-theme 淡入（动效关闭不走这里） */
@@ -4059,6 +4391,7 @@ init();
 <script src="music.js"></script>
 <script src="stage.js"></script>   <!-- round9 PR-3：配乐屏新骨架（只在 data-look 不为空时建） -->
 <script src="silk.js"></script>    <!-- round9 PR-4：丝绸外观的幕布 SVG + 波形画法挂钩（样子在 html[data-look="silk"] 规则里） -->
+<script src="poster.js"></script>  <!-- round9 PR-7：海报外观的色块 SVG + 大剪刀 + 波形画法挂钩（样子在 html[data-look="poster"] 规则里） -->
 <script src="picker.js"></script>
 <script src="manage.js"></script>
 <script src="flowset.js"></script>
