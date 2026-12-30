@@ -1397,10 +1397,23 @@ html[data-look="silk"] .lg-card[data-state=empty]:has(.lg-act:focus-visible){out
 /* 正在放的那张：实心垂旗（--now-face 渐变 + 顶边一根亮杆 + 下沿燕尾），两根组色吊线挂在组缎带上；比格子往上抬、往下垂进行间距，不压下一行。
    硬投影 = 同形的一块深色错开 6px（clip-path 上不挂阴影，§2.3）。两行：▮▮▮ 名字 / 歌名 · 还剩 m:ss */
 html[data-look="silk"] .lg-card[data-state=playing]{grid-template-columns:minmax(0,1fr) auto;padding:0 12px;color:var(--text)}
-html[data-look="silk"] .lg-card[data-state=playing]::before,html[data-look="silk"] .lg-card[data-state=playing]::after{content:"";position:absolute;left:0;right:0;top:-8px;
+html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before,html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::after{content:"";position:absolute;left:0;right:0;top:-8px;
   bottom:calc(var(--row-gap) * -.5 - 2px);clip-path:var(--pen);z-index:-1;pointer-events:none}
-html[data-look="silk"] .lg-card[data-state=playing]::before{transform:translate(6px,6px);background:color-mix(in srgb,var(--bg-deep) 60%,transparent)}
-html[data-look="silk"] .lg-card[data-state=playing]::after{background:linear-gradient(180deg,var(--lace) 0 4px,var(--now-face-1) 4px,var(--now-face-2) 60%)}
+html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before{transform:translate(6px,6px);background:color-mix(in srgb,var(--bg-deep) 60%,transparent)}
+html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::after{background:linear-gradient(180deg,var(--lace) 0 4px,var(--now-face-1) 4px,var(--now-face-2) 60%)}
+/* round9 PR-6：换场景时垂旗交接（LANDING-PLAN §5.2「旧那格的抬起阴影淡出、新那格的淡入」）——预先画好的两层伪元素只改透明度（--sx-hi 由 silk_fx.js 的时间轴写，
+   平时不写 = 1，和静态逐像素相同）；旧那格挂 .sx-was 只在交接的 --d-base 里存在 */
+html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before,html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::after{opacity:var(--sx-hi,1);transition:none!important}
+/* round9 PR-6：节拍（LANDING-PLAN §5.2 / 功能表 A11）——播放头线结的光跟 --beat（index.html 那一个 rAF 写在 .st-ph 上，BPM > 150 每两拍一次），亮度变化 ≤ 15%；
+   只在 full + 正在放；lite / off / 暂停不写 --beat、这条也不命中（= 静态）。丝带的振幅跟 --energy：同一份 waveSim（MUSIC.tick 的 energy）推的柱高 */
+html[data-look="silk"][data-motion=full] .stg[data-state=play] .st-ph::before{opacity:calc(.85 + .15 * var(--beat,0))}
+/* 换场景时领着新丝带长出来的针（silk_fx.js 建、走完就删；只写 transform / opacity）。针 = 经典缝线上那根针的同一个形状，放大到 1:1 约 30px */
+html[data-look="silk"] .sx-nd{position:absolute;left:0;top:calc((100% - var(--lbl)) / 2);width:30px;height:11px;margin:-5.5px 0 0 -29.5px;overflow:visible;pointer-events:none;transform-origin:29.5px 50%}
+html[data-look="silk"] .sx-nd .nb{fill:var(--silver);stroke:var(--silver-lo);stroke-width:.4}
+html[data-look="silk"] .sx-nd .ne{fill:var(--bg-deep)}
+html[data-look="silk"] .sx-nd .nt{fill:var(--mist)}
+/* 按下舞台 / 卡片按钮的「扎一针」（MOTION-DESIGN A13 / B2，功能表 C3）：落点一个针眼凹点，--d-fast 内从 .4 放到 1.3 同时淡出，走完就删 */
+html[data-look="silk"] .sx-eye{position:fixed;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:var(--r-pill);background:var(--mist);pointer-events:none;z-index:96;opacity:0}
 html[data-look="silk"] .lg-card[data-state=playing] .lg-st{display:none}
 html[data-look="silk"] .lg-card[data-state=playing] .lg-name{grid-area:1/1/2/3;display:flex;align-items:center;gap:8px;color:var(--text)}
 html[data-look="silk"] .lg-card[data-state=playing] .lg-name::before{content:"";flex:none;width:13px;height:12px;
@@ -1567,8 +1580,8 @@ html[data-look="silk"] .lg-stp:empty{display:none}
   html[data-look="silk"] .lg-card[data-state=empty] .lg-act{position:static;grid-area:1/2/2/3;background:none;font-size:0;line-height:var(--card-h)}
   html[data-look="silk"] .lg-card[data-state=empty] .lg-act::before{content:"＋";position:static;width:auto;height:auto;margin:0;background:none;clip-path:none;font-size:var(--fs-lg);font-weight:var(--fw-semibold)}
   html[data-look="silk"] .lg-card[data-state=playing]{padding:0 8px;grid-template-columns:minmax(max-content,1fr)}
-  html[data-look="silk"] .lg-card[data-state=playing]::before,html[data-look="silk"] .lg-card[data-state=playing]::after{top:-2px;bottom:-2px;clip-path:none;border-radius:var(--r-sm)}
-  html[data-look="silk"] .lg-card[data-state=playing]::before{transform:translate(3px,3px)}
+  html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before,html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::after{top:-2px;bottom:-2px;clip-path:none;border-radius:var(--r-sm)}
+  html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before{transform:translate(3px,3px)}
   html[data-look="silk"] .lg-card[data-state=playing] :is(.lg-now,.lg-rem){display:none}
   html[data-look="silk"] .lg-card[data-state=playing] .lg-name{grid-area:1/1/2/2;font-weight:var(--fw-semibold)}
 }
@@ -4439,6 +4452,7 @@ init();
 <script src="stage.js"></script>   <!-- round9 PR-3：配乐屏新骨架（只在 data-look 不为空时建） -->
 <script src="silk.js"></script>    <!-- round9 PR-4：丝绸外观的幕布 SVG + 波形画法挂钩（样子在 html[data-look="silk"] 规则里） -->
 <script src="poster.js"></script>  <!-- round9 PR-7：海报外观的色块 SVG + 大剪刀 + 波形画法挂钩（样子在 html[data-look="poster"] 规则里） -->
+<script src="silk_fx.js"></script> <!-- round9 PR-6：丝绸的动效（换场景、换歌、节拍、按下、卡片进场）；拿掉这一行 / 文件里的总开关 = 退回静态换字 -->
 <script src="picker.js"></script>
 <script src="manage.js"></script>
 <script src="flowset.js"></script>
