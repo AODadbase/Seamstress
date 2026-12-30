@@ -61,19 +61,22 @@ def png(S):
 
 
 def diff_px(a, b):
-    """(差超过 2 级的像素数, 最大通道差, 范围)。"""
+    """(差超过 NOISE_DIFF 级的像素数, 最大通道差, 范围)。"""
     from PIL import ImageChops
     d = ImageChops.difference(a, b)
     m = max(hi for lo, hi in d.getextrema())
-    g = d.convert("L").point(lambda v: 255 if v > 2 else 0)
+    g = d.convert("L").point(lambda v: 255 if v > NOISE_DIFF else 0)
     return sum(g.histogram()[1:]), m, g.getbbox()
 
 
-# 同一页两次光栅化之间的噪声（和动效无关：off 档一帧动画都没有也会出现，本地实测）：
-#   - 渐变 / 半透明面整片差 1 级（换场景后 --accent 变过；scene-off 一轮 2.8 万个像素、全部只差 1）——差 ≤ 2 级的不数；
-#   - clip-path 斜边（组标签燕尾、垂旗尾巴压着页脚花边）的抗锯齿差到 10 级，最多十几个像素。
+# 「最后一帧 = 静态」的像素容差（PM 裁定 ⑤，2026-12-30：写成具名常量、注明出处，不许放大——见 test_last_frame_tolerance_is_frozen）。
+# 出处：同一页两次光栅化之间的噪声，2026-12-30 本地无头 Chromium（软件光栅、tests/ui/ci 的字体配置）实测，和动效无关（off 档一帧动画都没有也会出现）：
+#   - 渐变 / 半透明面整片差 1 级（换场景后 --accent 变过；scene-off 一轮 2.8 万个像素、全部只差 1）——差 ≤ NOISE_DIFF（2 级）的不数；
+#   - clip-path 斜边（组标签燕尾、垂旗尾巴压着页脚花边）的抗锯齿差到 10 级，最多十几个像素 → 上限 NOISE_PX 个像素、最大差 NOISE_LV 级。
 # 只放过这个量级。任何留下的行内透明度 / 位移（大字 .9、歌名 translateY 1px、垂旗 --sx-hi .5）都是成千上万个像素、几十级的差（变异测试见 PR 描述）
-NOISE_PX, NOISE_LV = 64, 12
+NOISE_DIFF = 2     # 每个通道差 ≤ 2 级不算「不同」
+NOISE_PX = 64      # 差 > NOISE_DIFF 的像素最多 64 个
+NOISE_LV = 12      # 最大通道差 ≤ 12 级
 
 
 def to_scene(S, scene, lv):
@@ -392,4 +395,275 @@ def test_beat_drives_playhead_glow_only_in_full(env, lv):
         assert got and all(.85 - 1e-3 <= float(v) <= 1 for v in vals), vals         # 亮度变化 ≤ 15%
     else:
         assert vals == {"1"}, vals
+    S.close()
+
+
+# ---------------- PM 裁定 ⑤：「最后一帧 = 静态」的容差不许放大 ----------------
+def test_last_frame_tolerance_is_frozen():
+    """容差的出处见常量上面的注释（2026-12-30 光栅噪声实测、PM 裁定 2026-12-30）。要放宽必须先改这条测试，也就是要 PM 批。"""
+    assert (NOISE_DIFF, NOISE_PX, NOISE_LV) == (2, 64, 12)
+
+
+# ---------------- PM 裁定 ②：换场景落定 ≤ 200ms（提亮 --d-fast） ----------------
+SETTLE_MS = 200       # LANDING-PLAN §5.3「落定 ≤ 200ms（丝绸）」，硬门槛
+
+
+def _settle_frozen(S, kind, keys):
+    """冻结时钟每 4ms 推一步，返回「从时间轴原点 t0（= 输入时刻 − 1 帧，比输入早，偏严）到所有文字面透明度 ≥ .99」的毫秒数。"""
+    log = S.js("(k) => __moLog.filter(l => l.kind === k).slice(-1)[0]", kind)
+    for _ in range(200):
+        r = S.js("""(ks) => { const e = STAGE._ST.el; return {now: MO.now(), ok: !STAGE.holding() && ks.every(k => { const v = e[k].style.opacity; return v === '' || +v >= .99; })}; }""", keys)
+        if r["ok"]:
+            return r["now"] - log["t0"]
+        S.js("() => __moAdv(4, 4)")
+    raise AssertionError("没有落定")
+
+
+def test_scene_settle_within_200ms_frozen(env):
+    S = frozen(env, "full")
+    to_scene(S, "dragon", "full")
+    ms = _settle_frozen(S, "scene", ["name", "song", "eb"])
+    assert ms <= SETTLE_MS, ms                    # --d-instant 80 + --d-fast 的 ease-out 到 .99（≈ 84）≈ 164；--d-base 时 ≈ 212
+    S.close()
+
+
+# 真实时间：MutationObserver 记「写出 ≥ .99 的那一帧」（时间轴在共享时钟的 rAF 里写，这一帧随后就画），起点 = 压暗开始那一刻（轮询处理里）
+REAL_SETTLE = """(to) => new Promise(res => { const e = STAGE._ST.el; let t0 = null, out = null;
+  const h0 = STAGE.fx.hold; STAGE.fx.hold = function () { const r = h0.apply(this, arguments); if (r && t0 == null) t0 = performance.now(); return r; };
+  const mo = new MutationObserver(() => { if (t0 == null || out != null || STAGE.holding() || e.name.textContent !== sceneName(to)) return;
+    if ([e.name, e.song, e.eb].every(n => n.style.opacity === '' || +n.style.opacity >= .99)) out = performance.now() - t0; });
+  for (const n of [e.name, e.song, e.eb]) mo.observe(n, {attributes: true, attributeFilter: ['style'], childList: true, subtree: true, characterData: true});
+  const g = () => { if (out != null || (t0 != null && performance.now() - t0 > 1500)) { mo.disconnect(); STAGE.fx.hold = h0; res(out); } else requestAnimationFrame(g); };
+  requestAnimationFrame(g); })"""
+
+
+@pytest.mark.timing
+def test_scene_settle_within_200ms_real_time(env):
+    S = SK.Stage(env, look="silk", motion="full")
+    got = []
+    for to in ("dragon", "rift", "lobby"):
+        S.P.p.evaluate("(to) => { window.__st = (" + REAL_SETTLE + ")(to); }", to)
+        S.cur.update(playing=to, song=f"{to}-0", paused=False)
+        got.append(S.P.p.evaluate("() => window.__st"))
+        S.P.p.wait_for_function("() => !MO.TL.live()")
+    assert all(v is not None for v in got), got
+    assert sorted(got)[1] <= SETTLE_MS, got       # 中位（3 次）；无头软件光栅的帧是 16.7 / 33ms 一档，单次会多出一档
+    S.close()
+
+
+# ---------------- A2b 起线（没在放 → 放）/ A2 打结（暂停 → 继续） ----------------
+PPROBE = """() => { const e = STAGE._ST.el, o = n => n.style.opacity;
+  const pc = [...document.querySelectorAll('.lg-card[data-state=playing]')];
+  return {state: STAGE._ST.last.state, title: e.title.textContent, songHidden: e.song.hidden, msgHidden: e.msg.hidden, kk: e.kk.textContent,
+    sop: o(e.song), eop: o(e.eb), nop: o(e.name), stf: e.song.style.transform, k: e.ph.style.getPropertyValue('--sx-k'),
+    hi: pc.map(c => c.style.getPropertyValue('--sx-hi')).join(','), base: MO.G.base, front: MO.G.front, live: MO.TL.live('play'), any: MO.TL.live(),
+    lag: Math.max(0, ...[e.name, e.song, e.eb].map(n => n.style.opacity === '' ? 0 : Math.abs(+getComputedStyle(n).opacity - +n.style.opacity))),
+    cop: Math.min(...[e.name, e.song, e.eb].map(n => +getComputedStyle(n).opacity)), n: SILKFX.n.play}; }"""
+CLEAN = {"sop": "", "eop": "", "nop": "", "stf": "", "k": "", "hi": "", "base": 1, "front": 1, "live": False}
+
+
+def _clean(x):
+    return {k: x[k] for k in CLEAN}
+
+
+def _press_play(S):
+    S.js("() => document.querySelector('#st-pp').click()")      # 真按钮的 click（不走 pointerdown：按下的扎一针另有测试）
+
+
+def _play_frames(S, limit=400):
+    fr = []
+    for _ in range(int(limit / 16)):
+        S.js("() => __moAdv(16, 16)")
+        fr.append(S.js(PPROBE))
+        if not fr[-1]["live"]:
+            break
+    return fr
+
+
+@pytest.mark.parametrize("lv", ["full", "lite", "off"])
+def test_play_start_frames_and_last_frame_static(env, lv):
+    """没在放 → 按 ▶：后端确认的那次提交里同步写出第一帧（歌名行 / 眉标从 .3 起、不闪终态）；full 有线结 scale、丝带门控，lite 只有透明度，off 瞬时；
+    --d-fast（lite --d-lite）内走完，收尾清干净，最后一帧和静态（总开关关掉走同一遍）逐像素一致。"""
+    S = frozen(env, lv, playing="")
+    before = S.js(PPROBE)
+    assert before["state"] == "idle" and before["songHidden"] and not before["live"], before
+    _press_play(S)
+    if lv == "off":
+        S.P.p.wait_for_function("() => STAGE._ST.last.state === 'play'")
+    else:
+        S.P.p.wait_for_function("() => MO.TL.live('play')")
+    f0 = S.js(PPROBE)
+    assert f0["state"] == "play" and not f0["songHidden"] and f0["msgHidden"] and f0["title"] == "Night Harbor", f0   # 一套数据：同一帧整份提交
+    if lv == "off":
+        assert _clean(f0) == CLEAN and f0["n"] == 0, f0
+    else:
+        # 第一帧：新出现的歌名行、眉标已经看得见（≥ .3），但不是终态（不闪）
+        assert .3 <= float(f0["sop"]) < .95 and .3 <= float(f0["eop"]) < .95, f0
+        if lv == "full":
+            assert .6 <= float(f0["k"]) < 1 and 0 < f0["base"] < 1 and "translateY" in f0["stf"] and f0["hi"] and float(f0["hi"]) < 1, f0
+        else:
+            assert f0["k"] == "" and f0["stf"] == "" and f0["base"] == 1 and f0["hi"] and float(f0["hi"]) < 1, f0
+        fr = _play_frames(S)
+        assert fr and not fr[-1]["live"] and len(fr) * 16 <= (140 if lv == "full" else 150) + 16, len(fr)
+        for x in [f0] + fr:
+            assert x["state"] == "play" and x["title"] == "Night Harbor", x
+            for k in ("sop", "eop"):
+                assert x[k] == "" or float(x[k]) >= .3 - 1e-3, x
+            assert x["lag"] < .01, x                  # 画出来的就是时间轴写的值（lite 的全局过渡被压掉）
+            if lv == "lite":
+                assert x["k"] == "" and x["stf"] == "" and x["base"] == 1, x
+        log = S.js("() => __moLog.filter(l => l.kind === 'play').slice(-1)[0]")
+        assert log["how"] == "end" and log["input"] - log["t0"] <= 17, log
+        assert log["end"] <= (140 if lv == "full" else 150) + 17, log
+    end = S.js(PPROBE)
+    assert _clean(end) == CLEAN and end["cop"] >= .999, end
+    S.P.p.wait_for_function("() => { const m = STAGE._ST.last; return !!m.ord && m.ord.n === 3 && !MO.TL.live(); }")
+    S.polls(1)
+    S.js(STATIC)
+    a = png(S)
+    # 静态参照：总开关关掉，停掉 → 再放一遍，拍同一状态
+    S.js("() => { SILKFX.on = false; }")
+    S.cur.update(playing="", song="")
+    S.P.p.wait_for_function("() => STAGE._ST.last.state === 'idle'")
+    _press_play(S)
+    S.P.p.wait_for_function("() => { const m = STAGE._ST.last; return m.state === 'play' && !!m.ord && m.ord.n === 3; }")
+    S.polls(1)
+    assert S.js("() => MO.TL.live()") is False
+    S.js(STATIC)
+    b = png(S)
+    n, mx, box = diff_px(a, b)
+    if n and os.environ.get("PR6_DUMP"):
+        a.save(f"/tmp/px-play-{lv}-a.png"); b.save(f"/tmp/px-play-{lv}-b.png")
+    assert n <= NOISE_PX and mx <= NOISE_LV, (n, mx, box)
+    S.close()
+
+
+def test_play_start_settle_within_200ms_frozen(env):
+    S = frozen(env, "full", playing="")
+    _press_play(S)
+    S.P.p.wait_for_function("() => MO.TL.live('play')")
+    ms = _settle_frozen(S, "play", ["song", "eb"])
+    assert ms <= SETTLE_MS, ms
+    S.js("() => __moAdv(200, 16)")
+    assert S.js("() => __moLog.filter(l => l.kind === 'play').slice(-1)[0].end") <= SETTLE_MS
+    S.close()
+
+
+@pytest.mark.parametrize("lv", ["full", "lite"])
+def test_resume_knot(env, lv):
+    """暂停 → 继续（A2 打结）：full = 线结 .75 → 1 + 眉标 .3 → 1；lite = 只有眉标透明度；歌名行、丝带门控不动；走完清干净。"""
+    S = frozen(env, lv)
+    S.P.p.click("#st-pp")
+    S.P.p.wait_for_function("() => STAGE._ST.last.paused")
+    n0 = S.js("SILKFX.n.play")
+    S.P.p.click("#st-pp")
+    S.P.p.wait_for_function("() => MO.TL.live('play')")
+    f0 = S.js(PPROBE)
+    assert f0["state"] == "play" and .3 <= float(f0["eop"]) < .95 and f0["sop"] == "" and f0["stf"] == "" and f0["base"] == 1, f0
+    if lv == "full":
+        assert .75 <= float(f0["k"]) < 1, f0
+    else:
+        assert f0["k"] == "", f0
+    fr = _play_frames(S)
+    assert fr and not fr[-1]["live"] and S.js("SILKFX.n.play") == n0 + 1
+    assert _clean(S.js(PPROBE)) == CLEAN
+    S.close()
+
+
+def test_play_repress_mid_animation(env):
+    """起线走到一半再按（= 暂停）：起线直接跳终态、没有残留；再按（继续）= 打结从头播，落定后干净。"""
+    S = frozen(env, "full", playing="")
+    _press_play(S)
+    S.P.p.wait_for_function("() => MO.TL.live('play')")
+    S.js("() => __moAdv(48, 16)")
+    mid = S.js(PPROBE)
+    assert mid["live"] and float(mid["sop"]) < 1
+    S.P.p.click("#st-pp")                                       # 暂停（乐观生效：同一个任务里提交）
+    S.P.p.wait_for_function("() => STAGE._ST.last.paused")
+    x = S.js(PPROBE)
+    assert x["state"] == "pause" and _clean(x) == CLEAN, x
+    assert S.js("() => __moLog.filter(l => l.kind === 'play').slice(-1)[0].how") == "finish"
+    S.P.p.click("#st-pp")                                       # 继续
+    S.P.p.wait_for_function("() => MO.TL.live('play')")
+    f0 = S.js(PPROBE)
+    assert .75 <= float(f0["k"]) < 1 and f0["sop"] == "", f0  # 从头播的是「打结」（继续），不是接着上一次的起线
+    _play_frames(S)
+    end = S.js(PPROBE)
+    assert end["state"] == "play" and _clean(end) == CLEAN, end
+    S.close()
+
+
+def test_play_master_switch_off(env):
+    S = frozen(env, "full", playing="")
+    S.js("() => { SILKFX.on = false; }")
+    _press_play(S)
+    S.P.p.wait_for_function("() => STAGE._ST.last.state === 'play'")
+    r = S.js(PPROBE)
+    assert _clean(r) == CLEAN and r["n"] == 0, r
+    S.close()
+
+
+# ---------------- PM 裁定 ④：「跳到播放控制」在可按状态变了时照样更新（新外观 + 经典 + 换外观之后） ----------------
+SKIPN = """() => { if (!window.__skN) { window.__skN = {later: 0}; const l = SKIP.later; SKIP.later = function () { __skN.later++; return l.apply(this, arguments); }; } return __skN.later; }"""
+LINK = "() => document.querySelector('#skip-play').hidden"
+
+
+def _skip_new_look_cycle(S):
+    """新外观：音量组件藏起来（这样播放控制里只剩 ▶ / 换一首 这几颗按钮），读不出（▶ 禁用）→ 链接藏起来；读到了（▶ 能按）→ 链接回来。
+    返回每一步 SKIP.later 的次数增量。"""
+    S.js("() => { document.querySelector('#st-ctl .ms-vol').hidden = true; SKIP.sync(); }")
+    assert S.js(LINK) is False and S.js("() => SKIP.target().id") == "st-pp"
+    n0 = S.js(SKIPN)
+    S.polls(3)
+    quiet_n = S.js(SKIPN) - n0                               # 轮询照常提交、可按状态没变：不排
+    S.js("() => STAGE.load('err', {code: 'x'}, STAGE._ST.load.seq)")      # enabled → disabled
+    S.P.p.wait_for_function(LINK)
+    assert S.js("() => [document.querySelector('#st-pp').disabled, SKIP.target()]") == [True, None]
+    n1 = S.js(SKIPN)
+    S.polls(3)
+    quiet_n += S.js(SKIPN) - n1
+    S.js("() => STAGE.load('ok', null, STAGE._ST.load.seq)")              # disabled → enabled
+    S.P.p.wait_for_function("() => !document.querySelector('#skip-play').hidden")
+    assert S.js("() => SKIP.target().id") == "st-pp"
+    return quiet_n, S.js(SKIPN) - n0
+
+
+@pytest.mark.parametrize("look", ["silk", "poster"])
+def test_skip_link_follows_controls_enabled_state(env, look):
+    S = SK.Stage(env, look=look, motion="off", playing="")
+    S.js(SKIPN)
+    quiet_n, total = _skip_new_look_cycle(S)
+    assert quiet_n == 0, quiet_n                              # 门控：没变就不排 rAF（去掉门控 = 每次轮询都排，这里变红）
+    assert total == 2, total                                  # 两次变化各排一次
+    # 换外观：新 → 经典 → 新，照样跟着变
+    S.js("() => LOOK.apply('', {instant: true})")
+    S.js(f"() => LOOK.apply('{look}', {{instant: true}})")
+    S.P.p.wait_for_function("() => STAGE.on() && !!STAGE._ST.last")
+    quiet_n, total = _skip_new_look_cycle(S)
+    assert quiet_n == 0 and total == 2, (quiet_n, total)
+    S.close()
+
+
+def test_skip_link_classic_follows_disabled_and_look_switch(env):
+    """经典：播放器按钮全禁掉、又没有别的可聚焦控件（音量、播放列表藏起来）→ 链接藏起来；按钮能按了 → 回来。只改 disabled 也算（SKIP.watch 观察 disabled）。
+    换到丝绸再换回经典后照样跟着变。"""
+    S = SK.Stage(env, look="", motion="off")
+    S.P.p.wait_for_function("() => !document.querySelector('#skip-play').hidden")
+
+    def cycle():
+        S.js("() => { for (const n of document.querySelectorAll('#mstrip .ms-vol, #mstrip .ms-ql')) n.hidden = true; }")   # 只剩按钮（音量滑轨、播放列表行带 tabindex）
+        S.P.p.wait_for_function("() => SKIP.target() && !document.querySelector('#skip-play').hidden")
+        S.js("() => { for (const b of document.querySelectorAll('#mstrip button')) b.disabled = true; }")   # enabled → disabled
+        S.P.p.wait_for_function(LINK)
+        assert S.js("() => SKIP.target()") is None
+        S.js("() => { document.querySelector('#mstrip .ms-pp').disabled = false; }")                     # disabled → enabled
+        S.P.p.wait_for_function("() => !document.querySelector('#skip-play').hidden")
+        assert S.js("() => SKIP.target().classList.contains('ms-pp')") is True
+        S.js("() => { for (const b of document.querySelectorAll('#mstrip button')) b.disabled = false; for (const n of document.querySelectorAll('#mstrip .ms-vol, #mstrip .ms-ql')) n.hidden = false; }")
+    cycle()
+    S.js("() => LOOK.apply('silk', {instant: true})")
+    S.P.p.wait_for_function("() => STAGE.on() && SKIP.target() && SKIP.target().id === 'st-pp'")
+    S.js("() => LOOK.apply('', {instant: true})")
+    S.P.p.wait_for_function("() => !STAGE.on() && !document.querySelector('#skip-play').hidden")
+    cycle()
     S.close()
