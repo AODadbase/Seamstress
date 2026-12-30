@@ -834,7 +834,32 @@ SPIN = {"seg": 5000, "tr": 4, "step": 60, "ease": (.6, .1, .3, 1),
 # na_dash = (实, 空) u；"gap" = 断开不画；"thin" = 细实线），面只铺在场的顶点。每一维都在最低分（显示 3.0 → 半径 0）的人
 # 不再缩成圆心一个点：在场的顶点最远都不到 min_r u 时，每个在场的顶点画在 min_r u（一个很小的同色多边形）。一维都读不到
 # （计分了但全 n/a）的人：圆心一个 zero_r 的身份色实心点。RADAR_SPIN = True 回到旧的「置顶第一名 + GIF 轮换」（见 NOTES：建议这一 PR 之后删掉）。
+# 运维开关（环境变量，出卡时现读，整个进程生效，不是按请求的开关）：
+#   SEAMSTRESS_REPORT_FLAG=0 / off / false / no → 整卡回到 main（report_skin.card_skin 退回 skin_for，雷达也回到轮换），一个开关就是全部回滚；
+#   SEAMSTRESS_RADAR_SPIN=1 / on / true / yes → 只把雷达回到轮换（拼旗卡照旧）；=0 / off / false / no → 强制叠放（压过上面那一条）。
+# 两个都没设 → 看模块常量 RADAR_SPIN（测试用 conftest.spin_on 改它）。
 RADAR_SPIN = False
+RADAR_SPIN_ENV = "SEAMSTRESS_RADAR_SPIN"
+REPORT_FLAG_ENV = "SEAMSTRESS_REPORT_FLAG"
+_ENV_ON, _ENV_OFF = ("1", "on", "true", "yes"), ("0", "off", "false", "no")
+
+
+def env_switch(name: str) -> bool | None:
+    """环境变量开关：1 / on / true / yes → True，0 / off / false / no → False（不分大小写、去空白），没设或别的值 → None。"""
+    v = os.environ.get(name)
+    v = v.strip().lower() if v is not None else None
+    return True if v in _ENV_ON else False if v in _ENV_OFF else None
+
+
+def radar_spin() -> bool:
+    """这一张卡的雷达走不走旧的轮换（每张卡读一次）：SEAMSTRESS_RADAR_SPIN 设了就听它；没设、SEAMSTRESS_REPORT_FLAG 关着 →
+    轮换（总开关 = 整卡回到 main）；都没设 → RADAR_SPIN。"""
+    v = env_switch(RADAR_SPIN_ENV)
+    if v is not None:
+        return v
+    if env_switch(REPORT_FLAG_ENV) is False:
+        return True
+    return bool(RADAR_SPIN)
 RADAR_STACK = {"w": 1.6, "step": 0.3, "fill": 0.06, "zero_r": 2.2, "min_r": 3.0, "na": "dot", "na_w": 1.3, "na_dash": (2.0, 2.0)}
 # 两个人的形状重合（或几乎重合）时，271 px 下下面那条线被上面那条整个盖住（粗一档的「露边」只有 0.15u ≈ 0.07 px）。只在测到重合时
 # 处理上面那一层（radar_coincide）：平均每个顶点半径差 < t u（t = 最上层线宽 1.6u；样张里正常卡最近的一对是 3.4u）。
@@ -2494,7 +2519,7 @@ def _team_radar_tall(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: 
            "lab_gap": Rr["lab_gap"], "roles": ROLE_ABBR[lang], "chip_w": min(Rr["chip_w"], (x1 - lx) / 5), "line": Rr["line"],
            "note_y": bot - u / 2}
     top = radar_top(rows)
-    spin = RADAR_SPIN
+    spin = radar_spin()
     radar_stack(cv, rows, axes, geo, {top: 1.0} if spin else None, lang)
     box = (math.floor(x0 - 4), math.floor(y + 9), math.ceil(x1 + 4), math.ceil(bot + 4))
     cv.radar = {"box": box, "rows": rows, "axes": axes, "geo": geo, "lang": lang, "top": top, "stack": not spin}
@@ -2520,7 +2545,7 @@ def _team_radar(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: float
     # 动图重画的框：四周留够底色（≥ 4u），小画布按同样的 u 网格画再缩，框边上的像素和整卡逐像素一致
     box = (math.floor(x0 - 4), math.floor(y + 8), math.ceil(x1 + 4), math.ceil(ly + 40))
     face0 = cv.face
-    spin = RADAR_SPIN
+    spin = radar_spin()
     under = _radar_under(cv, {"x0": x0, "x1": x1, "title": (y, title), "note": (ly + (50 if spin else 30), _gold_note(lang)),
                               "u": xs, "box": box, "end": ly + 50 + xs / 2})        # end = 这一块占到哪（叠放时说明上移，块高不变）
     if under.get("face") is not None:

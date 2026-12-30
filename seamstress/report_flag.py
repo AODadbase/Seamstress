@@ -682,7 +682,8 @@ class FlagSkin:
     铂金及以上：舞台布换家族布 + 家族布纹 + 织唛 + 冷银细边、第 1 名衬布换家族色（台阶靠面积，不靠多加零件）。"""
     layout = "flag"
 
-    def __init__(self, inner=None, palette: str | None = None, best: str = "A", mark: str = "flat", tweak: str = ""):
+    def __init__(self, inner=None, palette: str | None = "r8", best: str = "A", mark: str = "game", tweak: str = "r13"):
+        # 默认 = 线上定稿 r13（report_skin.FLAG_ARGS）；r5–r12 的设计稿变体要把四个参数都写明（palette=None → 藏青）
         self.inner = inner
         self.tweak = tweak if tweak in TWEAKS and mark == "game" else ""   # [r9] 单项变体（只配 r8 的 game 画法）
         self.mark = mark if mark in MARK_STYLES else "flat"     # [r7] live-a = flat（平面金）/ live-b = bevel（线上斜面金字）
@@ -729,13 +730,20 @@ class FlagSkin:
 
 # ---------------------------------------------------------------- 版式
 def card(rows, head, lang, curve, skin, dims=False, team=False, mark=True):
-    """D 版式的整卡（返回 (cv, w, h, cut)，同 charts._card_wide）；不适用 / 出错 / 超高 → None（charts 按原版式重画）。"""
+    """D 版式的整卡（返回 (cv, w, h, cut)，同 charts._card_wide）；不适用 / 出错 / 超高 → None（charts 按原版式重画）。
+    超高时先去掉短评按拼旗再排一次（和 render_card 的去短评重画一样），还超高才退回原版式。"""
     if not (dims and team and mark) or head.get("profile") == "arena" or (skin is not None and skin.whole()):
         return None                                            # 斗魂 / 本机小窗 / 竖版：不换版式
     try:
-        got = _card(rows, head, lang, curve, skin)
-        if got == "compact":
-            got = _card(rows, head, lang, curve, skin, compact=True)
+        for _ in range(2):
+            got = _card(rows, head, lang, curve, skin)
+            if got == "compact":
+                got = _card(rows, head, lang, curve, skin, compact=True)
+            if got == "tall" and any(str(r.get("comment") or "").strip() for r in rows):
+                log.info("拼旗版式超过高度上限，去掉短评再排一次")   # 同 charts.render_card 的去短评重画：先丢短评，不先丢版式
+                rows = C._no_comments(rows)
+                continue
+            break
         return got if isinstance(got, tuple) else None
     except Exception:
         log.warning("拼旗版式出错，按原来的版式重画", exc_info=True)
@@ -748,7 +756,7 @@ def _card(rows, head, lang, curve, skin, compact=False):
     if not d:
         return None
     mine = [r for r in rows if r["mine"]]
-    hero = next((r for r in rows if r["scored"]), None)
+    hero = next((r for r in rows if r["scored"]), None) or (mine[0] if mine else None)   # 没人计分：本队第一行当通栏（名次 / 分数写「–」）
     if hero is None or not mine:
         return None
     lose = RS.lost(head)
@@ -971,8 +979,8 @@ def _card(rows, head, lang, curve, skin, compact=False):
         cv.face = P["ground"]
     h = math.ceil(max(ink_y, right) + 12)
     if h > d["max_h"]:
-        log.info("拼旗版式 %du 超过上限 %du，按原来的版式重画", h, d["max_h"])
-        return None
+        log.info("拼旗版式 %du 超过上限 %du", h, d["max_h"])
+        return "tall"                                          # card：有短评先去掉短评再排，还超高才按原来的版式重画
     return cv, C.WIDE_W, h, 6
 
 
@@ -1259,7 +1267,7 @@ def _body_dia(cv, rows, head, lang, curve, d, F, H, compact):
         if not compact and getattr(cv, "hero_grow", 0):
             return None if F.get("retry") else "compact"
         log.info("拼旗 + 钻石 %du 超过上限 %du", h, d["max_h"])
-        return None
+        return "tall"
     foot = getattr(cv, "foot", 0)
     if foot:
         if h + foot <= d["max_h"]:
@@ -1505,7 +1513,10 @@ def _hero(cv, r, rows, d, lang, F, head):
     F["lining"] = lining
     fz = FOLD
     u3 = game and _tw(F, "u3")
-    if u3:                                                    # [u3] 第 1 名 = 放大的同一种行：布带同色、没有衬布 / 金框
+    scored = bool(r.get("scored"))
+    if game and not scored:                                   # 没人计分（通栏是没计分的人）：没有第 1 名，不画金框 / 衬布
+        cv.rect(x0, y0, x1, y1, P["patch"])
+    elif u3:                                                    # [u3] 第 1 名 = 放大的同一种行：布带同色、没有衬布 / 金框
         cv.rect(x0, y0, x1, y1, P["strip"])
     elif game and (_tw(F, "u1a") or _tw(F, "u1b")):           # [u1] 没有错位衬布（通栏直接落在融进卡身的横幅下面）
         cv.rect(x0, y0, x1, y1, P["patch"])
@@ -1555,11 +1566,13 @@ def _hero(cv, r, rows, d, lang, F, head):
     F["hero_rank"] = r.get("rank")
     rl = getattr(cv, "rank_label", None)
     rdraw = getattr(cv, "rank_draw", None)
-    if not (rdraw is not None and rdraw(cv, rank_cx, y0 + ys["name"] + 4, r, U["rank"], first)):
+    if not scored:                                            # 没人计分（通栏是没计分的人）：名次 / 分数「–」，没有评分缝线
+        cv.text(rank_cx, y0 + ys["name"] + 4, "–", U["rank"], muted, "num", 600, "m")
+    elif not (rdraw is not None and rdraw(cv, rank_cx, y0 + ys["name"] + 4, r, U["rank"], first)):
         cv.text(rank_cx, y0 + ys["name"] + 4, (rl and rl(r)) or str(r["rank"]), U["rank"], first, "num", 600, "m")
-    sc = C._sc(r["total"])
+    sc = C._sc(r["total"]) if scored else "–"
     scw = ty.width(sc, U["score"], "num", 600)
-    trk = f"#{r['trank']}/{r.get('n_all') or 10}" if r.get("trank") else ""
+    trk = f"#{r['trank']}/{r.get('n_all') or 10}" if r.get("trank") and scored else ""
     pre = HERO_TRK[lang] if trk else ""                        # [r7]「全场 #4/10」：前缀用正文字体（数字字体没有中文字形）
     prw = ty.width(pre, xs) + 4 if pre else 0
     trw = (ty.width(trk, xs, "num") + prw) if trk else 0
@@ -1580,7 +1593,7 @@ def _hero(cv, r, rows, d, lang, F, head):
     champ_s = champ + (" · " + role if role else "")
     cv.text(nx, y0 + ys["champ"], champ_s, xs, muted)
     # 分数和名字同一条基线（大字 26u 的中线比名字低一点）
-    cv.text(sr, y0 + ys["name"] + (U["score"] - U["name"]) * .18, sc, U["score"], first, "num", 600, "r")
+    cv.text(sr, y0 + ys["name"] + (U["score"] - U["name"]) * .18, sc, U["score"], first if scored else muted, "num", 600, "r")
     if trk:
         tw_ = cv.text(sr, y0 + ys["champ"], trk, xs, muted, "num", anchor="r")
         cv.text(sr - tw_ - 4, y0 + ys["champ"], pre, xs, muted, anchor="r")
@@ -1604,7 +1617,7 @@ def _hero(cv, r, rows, d, lang, F, head):
     a, b, sy = nx, sr, y0 + ys["bar"]
     track = C._mix(P["glint"], C.S["line_strong_a"], face)
     cv.line(a, sy, b, sy, track, 1)
-    xe = a + (b - a) * (C._disp(r["total"]) - 3.0) / 13.0
+    xe = a + (b - a) * (C._disp(r["total"]) - 3.0) / 13.0 if scored else a
     if xe > a:
         cv.line(a, sy, xe, sy, P["hero_thread"], 2, dash=None if game else BACKSTITCH)     # [r6] 墨白 = 蓝线（--acc）；藏青 = 银（不变）
     # 8 维条放大（右半）

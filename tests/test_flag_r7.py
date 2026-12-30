@@ -35,7 +35,7 @@ def test_live_colors_come_from_the_live_theme():
     off = [k for k, v in LIVE.items() if isinstance(v, tuple) and k not in DERIVED and tuple(v) not in live]
     assert off == []
     assert LIVE["patch"] == RF._live_mix("surface3", "surface2", charts.REPORT_STYLE["surface2_a"])
-    assert "charts" not in LIVE and RF.FlagSkin(None, "live").theme is None
+    assert "charts" not in LIVE and RF.FlagSkin(None, "live", "A", "flat", "").theme is None
 
 
 def test_live_gold_only_on_the_win_mark():
@@ -70,7 +70,7 @@ def _card(rep, lang, mark, roast=""):
     try:
         info: dict = {}
         with TD.switch(False):
-            charts.render_card(rows, head, lang, curve, "wide", info, comments=True, skin=RF.FlagSkin(None, "live", "A", mark),
+            charts.render_card(rows, head, lang, curve, "wide", info, comments=True, skin=RF.FlagSkin(None, "live", "A", mark, ""),
                                **H.DIMS)
     finally:
         charts._framed = framed

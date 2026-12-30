@@ -2251,3 +2251,38 @@ def test_gif_keeps_legend_and_line_colours_stacked(tid, rep, lang, on):
     assert s["info"]["motion"] and faces
     bad = _stack_colour_check(s["png"], s["info"]["motion"], s["cv"], faces[-1])
     assert not bad, f"{len(bad)} 处超过 ΔE {LEGEND_DE}：" + "；".join(bad[:8])
+
+
+R13_TITLED = ([pytest.param("hf_lighthouse", 11, False, "zh", id="hf_lighthouse-lose-zh"),
+               pytest.param("hf_couture", 3, True, "en", id="hf_couture-win-en")]
+              + [pytest.param(t, 3 if w else 11, w, "en" if w else "zh", id=f"{t}-{'win' if w else 'lose'}", marks=pytest.mark.slow)
+                 for t in FIVE for w in (True, False)])
+
+
+@pytest.mark.parametrize("tid,seed,win,lang", R13_TITLED)
+def test_r13_titled_card_gif_keeps_line_colours(tid, seed, win, lang, monkeypatch):
+    """线上入口（postgame.card_bundle → r13 拼旗，称号皮肤当 inner）的名人堂第一名卡：同一套色签 / 线色检查。
+    hf_lighthouse 负局中文是评审找到的那一张（GIF 和 PNG 两个量化器把压在面底下的线色各并各的格；charts._stack_png_tones）。"""
+    import copy
+    from seamstress import bets, postgame as P
+    for k in ("SEAMSTRESS_REPORT_FLAG", "SEAMSTRESS_RADAR_SPIN"):
+        monkeypatch.delenv(k, raising=False)
+    rep = copy.deepcopy(H.rift(seed, win))
+    rep.fame = {bets.default_pid_of(p): t for p, t in zip(P.squad(rep), [tid, None, None, None, None]) if t}
+    keep: dict = {}
+    framed, stack = charts._framed, charts.radar_stack
+
+    def spy_framed(cv, *a, **k):
+        keep["cv"] = cv
+        return framed(cv, *a, **k)
+
+    def spy(cv, rows, axes, geo, emph, lang_):
+        keep["face"] = tuple(cv.face[:3])
+        return stack(cv, rows, axes, geo, emph, lang_)
+    monkeypatch.setattr(charts, "_framed", spy_framed)
+    monkeypatch.setattr(charts, "radar_stack", spy)
+    pk = P.card_bundle(rep, lang, {})
+    cv = keep["cv"]
+    assert getattr(cv, "flag", {}).get("tweak") == "r13" and pk["motion"]
+    bad = _stack_colour_check(pk["card"], pk["motion"], cv, keep["face"])
+    assert not bad, f"{len(bad)} 处超过：" + "；".join(bad[:8])

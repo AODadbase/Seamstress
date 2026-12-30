@@ -229,7 +229,7 @@ def test_r9c_gif_frames_keep_the_swatch_edge():
 
 
 def test_tweak_off_is_r8():
-    assert RF.FlagSkin(None, "r8", "A", "game").tweak == ""
+    assert RF.FlagSkin(None, "r8", "A", "game", "").tweak == ""
     assert RF.FlagSkin(None, "live", "A", "bevel", "r9a").tweak == ""     # 只配 game 画法
     _, _, a = _card("lose", "zh", ZH15, "")
     _, _, b = _card("lose", "zh", ZH15, "nonsense")

@@ -45,9 +45,9 @@ def test_ink_first_is_pearl_pin_and_blue_thread():
 
 def test_best_mark_only_for_nogold_theme():
     assert set(charts.BEST_MARK) == {"flag-ink-nogold"}
-    assert RF.FlagSkin(None, "ink").theme == "flag-ink"
-    assert RF.FlagSkin(None, "ink", "B").theme == "flag-ink-nogold"
-    assert RF.FlagSkin(None, "navy", "B").theme is None
+    assert RF.FlagSkin(None, "ink", "A", "flat", "").theme == "flag-ink"
+    assert RF.FlagSkin(None, "ink", "B", "flat", "").theme == "flag-ink-nogold"
+    assert RF.FlagSkin(None, "navy", "B", "flat", "").theme is None
 
 
 def _gold_px(img, gold, tol=12):
@@ -74,7 +74,7 @@ def test_nogold_card_has_no_gold(rep, lang):
     for best in ("A", "B"):
         info: dict = {}
         with TD.switch(False):
-            png = charts.render_card(rows, head, lang, curve, "wide", info, comments=True, skin=RF.FlagSkin(None, "ink", best),
+            png = charts.render_card(rows, head, lang, curve, "wide", info, comments=True, skin=RF.FlagSkin(None, "ink", best, "flat", ""),
                                      **H.DIMS)
         out[best] = _gold_px(Image.open(io.BytesIO(png)), charts._rgb(RF.PALETTES["ink"]["charts"]["gold"]))
     assert out["A"] > 200 and out["B"] == 0

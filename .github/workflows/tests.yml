@@ -228,7 +228,7 @@ jobs:
           PYTHONUTF8: "1"
           SEAMSTRESS_REQUIRE_IDENTITY: "1"
           SEAMSTRESS_HOF_BRUTE_N: ${{ inputs.full_brute && '200' || '100' }}
-        run: python -m pytest -q tests/test_report_diamond.py tests/test_report_skin.py tests/test_gif_lean.py tests/test_hof_hardening.py tests/test_diamond_off_inert.py --runslow
+        run: python -m pytest -q tests/test_report_diamond.py tests/test_report_skin.py tests/test_gif_lean.py tests/test_hof_hardening.py tests/test_diamond_off_inert.py tests/test_report_prod_flag.py --runslow
       - name: Byte identity with main (report only, not blocking)
         if: always()
         continue-on-error: true

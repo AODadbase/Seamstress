@@ -55,7 +55,7 @@ def _render(rep, lang, palette, monkeypatch, roast="", names=None):
     curve = None if rp.mode in ("ARAM", "CHERRY") else H.P.curve_of(rp)
     info: dict = {}
     with TD.switch(False):
-        charts.render_card(rows, head, lang, curve, "wide", info, comments=True, skin=RF.FlagSkin(None, palette), **H.DIMS)
+        charts.render_card(rows, head, lang, curve, "wide", info, comments=True, skin=RF.FlagSkin(None, palette, "A", "flat", ""), **H.DIMS)
     monkeypatch.undo()
     return log, got["cv"], info
 

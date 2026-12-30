@@ -1,6 +1,6 @@
 """称号详情页「试穿 · 赛后战报」的后端：seamstress/fame_preview.py + 接口 fame_report_preview。
 
-- 预览和真实发送同一条路：skin 判断只来自 report_skin.skin_for（PM r2 第 1 条）；
+- 预览和真实发送同一条路：skin 只来自 report_skin.card_skin（r13 拼旗套 skin_for 的称号皮肤；PM r2 第 1 条）；
 - 缓存有上限（CACHE_MAX 张，每张 ~270 KB）；同一张并发只画一次；
 - 不认识的 id → unknown；
 - 仓库里的 fame_preview_data.py 和 tools/gen_fame_preview.py 现在生成的一致（PM L2：夹具不许悄悄过期）。
@@ -56,7 +56,8 @@ def test_rows_put_me_and_title_on_the_right_row(mvp):
 
 
 def test_skin_follows_report_skin_for_every_title(fast):
-    """每个称号 × MVP / 非 MVP：画卡时传的 skin 就是 skin_for(同一份 rows) 的结果，me_mark 关、dims 开（和真实发送一致）。"""
+    """每个称号 × MVP / 非 MVP：画卡时传的 skin 就是 card_skin(同一份 rows) 的结果（r13 拼旗，inner = skin_for），
+    me_mark 关、dims 开（和真实发送一致）；r["skin"] 仍只说称号整卡皮肤换没换（skin_for）。"""
     for tid in FC.IDS:
         for mvp in (True, False):
             fast.clear()
@@ -66,7 +67,9 @@ def test_skin_follows_report_skin_for_every_title(fast):
             assert r["png"].startswith("data:image/png;base64,")
             (c,) = fast
             sk = lambda v: (type(v).__name__, v.tid, v.emblem_slot) if v else None   # Skin 不带 __eq__：比类型 + 称号 + 纹章位
-            assert sk(c["skin"]) == sk(want) and c["dims"] is True and c["me_mark"] is False
+            got = c["skin"]
+            assert type(got).__name__ == "FlagSkin" and got.tweak == "r13" and got.palette == "r8"
+            assert sk(got.inner) == sk(want) and c["dims"] is True and c["me_mark"] is False
     assert len(FP._cache) == FP.CACHE_MAX                                       # 210 张请求后缓存仍封顶
 
 
@@ -75,17 +78,40 @@ def test_non_mvp_never_skins():
     assert not any(report_skin.skin_for(FP.rows_for(tid, False, "zh")) for tid in FC.IDS)
 
 
-def test_cache_hit_lru_and_cap(fast):
+def _keys():
+    return {k[:4] for k in FP._cache}
+
+
+def test_cache_hit_lru_and_cap(fast, monkeypatch):
+    for k in (report_skin.FLAG_ENV, FP.charts.RADAR_SPIN_ENV):
+        monkeypatch.delenv(k, raising=False)
     FP.preview("hf_eternal", True, "zh")
     FP.preview("hf_eternal", True, "zh")
     assert len(fast) == 1                                                       # 第二次命中缓存
+    assert ("hf_eternal", True, "zh", "wide", True, False) in FP._cache         # 键带上运维开关的状态（拼旗开、叠放）
     for tid in FC.IDS[:FP.CACHE_MAX]:
         FP.preview(tid, False, "zh")
-    assert len(FP._cache) == FP.CACHE_MAX and ("hf_eternal", True, "zh", "wide") not in FP._cache
+    assert len(FP._cache) == FP.CACHE_MAX and ("hf_eternal", True, "zh", "wide") not in _keys()
     FP.preview("hf_eternal", True, "zh", "weird")                               # 版式只认 wide / tall
-    assert ("hf_eternal", True, "zh", "wide") in FP._cache
+    assert ("hf_eternal", True, "zh", "wide") in _keys()
     FP.preview("hf_eternal", True, "ja")                                        # 语言只认 zh / en
-    assert ("hf_eternal", True, "en", "wide") in FP._cache
+    assert ("hf_eternal", True, "en", "wide") in _keys()
+
+
+@pytest.mark.parametrize("env", ["SEAMSTRESS_REPORT_FLAG", "SEAMSTRESS_RADAR_SPIN"])
+def test_cache_follows_the_ops_switches(fast, monkeypatch, env):
+    """运维开关一换，预览不拿开关换之前画的那张：重新画、传的皮肤跟着开关走。"""
+    for k in (report_skin.FLAG_ENV, FP.charts.RADAR_SPIN_ENV):
+        monkeypatch.delenv(k, raising=False)
+    FP.preview("hf_eternal", True, "zh")
+    monkeypatch.setenv(env, "0" if env == report_skin.FLAG_ENV else "1")
+    FP.preview("hf_eternal", True, "zh")
+    assert len(fast) == 2
+    if env == report_skin.FLAG_ENV:
+        assert type(fast[0]["skin"]).__name__ == "FlagSkin" and type(fast[1]["skin"]).__name__ != "FlagSkin"
+    monkeypatch.delenv(env)
+    FP.preview("hf_eternal", True, "zh")
+    assert len(fast) == 2                                                       # 换回来：命中原来那张
 
 
 def test_concurrent_same_key_renders_once(fast, monkeypatch):
