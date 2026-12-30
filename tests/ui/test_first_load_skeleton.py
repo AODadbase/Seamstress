@@ -6,6 +6,10 @@
 - 换成真卡时丝绸的舞台和下半屏不跳（占位和真卡同一套网格、同高）；经典占位卡和真卡同高；
 - 第一次就读不出：占位留着，舞台写「读不出 + 重试」，重试成功换成真卡；读到空表不再出占位；
 - 设置还没回来（场景表的请求都还没发出）时舞台不闪「还没有配乐」（当成读取中的前 400ms）。
+
+「读取中」只有 400ms ～ 6.4s 这一段（stage.js LOAD_SHOW / LOAD_N，满 6 秒没回来就是「读不出」）。要在「正在读取」里断言的用例用
+First(..., hold=True)：假时钟（打开页面前装好，照常走）+ 首屏准备完后停住时钟、重新开始一次首次读取、推进 450ms，
+舞台确定停在「正在读取」——不靠「准备首屏 + 开始等」在 6.4 秒内跑完（满载的 CI 上跑不完：等到的是「读不出」，干等 30 秒超时）。
 """
 import json
 import os
@@ -33,10 +37,14 @@ def env():
     srv.terminate()
 
 
+# 读取到哪一步：新外观看舞台（load0 / load / error …）；经典没有舞台，看 stage.js 记的读取阶段（load / ok / err）
+LOADING = "() => { const s = document.querySelector('#stage'); return s ? s.dataset.state : STAGE._ST.load.ph; }"
+
+
 class First:
     """一次「首次打开」：真实 index.html，moments 按 self.moments 回（None = 挂起，不回），settings_get 可以挂起。"""
 
-    def __init__(self, env, look="silk", theme="", w=1440, h=900, motion="off", lang="zh", hang_settings=False, reduce=False):
+    def __init__(self, env, look="silk", theme="", w=1440, h=900, motion="off", lang="zh", hang_settings=False, reduce=False, hold=False):
         b, port = env
         self.ctx = b.new_context(viewport={"width": w, "height": h}, reduced_motion="reduce" if reduce else "no-preference")
         self.p = self.ctx.new_page()
@@ -68,6 +76,9 @@ class First:
                 body = {"ok": False, "error": "stub"}
             r.fulfill(status=200, content_type="application/json", body=json.dumps(body, ensure_ascii=False))
         self.p.route("**/api/**", route)
+        self.held = hold
+        if hold:
+            self.p.clock.install()                # 打开页面前装好：页面里所有计时器都走假时钟（这时照常走），后面停住时没有漏网的真计时器
         q = "?theme=" + theme + ("&look=" + look if look else "")
         self.p.goto(f"http://127.0.0.1:{port}/index.html{q}")
         self.p.wait_for_function("() => window.NAV && window.MO && MO.D")
@@ -77,6 +88,19 @@ class First:
         self.p.evaluate("""() => { document.getElementById('splash')?.remove(); document.documentElement.classList.remove('boot');
                                    document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on')); document.querySelector('#wizard')?.remove(); }""")
         self.p.evaluate("() => document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))")
+        if hold:
+            self.hold_loading()
+
+    def hold_loading(self):
+        """停住时钟，从这一刻重新开始一次首次读取（还没读到过：stage.js 照「首次」算，桩照样挂起），推进 450ms 过掉前 400ms 的「不出字」：
+        舞台停在「正在读取」，不管前面准备首屏用了多久（真时间过了 6.4s 首次读取早就变成「读不出」了）。"""
+        self.p.clock.pause_at(self.js("() => Date.now()") + 1)
+        n = self.calls.count("moments")
+        self.js("() => { loadMoments().catch(() => {}); }")
+        self.wait_calls("moments", n + 1)
+        self.p.clock.run_for(450)
+        st = self.js(LOADING)
+        assert st == "load", st
 
     def wait_calls(self, name, n=1):
         for _ in range(400):
@@ -133,13 +157,9 @@ LOWER = r"""(look) => {
 @pytest.mark.parametrize("look", LOOKS)
 def test_lower_half_shows_skeleton_while_loading(env, look, theme, w, h):
     """场景表挂起：下半屏有占位卡（720 至少 6 张、其余至少 3 张整张在视口里，都画了布纹），没有字、读屏不念、不进 Tab。"""
-    F = First(env, look=look, theme=theme, w=w, h=h)
+    F = First(env, look=look, theme=theme, w=w, h=h, hold=True)   # 过了读取中前 400ms 的「不出字」，舞台写「正在读取」以后下半屏仍然是占位
     assert F.js("() => document.documentElement.dataset.look || ''") == look
     assert F.js("() => document.documentElement.dataset.theme || ''") == theme
-    if look:                                      # 过了读取中前 400ms 的「不出字」，舞台写「正在读取」以后下半屏仍然是占位
-        F.p.wait_for_function("() => document.querySelector('#stage').dataset.state === 'load'")
-    else:
-        F.p.wait_for_timeout(500)
     r = F.js(LOWER, look)
     need = 6 if (look == "silk" and w < 840) else 3
     assert r["real"] == 0, r
@@ -163,10 +183,8 @@ def test_lower_half_shows_skeleton_while_loading(env, look, theme, w, h):
 @pytest.mark.parametrize("look", LOOKS)
 def test_skeleton_is_static(env, look, motion, reduce):
     """占位卡没有任何动画（CSS 动画、过渡、WAAPI 都没有）；lite / off / 减弱动态效果下隔 600ms 两张截图逐像素相同（不扫光、不呼吸）。"""
-    F = First(env, look=look, w=1440, h=900, motion=motion, reduce=reduce)
-    if look:
-        F.p.wait_for_function("() => document.querySelector('#stage').dataset.state === 'load'")
-    F.p.wait_for_timeout(500)
+    F = First(env, look=look, w=1440, h=900, motion=motion, reduce=reduce, hold=True)   # 舞台停在「正在读取」
+    F.p.wait_for_timeout(500)                     # 真时间：CSS 动画 / 过渡不走假时钟，有的话这时已经开始了
     sel = "#lgroups" if look else "#groups"
     r = F.js("""(sel) => { const box = document.querySelector(sel), sk = [...box.querySelectorAll('.lg-sk, .sk-grp')];
       const nodes = sk.flatMap(s => [s, ...s.querySelectorAll('*')]);
@@ -178,7 +196,9 @@ def test_skeleton_is_static(env, look, motion, reduce):
         clip = F.js("""(sel) => { const b = document.querySelector(sel).getBoundingClientRect(), y = Math.max(0, b.top), y2 = Math.min(innerHeight, b.bottom);
                        return {x: Math.max(0, b.left), y, width: Math.min(innerWidth, b.right) - Math.max(0, b.left), height: y2 - y}; }""", sel)
         a = F.p.screenshot(clip=clip, animations="allow")
-        F.p.wait_for_timeout(600)
+        F.p.clock.run_for(600)                    # 页面里的计时器 / rAF 走 600ms（还在「正在读取」里：6.4s 才算读不出）
+        F.p.wait_for_timeout(600)                 # CSS 动画也真的走 600ms
+        assert F.js(LOADING) == "load"
         b = F.p.screenshot(clip=clip, animations="allow")
         assert a == b
     F.close()
@@ -187,6 +207,8 @@ def test_skeleton_is_static(env, look, motion, reduce):
 def _release(F, data):
     """把场景表放回来：挂着的那次不管，改桩后再读一次（stage.js 按序号只认最新的一次）。"""
     F.moments = {"ok": True, "data": data}
+    if F.held:
+        F.p.clock.resume()                        # 换真卡这一步照常走时间（rAF、过渡）
     F.js("() => loadMoments()")
     F.p.wait_for_function("(c) => document.querySelectorAll(c).length > 0", arg="#lgroups .lg-card[data-scene], #groups .card")
 
@@ -201,7 +223,7 @@ REAL = [{"group": g, "items": [{"id": i, "enabled": True, "local": False, "phase
 @pytest.mark.parametrize("theme", THEMES)
 def test_silk_stage_does_not_jump_when_cards_arrive(env, theme, w, h):
     """丝绸：占位卡换成真卡（出厂默认 15 个场景）时，舞台和下半屏的上下边不动（同一套网格、同高）；占位全部拿掉。"""
-    F = First(env, look="silk", theme=theme, w=w, h=h)
+    F = First(env, look="silk", theme=theme, w=w, h=h, hold=True)   # 量占位的时候舞台确定是「正在读取」（不是 6.4s 以后的「读不出」）
     pos = "() => ['#stage', '#lgroups', '#st-pp'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; })"
     a = F.js(pos)
     _release(F, REAL)
