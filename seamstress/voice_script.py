@@ -164,7 +164,7 @@ def champ_spoken(champion: str, lg: str, cid: int = 0) -> str:
     if lg == "zh" and not _CJK_ANY.search(c):          # 中文台词给中文英雄名（George 12-30：云端给的是 match-v5 的英文代号，
         try:                                           # 模型自己翻成中文，念出了那局没有的提莫）；中文客户端的名字原样用
             from . import ai_champs
-            zh = ai_champs.zh_name(c, cid)
+            zh = ai_champs.zh_name(c) if c else ai_champs.zh_name("", cid)   # 有名字按名字换（造的测试数据不拿 id 猜）
             if zh:
                 return zh
         except Exception:

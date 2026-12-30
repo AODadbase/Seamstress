@@ -53,7 +53,8 @@ def test_generator_builds_from_summaries():
 def test_resolve_by_any_name_and_zh_name():
     for s in ("Teemo", "teemo", "提莫", "迅捷斥候"):
         assert A.resolve(s) == "Teemo", s
-    assert A.resolve("", 17) == "Teemo" and A.resolve("Champ1", 17) == ""      # 有名字就按名字认，认不出不拿 id 猜
+    assert A.resolve("", 17) == "Teemo" and A.resolve("提姆", 17) == "Teemo"       # 名字认不出（繁体 / 韩文客户端）→ 用 id
+    assert A.resolve("???", 0) == ""
     assert A.zh_name("MonkeyKing") == "孙悟空" and A.zh_name("Lee Sin") == "李青"
 
 
@@ -70,7 +71,7 @@ def test_zh_prompt_gets_chinese_champion_names_from_english_ids():
 # ---------------------------------------------------------------- 中文
 ZH_BLOCK = [
     "提莫这把种满了蘑菇", "迅捷斥候今天真能苟", "这局的易大师切得太狠", "剑圣进场直接秒人", "对面的猴子一棍子打穿",
-    "拿猴子的那位太猛了", "拿蝎子的那位今天真行", "玩狗头的那位拉满了", "对面的女警架夹子太准", "卡牌的大招传送过来",
+    "玩猴子的那位太猛了", "选蝎子的那位今天真行", "猴子的大招控了三个", "对面的机器人又钩中了", "玩狗头的那位拉满了", "对面的女警又架了夹子", "卡牌的大招传送过来",
     "孙悟空一棍子敲晕三个", "盖伦之外还有个德莱厄斯", "蛮王开大硬扛", "Teemo 这把真能苟", "风女一个大招全吹飞",
     "刀妹进场五杀", "诺手这把拉满了", "火男一个大全场着火", "妖姬秒了对面后排", "冰鸟一堵墙封路",
 ]
@@ -83,6 +84,11 @@ ZH_PASS = [
     "一套连招打满", "开团时机太准", "蔚蓝的天空下送了八个", "易如反掌拿下", "劫后余生的一局", "刀锋般的走位",
     "寒冰一样的手感", "风一样的男子", "小炮仗点得响", "牛头不对马嘴的团", "卡牌打得很臭", "暴走的节奏",
     "狗头保命，这把真菜", "像上了发条一样", "女警都来了也救不了", "挖掘机技术哪家强", "像个稻草人站着",
+    # reviewer 12-30 找出来的误拦
+    "你这个机器人", "你这个瞎子地图都不看", "你这个猴子", "你这个石头脑袋", "那个老鼠", "你就是那个寡妇", "这个狼人杀",
+    "这个蜘蛛侠", "这个宝石不值钱", "你这个大树杈", "开发条件太差", "拿武器也打不过", "瞎子大概都比你看得清", "机器人的大脑",
+    "太容易被秒了", "交易闪现", "晚霞的大片", "你真是个大发明家", "法外狂徒一样乱冲", "堕落天使下凡", "时间刺客偷走了你的操作",
+    "曙光女神都照不亮你", "赏金猎人来收账了", "武器大师级别的乱砍", "你这个皇子病", "对面的石头脑袋真硬",
 ]
 
 
@@ -101,8 +107,8 @@ EN_BLOCK = [
     "Teemo shroomed the whole jungle", "Master Yi cleaned up the fight", "The enemy Wukong cloned through us",
     "MF ulted the whole team", "Cait trapped everyone", "J4 dropped the cage", "TF ulted top and stole it",
     "Darius dunked twice", "Brand's ult hit five", "played Karma and won lane", "Kha jumped the carry",
-    "Fiora split the map open", "Blitz hooked our support", "on Twitch he shredded", "Ezreal poked all game",
-    "Kat reset into a penta", "Heimer turrets everywhere", "Riven's combo deleted us",
+    "Fiora split the map open", "the enemy Blitz hooked our support", "on Twitch he shredded", "Ezreal poked all game",
+    "their Kat reset into a penta", "Heimer turrets everywhere", "Riven's combo deleted us",
 ]
 EN_PASS = [
     "Yasuo carried hard", "Lee Sin kicked the carry", "Lee kicked their mid", "Thresh hooked everything", "Jinx got a penta",
@@ -114,6 +120,8 @@ EN_PASS = [
     "Assists everywhere", "Never died, never mattered", "Five kills, nine assists", "He was the brand ambassador of feeding",
     "No one outplayed him", "MVP and it shows", "Shotcalling saved us", "Vision was a dream", "The comeback was real",
     "Perfect engage timing", "Damage maxed out", "A clean sweep", "Good game everyone", "Pure carry energy",
+    "Ez game.", "That's an MF move", "Blitz through the jungle", "GP and gold lead", "LB for pounds", "Kat nap after laning",
+    "Sera, sera, whatever", "Cass is short for cassette", "Kass and Kalm", "Noc noc, who's there",
 ]
 
 
@@ -212,3 +220,20 @@ def test_lineup_title_containing_another_nickname_is_not_foreign():
     k = dict(ours=("Yasuo", "Quinn", "Thresh", "Jinx", "Malphite"), theirs=("Ahri", "Soraka", "Zed", "Lux", "Darius"))
     assert not blocked("德玛西亚之翼一路飞过来", "zh", **k)
     assert blocked("德玛一个大宝剑", "zh", **k)
+
+
+def test_master_yi_is_spoken_as_yi_dashi():
+    assert VS.champ_spoken("MasterYi", "zh", 11) == "易大师"
+
+
+def test_english_short_names_in_hero_context_are_still_caught():
+    for t in ("on MF he carried", "Ez's ult sniped our ADC", "Blitz's hook landed", "played Kat and got reset"):
+        assert blocked(t, "en"), t
+
+
+def test_replay_cli_fails_over_max_rate_and_tolerates_no_runs(tmp_path, capsys):
+    import ai_eval as E
+    (tmp_path / "records.jsonl").write_text(json.dumps({"id": "a", "case": "blowout_win", "lang": "zh", "target": "voice",
+                                                         "text": "提莫这把真能苟。"}, ensure_ascii=False), encoding="utf-8")
+    assert E.main(["champ-replay", "--max-rate", "0.01", str(tmp_path)]) == 1
+    assert E.main(["champ-replay", "--max-rate", "0.01"]) == 0
