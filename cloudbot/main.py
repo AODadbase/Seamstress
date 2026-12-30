@@ -187,6 +187,7 @@ class CloudBot:
         self.spectator_ok = False                # 同一把密钥最近查进行中对局成功过（区分"密钥坏了"和"只有这一局 403"）
         self.tasks: set = set()                       # 建议 2：后台任务留着引用（asyncio 只弱引用任务，没人引用可能被回收）
         self.held_text: dict = {}                     # 快速播报没念成、留给对局详情的文字版：{对局 id: [(rep, 服务器, 频道, 频道 id, 稿子, 原因)]}
+        self.details_pending: set = set()             # 正在跑对局详情那一路的对局 id（只在内存：重启时留着的文字版会丢）
         # REVIEW-2 R5：从什么时候开始"看不见"（断线 / 某个服务器 unavailable）。重连后才发现离开语音的人，离开时刻按这个算
         self.disconnected_at: float | None = None
         self.unavailable_at: dict = {}
@@ -351,6 +352,8 @@ class CloudBot:
                 ready = self.machine.on_vr(job, got, t)
                 if ready is not None:
                     out.append(ready)
+                    if ready.vr is None:            # 详情那一路：交出的这一刻就算在跑（任务还没开始时核对也别补发留给它的文字）
+                        self.details_pending.add(str(ready.game.game_id))
                     task = asyncio.ensure_future(self.deliver(ready))
                     self.tasks.add(task)
                     task.add_done_callback(self.tasks.discard)
@@ -362,6 +365,8 @@ class CloudBot:
                 ready = self.machine.on_match(job, res[0], res[1], t)
                 if ready is not None:
                     out.append(ready)
+                    if ready.vr is None:            # 详情那一路：交出的这一刻就算在跑（任务还没开始时核对也别补发留给它的文字）
+                        self.details_pending.add(str(ready.game.game_id))
                     task = asyncio.ensure_future(self.deliver(ready))
                     self.tasks.add(task)
                     task.add_done_callback(self.tasks.discard)
@@ -404,19 +409,16 @@ class CloudBot:
         self._flush_held_text()
 
     def _flush_held_text(self) -> None:
-        """留给对局详情的文字版（快速播报没念成）：详情已经交出（delivered）→ 由详情那一路定，丢掉；这一局已经不在状态机里、
-        详情也没交出（Riot 403 转成只靠素材、素材取完就结束；或放弃）→ 现在补发（reviewer 12-30：不止 gave_up 一个出口）。"""
+        """留给对局详情的文字版（快速播报没念成）：这一局已经不在状态机里、详情那一路也没在跑（Riot 403 转成只靠素材后结束、
+        放弃、详情读不出来）→ 补发（PM / reviewer 12-30：不许静默失败）。详情读出来时 deliver 自己会拿走，这里不看 delivered
+        （只靠素材的那一路也会写 delivered，复审 7/10）。补发前 text_instead 还会查一次语音认领：已经有人念过就不发。"""
         if not self.held_text:
             return
-        m = self.machine
-        live = {str(int(g.game_id)) for g in m.games.values() if g.game_id}
-        done = {str(int(k[1])) for k in m.delivered}
+        live = {str(int(g.game_id)) for g in self.machine.games.values() if g.game_id}
         for gid in list(self.held_text):
-            if gid in done:
-                self.held_text.pop(gid, None)
-            elif gid not in live:
+            if gid not in live and gid not in self.details_pending:
                 for rep, guild, ch, cid, script, why in self.held_text.pop(gid):
-                    log.info("对局 %s 没等到对局详情，补发快速播报没念成的文字", gid)
+                    log.info("对局 %s 没等到能用的对局详情，补发快速播报没念成的文字", gid)
                     self.text_later(rep, guild, ch, cid, script=script, why=why)
 
     def fetch_vr(self, job: presence.Job) -> dict:
@@ -537,7 +539,14 @@ class CloudBot:
         if ready.vr is not None:
             await self.deliver_vr(ready)
             return
-        self.held_text.pop(str(ready.game.game_id), None)   # 对局详情到了：念不念 / 发不发文字都由这一路定
+        key = str(ready.game.game_id)
+        self.details_pending.add(key)                       # 留给详情的文字版：这一路在跑，核对时先别补发
+        try:
+            await self._deliver(ready, key)
+        finally:
+            self.details_pending.discard(key)
+
+    async def _deliver(self, ready: presence.Ready, key: str) -> None:
         loop = asyncio.get_running_loop()
         try:
             rep = await loop.run_in_executor(self.work_pool, adapter.build_report, ready.match, ready.timeline, ready.puuids,
@@ -545,11 +554,12 @@ class CloudBot:
         except Exception:
             log.warning("对局 %s 的战报生成出错", ready.game.game_id, exc_info=True)
             self._outcome_all(ready, "unreadable")
-            return
+            return                                          # 详情读不出：留给详情的文字版不丢，下一轮核对时补发
         if rep is None:
             log.info("对局 %s 的数据认不出来，不发", ready.game.game_id)
             self._outcome_all(ready, "unreadable")
             return
+        self.held_text.pop(key, None)                       # 详情读出来了：念不念 / 发不发文字都由这一路定（训练模式 / 重开局本来就不念）
         if rep.mode in ("PRACTICETOOL", "TUTORIAL"):
             self._outcome_all(ready, "practice")
             return

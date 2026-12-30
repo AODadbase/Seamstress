@@ -677,17 +677,18 @@ def test_fast_path_failure_then_details_never_come_posts_the_text(monkeypatch, t
     assert len(sent) == 1
 
 
-def test_held_text_is_dropped_once_details_arrive(monkeypatch, tmp_path):
-    # 详情到了就由详情那一路定：之后即使有同一局的放弃记录，也不补发
+def test_held_text_is_taken_by_readable_details(monkeypatch, tmp_path):
+    # 详情读出来了就由详情那一路定：之后即使这一局结束，也不补发
     bot, rep, _p, _u, _s = _speak_bot(monkeypatch, tmp_path, **AZ)
     sent = _texting(bot, monkeypatch)
     monkeypatch.setattr(AI, "ai_clip", lambda *a, **k: (_ for _ in ()).throw(AI.AIError("timeout", "tts")))
     asyncio.run(bot.speak(rep, TM.G, TM.VC, path="vr", emit=False))
-    monkeypatch.setattr(adapter, "build_report", lambda *a, **k: (_ for _ in ()).throw(ValueError("x")))
+    real = adapter.build_report
+    monkeypatch.setattr(adapter, "build_report", lambda *a, **k: types.SimpleNamespace(**{**rep.__dict__, "mode": "PRACTICETOOL"}))
     monkeypatch.setattr(bot, "_outcome_all", lambda *a, **k: None)
     ready = types.SimpleNamespace(vr=None, game=types.SimpleNamespace(game_id=rep.game_id), match={}, timeline={}, puuids=[])
     asyncio.run(bot.deliver(ready))
-    assert bot.held_text == {}
+    assert bot.held_text == {} and bot.details_pending == set() and real
     _give_up(bot, rep.game_id)
     assert sent == []
 
@@ -711,16 +712,63 @@ def test_held_text_is_posted_when_the_game_ends_without_details(monkeypatch, tmp
     assert len(sent) == 1 and sent[0].endswith(script["text"]) and bot.held_text == {}
 
 
-def test_held_text_is_dropped_when_details_were_handed_out(monkeypatch, tmp_path):
-    # 详情已经交出（Ready 还在排队、deliver 还没跑到）：由详情那一路定，不补发、也不一直留着
-    bot, rep, _p, _u, _s = _speak_bot(monkeypatch, tmp_path, **AZ)
+def test_held_text_waits_while_details_are_running_and_survives_unreadable_details(monkeypatch, tmp_path):
+    # 复审 12-30：详情交出了（这一局已经不在状态机里）、那一路还在跑 → 先别补发；详情读不出来 → 不丢，补发
+    bot, rep, _p, _u, script = _speak_bot(monkeypatch, tmp_path, **AZ)
     sent = _texting(bot, monkeypatch)
     monkeypatch.setattr(AI, "ai_clip", lambda *a, **k: (_ for _ in ()).throw(AI.AIError("timeout", "tts")))
     asyncio.run(bot.speak(rep, TM.G, TM.VC, path="vr", emit=False))
-    bot.machine.delivered[("na1", int(rep.game_id))] = (0.0, set())
+    monkeypatch.setattr(bot, "_outcome_all", lambda *a, **k: None)
+    ready = types.SimpleNamespace(vr=None, game=types.SimpleNamespace(game_id=rep.game_id), match={}, timeline={}, puuids=[])
+
+    async def tick_log():
+        bot._log_gave_up()
+        await asyncio.gather(*list(getattr(bot, "text_tasks", ())))
+    bot.details_pending.add(str(rep.game_id))                          # tick 交出 Ready 时记下
+    asyncio.run(tick_log())
+    assert sent == [] and bot.held_text
+    monkeypatch.setattr(adapter, "build_report", lambda *a, **k: (_ for _ in ()).throw(ValueError("x")))
+    asyncio.run(bot.deliver(ready))                                    # 详情读不出来
+    assert bot.details_pending == set() and bot.held_text
+    asyncio.run(tick_log())
+    assert len(sent) == 1 and sent[0].endswith(script["text"]) and bot.held_text == {}
+
+
+def test_vr_only_delivery_for_another_server_does_not_drop_held_text(monkeypatch, tmp_path):
+    # 复审 12-30：快速播报在服务器 A 没念成 → Riot 403 转只靠素材 → 服务器 B 的素材交出（也写 delivered）→ 这一局结束。
+    # A 的文字不能因为 delivered 里有这一局就丢掉
+    bot, rep, _p, _u, script = _speak_bot(monkeypatch, tmp_path, **AZ)
+    sent = _texting(bot, monkeypatch)
+    monkeypatch.setattr(AI, "ai_clip", lambda *a, **k: (_ for _ in ()).throw(AI.AIError("timeout", "tts")))
+    asyncio.run(bot.speak(rep, TM.G, TM.VC, path="vr", emit=False))
+    bot.machine.delivered[("na1", int(rep.game_id))] = (0.0, {("B", 1)})
 
     async def tick_log():
         bot._log_gave_up()
         await asyncio.gather(*list(getattr(bot, "text_tasks", ())))
     asyncio.run(tick_log())
-    assert sent == [] and bot.held_text == {}
+    assert len(sent) == 1 and sent[0].endswith(script["text"]) and bot.held_text == {}
+
+
+def test_tick_marks_details_running_before_its_own_flush(monkeypatch, tmp_path):
+    # 交出详情 Ready 的那一轮 tick 里，deliver 任务还没开始跑、这一局已经不在状态机里 → 核对时也不能先补发
+    bot, rep, _p, _u, _s = _speak_bot(monkeypatch, tmp_path, **AZ)
+    sent = _texting(bot, monkeypatch)
+    monkeypatch.setattr(AI, "ai_clip", lambda *a, **k: (_ for _ in ()).throw(AI.AIError("timeout", "tts")))
+    asyncio.run(bot.speak(rep, TM.G, TM.VC, path="vr", emit=False))
+    ready = types.SimpleNamespace(vr=None, game=types.SimpleNamespace(game_id=rep.game_id))
+    monkeypatch.setattr(bot.machine, "due", lambda now: [types.SimpleNamespace(kind="match")])
+    monkeypatch.setattr(bot, "run_job", lambda job: (None, None))
+    key = ("na1", int(rep.game_id))
+    bot.machine.games[key] = types.SimpleNamespace(game_id=int(rep.game_id))    # 这一局还在等详情
+    monkeypatch.setattr(bot.machine, "on_match", lambda job, a, b, t: bot.machine.games.pop(key) and ready)  # 交出 Ready、移出状态机
+
+    async def slow_deliver(r):
+        await asyncio.sleep(0)
+    monkeypatch.setattr(bot, "deliver", slow_deliver)
+
+    async def go():
+        await bot.tick(now=1.0)
+        await asyncio.gather(*list(getattr(bot, "text_tasks", ())))
+    asyncio.run(go())
+    assert sent == [] and bot.held_text and str(rep.game_id) in bot.details_pending
