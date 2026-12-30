@@ -186,6 +186,8 @@ class CloudBot:
         self.auth_failed = False
         self.spectator_ok = False                # 同一把密钥最近查进行中对局成功过（区分"密钥坏了"和"只有这一局 403"）
         self.tasks: set = set()                       # 建议 2：后台任务留着引用（asyncio 只弱引用任务，没人引用可能被回收）
+        self.held_text: dict = {}                     # 快速播报没念成、留给对局详情的文字版：{对局 id: [(rep, 服务器, 频道, 频道 id, 稿子, 原因)]}
+        self.details_pending: set = set()             # 正在跑对局详情那一路的对局 id（只在内存：重启时留着的文字版会丢）
         # REVIEW-2 R5：从什么时候开始"看不见"（断线 / 某个服务器 unavailable）。重连后才发现离开语音的人，离开时刻按这个算
         self.disconnected_at: float | None = None
         self.unavailable_at: dict = {}
@@ -350,6 +352,8 @@ class CloudBot:
                 ready = self.machine.on_vr(job, got, t)
                 if ready is not None:
                     out.append(ready)
+                    if ready.vr is None:            # 详情那一路：交出的这一刻就算在跑（任务还没开始时核对也别补发留给它的文字）
+                        self.details_pending.add(str(ready.game.game_id))
                     task = asyncio.ensure_future(self.deliver(ready))
                     self.tasks.add(task)
                     task.add_done_callback(self.tasks.discard)
@@ -361,6 +365,8 @@ class CloudBot:
                 ready = self.machine.on_match(job, res[0], res[1], t)
                 if ready is not None:
                     out.append(ready)
+                    if ready.vr is None:            # 详情那一路：交出的这一刻就算在跑（任务还没开始时核对也别补发留给它的文字）
+                        self.details_pending.add(str(ready.game.game_id))
                     task = asyncio.ensure_future(self.deliver(ready))
                     self.tasks.add(task)
                     task.add_done_callback(self.tasks.discard)
@@ -396,6 +402,20 @@ class CloudBot:
                 log.warning("对局 %s（队列 %s）对局详情一直没出来（查到结束后 %d 分钟），放弃这一局的战报", g.game_id or "?", g.queue_id,
                             int(self.machine.match_delays[-1] / 60))
         self.machine.gave_up.clear()
+        self._flush_held_text()
+
+    def _flush_held_text(self) -> None:
+        """留给对局详情的文字版（快速播报没念成）：这一局已经不在状态机里、详情那一路也没在跑（Riot 403 转成只靠素材后结束、
+        放弃、详情读不出来）→ 补发（PM / reviewer 12-30：不许静默失败）。详情读出来时 deliver 自己会拿走，这里不看 delivered
+        （只靠素材的那一路也会写 delivered，复审 7/10）。补发前 text_instead 还会查一次语音认领：已经有人念过就不发。"""
+        if not self.held_text:
+            return
+        live = {str(int(g.game_id)) for g in self.machine.games.values() if g.game_id}
+        for gid in list(self.held_text):
+            if gid not in live and gid not in self.details_pending:
+                for rep, guild, ch, cid, script, why in self.held_text.pop(gid):
+                    log.info("对局 %s 没等到能用的对局详情，补发快速播报没念成的文字", gid)
+                    self.text_later(rep, guild, ch, cid, script=script, why=why)
 
     def fetch_vr(self, job: presence.Job) -> dict:
         """方案甲：到中转取这一局在各服务器的语音素材（GET /cloud/voice_report，读一次即删）→ {服务器: {"vr": 规整后的包, "t": 写入毫秒}}。
@@ -515,6 +535,14 @@ class CloudBot:
         if ready.vr is not None:
             await self.deliver_vr(ready)
             return
+        key = str(ready.game.game_id)
+        self.details_pending.add(key)                       # 留给详情的文字版：这一路在跑，核对时先别补发
+        try:
+            await self._deliver(ready, key)
+        finally:
+            self.details_pending.discard(key)
+
+    async def _deliver(self, ready: presence.Ready, key: str) -> None:
         loop = asyncio.get_running_loop()
         try:
             rep = await loop.run_in_executor(self.work_pool, adapter.build_report, ready.match, ready.timeline, ready.puuids,
@@ -522,11 +550,12 @@ class CloudBot:
         except Exception:
             log.warning("对局 %s 的战报生成出错", ready.game.game_id, exc_info=True)
             self._outcome_all(ready, "unreadable")
-            return
+            return                                          # 详情读不出：留给详情的文字版不丢，下一轮核对时补发
         if rep is None:
             log.info("对局 %s 的数据认不出来，不发", ready.game.game_id)
             self._outcome_all(ready, "unreadable")
             return
+        self.held_text.pop(key, None)                       # 详情读出来了：念不念 / 发不发文字都由这一路定（训练模式 / 重开局本来就不念）
         if rep.mode in ("PRACTICETOOL", "TUTORIAL"):
             self._outcome_all(ready, "practice")
             return
@@ -723,6 +752,65 @@ class CloudBot:
             return "next_game"
         return ""
 
+    async def text_instead(self, rep, guild_id, ch, channel_id, g=None, script=None, why: str = "setup") -> bool:
+        """念不了（没配 Azure / 这次 Azure 失败）→ 把播报稿发成这个语音频道里的文字（George 2026-12-27「AI 说不出话」）。
+        稿子：已经写好的（script）或经典版句子池台词（不调 DeepSeek，不占每日局数）。认领用单独的键（"txt-" + 对局），
+        不占语音的认领：队友桌面端能念的照样念（reviewer：别让文字顶掉真语音）；云端重复发文字才去重。
+        发之前先等 `voice_text_wait` 秒再只读查一次语音认领（`discord_bot.voice_peek`）：这一局这个频道已经有人念了 → 不发
+        （PM：念过又发一遍文字、还说「没配好」是误导）。由 speak 放到后台任务里跑，不占语音锁。稿子里只有播报台词，原因码只进日志。
+        why：setup = 没配 Azure；failed = 配了但这次没念成（说法不同）。VOICE_TEXT=0 关掉。任何错误只记日志。→ 发出去了没有。"""
+        if not getattr(self.cfg, "voice_text", True) or not hasattr(ch, "send"):
+            return False
+        from seamstress import discord_bot, voice_script as VS
+        loop = asyncio.get_running_loop()
+        try:
+            text = str((script or {}).get("text") or "").strip()
+            lang = "zh"
+            if not text:
+                gg = g or {}
+                lang = "en" if str(gg.get("voice_lang") or gg.get("language") or "zh").startswith("en") else "zh"
+                text = str((await loop.run_in_executor(self.work_pool, VS.build, rep, lang)).get("text") or "").strip()
+            elif not any("\u4e00" <= c <= "\u9fff" for c in text):
+                lang = "en"
+            if not text:
+                return False
+            wait = float(getattr(self.cfg, "voice_text_wait", 20.0) or 0.0)
+            if wait > 0:
+                await asyncio.sleep(wait)
+            closed = getattr(self.client, "is_closed", None)
+            if callable(closed) and closed():               # 等的时候机器人关了：不再往频道发（关停时剩下的任务也会被 asyncio.run 取消）
+                return False
+            real = str(adapter.match_id(rep) or "")
+            if not real or real == "0":                     # 没有对局 id：认领键会变成同一个 "txt-"，干脆不发
+                return False
+            heard = await loop.run_in_executor(self.work_pool, lambda: discord_bot.voice_peek(
+                self.cfg.relay_url, self.cfg.discord_token, str(channel_id), real, guild_id=str(guild_id)))
+            if heard:
+                log.info("对局 %s 这个频道已经有人念过，不再发文字版", rep.game_id)
+                return False
+            mid = "txt-" + real[:36]
+            ok = await loop.run_in_executor(self.work_pool, lambda: discord_bot.voice_claim(
+                self.cfg.relay_url, self.cfg.discord_token, str(channel_id), mid, guild_id=str(guild_id)))
+            if ok is False:
+                log.info("对局 %s 这个频道已经有人播过，不再发文字版", rep.game_id)
+                return False
+            head = {("zh", "setup"): "-# 🔇 语音没配好，改发文字", ("en", "setup"): "-# 🔇 Voice isn't set up, so here it is as text",
+                    ("zh", "failed"): "-# 🔇 这次没念出来，改发文字", ("en", "failed"): "-# 🔇 Couldn't play it this time, so here it is as text"}[
+                lang, "failed" if why == "failed" else "setup"]
+            await ch.send(head + "\n" + text[:1900])
+            log.info("对局 %s 念不了，播报稿已改发文字", rep.game_id)
+            return True
+        except Exception as e:
+            log.info("对局 %s 文字版播报没发出去（%s）", rep.game_id, e.__class__.__name__)
+            return False
+
+    def text_later(self, *a, **k) -> None:
+        """text_instead 放到后台（要先等一会儿再查认领，不能占着语音锁等）。任务留个引用，免得被回收。"""
+        tasks = self.__dict__.setdefault("text_tasks", set())
+        t = asyncio.get_running_loop().create_task(self.text_instead(*a, **k))
+        tasks.add(t)
+        t.add_done_callback(tasks.discard)
+
     async def speak(self, rep, guild_id, channel_id, users=None, end_ms=None, classic=False, skip_if=None,
                     path: str = "match", emit: bool = True) -> str:
         """见 _speak。外面这层保证每次调用最多一行「播报结果」：emit=False（快速播报那一路，后面还有对局详情兜底）时
@@ -778,6 +866,7 @@ class CloudBot:
             if getattr(self.cfg, "silent", False):
                 # 只用听得懂的声音而没配 Azure：怎么合成都念不出来 → 合成前就不念（不白让 DeepSeek 写词、不占 AI 每日局数）
                 log.info("对局 %s 不念：没配 Azure，只用听得懂的声音（VOICE_CLEAR_ONLY）", rep.game_id)
+                self.text_later(rep, guild_id, ch, channel_id, g=self.cfg.report_settings(channel_id))
                 outcome("no_azure", q, path, end_ms)
                 return "no_voice"
             g = self.cfg.report_settings(channel_id)
@@ -799,6 +888,15 @@ class CloudBot:
                 if clip is None:
                     await loop.run_in_executor(self.work_pool, settle, "skip")
                     log.info("对局 %s 不念：没有能听懂的声音（只有 espeak-ng，Azure 没配或这次没念成）", rep.game_id)
+                    why_t = "failed" if self.cfg.azure_on else "setup"
+                    if box["emit"]:
+                        self.text_later(rep, guild_id, ch, channel_id, script=script, why=why_t)
+                    else:
+                        # 快速播报那一路（emit=False，后面还有对局详情再念一次）这次 Azure 没念成：不发「没念出来」，交给详情那一路定
+                        # （PM 12-30：别先说没念成、过一会儿又念了）。详情一直没来（放弃这一局）→ _log_gave_up 补发这条文字，不静默失败。
+                        # 没配 Azure 的情况在上面 silent 那里就发了，两路一样，认领去重
+                        self.held_text.setdefault(str(rep.game_id), []).append((rep, guild_id, ch, channel_id, script, why_t))
+                        log.info("对局 %s 快速播报没念成，文字留给对局详情那一路", rep.game_id)
                     outcome("no_clear_voice", q, path, end_ms)
                     return "no_voice"
             if clip is None:

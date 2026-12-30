@@ -160,3 +160,27 @@ def test_ci_installs_the_voice_libraries_on_both_runners_and_the_specs_ship_them
         spec = open(os.path.join(root, "packaging", name), encoding="utf-8").read()
         for mod in ('"discord"', '"nacl.secret"', '"davey"', "VOICE_BINS", "libopus", "voice_lines.json", "VOICE-THIRD-PARTY.txt"):
             assert mod in spec, (name, mod)
+
+
+def test_voice_peek_only_on_a_relay_that_knows_it():
+    """2026-12-27：只读查语音认领。旧中转（discord_voice = 1）会把 peek 当成认领，所以不发请求、直接 None。"""
+    class S:
+        def __init__(self, ping, reply=None):
+            self.ping, self.reply, self.posts = ping, reply, []
+
+        def get(self, url, timeout=5):
+            return types.SimpleNamespace(json=lambda: self.ping)
+
+        def post(self, url, json=None, timeout=None, headers=None):
+            self.posts.append(json)
+            return types.SimpleNamespace(status_code=200, json=lambda: self.reply)
+    ch = "456789012345678901"
+    old = S({"discord": True, "discord_v": 5, "discord_voice": 1})
+    assert D.voice_peek("https://r", "tok", ch, "42", session=old) is None and old.posts == []
+    new = S({"discord": True, "discord_v": 5, "discord_voice": 2}, {"ok": True, "claimed": True})
+    assert D.voice_peek("https://r", "tok", ch, "42", session=new) is True and new.posts[0]["peek"] is True
+    new.reply = {"ok": True, "claimed": False}
+    assert D.voice_peek("https://r", "tok", ch, "42", session=new) is False
+    new.reply = {"ok": True}
+    assert D.voice_peek("https://r", "tok", ch, "42", session=new) is None
+    assert D.relay_caps("https://r", S({"discord": True, "discord_v": 5, "discord_voice": 2}))["voice_v"] == 2

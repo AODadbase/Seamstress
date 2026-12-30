@@ -558,6 +558,27 @@ FLOW.report = (sec, g, ctx) => {
   const keyRow = row(t('vc_ai_ds_key'), null, t('vc_ai_ds_key_d') + ' '); keyRow.classList.add('col', 'dc-ai-key');
   const kl = el('a', 'vc-link', t('vc_ai_ds_link')); kl.href = 'https://platform.deepseek.com/api_keys'; kl.target = '_blank'; kl.rel = 'noopener noreferrer';
   keyRow.querySelector('.lb small').append(kl); keyRow.append(aiKey, aiNote);
+  // 上一局 AI 短评的结果 + 「试写一次」（拿最近一局的副本写，不发 Discord，计入每日 AI 次数）；原因和 AI 语音同一套 vc_ai_e_*
+  const why = c => typeof aiErr === 'function' ? aiErr(c) : t('vc_ai_e_error');
+  const aiLast = el('small', 'vc-last'); aiLast.setAttribute('aria-live', 'polite');
+  const aiRes = el('small', 'vc-res'); aiRes.setAttribute('aria-live', 'polite');
+  const aiTb = el('button', 'btn', t('set_dc_ai_test')); aiTb.type = 'button';
+  const paintLast = r => {
+    aiLast.textContent = !r || !r.code ? '' : r.why ? t('set_dc_ai_last_fb', {x: why(r.why)})
+      : t('set_dc_ai_last_ok', {n: r.n || 0, of: r.of || r.n || 0});
+  };
+  api('ai_comments_last').then(paintLast, () => paintLast(null));
+  aiTb.onclick = async () => {
+    aiTb.disabled = true; aiTb.setAttribute('aria-busy', 'true'); aiRes.textContent = t('vc_ai_testing');
+    const r = await api('ai_comments_test', {general: {...g}})
+      .catch(e => ({ok: false, error: e.code || e.message}));
+    aiTb.disabled = false; aiTb.removeAttribute('aria-busy');
+    if (r && r.ok) aiRes.textContent = t('set_dc_ai_test_ok', {n: r.n || 0, of: r.of || 0, x: LANG === 'zh' ? r.zh : r.en});
+    else if (r && r.error === 'no_game') aiRes.textContent = t('set_dc_ai_test_nogame');
+    else aiRes.textContent = t('vc_ai_test_bad', {x: why(r && r.error)});
+  };
+  const tbw = el('div', 'inl'); tbw.append(aiTb);
+  keyRow.append(aiLast, tbw, aiRes);
   paintAiGen();
   row(t('set_dc_ach'), swCtl(() => g.discord_achievements !== 'off', v => g.discord_achievements = v ? 'button' : 'off'), t('set_dc_ach_d'));
   row(t('set_dc_layout'), selCtl([['wide', t('dc_layout_wide')], ['tall', t('dc_layout_tall')]], g.discord_card_layout || 'wide', v => g.discord_card_layout = v), t('set_dc_layout_d'));

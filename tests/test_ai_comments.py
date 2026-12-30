@@ -944,6 +944,122 @@ def test_comment_tone_check_masks_player_names():
         AC.check("Sb2 played like a dick.", "en", 80, "Sb2", own=own, team=[own])
 
 
+# ---- 设置页：上一局结果 + 试写一次（AI 短评失败原因看得见）----
+
+def test_why_maps_every_failure_to_a_settings_reason():
+    for code, want in [("ok", ""), ("partial", ""), ("off", ""), ("skip", ""), ("no_key", "no_key"), ("cap", "cap"),
+                       ("fallback:text_http_401", "bad_key"), ("fallback:text_http_403", "bad_key"),
+                       ("fallback:text_http_429", "quota"), ("fallback:text_http_503", "net"), ("fallback:text_net", "net"),
+                       ("fallback:comments_error", "net"), ("fallback:comments_timeout", "timeout"),
+                       ("fallback:comments_bad_json", "bad_output"), ("fallback:bad_output", "bad_output"),
+                       ("fallback:text_http_400", "error"), ("fallback:error", "error")]:
+        assert AC.why(code) == want, code
+
+
+def test_last_reports_the_latest_result(ds, usage):
+    assert AC.last(None) == {}
+    rep = rift(3)
+    assert AC.last(rep) == {}
+    ds.status = 401
+    AC.apply(rep, gen(), usage)
+    a = AC.last(rep)
+    assert a["why"] == "bad_key" and a["n"] == 0 and a["of"] == len(C.eligible(rep))
+    rep = rift(3)
+    ds.status = 200
+    ds.reply = good_reply(rep)
+    AC.apply(rep, gen(), usage)
+    a = AC.last(rep)
+    assert a["code"] == "ok" and a["why"] == "" and a["n"] == a["of"] == len(C.eligible(rep))
+
+
+def test_try_once_writes_a_copy_and_leaves_the_game_alone(ds, usage):
+    rep = rift(3)
+    before = pool_of(rep)
+    ds.reply = good_reply(rep)
+    r = AC.test(rep, gen(report_ai_comments=False), usage)                         # 开关没开也能试
+    assert r["ok"] and r["code"] == "ok" and r["n"] == r["of"] == len(C.eligible(rep))
+    assert r["zh"] in ZH and r["en"] in EN
+    assert pool_of(rep) == before and AC.last(rep) == {}                           # 原来那一局一点没动
+    assert len(ds.calls) == 1
+
+
+def test_try_once_failures_are_short_codes(ds, usage):
+    assert AC.test(None, gen(), usage)["error"] == "no_game"
+    smp = P.sample_report()
+    assert AC.test(smp, gen(), usage)["error"] == "no_game"
+    rep = rift(3)
+    assert AC.test(rep, gen(ai_deepseek_key=""), usage)["error"] == "no_key"
+    ds.status = 401
+    r = AC.test(rep, gen(), usage)
+    assert not r["ok"] and r["error"] == "bad_key" and r["zh"] == ""
+    ds.status = 200
+    ds.reply = "not json"
+    assert AC.test(rep, gen(), usage)["error"] == "bad_output"
+
+
+def test_settings_api_names_are_wired():
+    from seamstress import app as A
+    assert set(A.AI_COMMENTS_APIS) == {"ai_comments_last", "ai_comments_test"}
+
+    class PG:
+        last = None
+    assert A.ai_comments_api(PG(), None, "ai_comments_last", {}) == {"ok": True}
+    assert A.ai_comments_api(PG(), None, "ai_comments_test", {"general": gen()})["error"] == "no_game"
+
+
+def test_try_once_leaves_the_history_file_alone(ds, usage, tmp_path):
+    hp = str(tmp_path / "hist.json")
+    C.set_history(hp)
+    rep = rift(3)
+    C.remember(rep, {p.key: "x1" for p in C.eligible(rep)})
+    before = open(hp, encoding="utf-8").read() if os.path.exists(hp) else ""
+    ds.reply = good_reply(rep)
+    assert AC.test(rep, gen(), usage)["ok"]
+    after = open(hp, encoding="utf-8").read() if os.path.exists(hp) else ""
+    assert after == before
+    AC.apply(rep, gen(), usage)                                                     # 真的那一局写了 → 历史会变（上面不是碰巧没变）
+    assert (open(hp, encoding="utf-8").read() if os.path.exists(hp) else "") != before
+
+
+def test_try_once_example_is_never_a_pool_line(ds, usage):
+    rep = loss_with_team()
+    pool = pool_of(rep)
+    bad = {f"p{i + 1}": {"zh": "", "en": ""} for i in range(len(C.eligible(rep)))}
+    bad["team"] = {"zh": "全队集体梦游了", "en": "Whole team sleepwalked."}
+    ds.reply = bad
+    r = AC.test(rep, gen(), usage)
+    assert r["ok"] and r["code"] == "partial" and r["n"] == 0
+    assert r["zh"] == "全队集体梦游了" and r["zh"] not in pool["zh"].values()
+
+
+def test_try_once_leaves_the_team_line_history_alone(ds, usage, tmp_path):
+    # PM 变异：把 `if old and history` 改回 `if old` 要红——试写时全队那一句的「最近用过」不变
+    from seamstress import roast
+    hp = str(tmp_path / "hist.json")
+    C.set_history(hp)
+    rep = loss_with_team()
+    assert rep.team_comment.get("id")
+    C.remember(rep, {roast.HIST_TEAM: rep.team_comment["id"]})
+    before = open(hp, encoding="utf-8").read()
+    ds.reply = good_reply(rep, team=True)
+    r = AC.test(rep, gen(), usage)
+    assert r["ok"] and r["code"] == "ok"
+    assert open(hp, encoding="utf-8").read() == before
+    AC.apply(rep, gen(), usage)                                                     # 对照：真的那一局写了全队句 → 历史会变
+    assert open(hp, encoding="utf-8").read() != before
+
+
+def test_try_once_reports_this_run_not_the_games_old_result(ds, usage):
+    rep = rift(3)
+    ds.status = 401
+    AC.apply(rep, gen(), usage)                                                     # 真的那一局：密钥无效
+    ds.status = 200
+    ds.reply = good_reply(rep)
+    r = AC.test(rep, gen(), usage)
+    assert r["ok"] and r["code"] == "ok" and r["n"] == r["of"]
+    assert AC.last(rep)["why"] == "bad_key"                                         # 原来那一局的结果不被试写改掉
+
+
 # ---------------------------------------------------------------- 和这局数据矛盾（ai_facts）：这个人 / 全队那一句退回句子池
 def test_contradicting_line_falls_back_for_that_player(ds, usage):
     rep = rift(3, win=True)

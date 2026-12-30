@@ -50,3 +50,46 @@ def test_key_boxes_stay_in_sync_with_voice_card(env):
     assert P.js("() => [...document.querySelectorAll('#setbody input.ds-key')].map(i => i.value)") == ["sk-sync-0123456789"] * 2
     assert not P.errs
     P.close()
+
+
+def _text(P, sel):
+    for _ in range(30):
+        s = P.js(f"() => (document.querySelector('#setbody .dc-ai-key {sel}') || {{}}).textContent || ''")
+        if s:
+            return s
+        P.p.wait_for_timeout(100)
+    return ""
+
+
+def test_last_game_reason_and_try_once(env):
+    P = F.page(env, general={"report_ai_comments": True, "ai_deepseek_key": "sk-test-0123456789"},
+               ai_comments_last={"ok": True, "data": {"ok": True, "code": "fallback:text_http_401", "n": 0, "of": 5, "why": "bad_key"}},
+               ai_comments_test={"ok": True, "data": {"ok": True, "code": "partial", "n": 4, "of": 5, "zh": "团战进场时机太准了", "en": "x", "error": ""}})
+    TS.open_sec(P, "report")
+    assert "密钥无效" in _text(P, ".vc-last")
+    P.p.click("#setbody .dc-ai-key .btn")
+    s = _text(P, ".vc-res")
+    for _ in range(30):
+        if "4/5" in s:
+            break
+        P.p.wait_for_timeout(100)
+        s = _text(P, ".vc-res")
+    assert "4/5" in s and "团战进场时机太准了" in s
+    assert not P.errs
+    P.close()
+
+
+def test_try_once_without_a_game_says_so(env):
+    P = F.page(env, general={"report_ai_comments": True, "ai_deepseek_key": "sk-test-0123456789"},
+               ai_comments_last={"ok": True, "data": {"ok": True}},
+               ai_comments_test={"ok": True, "data": {"ok": False, "error": "no_game"}})
+    TS.open_sec(P, "report")
+    assert P.js("() => document.querySelector('#setbody .dc-ai-key .vc-last').textContent") == ""
+    P.p.click("#setbody .dc-ai-key .btn")
+    for _ in range(30):
+        if "打完一局" in _text(P, ".vc-res"):
+            break
+        P.p.wait_for_timeout(100)
+    assert "打完一局" in _text(P, ".vc-res")
+    assert not P.errs
+    P.close()
