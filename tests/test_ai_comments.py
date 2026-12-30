@@ -1209,3 +1209,94 @@ def test_rewrite_only_gets_what_is_left_and_total_stays_under_the_limit(ds, usag
 def test_default_budget_is_shared_not_doubled():
     """文件头承诺的「战报最多晚 TIMEOUT_S 秒」：重写的门槛比总期限小得多，留得出重写的余地。"""
     assert 0 < AC.REWRITE_MIN_S < AC.TIMEOUT_S / 2
+
+
+# ---------------------------------------------------------------- 两句备选（PM 12-30 第 2 步）
+LONG = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+
+
+def _rows(n=3):
+    return [{"id": f"p{i + 1}", "key": f"k{i + 1}"} for i in range(n)]
+
+
+def _check_len(row, c):
+    if not isinstance(c, dict):
+        raise AC._Bad("shape")
+    if len(c.get("zh", "")) > AC.LEN["zh"]:
+        raise AC._Bad("length")
+    return {"zh": c["zh"], "en": c["en"]}
+
+
+def test_second_candidate_is_used_when_first_fails():
+    d = {"p1": [{"zh": ZH[0], "en": EN[0]}, {"zh": ZH[3], "en": EN[3]}],
+         "p2": [LONG, {"zh": ZH[1], "en": EN[1]}],
+         "p3": {"zh": ZH[2], "en": EN[2]}}                                         # 老格式（单句）也认
+    good, bad, meta = AC.choose(d, _rows(), _check_len)
+    assert bad == {}
+    assert good["k1"]["zh"] == ZH[0]                                               # 第一句合格就用第一句
+    assert good["k2"]["zh"] == ZH[1] and good["k3"]["zh"] == ZH[2]
+    assert meta == {"alt_used": 1, "alt_same": 0}
+
+
+def test_reworded_second_candidate_is_not_an_alternative():
+    """第二句是第一句换个词 → 不算备选（两句一起超长时也救不了），记 alt_same；原因报第一句的。"""
+    reworded = {"zh": "这句话写得实在是太长了已经超出了十八个字的上限", "en": "Way too long."}
+    assert AC.similar(LONG, reworded) and not AC.similar({"zh": ZH[0]}, {"zh": ZH[4]})
+    cands, same = AC.candidates([LONG, reworded])
+    assert cands == [LONG] and same == 1
+    good, bad, meta = AC.choose({"p1": [LONG, reworded]}, _rows(1), _check_len)
+    assert good == {} and bad == {"p1": "length"} and meta["alt_same"] == 1
+
+
+def test_all_candidates_fail_reports_the_first_ones_reason():
+    def check(row, c):
+        raise AC._Bad("length" if c is d["p1"][0] else "sandwich")
+    d = {"p1": [{"zh": "甲", "en": "a"}, {"zh": "乙乙乙乙", "en": "b"}]}
+    assert AC.choose(d, _rows(1), check)[1] == {"p1": "length"}
+
+
+def test_batch_reject_swaps_in_the_second_candidate_once():
+    """整批查退回（「这把 / 这局」起句第二句）→ 换上这个人的第二句再查一遍；没有第二句的照旧作废。"""
+    d = {"p1": [{"zh": "这把打得真漂亮", "en": "Clean game."}],
+         "p2": [{"zh": "这局全程在梦游", "en": "Sleepwalked."}, {"zh": "前排扛得稳稳当当", "en": "Held the front."}],
+         "p3": {"zh": "这局纯纯观光旅游", "en": "Pure sightseeing."}}
+    good, bad, meta = AC.choose(d, _rows(), _check_len)
+    assert good["k2"]["zh"] == "前排扛得稳稳当当" and meta["alt_used"] == 1
+    assert bad == {"p3": "batch_opener"}
+
+
+def test_apply_uses_second_candidate_without_a_rewrite(ds, usage):
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    reply = {k: [v, {"zh": "换个角度再损一句", "en": "Another angle."}] for k, v in good_reply(rep).items()}
+    reply["p2"] = [LONG, {"zh": "锤石这把真能扛", "en": "Thresh held it."}]
+    ds.queue = [reply, {"p2": {"zh": "不该重写", "en": "no"}}]
+    assert AC.apply(rep, gen(), usage) == "ok"
+    assert len(ds.calls) == 1                                                      # 第二句救回来了，不重写
+    assert rep.comments["zh"][ps[1].key] == "锤石这把真能扛"
+
+
+def test_prompt_asks_for_two_different_candidates():
+    rep = rift(3, win=True)
+    system, _ = AC.prompt(rep, AC.facts(rep, C.eligible(rep)), False)
+    assert "两句备选" in system and "换个词" in system and '[{"zh"' in system
+
+
+def test_rewrite_prompt_reports_first_candidate_length():
+    _, user = AC.rewrite_prompt("s", "u", {"p2": "length"}, {"p2": [LONG, {"zh": "短", "en": "x"}]})
+    assert f"上一版中文 {len(LONG['zh'])} 个字、英文 {len(LONG['en'])} 个字符" in user
+
+
+def test_max_tokens_covers_two_candidates_at_hard_limits():
+    """MAX_TOKENS 够不够（PM 12-30）：5 人 × 两句、每句都顶到硬上限，再加全队一句，按偏多的算法估（汉字 1 个 token、
+    英文 3 个字符 1 个 token、JSON 符号各 1 个），也要留两成余量；不够会截断成坏 JSON。"""
+    zh, en = "字" * AC.LEN["zh"], "a" * AC.LEN["en"]
+    one = {"zh": zh, "en": en}
+    reply = {f"p{i}": [one, one] for i in range(1, 6)}
+    reply["team"] = {"zh": "字" * AC.TEAM_LEN["zh"], "en": "a" * AC.TEAM_LEN["en"]}
+    text = json.dumps(reply, ensure_ascii=False)
+    cjk = sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
+    ascii_letters = sum(1 for ch in text if ch.isascii() and ch.isalnum())
+    punct = len(text) - cjk - ascii_letters
+    est = cjk + ascii_letters / 3 + punct
+    assert est < AC.MAX_TOKENS * 0.8, est

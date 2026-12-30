@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 SETTING = "report_ai_comments"
 TIMEOUT_S = 8.0                    # 整个请求的硬上限：到点不等了，这一局用句子池（战报最多晚这么久）
 REWRITE_MIN_S = 2.0                # 带原因重写和第一次共用 TIMEOUT_S（PM 12-30）：第一次用剩不到这么多就不重写，作废的几位直接用池
-MAX_TOKENS = 700
+MAX_TOKENS = 900                   # 两句备选（PM 12-30）：5 人 × 两句都顶到硬上限再加全队一句，偏多地估约 580，留两成多余量；实际约 270
 # DeepSeek 官方建议（https://api-docs.deepseek.com/quick_start/parameter_settings）：对话 1.3、创作 1.5。
 # 短评要的是 JSON（格式要稳），用 1.3；再开 JSON 输出（`response_format`），解析照样宽松
 TEMPERATURE = 1.3
@@ -90,8 +90,9 @@ SYSTEM = (
     "{mode_rule}{contrast}"
     "语气参考（学这个味道，别照抄）：\n{examples}\n"
     "{team_rule}"
+    "每人写两句备选（各自中英一对），更想用的放前面；第二句换个角度（换起句、换包袱），别是第一句换个词，两句都守上面所有规则。\n"
     "只输出一个 JSON 对象，不要代码块、不要任何解释，键就是给出的编号："
-    "{{\"p1\": {{\"zh\": \"…\", \"en\": \"…\"}}, \"p2\": …}}{team_key}"
+    "{{\"p1\": [{{\"zh\": \"…\", \"en\": \"…\"}}, {{\"zh\": \"…\", \"en\": \"…\"}}], \"p2\": …}}{team_key}"
 )
 TEAM_RULE = ("另外这局输了而且全队都打得差：再写一句冲着全队的吐槽（键 \"team\"，同样中英各一句；"
              "中文不超过 {zh} 个字，英文最多 {en_words} 个单词、不超过 {en} 个字符；规则同上，毒舌那一档）。\n")
@@ -202,6 +203,7 @@ def rewrite_prompt(system: str, user: str, bad: dict, first: dict | None = None)
         t = _WHY.get(why, "不合规矩（" + why + "）")
         t = t.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], w=PROMPT_WORDS_EN)
         old = (first or {}).get(k)
+        old = old[0] if isinstance(old, list) and old else old     # 两句备选：报第一句的长度
         if why == "length" and isinstance(old, dict):     # 告诉它上一版到底多长（第 9 次真跑：重写后还有 24 句超长）
             n_zh, n_en = len(str(old.get("zh") or "")), len(str(old.get("en") or ""))
             t += f"（上一版中文 {n_zh} 个字、英文 {n_en} 个字符，砍到一半左右）"
@@ -346,25 +348,97 @@ def batch(good: dict, n: int) -> dict:
 
 
 # ---------------------------------------------------------------- 请求（硬上限）
-def grade(d: dict, rows: list, stats: dict, prof: str, game, team: bool) -> tuple:
-    """一份回复 → (合格的 {key: {zh, en}}, 作废的 {编号: 原因}, 全队那句或 None)。全队那句作废记在 bad["team"]。"""
-    good, bad, seen = {}, {}, set()
+CANDIDATES = 2                     # 每人两句备选（PM 12-30）：第一句不合格就用第二句，少一个来回
+SIMILAR_MAX = 0.6                  # 两句备选的中文字对（相邻两字）重合到这么多 = 同一句换个词，第二句不算备选
+
+
+def _bigrams(t: str) -> set:
+    t = re.sub(r"[\s，。！？、,.!?…:：;；\-—]", "", str(t or ""))
+    return {t[i:i + 2] for i in range(len(t) - 1)} or {t}
+
+
+def similar(a, b) -> bool:
+    """两句备选是不是同一句换个词：中文相邻两字的重合（Jaccard）≥ SIMILAR_MAX。"""
+    if not (isinstance(a, dict) and isinstance(b, dict)):
+        return False
+    x, y = _bigrams(a.get("zh")), _bigrams(b.get("zh"))
+    return bool(x and y) and len(x & y) / len(x | y) >= SIMILAR_MAX
+
+
+def candidates(obj) -> tuple:
+    """一个人的回复 → (备选列表, 被当成换词丢掉的个数)。老格式（单个 {zh, en}）也认；最多 CANDIDATES 句。"""
+    if not isinstance(obj, list):
+        return [obj], 0
+    out, same = [], 0
+    for c in obj[:CANDIDATES]:
+        if out and any(similar(c, o) for o in out):
+            same += 1
+            continue
+        out.append(c)
+    return (out or [None]), same
+
+
+def choose(d: dict, rows: list, check_row) -> tuple:
+    """每人按顺序挑第一句合格的备选，再整批查（`batch`）；整批退回的人还有没用过的合格备选就换上、再查一遍。
+    check_row(row, 备选) → {zh, en} 或抛 _Bad。→ (合格的 {key: {zh, en}}, 作废的 {编号: 原因}, 记数 {alt_used, alt_same})。
+    全都不合格时报第一句的原因（重写时告诉模型的是它最想用的那句错在哪）。线上（grade）和评测（checks）共用这一份。"""
+    ok_of: dict = {}                                    # key → [合格的备选…]（按原来的先后）
+    first_ok: dict = {}                                 # key → 第一句本身就合格
+    bad: dict = {}
+    meta = {"alt_used": 0, "alt_same": 0}
     for row in rows:
-        try:
-            got = pair(d.get(row["id"]), LEN, prof, row["name"], row["tone"], own=stats[row["key"]], team=list(stats.values()),
-                       game=game)
-        except _Bad as e:
-            bad[row["id"]] = str(e)
-            continue
-        if (got["zh"], got["en"]) in seen:              # 同一局两个人一模一样的句子：后一个用池里那句
-            bad[row["id"]] = "duplicate"
-            continue
-        seen.add((got["zh"], got["en"]))
-        good[row["key"]] = got
+        cands, same = candidates(d.get(row["id"]))
+        meta["alt_same"] += same
+        passed, why0 = [], None
+        for i, c in enumerate(cands):
+            try:
+                passed.append(check_row(row, c))
+            except _Bad as e:
+                if i == 0:
+                    why0 = str(e)
+        if passed:
+            ok_of[row["key"]] = passed
+            first_ok[row["key"]] = why0 is None
+        else:
+            bad[row["id"]] = why0 or "shape"
     id_of = {row["key"]: row["id"] for row in rows}
-    for k, why in batch(good, len(rows)).items():      # 整批一个模子：后面几个用池里那句
+    pick = {k: 0 for k in ok_of}
+
+    def settle() -> dict:
+        good, out, seen = {}, {}, set()
+        for row in rows:
+            k = row["key"]
+            if k not in pick:
+                continue
+            got = ok_of[k][pick[k]]
+            if (got["zh"], got["en"]) in seen:          # 同一局两个人一模一样：后一个作废
+                out[k] = "duplicate"
+                continue
+            seen.add((got["zh"], got["en"]))
+            good[k] = got
+        out.update(batch(good, len(rows)))
+        return good, out
+
+    good, out = settle()
+    swap = [k for k in out if pick[k] + 1 < len(ok_of[k])]
+    if swap:                                            # 整批退回的人换上第二句，再查一遍（只换一轮）
+        for k in swap:
+            pick[k] += 1
+        good, out = settle()
+    for k, why in out.items():
         good.pop(k, None)
         bad[id_of[k]] = why
+    meta["alt_used"] = sum(1 for k in good if pick[k] > 0 or not first_ok[k])
+    return good, bad, meta
+
+
+def grade(d: dict, rows: list, stats: dict, prof: str, game, team: bool) -> tuple:
+    """一份回复 → (合格的 {key: {zh, en}}, 作废的 {编号: 原因}, 全队那句或 None)。全队那句作废记在 bad["team"]。"""
+    def check_row(row, c):
+        return pair(c, LEN, prof, row["name"], row["tone"], own=stats[row["key"]], team=list(stats.values()), game=game)
+    good, bad, meta = choose(d, rows, check_row)
+    if meta["alt_used"] or meta["alt_same"]:
+        log.info("AI 短评：%d 位用了第二句备选，%d 句备选是换词被丢掉", meta["alt_used"], meta["alt_same"])
     team_got = None
     if team:
         try:
