@@ -400,6 +400,8 @@ def merge_fix(d: dict, fix: dict, bad: dict) -> dict:
     for k in bad:
         if k in fix:
             out[k] = fix[k]
+    if d.get("_salvaged") and any(why == "bad_json_part" and k not in fix for k, why in bad.items()):
+        out["_salvaged"] = True                        # 写坏的那位重写也没给：照旧记 bad_json_part（算 infra，不算 other）
     return out
 
 
@@ -645,7 +647,7 @@ def _apply(rep, g: dict, usage, timeout: float, history: bool = True) -> str:
             fix = parse(r2["text"])
             d = merge_fix(d, fix, bad)
             good, bad, team_got = grade(d, rows, stats, prof, game, team)
-            log.info("AI 短评：重写了 %d 位", len(fix))
+            log.info("AI 短评：重写了 %d 位", sum(1 for k in fix if k in bad))
         except AI.AIError as e:
             log.info("AI 短评：重写没拿到（%s），作废的几位用句子池", e.detail)
     if bad:
