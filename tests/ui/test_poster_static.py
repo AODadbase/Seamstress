@@ -276,6 +276,45 @@ def test_ink_no_blue(env, real, w, h):
     S.close()
 
 
+NOW_SHADOW = """() => { const c = document.querySelector('#lgroups .lg-card[data-state=playing]');
+  return {tok: getComputedStyle(document.documentElement).getPropertyValue('--sh-hard-sm').trim(), filter: getComputedStyle(c).filter}; }"""
+
+
+def _shadow_rgba(v):
+    m = re.search(r"rgba?\(([^)]+)\)", v)
+    assert m, v
+    return [float(x) for x in re.split(r"[ ,/]+", m.group(1).strip()) if x]
+
+
+def test_ink_now_card_shadow_is_token(env, real):
+    """PM 裁定：墨白给 --sh-hard-sm 一个正式的主题值（暖墨黑），不再在 .lg-card[data-state=playing] 上内联改投影色。
+    计算样式：墨白的 --sh-hard-sm 颜色不带蓝（B 不高于 R，色相不在 170°–260°），正在放那块的 filter 就是这个值；
+    源码：海报 CSS 里没有任何主题专属的 drop-shadow 改写。反例：深蓝 / 蓝白的值照旧是蓝黑（B > R）。"""
+    import colorsys
+    css = open(os.path.join(SK.UI, "index.html"), encoding="utf-8").read()
+    assert re.findall(r'html\[data-look="poster"\]\[data-theme="ink"\][^{]*\{[^}]*drop-shadow', css) == []
+    a = css.index("/* ===== round9 PR-7：海报外观")
+    blk = re.sub(r"/\*.*?\*/", "", css[a:css.index("/* N-4：", a)], flags=re.S)
+    assert re.findall(r"drop-shadow\((?!var\(--sh-hard-sm\))", blk.split("data-state=playing]{", 1)[1].split("}", 1)[0]) == []
+    S = SK.Stage(env, look="poster", w=1440, h=900, motion="off", lang="zh")
+    S.polls(2)
+    got = {}
+    for th in THEMES:
+        _theme(S, th)
+        _frame(S)
+        got[th] = S.js(NOW_SHADOW)
+    r, g, b, al = _shadow_rgba(got["ink"]["tok"])
+    h = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)[0] * 360
+    assert b <= r and not (170 <= h <= 260), got["ink"]
+    assert 0.5 <= al <= 0.6, got["ink"]                                  # 同原来的 55% 浓度
+    assert _shadow_rgba(got["ink"]["filter"])[:3] == [r, g, b], got["ink"]
+    for th in ("navy", "blue-white"):
+        rr, _, bb, _ = _shadow_rgba(got[th]["filter"])
+        assert bb > rr, got[th]                                          # 反例：量得出蓝黑
+    assert S.P.errs == []
+    S.close()
+
+
 # ---------------- 色块上的字：按色块像素取样算对比度 ----------------
 CONTRAST_BOXES = r"""() => { const out = {};
   const box = (k, e) => { const rg = document.createRange(); rg.selectNodeContents(e); const rs = [...rg.getClientRects()].filter(r => r.width > 1);

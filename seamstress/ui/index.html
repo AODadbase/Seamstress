@@ -193,6 +193,7 @@ html[data-theme="ink"]{color-scheme:dark;
   --grp-client:#D9D0BE; --grp-rift:var(--gold); --grp-result:var(--gold-hi);
   --now-face-1:#6E604A; --now-face-2:#3A332A;
   --slab-1:#EADFC8; --slab-2:#D6CAB2; --slab-3:#C9BB9E;   /* round9 PR-7：海报色块 = 白金（不带蓝：test_ink_no_blue；取值同剪刀定稿墨白实景） */
+  --sh-hard-sm:8px 8px 0 rgba(7,6,5,.55);   /* round9 PR-7：「正在放」布块硬投影的墨白值（PM 定：暖墨黑，不带蓝；同错位、同浓度，观感同原来的 --bg-deep 55%） */
 }
 html[data-theme="blue-white"]{color-scheme:light;
   --bg:#EEF1F5; --bg-deep:#14223F; --surface-1:#F8F9FB; --surface-2:#E7EBF1; --surface-3:#DCE2EA; --surface-1-solid:#F8F9FB;
@@ -221,6 +222,7 @@ html[data-theme="blue-white"]{color-scheme:light;
   --grp-client:#3D5CB8; --grp-rift:#1E7A58; --grp-result:#86600F;
   --now-face-1:#2F6FD0; --now-face-2:#1B4FAE;
   --slab-1:var(--gwen); --slab-2:var(--gwen); --slab-3:var(--gwen-hi);   /* round9 PR-7：海报色块暂定（PR-9 改深色岛），取剪刀定稿蓝白实景的两色，不另起色值 */
+  --sh-hard-sm:8px 8px 0 rgba(3,6,26,.55);  /* round9 PR-7：同 :root（键集合一致；蓝白暂定，PR-9 再定） */
 }
 @font-face{font-family:"Seamstress Chalk";src:url("assets/fonts/wenkai-subset.ttf") format("truetype");font-display:swap}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -1811,8 +1813,6 @@ html[data-look="poster"] .lg-act::before{content:"";position:absolute;left:50%;t
 /* 正在放的那块：--stage-hi 粗描边（2px）+ 亮青折角 + 实心面，硬投影 = 父元素上的 drop-shadow（clip 的层上不挂阴影）；冻结后遗留：去掉斜切分层和左边第二条线 */
 html[data-look="poster"] .lg-card[data-state=playing]{--edge:var(--stage-hi);--flap:var(--stage-hi);--band:transparent;--bw:2px;--bwk:1.17px;
   --face:linear-gradient(180deg,color-mix(in srgb,var(--stage-hi-lo) 62%,var(--stage-bg)),color-mix(in srgb,var(--stage-hi-lo) 46%,var(--stage-bg)));filter:drop-shadow(var(--sh-hard-sm))}
-/* 墨白（George 12-21 不带蓝）：--sh-hard-sm 的投影色是深蓝黑 rgba(3,6,26)，压在墨黑底上会带出一点蓝。同一个错位、同一浓度，颜色换成本主题的 --bg-deep（待 PM 给墨白一个 token 值） */
-html[data-look="poster"][data-theme="ink"] .lg-card[data-state=playing]{filter:drop-shadow(8px 8px 0 color-mix(in srgb,var(--bg-deep) 55%,transparent))}
 html[data-look="poster"] .lg-card[data-state=playing] .lg-st{color:var(--text);font-weight:var(--fw-semibold)}
 html[data-look="poster"] .lg-card[data-state=playing] .lg-act{color:var(--bg-deep);background:var(--stage-hi);border-color:var(--stage-hi)}
 html[data-look="poster"] .stg[data-state=play] ~ * .lg-card[data-state=playing] .lg-act::before,html[data-look="poster"] .lkr[data-state=play] .lg-card[data-state=playing] .lg-act::before{width:32%;height:34%;margin:-17% 0 0 -16%;clip-path:none;
