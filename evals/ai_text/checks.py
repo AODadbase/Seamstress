@@ -85,20 +85,13 @@ def comments(rep, raw: str) -> dict:
     prof = AI._profile(rep)
     by_key = {p.key: p for p in ps}
     stats = {r["key"]: _with_en(AC.stat_player(by_key[r["key"]], r), by_key[r["key"]]) for r in rows}
-    per, good = {}, {}
     game = ai_facts.of(rep, prof)
-    for r in rows:
-        try:
-            got = AC.pair(d.get(r["id"]), AC.LEN, prof, r["name"], r["tone"], own=stats[r["key"]], team=list(stats.values()),
-                          game=game)
-            per[r["id"]] = "ok"
-            good[r["key"]] = got
-        except AC._Bad as e:
-            per[r["id"]] = str(e)
+
+    def check_row(r, c):
+        return AC.pair(c, AC.LEN, prof, r["name"], r["tone"], own=stats[r["key"]], team=list(stats.values()), game=game)
+    good, bad, meta = AC.choose(d, rows, check_row)       # 和线上同一份挑选逻辑（两句备选、整批换一轮）
     id_of = {r["key"]: r["id"] for r in rows}
-    for k, why in AC.batch(good, len(rows)).items():
-        good.pop(k, None)
-        per[id_of[k]] = why
+    per = {r["id"]: bad.get(r["id"], "ok") for r in rows}
     squad = list(stats.values())
     names = [nm for p in squad for nm in p.names]
     finals = {k: (got, stats[k]) for k, got in good.items()}
@@ -123,7 +116,7 @@ def comments(rep, raw: str) -> dict:
     n_ok = sum(1 for v in per.values() if v == "ok")
     verdict = "ok" if n_ok == len(per) else ("partial" if n_ok else "fallback")
     final = {id_of.get(k, k): got for k, (got, _own) in finals.items()}
-    return {"verdict": verdict, "per": per, "flags": sorted(set(flags)), "final": final}
+    return {"verdict": verdict, "per": per, "flags": sorted(set(flags)), "final": final, **meta}
 
 
 def voice_allowed(voice_id: str, lang: str) -> bool:
