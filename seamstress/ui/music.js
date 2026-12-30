@@ -1303,12 +1303,20 @@ function ribbon(c, g, d, Wd, H, cy, L) {
   }
   for (let k = 0; k < 2; k++) { w[0] = v[0]; w[m - 1] = v[m - 1]; for (let j = 1; j < m - 1; j++) w[j] = (v[j - 1] + 2 * v[j] + v[j + 1]) / 4; v.set(w); }
   const span = H * .46, X = j => j / (m - 1) * Wd;
-  for (let j = 0; j < m; j++) { const x = j / (m - 1); v[j] *= Math.min(1, x / .045, (1 - x) / .045) * span; }
+  // round9 PR-6（MOTION-DESIGN §2 第 1 条、§5.1）：换场景的门控 MO.G——base = 整体高度系数（旧丝带收成中线），front = 针领着新丝带长到哪（0–1，前沿 40px 软边）。
+  // 平时 base = 1：这一项恒为 1，画出来和没有门控逐像素相同
+  const G = W.MO && MO.G, gb = G ? G.base : 1, gf = G ? G.front * Wd : Wd, soft = 40 * d;
+  for (let j = 0; j < m; j++) { const x = j / (m - 1), gt = gb >= 1 ? 1 : Math.max(gb, Math.min(1, Math.max(0, (gf - X(j)) / soft))); v[j] *= Math.min(1, x / .045, (1 - x) / .045) * span * gt; }
   const trace = g => { g.beginPath(); g.moveTo(0, cy); for (let j = 0; j < m; j++) g.lineTo(X(j), cy - v[j]); for (let j = m - 1; j >= 0; j--) g.lineTo(X(j), cy + v[j]); g.closePath(); };
   const lw = Math.max(1, Math.round(d));
   c.lineJoin = 'round'; trace(c);
   c.globalAlpha = .12; c.fillStyle = C.un; c.fill(); c.globalAlpha = .34; c.lineWidth = lw; c.strokeStyle = C.un; c.stroke();
   c.globalAlpha = .25; c.fillStyle = C.text; c.fillRect(0, Math.round(cy - lw / 2), Wd, lw); c.globalAlpha = 1;
+  // 针刚缝过的那一段（针后 160px）用已缝的亮色、往后渐隐：看得出是针领着新丝带长出来（§8 第 1 轮第 1 条）。只在门控进行中（0 < front < 1）画
+  if (G && gb < 1 && G.front > 0 && G.front < 1) {
+    const tl = 160 * d, x0 = Math.max(0, gf - tl), hl = c.createLinearGradient(gf - tl, 0, gf, 0); hl.addColorStop(0, C.hiPale.replace('rgb(', 'rgba(').replace(')', ',0)')); hl.addColorStop(1, C.hiPale);
+    c.save(); c.beginPath(); c.rect(x0, 0, gf - x0, H); c.clip(); trace(c); c.globalAlpha = .85; c.fillStyle = hl; c.fill(); c.restore(); c.globalAlpha = 1;
+  }
   if (!g) return;
   g.lineJoin = 'round'; trace(g);
   const gr = g.createLinearGradient(0, 0, Math.max(1, Math.min(Wd, L)), 0); gr.addColorStop(0, C.hiLo); gr.addColorStop(1, C.hiPale);
@@ -1345,7 +1353,8 @@ function stageDraw(d, o) {
   const style = stageStyle(o.look), ind = !(o.k >= 0), k = ind ? 1 : o.k;
   if (!o.live) {
     let sum = 0; for (let i = 0; i < WV.n; i++) sum += WV.h[i];
-    const key = [style, ind ? -1 : Math.floor(k * WV.n * 2), WV.n, sum.toFixed(4), cv.width, cv.height, WV.colTheme, o.look, o.playing, S.playing, S.paused].join();
+    const key = [style, ind ? -1 : Math.floor(k * WV.n * 2), WV.n, sum.toFixed(4), cv.width, cv.height, WV.colTheme, o.look, o.playing, S.playing, S.paused,
+      W.MO && MO.G ? MO.G.base + '/' + MO.G.front : ''].join();      // round9 PR-6：换场景的门控变了也要重画（冻结时钟 / lite 下由动效的时间轴补画）
     if (key === SG.key) return false;
     SG.key = key;
   } else SG.key = '';
@@ -1745,7 +1754,7 @@ NARROW.addEventListener('change', () => {
 });
 build(); render();
 
-W.MUSIC = {onState, onCards, tick, _AMB: AMB, _linkRoute: linkRoute, ambPoke, beatEls: () => (el && S.playing ? [el.nd] : []), gsKey, gsLabel, GS, _S: S, _WV: WV,
+W.MUSIC = {onState, onCards, tick, _AMB: AMB, _linkRoute: linkRoute, ambPoke, beatEls: () => (el && S.playing ? [el.nd] : []).concat(W.STAGE && STAGE.beatEls ? STAGE.beatEls() : []), gsKey, gsLabel, GS, _S: S, _WV: WV,
   volSync: v => volSet(v, 'settings', CH.int), volValue: () => (volFromSet(), cur(CH.int)), volFlush, volTake, volMute, _V: V, gameOpen, pauseNow, resumeNow,
   wavePreview, WAVE_STYLES,
   // round9 PR-3：新骨架（stage.js）读的共用数据。curPos = 现在的播放位置（秒，full 档在两次轮询之间插值）；queue = 这个场景的播放列表（只读）
