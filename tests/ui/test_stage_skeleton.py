@@ -18,7 +18,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sw_env as E  # noqa: E402
 import test_party_page as T  # noqa: E402
-from ui_wait import quiet, repaint, wait_until  # noqa: E402
+from ui_wait import FRAME_PROBE, frame_shortfall, quiet, repaint, wait_until  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 
@@ -442,7 +442,8 @@ SAMPLER = r"""(ms) => { const LITE = ['opacity', 'color', 'background-color', 'b
           const lite = document.documentElement.dataset.motion === 'lite' && a.transitionProperty && LITE.includes(a.transitionProperty) && a.effect.getComputedTiming().duration <= 150;
           return !lite; }).map(a => (a.transitionProperty || a.animationName || 'waapi') + '@' + (a.effect.target.id || a.effect.target.className))});
     if (t < ms) requestAnimationFrame(f); else res(fr); };
-  requestAnimationFrame(f); }); }"""
+  requestAnimationFrame(f); });
+  window.__S = Promise.all([window.__S, __frameProbe(ms)]); }"""   # 同时起帧探针（ui_wait.FRAME_PROBE）：这段时间浏览器真正出了多少帧
 CHECK = r"""(reg) => { const bad = []; let n = 0;
   for (const s of reg) { const els = [...document.querySelectorAll(s)].filter(__rendered);
     for (const [i, e] of els.entries()) { n++; const key = s + '@' + i, t = e.textContent.trim();
@@ -490,6 +491,7 @@ def test_multi_switch_same_page(env, look, w, h):
     S = Stage(env, look=look, w=w, h=h, motion="full")
     P = S.P
     P.p.add_script_tag(content=COMMON)
+    S.js(FRAME_PROBE)
     reg = [s for s in SURF if S.js("(s) => [...document.querySelectorAll(s)].some(__rendered)", s)]
     assert len(reg) >= 18, reg
     seed = 7 + SIZES.index((w, h)) + (100 if look == "poster" else 0)
@@ -515,7 +517,7 @@ def test_multi_switch_same_page(env, look, w, h):
                     P.p.click(f"#lg-{st['b']} .lg-act")
             exp = st["b"] or st["a"]
             track = SONGS[exp][0]
-        frames = S.js("window.__S")
+        frames, probe = S.js("window.__S")
         S.wait_scene(exp, track=track)
         n = len(SONGS[exp])                                        # 播放列表（scene_queue）是换场景后才取的：回来时同帧补上「第几首」
         P.p.wait_for_function("(w) => document.querySelector('#st-eb .st-ord').textContent === w",
@@ -559,11 +561,17 @@ def test_multi_switch_same_page(env, look, w, h):
             fail.append(f"逐帧新旧并存 {len(desync)} 帧：{json.dumps(desync[:2], ensure_ascii=False)}")
         if anims:
             fail.append(f"新骨架上有动画 {anims}：{anim_ex}")
+        # 采样器真的逐帧采满了这一段：不是写死的帧数，是同一段时间里帧探针记到的帧数（≈ 700ms / 这台机器的帧间隔）的 80%，
+        # 慢的 CI runner 上照样成立；漏帧、提前停、改成低频计时器都不够（见 ui_wait.frame_shortfall）
+        short = frame_shortfall([fr["t"] for fr in frames], probe)
+        if short:
+            fail.append("逐帧采样不够密：" + short)
         log.append({"step": st["i"], "kind": st["kind"], "level": st["level"], "exp": exp, "frames": len(frames), "surfaces": c["n"], "fail": fail})
         cur = exp
     bad = [x for x in log if x["fail"]]
     assert not bad, json.dumps(bad[:3], ensure_ascii=False, indent=1)
-    assert len(log) == 22 and sum(x["frames"] for x in log) > 22 * 10
+    # 12-30：原来另有「22 段合计 > 220 帧」——量的是机器帧率（慢的 CI runner 上 8 条用例采样一帧没漏也凑不够），换成上面每段按帧间隔算的下限
+    assert len(log) == 22
     S.close()
 
 

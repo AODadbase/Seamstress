@@ -15,6 +15,7 @@ sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sw_env as E  # noqa: E402
+from ui_wait import FRAME_PROBE, frame_shortfall, wait_until  # noqa: E402
 
 from seamstress import achgen as A  # noqa: E402
 from seamstress.app import ach_api, envelope  # noqa: E402
@@ -358,10 +359,10 @@ def test_flow_schedules_no_raf_unless_music_playing_full(page, state):
 #   早到的唤醒原来按 rAF 时间戳比 + 一帧余量，机器忙时时间戳比 setTimeout 到点早出几十毫秒，一帧要多排一到两轮 setTimeout + rAF；
 #   现在 frame() 按 performance.now() 比，到点后排的 rAF 一定画。实测 2 秒窗口：改前空闲 0–1、6 个忙循环占满 4 核时 4–10；
 #   改后空闲和占满时都是 0（各 10 次）。上限 2 留给 flowKick 直接排、不经 flowNext 的那一帧和计数窗口两头。
-#   下限（真的在动，2 秒至少 12 帧）取决于机器给不给时间片，属于计时类，整条放进串行的 timing 组。
-LITE_COUNT = """() => { window.__raf = 0; window.__draw = 0; window.__early = 0; window.__t0 = performance.now();
+#   下限（真的在动）：12-30 起按同一段时间帧探针记到的帧算（见用例里的注释），不再写死 12 帧；上限仍是计时类，整条照旧在串行的 timing 组。
+LITE_COUNT = """() => { window.__raf = 0; window.__draw = 0; window.__early = 0; window.__t0 = performance.now(); window.__drawAt = [];
     if (!window.__liteWrapped) { const o = window.requestAnimationFrame.bind(window);
-      window.requestAnimationFrame = f => { window.__raf++; return o(t => { const b = liteAt; f(t); if (liteAt !== b) window.__draw++; else window.__early++; }); };
+      window.requestAnimationFrame = f => { window.__raf++; return o(t => { const b = liteAt; f(t); if (liteAt !== b) { window.__draw++; window.__drawAt.push(performance.now()); } else window.__early++; }); };
       window.__liteWrapped = true; } }"""
 
 
@@ -370,12 +371,18 @@ def test_flow_lite_draws_at_most_12fps_while_music_plays(page):
     pg = page(motion="lite")
     pg.js("() => { playing = 'rift'; PAUSED = false; flowKick(); }")
     pg.p.wait_for_timeout(1000)
+    pg.js(FRAME_PROBE)                                                       # 探针在包计数器之前装好：用原生 rAF，不算进 __raf
     pg.js(LITE_COUNT)
+    pg.js("() => { window.__probe = null; window.__pt0 = performance.now(); __frameProbe(2000).then(p => { window.__probe = p; }); }")
     pg.p.wait_for_timeout(2000)
-    r = pg.js("() => ({raf: window.__raf, draw: window.__draw, early: window.__early, ms: performance.now() - window.__t0})")
+    pg.p.wait_for_function("() => window.__probe")
+    r = pg.js("() => ({raf: window.__raf, draw: window.__draw, early: window.__early, ms: performance.now() - window.__t0, at: window.__drawAt.map(t => t - window.__pt0), probe: window.__probe})")   # 画的帧和探针同一个起点
     assert r["draw"] <= r["ms"] / 1000 * 12 + 1, r                          # 上限：不超过 12fps
     assert r["early"] <= 2, r                                                # 早到的唤醒（不画只再排）：改前忙时 4–10，改后 0
-    assert r["draw"] >= 12, r                                                # 2 秒里真的在画（串行跑）
+    # 下限：2 秒里一直在画。12-30：原来写死「≥ 12 帧」，量的是机器给不给时间片；现在 = 同一段时间帧探针记到的帧、按 1/12 秒一格数，
+    # 有帧的格子数的一半（快的机器上 24 格 → 12，和原来一样；机器慢、格子里没帧，要求跟着少；中途停了照样不够，见 ui_wait.frame_shortfall）
+    short = frame_shortfall([t for t in r["at"] if 0 <= t <= r["probe"][-1]], r.pop("probe"), fraction=.5, cap_ms=1000 / 12)
+    assert not short, (short, r)
     assert pg.js("() => MO.rafLive()") is False
 
 
@@ -383,8 +390,9 @@ def test_flow_runs_when_music_playing_full(page):
     pg = page()
     pg.js(COUNT_RAF)
     pg.js("() => { playing = 'rift'; PAUSED = false; flowKick(); }")
-    pg.p.wait_for_timeout(500)
-    assert pg.js("() => window.__raf") > 5
+    # 循环活着 = rAF 一帧接一帧地排下去。12-30：原来固定等 500ms 要 > 5 次（= 机器至少 10fps，满载的 runner 上未必）；
+    # 改成等到排满 6 次为止——停掉的循环永远到不了，和机器快慢无关
+    assert wait_until(pg.p, lambda: pg.js("() => window.__raf") > 5, timeout=5000), pg.js("() => window.__raf")
     pg.js("() => { playing = null; }")                                     # 停歌：下一帧起不再排
     pg.p.wait_for_timeout(200)
     pg.js("() => { window.__raf = 0; }")
