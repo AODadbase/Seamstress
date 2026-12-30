@@ -18,7 +18,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sw_env as E  # noqa: E402
 import test_party_page as T  # noqa: E402
-from ui_wait import quiet, wait_until  # noqa: E402
+from ui_wait import quiet, repaint, wait_until  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 
@@ -157,25 +157,27 @@ def test_classic_has_no_stage_and_is_pixel_identical(env):
             for (const e of document.querySelectorAll('[style*="--beat"]')) { e.style.removeProperty('--beat'); e.style.removeProperty('--energy'); }
             MUSIC.onCards(); }""")      # 进度条按 off 档的位置重画一次（full 那几帧插值过的位置差不到 .0005 时不重写）
         S.P.p.wait_for_function("() => !document.getAnimations().some(a => a.playState === 'running')")   # 载入时的过渡（卡片高亮、光斑）走完
-        S.js("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        # 两页各自载入时一路怎么画过来的不一样（机器忙时应用自己的显形计时器先走、顶栏在画过之后又重算样式等），
+        # 局部重画的结果和从头画差 1 级灰（PR 184 CI：顶栏右半边 11284 个像素）。截图前两页都从头重画一遍，比的只剩此刻的 DOM 和样式
+        repaint(S.P.p)
         r = S.js("""() => ({lk: !!document.querySelector('#lkr, #stage, #lgroups, .lkr, .stg, .lgs'), look: document.documentElement.hasAttribute('data-look'),
                     hid: [document.querySelector('#groups').hidden, document.querySelector('#rail').hidden], stage: typeof window.STAGE})""")
         assert r["lk"] is False and r["look"] is False and r["hid"] == [False, False]
         assert r["stage"] == ("undefined" if block else "object")
         shots.append(S.P.p.screenshot())
         doms.append(S.js("""() => { const out = []; for (const n of document.querySelectorAll('#scr-music *, header *'))
-            out.push(n.tagName + '#' + n.id + '.' + (n.getAttribute('class') || '') + '|' + (n.hidden ? 'h' : '') + (n.inert ? 'i' : '')); return out.join('\\n'); }"""))
+            out.push(n.tagName + '#' + n.id + '.' + (n.getAttribute('class') || '') + '|' + (n.hidden ? 'h' : '') + (n.inert ? 'i' : '') + '|'
+                     + [...n.childNodes].filter(c => c.nodeType === 3).map(c => c.data).join('')); return out.join('\\n'); }"""))   # 带上自己的文字：顶栏芯片的字由轮询填，两页的字不一样这里就报
         S.close()
     assert doms[0] == doms[1]
     from io import BytesIO
 
     from PIL import Image, ImageChops
     d = ImageChops.difference(Image.open(BytesIO(shots[0])).convert("RGB"), Image.open(BytesIO(shots[1])).convert("RGB")).convert("L")
-    # 两次分别载入的页面之间有光栅化抖动：本地实测两页都拦掉 stage.js 比 8 对，4 对有差，都在两处（大厅卡下沿进度线 y≈333、
-    # 「对局结算」组标签 y≈515–524），最多 9 个像素、灰度差 ≤ 4。这里只放过这个量级；严格的「同一页逐像素不变」
-    # 见 test_look_switch.py::test_classic_pixels_unchanged_after_round_trip
+    # 原来这里放过「两次分别载入之间的光栅化抖动」（大厅卡下沿进度线 y≈333、「对局结算」组标签 y≈515–524，最多 9 个像素、灰度差 ≤ 4）：
+    # 那也是各自一路画过来的局部重画差，两页都从头重画一遍（repaint）之后一个像素都不差，所以改成严格相等
     hist = d.histogram()
-    assert sum(hist[6:]) == 0 and sum(hist[1:]) <= 16, (d.getbbox(), sum(hist[1:]))
+    assert sum(hist[1:]) == 0, (d.getbbox(), sum(hist[1:]), max(i for i, c in enumerate(hist) if c))
 
 
 def _stage_blocked(env):
