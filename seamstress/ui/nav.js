@@ -612,16 +612,22 @@ NAV.go = (to, how = 'click', opts = {}) => {
   const from = NAV.page;
   if (midSwap && tier === 'full') tier = 'click';    // 转场进行中反向：不再剪一刀，按点击档先退后进
   NAV.lastTier = tier;
+  // pr6c（丝绸评审 landing-pr6b-motion 必修 2：回到配乐页 100ms 新旧两页半透明叠影）：不出剪刀的档、不是打断，先问新页的外观要怎么进——
+  // 'cut' = 硬切（旧屏当帧就没了、新屏当帧完整，新屏自己的进场接着播：丝绸 full 的针）；'seq' = 先退完再进（旧屏 --d-exit-page 退完新屏才开始，两屏从不同时看得见）；
+  // '' = 照旧（下面的先退后进）。在提交换页之前问：nav:change 的听众按 NAV.lastEnter 排自己的进场
+  const soft = tier === 'fade' || tier === 'lite' || tier === 'click';
+  NAV.lastEnter = soft && !midSwap && !G0(opts) && NAV.enterMode ? NAV.enterMode(to, tier) || '' : '';
   commitPage(to, how);
   const G = opts.gest;
   if (tier !== 'full' && G) fadeStage(G.st, tier === 'off' ? 0 : tier === 'click' ? D.fold : D.lite);   // 不出剪刀的档：粉笔线自己淡掉
-  if (tier === 'off' || !layer()) { settleTrack(); handleReset(from); handleReset(to); focusAfter(to, opts); return; }
+  if (tier === 'off' || !layer() || NAV.lastEnter === 'cut') { settleTrack(); handleReset(from); handleReset(to); focusAfter(to, opts); return; }
   // R-007 PR C：点击档（第 2 次起的点击、页签）、键盘、lite 一律"先退后进"（swapSwitch）；剪刀档（拖动 / 横扫 / 启动后第一次点击）不变
-  if (tier === 'fade' || tier === 'lite' || tier === 'click') return swapSwitch(from, to, opts, midSwap ? {oa: midSwap.op[from], ob: midSwap.op[to], xa: midSwap.dx[from], xb: midSwap.dx[to]} : null);
+  if (soft) return swapSwitch(from, to, opts, midSwap ? {oa: midSwap.op[from], ob: midSwap.op[to], xa: midSwap.dx[from], xb: midSwap.dx[to]} : null, NAV.lastEnter === 'seq');
   const g = G && G.g ? G.g : geo();
   return cutAlong(from, to, G && G.st && G.st.path ? G.st.path : synthPath(g, opts.y), {g, st: G && G.st, th: G ? G.th : null, sw, opts});
 };
 function dropGest(opts) { if (opts.gest) fadeStage(opts.gest.st, D.fold); }
+const G0 = opts => !!(opts && opts.gest);              // 手势（划线 / 横扫）进来的：粉笔线还在，照旧走先退后进
 // 横扫 / 启动后第一次点把手：没有指针轨迹，沿一条水平粉笔线剪（高度 = 指针高度，缺省布的中线；从左缘起，长 = 布宽 62%，不短于 ACCEPT.min）
 function synthPath(g, y) {
   const yy = clamp(y != null ? y : g.T + g.H / 2, g.T + 24, g.B - 24), x0 = g.L + g.back + 16;
@@ -640,14 +646,15 @@ function synthPath(g, y) {
 // 打断（Tester 8 / SKILL §3.4，reviewer 阻断 1）：st = 被打断那一刻两屏的透明度 oa（from）/ ob（to）和额外位移 xa / xb。
 //   旧屏从 oa 接着退；旧屏当时已不再清晰（oa ≤ .5）时，新屏不归零、不等 delay，从 ob 立刻接着进（两屏仍不会同时 > .5），
 //   剩余时长按 1 − ob 缩短、位移从当时的位置收回——两屏可见度不会掉成 0（之前反向时目标屏先清零，整屏空白约 300ms）。
-function swapSwitch(from, to, opts, st) {
+// seq（pr6c，NAV.enterMode 返回 'seq'）：新屏等旧屏退完（--d-exit-page）才开始进——任何一帧只有一屏看得见
+function swapSwitch(from, to, opts, st, seq) {
   const a = scr[from], b = scr[to], lite = lvl() === 'lite';
   const dir = to === 'party' ? 1 : -1;
   settleTrack();
   const oa = st ? st.oa : 1, ob = st ? st.ob : 0, xa = st ? st.xa || 0 : 0;
   const cont = !!st && oa <= .5;                     // 旧屏已不再清晰：新屏不等 delay，从当时的透明度接着进
   const out = D.exitPage, full = lite ? D.lite : D.enterPage;
-  const delay = cont ? 0 : D.enterPageDelay, b0 = cont ? ob : 0, enter = cont ? Math.max(D.fast, full * (1 - ob)) : full;
+  const delay = cont ? 0 : seq ? out : D.enterPageDelay, b0 = cont ? ob : 0, enter = cont ? Math.max(D.fast, full * (1 - ob)) : full;
   const dxOut = lite ? 0 : -10 * dir, dxIn = lite ? 0 : 16 * dir, xb0 = cont ? (st.xb || 0) : dxIn;
   const off = {[from]: 0, [to]: 0};
   const paint = tt => {
