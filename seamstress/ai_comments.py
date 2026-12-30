@@ -396,11 +396,11 @@ def _ask(s: dict, system: str, user: str, timeout: float) -> dict:
     return box["r"]
 
 
-def apply(rep, g: dict, usage=None, timeout: float = TIMEOUT_S) -> str:
+def apply(rep, g: dict, usage=None, timeout: float = TIMEOUT_S, history: bool = True) -> str:
     """把句子池的短评换成 AI 写的（能换几个换几个）。→ 结果短码（也记在 `rep.comments["ai"]`）：
     off / no_key / skip / cap / ok / partial / fallback:<原因>。出任何错都不抛，池里的句子原样留着。"""
     try:
-        return _apply(rep, g or {}, usage, timeout)
+        return _apply(rep, g or {}, usage, timeout, history)
     except Exception:
         log.warning("AI 短评出错，这一局用句子池", exc_info=True)
         _note(rep, "fallback:error", 0)
@@ -410,10 +410,73 @@ def apply(rep, g: dict, usage=None, timeout: float = TIMEOUT_S) -> str:
 def _note(rep, code: str, n: int) -> None:
     st = getattr(rep, "comments", None)
     if isinstance(st, dict):
-        st["ai"] = {"code": code, "n": n}
+        st["ai"] = {"code": code, "n": n, "of": len(C.eligible(rep) or [])}
 
 
-def _apply(rep, g: dict, usage, timeout: float) -> str:
+_WHY_CODES = ("no_key", "bad_key", "quota", "timeout", "net", "cap", "bad_output")   # 设置页的原因短码（和 173 的重写原因 _WHY 分开）
+
+
+def why(code: str) -> str:
+    """结果短码 → 设置页的原因（和 AI 语音同一套 `vc_ai_e_*`）：no_key / bad_key / quota / timeout / net / cap / bad_output / error。
+    成功（ok / partial）或不用写（off / skip）→ ""。"""
+    c = str(code or "")
+    if c in ("", "ok", "partial", "off", "skip"):
+        return ""
+    d = c.split(":", 1)[-1]
+    if d in _WHY_CODES:
+        return d
+    if re.search(r"http_40[13]$", d):
+        return "bad_key"
+    if d.endswith("http_429"):
+        return "quota"
+    if re.search(r"http_5\d\d$", d) or d.endswith(("_net", "comments_error")):
+        return "net"
+    if d.endswith("timeout"):
+        return "timeout"
+    if d.endswith(("bad_json", "bad_output")):
+        return "bad_output"
+    return "error"
+
+
+def last(rep) -> dict:
+    """设置页那一行：最近一局 AI 短评的结果 {"code", "n", "of"}；没有（还没打过 / 没开 / 这局不用写）→ {}。"""
+    st = getattr(rep, "comments", None) if rep is not None else None
+    a = st.get("ai") if isinstance(st, dict) else None
+    return {**a, "why": why(a["code"])} if isinstance(a, dict) and a.get("code") else {}
+
+
+def test(rep, g: dict, usage=None, timeout: float = TIMEOUT_S) -> dict:
+    """设置页「试写一次」：拿最近一局的副本让 AI 写一遍（不改那一局、不发 Discord），计入每日 AI 次数。
+    → {"ok", "code", "n", "of", "zh", "en", "error"}；zh / en = 写好的一句（优先自己那一行）。失败只给短代码。"""
+    import copy
+    fail = {"ok": False, "code": "", "n": 0, "of": 0, "zh": "", "en": ""}
+    if rep is None or getattr(rep, "sample", False):
+        return {**fail, "error": "no_game"}
+    try:                                            # 发送线程可能还在改这一局：复制出错就报 error，不抛到接口
+        r = copy.deepcopy(rep)
+    except Exception:
+        log.info("试写 AI 短评：复制最近一局失败", exc_info=True)
+        return {**fail, "error": "error"}
+    st = getattr(r, "comments", None)
+    if not isinstance(st, dict) or not C.eligible(r) or not (st.get("zh") and st.get("en")):
+        return {**fail, "error": "no_game"}
+    before = {k: (st["zh"].get(k), st["en"].get(k)) for k in st["zh"]}
+    code = apply(r, {**(g or {}), SETTING: True}, usage, timeout, history=False)   # 副本：不动「最近用过的句子」
+    a = last(r)
+    if code not in ("ok", "partial"):
+        return {**fail, "code": code, "of": a.get("of", 0), "error": why(code) or "no_game"}
+    ps = sorted(C.eligible(r), key=lambda p: not getattr(p, "me", False))
+    done = [p for p in ps if (st["zh"].get(p.key), st["en"].get(p.key)) != before.get(p.key)] if a.get("n") else []
+    if done:
+        zh, en = st["zh"].get(done[0].key, ""), st["en"].get(done[0].key, "")
+    else:                                           # 只有全队那一句是 AI 写的
+        tc = getattr(r, "team_comment", None) or {}
+        zh, en = (tc.get("zh", ""), tc.get("en", "")) if tc.get("by") == "ai" else ("", "")
+    return {"ok": True, "code": code, "n": a.get("n", 0), "of": a.get("of", 0),
+            "zh": zh, "en": en, "error": ""}
+
+
+def _apply(rep, g: dict, usage, timeout: float, history: bool = True) -> str:
     if not g.get(SETTING):
         return "off"
     s = AI.settings(g)
@@ -486,7 +549,7 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
         tc = rep.team_comment
         old = tc.get("id")
         tc.update(zh=team_got["zh"], en=team_got["en"], id="", by="ai")
-        if old:
+        if old and history:
             from . import roast
             C.forget(rep, [roast.HIST_TEAM])
         team_ok = True
@@ -495,7 +558,8 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
         ids = st.get("ids") or {}
         for k in done:
             ids.pop(k, None)
-        C.forget(rep, done)                             # 池里那一句最后没用上：别算进"最近用过"
+        if history:
+            C.forget(rep, done)                             # 池里那一句最后没用上：别算进"最近用过"
     code = "ok" if len(done) == len(ps) and (team_ok or not team) else ("partial" if done or team_ok else "fallback:bad_output")
     _note(rep, code, len(done))
     log.info("AI 短评：%d/%d 人%s", len(done), len(ps), "，含全队一句" if team_ok else "")

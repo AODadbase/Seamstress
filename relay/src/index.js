@@ -15,7 +15,8 @@ export default {
     if (url.pathname === "/" || url.pathname === "/ping") {
       return new Response(JSON.stringify({app: "seamstress-relay", ok: true, proto: PROTO, discord: !!env.DISCORD,
                                        discord_v: env.DISCORD ? DISCORD_V : 0, discord_late: env.DISCORD ? 1 : 0,
-                                       discord_voice: env.DISCORD ? 1 : 0, discord_gif: env.DISCORD ? 1 : 0,
+                                       // discord_voice：1 = 语音认领；2 = 还能 peek（只查不认领，2026-12-27）
+                                       discord_voice: env.DISCORD ? 2 : 0, discord_gif: env.DISCORD ? 1 : 0,
                                        // 2.2 flow：official = 这个中转配了官方机器人（/discord/official/*、Authorization: Link）；
                                        // setup_v = 有 /discord/setup（自带机器人一步连接）
                                        official: officialOn(env), setup_v: env.DISCORD ? SETUP_V : 0, update_v: UPDATE_V,
@@ -1410,6 +1411,7 @@ async function officialUnlink(req, env) {
 }
 
 // POST /discord/voice（R212 fix）：{channel_id: 语音频道, match_id} → 第一个来的 {ok, speak: true}，之后 {ok, speak: false}。
+// 带 peek: true → 只查 {ok, claimed}，不占认领（/ping discord_voice >= 2 才有；旧中转会把它当成认领，所以调用方先看 /ping）。
 async function voiceClaim(req, env) {
   const auth = req.headers.get("Authorization") || "";
   // 2.2 flow：官方机器人不做语音（语音是软件在本机用自己的机器人 token 连网关；官方 token 不出中转）
@@ -1422,6 +1424,7 @@ async function voiceClaim(req, env) {
   const channel = String((d || {}).channel_id || ""), matchId = String((d || {}).match_id || "");
   const guild = String((d || {}).guild_id || "");
   if (!SNOWFLAKE_RE.test(channel) || !MATCH_ID_RE.test(matchId) || (guild && !SNOWFLAKE_RE.test(guild))) return jres({error: "bad_payload"}, 400);
+  if ((d || {}).peek !== undefined && typeof d.peek !== "boolean") return jres({error: "bad_payload"}, 400);   // 别把写错的 peek 当成认领
   let gid;
   try {
     const r = await fetch(DISCORD_API + "/users/@me", {headers: {Authorization: auth}});
@@ -1438,7 +1441,13 @@ async function voiceClaim(req, env) {
     if (!SNOWFLAKE_RE.test(gid) || ![2, 13].includes(Number((ch || {}).type))) return jres({error: "not_voice"}, 403);
     if (guild && guild !== gid) return jres({error: "guild_mismatch"}, 403);
   } catch (e) { return jres({error: "discord_unreachable"}, 502); }
-  const c = await storeCall(env, `vc:${gid}:${channel}:${matchId}`, "/claim", {hours: DEDUP_HOURS});
+  const name = `vc:${gid}:${channel}:${matchId}`;
+  if ((d || {}).peek === true) {                   // 2026-12-27（/ping 的 discord_voice = 2）：只查有没有人认领过，不认领（云端「念不了改发文字」用）
+    const k = await storeCall(env, name, "/claimed");
+    if (k.status !== 200 && k.status !== 404) return jres({error: "store_failed"}, 500);
+    return jres({ok: true, claimed: k.status === 200});
+  }
+  const c = await storeCall(env, name, "/claim", {hours: DEDUP_HOURS});
   if (c.status === 409) return jres({ok: true, speak: false});
   if (!c.ok) return jres({error: "store_failed"}, 500);
   return jres({ok: true, speak: true});

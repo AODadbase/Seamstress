@@ -479,7 +479,7 @@ TOKEN_RE = re.compile(r"^Bot [\w.-]{20,200}$")
 def ping_body(official: bool = False, discord: bool = True) -> dict:
     """relay/src/index.js 的 GET /ping（字段一一对应）。"""
     return {"app": "seamstress-relay", "ok": True, "proto": PROTO, "discord": discord,
-            "discord_v": DISCORD_V if discord else 0, "discord_late": 1 if discord else 0, "discord_voice": 1 if discord else 0,
+            "discord_v": DISCORD_V if discord else 0, "discord_late": 1 if discord else 0, "discord_voice": 2 if discord else 0,
             "official": bool(discord and official), "setup_v": SETUP_V if discord else 0,
             **({"official_app_id": OFFICIAL_APP_ID} if discord and official else {})}
 
@@ -582,6 +582,8 @@ class FakeHttpRelay:
         if u.path == "/discord/voice" and method == "POST":
             if auth.startswith("Link "):
                 return _Resp(501, {"error": "official_no_voice"})
+            if (json or {}).get("peek") is True:          # discord_voice = 2：只查不认领（这个替身不记认领 → 永远没人念过）
+                return _Resp(200, {"ok": True, "claimed": False})
             return _Resp(200, {"ok": True, "speak": True})
         if u.path == "/discord/post" and method == "POST":
             body = json or {}
