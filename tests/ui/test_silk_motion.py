@@ -409,12 +409,15 @@ def test_beat_drives_playhead_glow_only_in_full(env, lv):
     def sample():
         cs = S.js("() => { const c = getComputedStyle(STAGE._ST.el.ph, '::before'); return [c.opacity, c.scale]; }")
         vals.add((cs[0], cs[1]))
-        return len(vals) >= 3
-    got = wait_until(S.P.p, sample, timeout=2500 if lv == "full" else 1200, step=30)
+        # full：等到取到一次接近重拍的值再停（透明度 > .9 = 拍子 > .33，每拍约 80ms）——只数「3 个不同的值」可能全落在拍子的低谷里（CI 上取到的最大放大只有 1.0036）
+        return len(vals) >= 3 and (lv != "full" or any(float(o) > .9 for o, _ in vals))
+    got = wait_until(S.P.p, sample, timeout=4000 if lv == "full" else 1200, step=30)
     if lv == "full":
         assert got and all(.85 - 1e-3 <= float(o) <= 1 for o, _ in vals), vals     # 亮度变化 ≤ 15%
-        sc = [float(k.split()[0]) for _, k in vals if k not in ("none", "")] or [1]
-        assert all(1 - 1e-3 <= v <= 1.04 + 1e-3 for v in sc) and max(sc) > 1.005, vals   # pr6b：光晕随拍放大，≤ 4%（SKILL §3.6）
+        # pr6b：光晕随拍放大，≤ 4%（SKILL §3.6）；放大和透明度是同一个 --beat 推的：scale = 1 + .04 × (透明度 − .85) / .15
+        for o, k in vals:
+            v = float(k.split()[0]) if k not in ("none", "") else 1
+            assert 1 - 1e-3 <= v <= 1.04 + 1e-3 and abs(v - (1 + .04 * (float(o) - .85) / .15)) < 2e-3, vals
     else:
         assert {o for o, _ in vals} == {"1"} and {k for _, k in vals} <= {"none", "1"}, vals
     S.close()
