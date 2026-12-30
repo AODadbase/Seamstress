@@ -1,0 +1,202 @@
+[
+ {
+  "game": 13,
+  "idx": 9,
+  "champion": "TahmKench",
+  "role": "UTILITY",
+  "kda": "7/2/22",
+  "v4": 15.6
+ },
+ {
+  "game": 22,
+  "idx": 3,
+  "champion": "Jhin",
+  "role": "BOTTOM",
+  "kda": "29/2/12",
+  "v4": 15.8
+ },
+ {
+  "game": 10,
+  "idx": 0,
+  "champion": "Tryndamere",
+  "role": "TOP",
+  "kda": "19/2/8",
+  "v4": 15.7
+ },
+ {
+  "game": 0,
+  "idx": 9,
+  "champion": "Pyke",
+  "role": "UTILITY",
+  "kda": "4/6/1",
+  "v4": 6.5
+ },
+ {
+  "game": 14,
+  "idx": 4,
+  "champion": "Morgana",
+  "role": "UTILITY",
+  "kda": "3/5/16",
+  "v4": 10.5
+ },
+ {
+  "game": 7,
+  "idx": 9,
+  "champion": "Seraphine",
+  "role": "UTILITY",
+  "kda": "7/3/14",
+  "v4": 13.1
+ },
+ {
+  "game": 17,
+  "idx": 9,
+  "champion": "Lux",
+  "role": "UTILITY",
+  "kda": "10/10/15",
+  "v4": 10.2
+ },
+ {
+  "game": 10,
+  "idx": 9,
+  "champion": "Nautilus",
+  "role": "UTILITY",
+  "kda": "2/9/6",
+  "v4": 7.3
+ },
+ {
+  "game": 4,
+  "idx": 6,
+  "champion": "Warwick",
+  "role": "JUNGLE",
+  "kda": "2/17/5",
+  "v4": 3.2
+ },
+ {
+  "game": 22,
+  "idx": 9,
+  "champion": "Sion",
+  "role": "UTILITY",
+  "kda": "3/20/4",
+  "v4": 3.3
+ },
+ {
+  "game": 15,
+  "idx": 5,
+  "champion": "Shen",
+  "role": "TOP",
+  "kda": "10/1/13",
+  "v4": 14.8
+ },
+ {
+  "game": 12,
+  "idx": 0,
+  "champion": "Shen",
+  "role": "TOP",
+  "kda": "4/6/7",
+  "v4": 10.1
+ },
+ {
+  "game": 18,
+  "idx": 5,
+  "champion": "Tryndamere",
+  "role": "TOP",
+  "kda": "1/10/3",
+  "v4": 4.1
+ },
+ {
+  "game": 19,
+  "idx": 1,
+  "champion": "Graves",
+  "role": "JUNGLE",
+  "kda": "15/7/12",
+  "v4": 14.9
+ },
+ {
+  "game": 8,
+  "idx": 6,
+  "champion": "Graves",
+  "role": "JUNGLE",
+  "kda": "5/6/15",
+  "v4": 9.8
+ },
+ {
+  "game": 5,
+  "idx": 6,
+  "champion": "Chogath",
+  "role": "JUNGLE",
+  "kda": "2/11/3",
+  "v4": 5.1
+ },
+ {
+  "game": 1,
+  "idx": 7,
+  "champion": "Yasuo",
+  "role": "MIDDLE",
+  "kda": "13/1/6",
+  "v4": 15.3
+ },
+ {
+  "game": 2,
+  "idx": 2,
+  "champion": "Diana",
+  "role": "MIDDLE",
+  "kda": "5/5/2",
+  "v4": 9.9
+ },
+ {
+  "game": 3,
+  "idx": 2,
+  "champion": "Ahri",
+  "role": "MIDDLE",
+  "kda": "2/6/2",
+  "v4": 4.9
+ },
+ {
+  "game": 20,
+  "idx": 3,
+  "champion": "Veigar",
+  "role": "BOTTOM",
+  "kda": "10/3/13",
+  "v4": 14.3
+ },
+ {
+  "game": 16,
+  "idx": 8,
+  "champion": "Yunara",
+  "role": "BOTTOM",
+  "kda": "7/8/7",
+  "v4": 10.0
+ },
+ {
+  "game": 6,
+  "idx": 8,
+  "champion": "Tristana",
+  "role": "BOTTOM",
+  "kda": "9/13/4",
+  "v4": 4.5
+ },
+ {
+  "game": 11,
+  "idx": 4,
+  "champion": "Soraka",
+  "role": "UTILITY",
+  "kda": "3/4/36",
+  "v4": 14.8
+ },
+ {
+  "game": 9,
+  "idx": 4,
+  "champion": "Lux",
+  "role": "UTILITY",
+  "kda": "1/10/23",
+  "v4": 10.2
+ },
+ {
+  "game": 21,
+  "idx": 9,
+  "champion": "Nautilus",
+  "role": "UTILITY",
+  "kda": "0/11/6",
+  "v4": 4.5
+ }
+]

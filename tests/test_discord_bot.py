@@ -187,14 +187,18 @@ def test_detail_short_and_full(lang):
     assert lines[1] == "> " + P.md_escape(rep.comments[lang][p.key])
     assert len(short) <= 3900 and len(full) <= 3900
     axes = [k for k in P.SIX if k not in (rep.score8 or {}).get("na", [])]
-    assert len(lines) == 2 + len(axes)
-    for k, ln in zip(axes, lines[2:]):
+    from seamstress import playstyle
+    bl = playstyle.breakdown_text(p.brk, lang)              # 评分 v4：峡谷有一行「打法 · 强项 · 短板」
+    assert bl and lines[2] == "-# " + bl
+    assert len(lines) == 3 + len(axes)
+    for k, ln in zip(axes, lines[3:]):
         lab = charts.AXIS_SHORT[lang][k]
         team_rank = 1 + sum(1 for q in P.squad(rep) if q.six[k] > p.six[k])
         want = f"{lab} **{score8.disp_text(p.six[k])}** · " + ("队内 %d · 全场 #%d/10" if lang == "zh" else "team %d · game #%d/10") % (team_rank, p.ranks[k])
         assert ln == want
         for mid, raw, _n in p.subs[k]:
-            line = f"-# {score8.label(mid, lang)} {score8.fmt(mid, raw)}"
+            name, text = score8.sub_text(mid, raw, lang, {"k": p.kills, "d": p.deaths, "a": p.assists})
+            line = f"-# {name} {text}"
             assert (line in full) == (mid not in score8.PUBLIC_HIDE)
     assert score8.label("kp", lang) not in short           # 小维度只在展开后
     assert "/100" not in full and "0–100" not in full and not P.EMOJI_RE.search(full)

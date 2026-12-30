@@ -196,6 +196,7 @@ class PlayerLine:
     new_hidden: list = field(default_factory=list)   # 本局首次进名人堂的隐藏称号
     unlocked: list = field(default_factory=list)     # 本局解锁的成就（显示名）
     six: dict = field(default_factory=dict)          # R210：八维评分 0–100（键 = SIX = score8.DIMS；字段名沿用 2.0.3 的 six）
+    brk: dict = field(default_factory=dict)          # 评分 v4 分解 {arch, peak, pen, firsts, why}（playstyle.apply；只有峡谷）
     subs: dict = field(default_factory=dict)         # 八维小维度 {维: [(id, 原值, 0–1 分)]}（score8.rate）
     total: float = 0.0                               # R210：总分 0–100（分路加权）
     trank: int = 0                                   # R210：总分全场名次
@@ -933,13 +934,17 @@ def game_detail(rep: Report, with_thread: bool = False) -> dict:
          "bets": rep.bets, "fame": dict(rep.fame), "duels": rep.duels,
          # WS3：六维是复合评分（0–100）；没有 sv 的旧记录是原始数值（回顾页据此决定怎么显示）
          # R210：sv 3 = 八维评分，axes 是轴顺序（没有 axes 的旧记录按 LEGACY_SIX）；s8 = 数据来源 / 对线期 / 段位
-         "sv": 3, "axes": list(SIX), "s8": _s8_meta(rep)}
+         "sv": 3, "axes": list(SIX), "s8": _s8_meta(rep),
+         # 2026-12-27：scv 4 = 峡谷总分按打法 / 强项 / 短板 / 分位校准（playstyle.py）；没有 scv 的旧记录是 v3 总分
+         "scv": int((rep.score8 or {}).get("scv") or 3)}
     if with_thread:
         # 子指标拆解 / 评分曲线只放进组队战报那份副本（debriefs.json），不进名人堂（hall_of_fame.json 的存储预算不动）
         from . import score8
         for (_tid, ps), t in zip(groups, teams):
             for p, d in zip(ps, t["players"]):
                 d["sub"] = score8.compact(p.subs)
+                if p.brk:
+                    d["brk"] = dict(p.brk)
                 d["bt"] = p.btitle
                 if p.gank_lanes:
                     d["gl"] = dict(p.gank_lanes)
@@ -2689,7 +2694,7 @@ def player_dims(rep: Report, p, lang: str = "zh") -> list:
         return []
     app = score8.applicable_subs([q.subs for q in rep.players])
     return score8.dims_detail(p.subs or {}, p.six or {}, m.get("axes") or SIX, m.get("na") or (), _lang(lang), app,
-                              not getattr(p, "afk", False))
+                              not getattr(p, "afk", False), counts={"k": p.kills, "d": p.deaths, "a": p.assists})
 
 
 def trends_name(rep: Report) -> str:

@@ -222,7 +222,8 @@ def six_block(game: dict) -> dict:
     dims = None
     if new and not s8.get("unrated") and not s8.get("remake"):
         app = score8.applicable_subs([p.get("sub") or {} for p in ps])
-        dims = {lg: [score8.dims_detail(p.get("sub") or {}, p.get("six") or {}, axes, s8.get("na") or (), lg, app, ok, 100.0)
+        dims = {lg: [score8.dims_detail(p.get("sub") or {}, p.get("six") or {}, axes, s8.get("na") or (), lg, app, ok, 100.0,
+                                        counts={k: p.get(k) for k in ("k", "d", "a")})
                      for p, ok in zip(ps, scored)] for lg in ("zh", "en")}
     # round 4（ui-spec v6.3）：玩家色（同一局同一个人在所有图里同一个色）+ 走势图的 12 条线（一张图、一个坐标系；面板自己画 SVG）
     color, trend = [""] * len(ps), None
@@ -260,6 +261,8 @@ def six_block(game: dict) -> dict:
             # R210（sv 3）：总分 / 总分名次 / 分路、读不到的维度、数据来源、全队评分曲线
             "sv": sv, "total": [p.get("tot") for p in ps], "trank": [int(r or 0) for r in trank], "grank": [int(r or 0) for r in grank],
             "dims": dims, "trend": trend, "color": color,
+            # 评分 v4（scv 4，只有峡谷）：每人一行「打法：输出核心 · 强项 +1.8（全场分均伤害最高）· 短板 −2.4（死得太多）」；旧记录 / 其他模式 → ""
+            "brk": {lg: [_brk_text(p.get("brk"), lg) for p in ps] for lg in ("zh", "en")},
             "role": [p.get("role") or "" for p in ps], "na": list(s8.get("na") or []),
             "s8": {"src": dict(s8.get("src") or {}), "lane_end": s8.get("lane_end"), "fights": int(s8.get("fights") or 0),
                    "rank": s8.get("rank")},
@@ -272,6 +275,11 @@ def six_block(game: dict) -> dict:
 
 def _fmt(sv: int, mid: str, v) -> str:
     return score8.fmt(mid, v) if sv >= score8.SV else sixdim.fmt(mid, v)
+
+
+def _brk_text(brk, lang: str) -> str:
+    from . import playstyle
+    return playstyle.breakdown_text(brk, lang) if isinstance(brk, dict) else ""
 
 
 def _bt(tid) -> dict | None:

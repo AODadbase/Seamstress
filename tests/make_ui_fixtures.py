@@ -491,6 +491,7 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=3, arena=Fals
         return g
     g["sv"] = v
     if v >= 3:
+        g["scv"] = 4 if mode == "CLASSIC" else 3          # 评分 v4（playstyle.py）只用于峡谷
         g["axes"] = list(axes)
         g["s8"] = {"na": list(na), "rank": None if no_vision else {"tier": "EMERALD", "division": "IV", "n": 9},
                    "src": {"match": timeline, "timeline": timeline}, "lane_end": 812 if timeline and not no_vision else None,
@@ -643,7 +644,13 @@ def six_block(game, est=True):
             "s8": {"src": dict(s8.get("src") or {}), "lane_end": s8.get("lane_end"), "fights": int(s8.get("fights") or 0),
                    "rank": s8.get("rank")},
             "curve": game.get("curve"), "gank": [p.get("gl") or {} for p in ps],
+            "brk": {lg: [_brk(p.get("brk"), lg) for p in ps] for lg in ("zh", "en")},
             "bt": [_bt(p.get("bt")) for p in ps]}
+
+
+def _brk(brk, lang):
+    from seamstress import playstyle
+    return playstyle.breakdown_text(brk, lang) if isinstance(brk, dict) else ""
 
 
 def _bt(tid):

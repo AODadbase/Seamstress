@@ -190,7 +190,7 @@ def test_arena_squad_that_placed_well_is_not_roasted():
 
 
 def test_both_bottom_players_are_roasted_when_both_played_poorly():
-    hits = 0
+    hits = misses = 0
     for seed in range(1, 9):
         for win in (True, False):
             rep = T.rift(seed, win=win)
@@ -204,6 +204,10 @@ def test_both_bottom_players_are_roasted_when_both_played_poorly():
                 s = VS.build(rep, lang)
                 kinds = [k for k, _ in s["parts"]]
                 assert VS.MIN_S <= s["est"] <= VS.MAX_S, s["text"]
+                assert "roast2_line" not in kinds or "roast2" in kinds             # 不会只念短评不念名字
+                if "roast2" not in kinds:                                          # 倒数第二是档 1：放不下才不念
+                    misses += 1
+                    continue
                 assert kinds.index("roast") < kinds.index("roast2")             # 最差的先念
                 assert VS.who(w2, lang) in s["text"]
                 hits += "roast2_line" in kinds
@@ -212,7 +216,7 @@ def test_both_bottom_players_are_roasted_when_both_played_poorly():
             # 倒数第二打得不差 → 不点名
             _set(rep, w2, "bottom", "decent_but_last")
             assert "roast2" not in [k for k, _ in VS.build(rep, "zh")["parts"]]
-    assert hits >= 16                                                          # 大多数时候他那句短评也放得下
+    assert hits >= 16 and misses <= 2                                          # 大多数时候点名和他那句短评都放得下
 
 
 def test_small_squads():

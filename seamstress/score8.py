@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 import bisect
+import sys
 import logging
 import math
 from collections import Counter
@@ -88,10 +89,11 @@ class Profile:
 
 PROFILES = {
     "sr": Profile("sr", DIMS, ARENA_ONLY, False, True),
-    "aram": Profile("aram", ("kda", "dmg", "tank", "farm", "support", "cc", "survive"), LANE_METRICS | ARENA_ONLY, True, False),
+    # 每千经济承伤（R212 加回）只用于峡谷：PM 定这次斗魂 / 大乱斗 / 其他模式不动
+    "aram": Profile("aram", ("kda", "dmg", "tank", "farm", "support", "cc", "survive"), LANE_METRICS | ARENA_ONLY | {"tank_gold"}, True, False),
     "arena": Profile("arena", ("kda", "dmg", "tank", "support", "cc", "survive"),
-                     LANE_METRICS | {"dmg_gold", "alive", "life_avg", "contrib", "dmg_share"}, True, False),
-    "generic": Profile("generic", DIMS, LANE_METRICS | ARENA_ONLY, True, False),
+                     LANE_METRICS | {"dmg_gold", "tank_gold", "alive", "life_avg", "contrib", "dmg_share"}, True, False),
+    "generic": Profile("generic", DIMS, LANE_METRICS | ARENA_ONLY | {"tank_gold"}, True, False),
 }
 
 
@@ -867,6 +869,10 @@ METRICS: tuple = (
     M("taken_pm", "tank", .10, "hi", lambda pv, gv: _pm(fv(pv, "totalDamageTaken"), gv), "实际承伤 / 分", "Damage taken / min"),
     M("tank_death", "tank", .30, "hi", lambda pv, gv: None if TANK(pv) is None else TANK(pv) / max(1.0, _n(pv, "deaths")),
       "每死承伤", "Damage absorbed per death", also=(("survive", SECONDARY),)),
+    # R212（George 2026-12-27）：「每千经济承伤」加回来，只加分不扣分（bonus：不会拉低承伤维；别人的这一项高了仍可能经全场居中 / 对位间接影响一点）——穷人挨打多不该靠它被扣，
+    # 也不会像 round 2 那样拿钱少反而占便宜：只有它高于这一维当前平均时才计入。基线临时按 承伤/分 ÷ 金币/分 推，等 Riot 数据复核。
+    M("tank_gold", "tank", .10, "hi", lambda pv, gv: TANK(pv) / _n(pv, "goldEarned") if TANK(pv) is not None and _n(pv, "goldEarned") > 0 else None,
+      "每千经济承伤", "Damage absorbed per 1k gold", "x", bonus=True),
     M("tank_late", "tank", .15, "hi", _tl("tank_late"), "对线期后承伤 / 分", "Damage taken / min after laning"),
     M("tank_tf", "tank", .25, "hi", _tf_share("tf_tank"), "团战承伤占比", "Teamfight damage-taken share", "%"),
     # 发育（经济转化比只留在输出 / 承伤：经济越低转化比越高，放进发育会奖励穷人）
@@ -940,6 +946,7 @@ BASE: dict = {
     "tank_pm": _rows((1850, 3100), (1750, 3000), (1250, 2200), (1000, 1650), (1270, 2250)),
     "taken_pm": _rows((970, 1380), (970, 1340), (760, 1150), (680, 960), (710, 1120)),
     "tank_death": _rows((10800, 26000), (12000, 27000), (8300, 17500), (5700, 12000), (7000, 17000)),
+    "tank_gold": _rows((4.7, 7.3), (4.1, 6.4), (3.0, 4.7), (2.15, 3.4), (4.3, 6.7)),
     "tank_late": _rows((1350, 1950), (1300, 1900), (1030, 1650), (960, 1380), (980, 1520)),
     "tank_tf": _rows((.24, .32), (.22, .31), (.175, .245), (.165, .235), (.19, .27)),
     "cs_pm": _rows((7.2, 9.0), (7.0, 8.5), (7.3, 8.6), (7.5, 9.3), (1.1, 1.7)),
@@ -1233,7 +1240,13 @@ def score(gv: GV, baselines: Baselines = DEFAULT_BASELINES, rank: dict | None = 
     norms.update(_norms(gv, raw2, baselines, rank))
     dims = _dims(gv, norms, baselines)
     tots, ws = _totals(gv, dims, norms, baselines)
-    return {"raw": raw, "norms": norms, "dims": dims, "totals": tots, "weights": ws}
+    out = {"raw": raw, "norms": norms, "dims": dims, "totals": tots, "weights": ws, "brk": [{} for _ in gv.pvs], "scv": 3}
+    if gv.profile_id == "sr" and not gv.snapshot:
+        from . import playstyle                   # 评分 v4：峡谷整局总分按打法 / 强项 / 短板 / 分位校准
+        out["v3"] = tots
+        out["totals"], out["brk"] = playstyle.apply(sys.modules[__name__], gv, out, baselines)
+        out["scv"] = 4
+    return out
 
 
 def _rank(vals: list) -> list:
@@ -1307,6 +1320,7 @@ def _blank(gv: GV | None, rep, why: str) -> dict:
         p.six = {d: 0 for d in DIMS}
         p.afx = {}
         p.subs, p.total, p.trank, p.grank = {}, 0.0, 0, 0
+        p.brk = {}                              # 评过分后又变成重开 / 出错：不留旧的 v4 分解
         p.role = getattr(p, "role", "") or ""
         p.gank_lanes = {}
         p.afk, p.place = False, 0
@@ -1364,6 +1378,7 @@ def rate(rep, match=None, timeline=None, rank=None, baselines: Baselines = DEFAU
             subs[m.dim].append((mid, round(res["raw"][mid][i], 3), round(s / 100.0, 3)))
         p.subs = {d: rows for d, rows in subs.items() if d not in na}
         p.total = round(res["totals"][i], 1)
+        p.brk = dict(res["brk"][i]) if res.get("brk") and res["brk"][i] else {}
         p.role = pv.role
         p.gank_lanes = dict(pv.tf.get("gank_lanes") or {})
         p.afk = pv.afk
@@ -1377,7 +1392,7 @@ def rate(rep, match=None, timeline=None, rank=None, baselines: Baselines = DEFAU
             "src": {"match": bool(_match_index(used)), "timeline": gv.tl is not None},
             "lane_end": None if gv.lane_end is None else round(gv.lane_end), "lane_src": gv.lane_src,
             "fights": len(gv.fights), "role_based": gv.role_based, "profile": gv.profile_id, "remake": False, "unrated": "",
-            "weights": res["weights"], "curve": None, "events": []}
+            "weights": res["weights"], "curve": None, "events": [], "scv": res.get("scv", 3)}
     if baselines.adjusted and res.get("plain") is not None:
         meta["adj"] = baselines.adj                # 这一局用的修正表：只存在本机的对局记录里，不给别人看
         meta["plain"] = [round(x, 1) for x in res["plain"]]
@@ -1482,7 +1497,7 @@ def signed_text(v) -> str:
     return f"+{a:.1f}" if v > 0 and a else (f"−{a:.1f}" if v < 0 and a else "0.0")
 
 
-RETIRED = {"tank_gold": ("经济承伤转化比", "Damage absorbed per gold", "x")}      # 已退役的小维度：旧记录仍要能显示名字与原值
+RETIRED: dict = {}      # 已退役的小维度：旧记录仍要能显示名字与原值（{id: (中文, 英文, 单位)}）
 
 
 # 小维度的显示名（ui-spec v6.2 §3.3.5：中文全称 ≤ 10 字、英文全称；不写权重 / 基线 / 区间）。Metric 里的 zh / en 是内部说明用的旧名。
@@ -1496,7 +1511,7 @@ SUB_NAMES = {
     "dmg_death": ("平均每次死亡前伤害", "Damage per death"),
     "tank_pm": ("每分钟承伤（含减免）", "Taken + blocked/min"), "taken_pm": ("每分钟实际承受伤害", "Damage taken/min"),
     "tank_death": ("平均每次死亡前承伤", "Taken per death"), "tank_late": ("对线期后每分钟承伤", "Late taken/min"),
-    "tank_tf": ("团战承伤占比", "Fight taken share"),
+    "tank_tf": ("团战承伤占比", "Fight taken share"), "tank_gold": ("每千金币承伤", "Taken per 1k gold"),
     "cs_pm": ("每分钟补刀", "CS/min"), "gold_pm": ("每分钟金币", "Gold/min"), "lane_cs": ("对线期补刀差", "Lane CS lead"),
     "cs_team": ("补刀对比同分路", "CS vs. role average"), "turret_pm": ("每分钟推塔伤害", "Tower damage/min"),
     "neutral_pm": ("每分钟野怪与史诗伤害", "Monster damage/min"), "lane_adv": ("对线期经济与经验差", "Lane gold & XP lead"),
@@ -1530,7 +1545,7 @@ def fmt(mid: str, v, lang: str = "") -> str:
         return f"{n} 次" if lang == "zh" else f"{n}×" if lang else n
     if mid == "gank_pay":                     # 原值是被支援分路的内部分 → 显示量纲
         return disp_text(v)
-    if mid == "dmg_gold":                     # 每千金币伤害
+    if mid in ("dmg_gold", "tank_gold"):      # 每千金币伤害 / 承伤
         return f"{round(v * 1000):,}"
     if mid == "cs_team":                      # 相对同分路平均的差 → 百分比
         return f"{sign}{abs(round(v * 100))}%"
@@ -1572,8 +1587,20 @@ def applicable_subs(all_subs: list) -> dict:
     return {d: sorted(ids, key=lambda x: order.index(x) if x in order else 99) for d, ids in have.items()}
 
 
+KDA_COUNTS = {"kills": "k", "deaths": "d", "assists": "a"}
+KDA_COUNT_NAMES = {"kills": ("击杀", "Kills"), "deaths": ("死亡", "Deaths"), "assists": ("助攻", "Assists")}
+
+
+def sub_text(mid: str, raw, lang: str, counts: dict | None = None) -> tuple[str, str]:
+    """(名字, 原值文字)。KDA 的三项给了 counts（{"k", "d", "a"} 本局总数）时显示总数（George 12-27：「直接写总击杀 / 死亡 / 助攻」）；
+    打分仍按每 10 分钟算（长局不占便宜），只是不这样显示。"""
+    if counts and mid in KDA_COUNTS and counts.get(KDA_COUNTS[mid]) is not None:
+        return KDA_COUNT_NAMES[mid][0 if lang == "zh" else 1], str(int(counts[KDA_COUNTS[mid]]))
+    return label(mid, lang), fmt(mid, raw, lang)
+
+
 def dims_detail(subs: dict, six: dict, axes: list, na, lang: str = "zh", applicable: dict | None = None, scored: bool = True,
-                unit: float = 1.0) -> list:
+                unit: float = 1.0, counts: dict | None = None) -> list:
     """规格的 `players[].dims`（v6.2）：按轴顺序 [{"axis", "label", "score_display", "subs": [{"key", "name", "score_display",
     "raw_text"}]}]。subs 只含本模式适用的小项；这个人没有数据的小项照排，值写 `–`（score_display = None）——每个人的行数相同。
     分数都是显示量纲（3.0–16.0 一位小数）。不带权重、基线。subs 里每行 (id, 原值, 分)；unit = 分的满分（PlayerLine.subs 是 0–1 → 1；存档的 compact 形式是 0–100 → 100）。"""
@@ -1589,11 +1616,12 @@ def dims_detail(subs: dict, six: dict, axes: list, na, lang: str = "zh", applica
         for mid in ids:
             r = mine.get(mid)
             if r is None or not scored:
-                rows.append({"key": mid, "name": label(mid, lang), "score_display": None, "raw_text": "–"})
+                rows.append({"key": mid, "name": sub_text(mid, 0, lang, counts)[0] if counts else label(mid, lang),
+                             "score_display": None, "raw_text": "–"})
                 continue
             sc = float(r[2])
-            rows.append({"key": mid, "name": label(mid, lang), "score_display": disp(sc * 100 / unit),
-                         "raw_text": fmt(mid, r[1], lang)})
+            name, text = sub_text(mid, r[1], lang, counts)
+            rows.append({"key": mid, "name": name, "score_display": disp(sc * 100 / unit), "raw_text": text})
         out.append({"axis": k, "label": dim_name(k, lang), "score_display": disp((six or {}).get(k, 0)) if scored else None, "subs": rows})
     return out
 

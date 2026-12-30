@@ -1205,7 +1205,12 @@ function drill(M, m) {
   const set = (on, animate) => {
     bar.setAttribute('aria-expanded', String(on)); body.hidden = !on;
     if (on) DD_OPEN.add(who); else DD_OPEN.delete(who);
-    if (on && !built) { built = true; body.replaceChildren(dimList(M, m, rows)); }
+    if (on && !built) {
+      built = true;
+      const lang = typeof LANG !== 'undefined' && LANG === 'zh' ? 'zh' : 'en';
+      const bk = (((M.six.brk || {})[lang]) || [])[m.idx] || '';           // 评分 v4：打法 · 强项 · 短板（旧记录没有）
+      body.replaceChildren(...(bk ? [h('div', 'db-brk', bk)] : []), dimList(M, m, rows));
+    }
     if (on && animate) R().fadeIn(body);
   };
   const reset = () => { rows.forEach(d => SX_OPEN.delete(who + ':' + d.k)); built = false; };
@@ -1830,6 +1835,7 @@ html[data-motion=lite] .db .db-trsvg .ln,html[data-motion=lite] .db .db-trsvg .l
   display:flex;flex-direction:column;gap:8px;max-height:360px;overflow:auto}
 .db-titles{display:flex;flex-direction:column;gap:6px}
 .db-sx{display:flex;flex-direction:column;gap:4px}
+.db-brk{font-size:var(--fs-sm);color:var(--muted);margin:0 0 6px}
 .db-sx .axh{display:grid;grid-template-columns:minmax(84px,auto) minmax(0,1fr) 32px 32px 12px;align-items:center;gap:8px;width:100%;min-height:28px;padding:2px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .db-sx .axh:disabled{cursor:default}
 .db-sx .axh:focus-visible{outline:2px solid var(--gwen);outline-offset:2px}

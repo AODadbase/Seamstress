@@ -28,12 +28,14 @@ SRC = "S.5"
 RANKED_QUEUES = {420: "solo", 440: "flex"}
 DIMS = ("kda", "dmg", "tank", "farm", "support", "cc", "map", "survive")     # = score8.DIMS
 HI = 90                      # 八维内部分 90 = 显示 14.7（score8.disp）
-LOSER_FLOOR = 5.0            # 「躺着也赢」：显示量纲（3.0–16.0）的总分低于这个
+LOSER_FLOOR = 5.0            # 「躺着也赢」：显示量纲（3.0–16.0）的总分低于这个（v3 总分 / 非峡谷）
+LOSER_FLOOR_V4 = 5.0         # 峡谷 v4 总分（playstyle.py）：Riot 510 局留出一半里赢方最低 0.5% ≈ 5.1，和 v3 取同一个数
 # 下面都是显示量纲（玩家在战报上看到的数）；规格的内部分：15 → 1.95、20 → 2.6、25 → 3.25、95 → 15.35，取到说明里写的一位小数
 LANE_GAP = 2.0               # 对线赢家 / 全面压制：比对位高（规格 15 分）
 RK_BACK = 2.6                # 排位翻盘：领先曲线最低落后（规格 20 分）
 ABYSS = 3.3                  # 绝境回响：领先曲线最低落后（规格 25 分）
-SCORE_TOP = 15.4             # 九五至尊：总分（规格 95 分）
+SCORE_TOP = 15.4             # 九五至尊：总分（规格 95 分；v3 总分 / 非峡谷）
+SCORE_TOP_V4 = 15.4          # 峡谷 v4 总分：Riot 510 局留出一半里约前 1%（前 0.5% ≈ 15.5，最高 15.8），和 v3 取同一个数
 
 # 八维专精：(维, 中文族名, English)。名字平实，跟维度走
 DIM_NAMES = (
@@ -134,7 +136,7 @@ ROWS = [
     ("rs_lucky_win", "rs_lucky_win", "a_fun", GLD, True, "躺着也赢", "Along for the Ride",
      "总评分不到 5.0，队友把这局赢了", "Your team wins while your overall rating is under 5.0", "rs_lucky_win", 1),
     ("rs_lucky_win_10", "rs_lucky_win", "a_fun", PRM, True, "躺着也赢 ×10", "Along for the Ride ×10",
-     "10 局总评分不到 5.0 但赢了", "Your team wins 10 games while your overall rating is under 5.0", "rs_lucky_win", 10),
+     "10 局总评分不到 5.0但赢了", "Your team wins 10 games while your overall rating is under 5.0", "rs_lucky_win", 10),
     ("rs_lane_bully", "rs_lane_bully", "a_fun", GLD, True, "对线噩梦", "Lane Nightmare",
      "对线期（以战报里的对线期为准）被对位单杀 2 次以上", "Get solo-killed by your lane opponent 2+ times during laning (as shown in the post-game report)",
      "rs_lane_bully", 1),
@@ -292,6 +294,12 @@ def _thrown(p, g, k: int) -> bool:
     return False
 
 
+def _v4(g, v3: float, v4: float) -> float:
+    """这一局总分是 v4（峡谷，score8 写的 scv = 4）→ v4 门槛；其他模式 / 旧记录 → 原门槛。"""
+    rep = _rep(g)
+    return v4 if rep is not None and int((getattr(rep, "score8", None) or {}).get("scv") or 0) >= 4 else v3
+
+
 def _total_disp(p) -> float:
     from .score8 import disp
     return disp(getattr(p, "total", 0))
@@ -392,7 +400,7 @@ COUNTERS = {
     "rk_lane_win": lambda p, g: int(_ranked(g) and _real(g) and "lane_total_diff" in _fx(p)
                                     and round(_behind(_fx(p)["lane_total_diff"]), 1) >= LANE_GAP - 1e-9),
     **{f"rep_dim_{d}": (lambda d: lambda p, g: _dim_hi(p, g, d))(d) for d in DIMS},
-    "rs_lucky_win": lambda p, g: int(_rated(g) and _real(g) and p.win and not p.afk and _total_disp(p) < LOSER_FLOOR),
+    "rs_lucky_win": lambda p, g: int(_rated(g) and _real(g) and p.win and not p.afk and _total_disp(p) < _v4(g, LOSER_FLOOR, LOSER_FLOOR_V4)),
     "rs_first_in": lambda p, g: _int(_fx(p).get("fight_first")) if g is not None and g.rift else 0,
     "rs_loss_mvp": lambda p, g: int(_real(g) and not p.win and bool(p.mvp)),
 }
@@ -410,7 +418,7 @@ SPECIAL = {
     "rep_abyss": lambda p, g, st: _real(g) and p.win and bool(_lead(g)) and round(min(_lead(g)), 1) <= -ABYSS + 1e-9,
     "rep_rise": lambda p, g, st: _real(g) and _rank_scope(p, g) and p.grank == 1 and _ax2(st)["bottom"],
     "rep_all_round": lambda p, g, st: _all_round(p, g),
-    "rep_score_95": lambda p, g, st: _rated(g) and not p.afk and _total_disp(p) >= SCORE_TOP - 1e-9,
+    "rep_score_95": lambda p, g, st: _rated(g) and not p.afk and _total_disp(p) >= _v4(g, SCORE_TOP, SCORE_TOP_V4) - 1e-9,
     "rep_crush": lambda p, g, st: g is not None and g.rift and _crush(p, g),
     "rs_throw_1": lambda p, g, st: _thrown(p, g, 3000),
     "rs_throw_2": lambda p, g, st: _thrown(p, g, 5000),

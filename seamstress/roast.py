@@ -161,7 +161,7 @@ def team_context(rep) -> dict:
     mins = max(1.0, float(rep.length or 0) / 60.0)
     tot = [float(p.total or 0) for p in sq]
     c = {"profile": prof, "n": len(sq), "game_id": rep.game_id, "mins": mins, "lobby_avg": avg,
-         "team_avg": sum(tot) / len(tot) if tot else avg, "below": sum(1 for v in tot if v < avg - C.NEAR),
+         "team_avg": sum(tot) / len(tot) if tot else avg, "below": sum(1 for v in tot if v < avg - C._gap(C.NEAR, prof)),
          "kills": sum(p.kills for p in sq), "deaths": sum(p.deaths for p in sq),
          "kills_them": sum(p.kills for p in them), "dmg": sum(p.damage for p in sq), "dmg_them": sum(p.damage for p in them),
          "place": 0, "teams": 2, "win_cut": 1, "lost": False, "roast": False, "triggers": [], "facts": set()}
@@ -284,9 +284,10 @@ def title_triggers(c: dict) -> list:
     trigs = [t for t in c.get("triggers") or [] if t in TITLE_TRIGGERS]
     if "decent_but_last" in (c.get("triggers") or []):
         return []
-    if c["total"] > ROAST_MAX:                                # 绝对水平不算差（只是比这一局的人低）→ 保留普通称号
+    prof = c.get("profile", "")
+    if c["total"] > C._th(ROAST_MAX, prof):                                # 绝对水平不算差（只是比这一局的人低）→ 保留普通称号
         return []
-    if c["total"] > GENERIC_MAX or c["total"] > c["lobby_avg"] - GENERIC_GAP:
+    if c["total"] > C._th(GENERIC_MAX, prof) or c["total"] > c["lobby_avg"] - C._gap(GENERIC_GAP, prof):
         trigs = [t for t in trigs if t not in GENERIC]        # 没到"很差"：有具体毛病才给，没有就保留普通称号
     return trigs
 

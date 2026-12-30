@@ -436,11 +436,12 @@ def build(rep, lang: str = "zh", budget_s: float = TARGET_S, speed: float = 1.0,
         return estimate(" ".join(s[1] for s in segs if s[3] in groups), lang, speed)
 
     keep = {s[3] for s in segs if s[2] == 0}
+    def parent_ok(g: str) -> bool:                 # 称号 / 短评组（"…_t" / "…_l"）只跟着点名那组念：不会只念短评不念名字
+        return not (g.endswith(("_t", "_l")) and any(s[3] == g[:-2] for s in segs)) or g[:-2] in keep
+
     for rank in (1, 2):
         for g in dict.fromkeys(s[3] for s in segs if s[2] == rank):
-            if g[-2:] in ("_l", "_t") and g[:-2] not in keep:
-                continue                          # 单独成组的短评 / 称号跟着点名的那句走：没念名字就不念他的短评（不然听不出在说谁）
-            if est(keep | {g}) <= budget_s:
+            if parent_ok(g) and est(keep | {g}) <= budget_s:
                 keep.add(g)
     for g in dict.fromkeys(s[3] for s in segs if s[2] == 3):
         if est(keep) < MIN_S and est(keep | {g}) <= budget_s:

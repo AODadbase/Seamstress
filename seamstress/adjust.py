@@ -58,7 +58,7 @@ TIER_SLOPE = {"cs_pm": 0.030, "gold_pm": 0.015, "vis_pm": 0.020, "wards_pm": 0.0
 GROUP = {
     "dmg_pm": ("dmg", 1.0), "dmg_late": ("dmg", 1.0), "dmg_gold": ("dmg", 1.0), "dmg_death": ("dmg", 1.0),
     "dmg_share": ("dmg", SHARE_EXP), "dmg_tf": ("dmg", SHARE_EXP), "dmg_duo": ("dmg", SHARE_EXP),
-    "tank_pm": ("tank", 1.0), "taken_pm": ("tank", 1.0), "tank_death": ("tank", 1.0), "tank_late": ("tank", 1.0),
+    "tank_pm": ("tank", 1.0), "taken_pm": ("tank", 1.0), "tank_death": ("tank", 1.0), "tank_late": ("tank", 1.0), "tank_gold": ("tank", 1.0),
     "tank_tf": ("tank", SHARE_EXP),
     "cc_pm": ("cc", 1.0), "cc_eff": ("cc", 1.0), "cc_all": ("cc", 1.0), "cc_tf": ("cc", SHARE_EXP),
     "kills": ("kills", 1.0), "assists": ("assists", 1.0), "heal_shield": ("heal", 1.0),

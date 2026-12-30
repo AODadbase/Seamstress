@@ -341,6 +341,12 @@ def detail(r: dict, p, rep: P.Report, lang: str, team: list, comment: str = "") 
         return s, s
     n_all = len(rep.players)
     short, full = list(head), list(head)
+    if p is not None and getattr(p, "brk", None):
+        from . import playstyle
+        bl = playstyle.breakdown_text(p.brk, lang)            # 评分 v4：打法 · 强项 +x · 短板 −y
+        if bl:
+            short.append("-# " + bl)
+            full.append("-# " + bl)
     for k in axes:
         lab = charts.AXIS_SHORT[lang].get(k, k)
         v = None if k in na else charts._dim(r, k)
@@ -356,7 +362,8 @@ def detail(r: dict, p, rep: P.Report, lang: str, team: list, comment: str = "") 
         for mid, raw, _n in (p.subs or {}).get(k, []) if p is not None else []:
             if mid in score8.PUBLIC_HIDE:
                 continue
-            full.append(f"-# {score8.label(mid, lang)} {score8.fmt(mid, raw, lang)}")
+            name, text = score8.sub_text(mid, raw, lang, {"k": p.kills, "d": p.deaths, "a": p.assists})
+            full.append(f"-# {name} {text}")
         if k == "support" and p is not None and getattr(p, "gank_lanes", None):
             lanes = " · ".join(f"{score8.zone_name(z, lang)} {n}" for z, n in sorted(p.gank_lanes.items(), key=lambda kv: -kv[1]))
             full.append(f"-# {bt['gank']}{'：' if lang == 'zh' else ': '}{lanes}")
