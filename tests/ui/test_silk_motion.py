@@ -40,10 +40,14 @@ FREEZE = ("() => { window.__flowHold = true; window.__moManual = true; MUSIC.cur
 PROBE = """() => { const q = s => document.querySelector(s), e = STAGE._ST.el, o = n => n.style.opacity;
   const pc = [...document.querySelectorAll('.lg-card[data-state=playing]')].map(c => c.dataset.scene).join(',');
   return {name: e.name.textContent, title: e.title.textContent, nop: o(e.name), sop: o(e.song), eop: o(e.eb), stf: e.song.style.transform,
-    nd: document.querySelectorAll('.sx-nd').length, was: document.querySelectorAll('.sx-was').length, card: pc, stage: e.st.dataset.scene,
+    nd: document.querySelectorAll('.sx-nd:not(.sx-ndf)').length, was: document.querySelectorAll('.sx-was').length, card: pc, stage: e.st.dataset.scene,
     base: MO.G.base, front: MO.G.front, ghost: !!MO.G.ghost, dim: MO.G.dim == null ? 1 : MO.G.dim, live: MO.TL.live(), hold: STAGE.holding(), chip: q('#phase').textContent,
     hl: [...document.querySelectorAll('#lkr .lg-card[data-state=playing]')].filter(c => +getComputedStyle(c, '::after').opacity > .5).length,
     vis: [...document.querySelectorAll('#lkr .lg-card')].filter(c => (c.dataset.state === 'playing' || c.classList.contains('sx-was')) && +getComputedStyle(c, '::after').opacity > .1).length,
+    fl: [...document.querySelectorAll('#lkr .lg-card')].filter(c => { if (c.dataset.state !== 'playing' && !c.classList.contains('sx-was')) return false;
+      const cs = getComputedStyle(c, '::after'), k = cs.scale && cs.scale !== 'none' ? +cs.scale.split(' ')[0] : 1; return +cs.opacity * k > .5; }).length,
+    fmax: Math.max(0, ...[...document.querySelectorAll('#lkr .lg-card')].filter(c => c.dataset.state === 'playing' || c.classList.contains('sx-was')).map(c => {
+      const cs = getComputedStyle(c, '::after'), k = cs.scale && cs.scale !== 'none' ? +cs.scale.split(' ')[0] : 1; return +cs.opacity * k; })),
     wseed: MUSIC._WV.seed.split('|')[0], ctfn: (pc.length ? document.querySelector('#lkr .lg-card[data-state=playing]').style.transform : ''),
     th: document.querySelectorAll('.sx-th').length, pin: document.querySelectorAll('.sx-pin').length, t: MO.now(),
     fold: [...document.querySelectorAll('.sk-l1')].map(f => f.getAttribute('transform') || '').join('|'),
@@ -122,19 +126,16 @@ def test_frozen_clock_first_frame_and_last_frame(env, lv, what):
     if lv == "off":
         assert f0["name"] == new_name and f0["title"] == new_title and not f0["live"] and f0["nop"] == "" and f0["sop"] == ""
     else:
-        # 第一帧：还是旧的那一套（字没换、卡片没换），但已经在压暗（看得见的反馈），没跳到终态、也没到 0
+        # pr6d（评审 landing-pr6c-motion 必修 1：数据到了还压暗 80ms 才换）：数据到的那一帧就是新的那一套（不欠提交），字从还读得出的一档（SYS_A）起提亮，没跳到终态
         tx = "nop" if what == "scene" else "sop"
-        assert f0["hold"] and f0["title"] == before["title"] and f0["card"] == before["card"] and f0["chip"] == before["chip"], f0
-        assert .3 <= float(f0[tx]) < .95, f0
+        assert not f0["hold"] and f0["title"] == new_title and f0["card"] == ("dragon" if what == "scene" else "lobby"), f0
+        assert .5 <= float(f0[tx]) < .95, f0
         fr = step_until_done(S)
         assert fr and not fr[-1]["live"] and len(fr) * 16 <= (650 if lv == "full" else 260), len(fr)
         for x in [f0] + fr:
-            # 一套数据：舞台、卡片、芯片同一个场景（压暗中全是旧的，提交后全是新的）
-            assert x["card"] == x["stage"], x
-            if x["hold"]:
-                assert x["title"] == before["title"] and x["card"] == before["card"] and x["chip"] == before["chip"], x
-            else:
-                assert x["title"] == new_title and x["card"] == ("dragon" if what == "scene" else "lobby"), x
+            # 一套数据：舞台、卡片同一个场景，而且从数据到的那一帧起全是新的（没有一帧欠着提交）
+            assert x["card"] == x["stage"] and not x["hold"], x
+            assert x["title"] == new_title and x["card"] == ("dragon" if what == "scene" else "lobby"), x
             for k in ("nop", "sop", "eop"):
                 assert x[k] == "" or float(x[k]) >= .3 - 1e-3, x
             # 画出来的就是时间轴写的那个值：没有 CSS 过渡再拖一遍（lite 档全局有透明度过渡，时间轴写值时要压掉）
@@ -149,7 +150,9 @@ def test_frozen_clock_first_frame_and_last_frame(env, lv, what):
             else:
                 assert any("translateY" in x["stf"] for x in fr)
         for x in [f0] + fr:
-            assert x["was"] == 0 and x["hl"] == 1, x       # pr6b：任何一帧只有一面「正在放」的旗（旧旗不和新旗同时亮）
+            # pr6b：任何一帧只有一面旗（旗面 = ::after 透明度 × scale > .5）；pr6d：旧卡在交接里挂 .sx-was 接着被抽完，但不会和新旗同时 > .5
+            assert x["fl"] <= 1 and x["hl"] <= 1 and x["was"] <= (1 if what == "scene" else 0), x
+        assert fr[-1]["was"] == 0
     end = S.js(PROBE)
     assert end["name"] == new_name and end["title"] == new_title and not end["hold"], end
     assert (end["nop"], end["sop"], end["eop"], end["stf"], end["nd"], end["was"], end["hi"], end["fold"], end["ctf"], end["th"]) == ("", "", "", "", 0, 0, 0, "|", "", 0), end
@@ -264,7 +267,7 @@ def settled(S, scene, track=None):
 
 @pytest.mark.parametrize("at", [40, 200, 450])
 def test_click_again_mid_animation(env, at):
-    """换场景走到 at ms（40 = 还在压暗、提交还欠着；200 = 提亮中；450 = 针还在走）时再换一个场景：旧的跳到终态、新的从头播，落定后一套数据、没有残留。"""
+    """换场景走到 at ms（40 = 刚提交、提亮中；200 = 提亮走完、针还在走；450 = 针淡出后）时再换一个场景：旧的跳到终态、新的从头播，落定后一套数据、没有残留。"""
     S = frozen(env, "full")
     to_scene(S, "dragon", "full")
     S.js("(ms) => __moAdv(ms, 16)", at)
@@ -274,7 +277,7 @@ def test_click_again_mid_animation(env, at):
     S.P.p.dispatch_event("#st-sw", "pointerdown", {"button": 0, "clientX": 1, "clientY": 1})
     assert S.js("() => STAGE.holding()") is False and S.js("() => STAGE._ST.last.playing") == "rift"
     S.P.p.dispatch_event("#st-sw", "pointerup")
-    S.js("() => __moAdv(800, 16)")
+    S.js("() => __moAdv(2000, 16)")                   # pr6d：按「换一首」开始等回话，这里后端不换歌 → --d-hold 后退回原样（也要走完）
     settled(S, "rift")
     S.close()
 
@@ -356,12 +359,29 @@ def test_press_feedback(env, lv, sel):
         assert f0["tf"] == "" and f0["eye"] == 0 and f0["pin"] == 0 and f0["op"] and float(f0["op"]) < 1, f0
     else:
         assert f0 == {"tf": "", "op": "", "eye": 0, "eyeOp": "", "pin": 0, "pat": 0, "ring": 0, "marks": 0}, f0
-    end = {k: v for k, v in end.items() if k not in ("pin", "pat", "ring")}
-    assert end == {"tf": "", "op": "", "eye": 0, "eyeOp": "", "marks": 0}, end
+    # 松手 --d-fast 回位（pr6d：会换数据的按下——试听钮、换一首——压痕 / 平针 / 平针圈留着等回话，见 test_press_pending_holds_until_data；
+    # 试听钮的回话按真实时间随时可能到，到了新旗会抬起（卡片 translateY），所以卡片的 transform 放到全部走完以后再查）
+    assert {k: end[k] for k in ("op", "eye", "eyeOp")} == {"op": "", "eye": 0, "eyeOp": ""}, end
+    assert end["tf"] == "" or sel == "#lg-dragon .lg-act", end
+    if sel.endswith(".lg-name") or lv != "full":
+        assert end["marks"] == 0 and end["pin"] == 0, end
     assert S.js("() => ['press', 'eye', 'release'].some(k => MO.TL.live(k))") is False   # （点试听会换场景：那条时间轴不归这里管）
-    S.js("(ms) => __moAdv(ms, 16)", 1900)                  # 试听钮留着的那道线：--d-hold 内没被换场景接走就淡掉
-    assert S.js("() => [document.querySelectorAll('.sx-pin').length, MO.TL.live('pin')]") == [0, False]
+    drain(S)                                               # 回话（真实时间的轮询）来了就交给新状态，没来就 --d-hold 后退回原样：都要收干净
+    assert S.js("() => [document.querySelectorAll('.sx-pin, .sx-pat, .sx-ring').length, MO.TL.live()]") == [0, False]
+    assert S.js(PRESS, sel)["tf"] == "" 
     S.close()
+
+
+def drain(S, n=60):
+    """冻结时钟下把所有时间轴走完：轮询按真实时间回来（可能在中途开新的换场景 / 换歌），所以一边推虚拟时钟一边让出真实时间。"""
+    for _ in range(n):
+        S.js("() => __moAdv(100, 16)")
+        if not S.js("() => MO.TL.live()"):
+            S.P.p.wait_for_timeout(300)
+            if not S.js("() => MO.TL.live()"):
+                return
+        S.P.p.wait_for_timeout(20)
+    raise AssertionError("时间轴走不完")
 
 
 def test_stage_buttons_do_not_get_global_needle(env):
@@ -455,9 +475,9 @@ def test_scene_settle_within_200ms_frozen(env):
     S.close()
 
 
-# 真实时间：MutationObserver 记「写出 ≥ .99 的那一帧」（时间轴在共享时钟的 rAF 里写，这一帧随后就画），起点 = 压暗开始那一刻（轮询处理里）
+# 真实时间：MutationObserver 记「写出 ≥ .99 的那一帧」（时间轴在共享时钟的 rAF 里写，这一帧随后就画），起点 = 轮询带回新场景、提交那一刻
 REAL_SETTLE = """(to) => new Promise(res => { const e = STAGE._ST.el; let t0 = null, out = null;
-  const h0 = STAGE.fx.hold; STAGE.fx.hold = function () { const r = h0.apply(this, arguments); if (r && t0 == null) t0 = performance.now(); return r; };
+  const h0 = STAGE.fx.hold; STAGE.fx.hold = function (m, p) { const r = h0.apply(this, arguments); if (t0 == null && m && p && m.playing !== p.playing) t0 = performance.now(); return r; };   // 起点 = 数据到、提交的那一刻（pr6d 起不再欠着提交）
   const mo = new MutationObserver(() => { if (t0 == null || out != null || STAGE.holding() || e.name.textContent !== sceneName(to)) return;
     if ([e.name, e.song, e.eb].every(n => n.style.opacity === '' || +n.style.opacity >= .99)) out = performance.now() - t0; });
   for (const n of [e.name, e.song, e.eb]) mo.observe(n, {attributes: true, attributeFilter: ['style'], childList: true, subtree: true, characterData: true});
@@ -525,24 +545,32 @@ def test_play_start_frames_and_last_frame_static(env, lv):
     if lv == "off":
         assert _clean(f0) == CLEAN and f0["n"] == 0, f0
     else:
-        # 第一帧：新出现的歌名行、眉标已经看得见（≥ .3），但不是终态（不闪）
-        assert .3 <= float(f0["sop"]) < .95 and .3 <= float(f0["eop"]) < .95, f0
+        # 第一帧：新出现的歌名行、眉标已经看得见（≥ .25；pr6d 从 .3 降到 .25：从「没有」到第一帧的一跳 ≤ .35，见 test_play_start_is_a_continuous_handover），但不是终态（不闪）
+        assert .25 <= float(f0["sop"]) < .95 and .25 <= float(f0["eop"]) < .95, f0
         if lv == "full":
-            assert .6 <= float(f0["k"]) < 1 and 0 < f0["base"] < 1 and "translateY" in f0["stf"] and f0["hi"] and float(f0["hi"]) < 1, f0
+            # pr6d：丝带由针从左往右缝出来（门控 front，针前面还是平线 base = 0），不再整条一起鼓
+            assert .6 <= float(f0["k"]) < 1 and f0["base"] == 0 and 0 < f0["front"] < .2 and "translateY" in f0["stf"] and f0["hi"] and float(f0["hi"]) < 1, f0
         else:
             assert f0["k"] == "" and f0["stf"] == "" and f0["base"] == 1 and f0["hi"] and float(f0["hi"]) < 1, f0
         fr = _play_frames(S)
-        assert fr and not fr[-1]["live"] and len(fr) * 16 <= (140 if lv == "full" else 150) + 16, len(fr)
+        D = S.js("() => MO.D")
+        # full：字在 --d-fast 里落定（≤ 200ms 另见 test_play_start_settle_within_200ms_frozen），针走 --d-base（≤ 300ms）再 --d-exit-bar 淡出；lite：--d-lite
+        tl = D["base"] + D["exitBar"] if lv == "full" else D["lite"]
+        assert fr and not fr[-1]["live"] and len(fr) * 16 <= tl + 16, len(fr)
+        if lv == "full":
+            assert D["base"] <= 300
+            txt = next(i for i, x in enumerate(fr) if all(x[k] == "" or float(x[k]) >= .999 for k in ("sop", "eop")))
+            assert (txt + 1) * 16 <= D["fast"] + 16, (txt, fr[txt])
         for x in [f0] + fr:
             assert x["state"] == "play" and x["title"] == "Night Harbor", x
             for k in ("sop", "eop"):
-                assert x[k] == "" or float(x[k]) >= .3 - 1e-3, x
+                assert x[k] == "" or float(x[k]) >= .25 - 1e-3, x
             assert x["lag"] < .01, x                  # 画出来的就是时间轴写的值（lite 的全局过渡被压掉）
             if lv == "lite":
                 assert x["k"] == "" and x["stf"] == "" and x["base"] == 1, x
         log = S.js("() => __moLog.filter(l => l.kind === 'play').slice(-1)[0]")
         assert log["how"] == "end" and log["input"] - log["t0"] <= 17, log
-        assert log["end"] <= (140 if lv == "full" else 150) + 17, log
+        assert log["end"] <= tl + 17, log
     end = S.js(PPROBE)
     assert _clean(end) == CLEAN and end["cop"] >= .999, end
     S.P.p.wait_for_function("() => { const m = STAGE._ST.last; return !!m.ord && m.ord.n === 3 && !MO.TL.live(); }")
@@ -570,10 +598,11 @@ def test_play_start_settle_within_200ms_frozen(env):
     S = frozen(env, "full", playing="")
     _press_play(S)
     S.P.p.wait_for_function("() => MO.TL.live('play')")
-    ms = _settle_frozen(S, "play", ["song", "eb"])
+    ms = _settle_frozen(S, "play", ["song", "eb", "t0", "tp", "t1", "nx"])
     assert ms <= SETTLE_MS, ms
-    S.js("() => __moAdv(200, 16)")
-    assert S.js("() => __moLog.filter(l => l.kind === 'play').slice(-1)[0].end") <= SETTLE_MS
+    S.js("() => __moAdv(400, 16)")
+    # 时间轴整段 = 针 --d-base（≤ 300ms，缝线上限）+ 针淡出 --d-exit-bar；字的落定见上
+    assert S.js("() => __moLog.filter(l => l.kind === 'play').slice(-1)[0].end") <= S.js("() => MO.D.base + MO.D.exitBar") + 17
     S.close()
 
 
@@ -734,7 +763,10 @@ def test_one_flag_and_wave_never_leads_title(env, lv, what):
     fr = _frames_with_tick(S)
     assert len(fr) > 4 and not fr[-1]["live"], len(fr)
     for x in fr:
-        assert x["hl"] == 1 and x["vis"] == 1, x                            # 亮着的（> .5）正好一面，看得见的（> .1）也只有这一面
+        # 亮着的（> .5）正好一面。pr6d：旧旗不再在提交那一帧消失，而是挂 .sx-was 被同一根针接着抽完（看得见的可以是两面的一部分），
+        # 但「旗面」（透明度 × scale）> .5 的任何一帧最多一面
+        # （lite 没有针：旧旗前一半 --d-lite 里退完、新旗 .3 → 1，交叉那一两帧两面都在 .5 上下——不会两面同时 > .5，也不会一面都看不见：最亮的那面 ≥ .4）
+        assert x["hl"] <= 1 and x["fl"] <= 1 and x["vis"] <= 2 and x["fmax"] >= .4, x
         assert x["wseed"] == x["title"], x
     swap = next(i for i, x in enumerate(fr) if not x["hold"])
     if lv == "full" and what != "song":
@@ -787,6 +819,9 @@ def test_song_settle_within_200ms_frozen(env):
     S.close()
 
 
+# 把下一次 api(name) 挂起，window.__defer() 放行（模拟后端回话的时刻；pr6d 起测「数据到之前 / 到的那一帧」用）
+DEFER = """(name) => { const a0 = window.api; window.__defer = null;
+  window.api = function (n, x) { if (n === name) { window.api = a0; return new Promise(res => { window.__defer = () => a0(n, x).then(res, res); }); } return a0.apply(this, arguments); }; }"""
 CARD_BOX = "(s) => { const r = document.querySelector(s).closest('.lg-card').getBoundingClientRect(); return {x: r.left - 8, y: r.top - 16, width: r.width + 16, height: r.height + 24}; }"
 
 
@@ -796,6 +831,7 @@ def test_click_pressed_state_on_pointerdown_frame(env, sel):
     试听钮松手后线留在旗上，换场景提交时交给新旗、跟着提亮收掉。"""
     from PIL import Image
     S = frozen(env, "full")
+    S.js(DEFER, "test")                                                   # pr6d：后端回话由测试放行（不赌真实时间的轮询什么时候到）
     box = S.js(CARD_BOX, sel)
     b = S.P.p.locator(sel).bounding_box()
     S.P.p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
@@ -811,6 +847,7 @@ def test_click_pressed_state_on_pointerdown_frame(env, sel):
     pins = S.js("() => document.querySelectorAll('.sx-pin').length")
     if "lg-act" in sel:
         assert pins == 1                                                  # 松手后线还在（等后端换场景）
+        S.js("() => { const f = __defer; window.__defer = null; f && f(); }")
         S.P.p.wait_for_function("() => MO.TL.live('scene') || STAGE._ST.last.playing === 'dragon'")
         S.js("() => __moAdv(900, 16)")
         assert S.js("() => [document.querySelectorAll('.sx-pin').length, MO.TL.live()]") == [0, False]
@@ -915,7 +952,7 @@ def test_stage_button_pointerdown_frame_feedback(env, sel):
     nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", f0["tf"])]
     assert nums == [1, .92 if sel == "#st-pp" else .95] and f0["ring"] > .8, f0
     S.P.p.mouse.up()
-    S.js("() => __moAdv(400, 16)")
+    drain(S)                                               # 换一首会等回话（平针圈留着），回话来了交给新歌
     assert S.js("() => document.querySelectorAll('.sx-ring, .sx-eye').length") == 0
     S.close()
 
@@ -960,7 +997,7 @@ def test_entry_one_page_at_a_time_and_needle_leaves(env, lv):
 
 
 FLAGP = """() => { const o = {};
-  for (const c of document.querySelectorAll('#lkr .lg-card[data-state=playing]')) { const cs = getComputedStyle(c, '::after'), s = cs.scale && cs.scale !== 'none' ? cs.scale.split(' ').map(Number) : [1, 1];
+  for (const c of document.querySelectorAll('#lkr .lg-card:is([data-state=playing], .sx-was)')) { const cs = getComputedStyle(c, '::after'), s = cs.scale && cs.scale !== 'none' ? cs.scale.split(' ').map(Number) : [1, 1];
     o[c.dataset.scene] = +cs.opacity * s[0] * (s.length > 1 ? s[1] : s[0]); }
   return {p: o, hold: STAGE.holding(), live: MO.TL.live()}; }"""
 
@@ -988,9 +1025,196 @@ def test_flag_handover_is_sewn_not_a_hard_jump(env, what):
     jumps = [max(abs(b["p"].get(k, 0) - a["p"].get(k, 0)) for k in ids) for a, b in zip(fr, fr[1:])]
     assert max(jumps) <= .45, jumps
     assert sum(1 for x in fr if any(.08 < v < .92 for v in x["p"].values())) >= 3, fr
-    assert all(len(x["p"]) == 1 for x in fr), fr
+    assert all(sum(1 for v in x["p"].values() if v > .5) <= 1 for x in fr), fr     # 一帧最多一面旗 > .5
     if what != "play":
-        last_hold = [x for x in fr if x["hold"]][-1]
-        assert last_hold["p"].get("lobby", 0) <= .25, last_hold          # 旧旗提交前已经收完（不和新旗交叉）
+        # pr6d：数据到的那一帧就提交——旧旗（挂 .sx-was）从提交那一帧起被同一根针接着往右抽完，只减不增，走完就不在了
+        old = [x["p"].get("lobby", 0) for x in fr]
+        assert old[0] > .3 and all(b <= a + 1e-6 for a, b in zip(old, old[1:])) and old[-1] == 0, old
+        assert not any(x["hold"] for x in fr), fr
     assert S.js("() => document.querySelectorAll('#lkr [style*=\"--sx-fs\"], .sx-ndf').length") == 0
     S.close()
+
+
+
+# ---------------- pr6d（评审 ui-critic/reviews/landing-pr6c-motion.md：门槛 4/5 没过）----------------
+# 0 = pointerdown；后端回话（数据到）由测试放行（DEFER），冻结时钟每帧 16ms。
+PEND_P = """() => { const e = STAGE._ST.el, m = STAGE._ST.last, o = n => n.style.opacity === '' ? 1 : +n.style.opacity, v = s => { const n = document.querySelector(s); return n ? +getComputedStyle(n).opacity : 0; };
+  return {last: [m.playing, m.track, m.state], title: e.title.textContent, name: e.name.textContent, hold: STAGE.holding(), nop: o(e.name), sop: o(e.song), eop: o(e.eb),
+    pat: v('.sx-pat'), pin: v('.sx-pin'), ring: v('.sx-ring'), live: MO.TL.live(), pend: MO.TL.live('pend'), t: MO.now()}; }"""
+ACT = {"song": ("lobby", "#st-sw", "scene_jump", "sop"), "scene": ("lobby", "#lg-dragon .lg-act", "test", "nop"), "play": ("", "#st-pp", "test", "eop")}
+
+
+def _press_and_hold(S, sel, api, release=96, data=150):
+    """pointerdown → release ms 松手 → data ms 放行后端回话。返回 (数据到之前每一帧, 数据到的那一帧)。"""
+    S.js(DEFER, api)
+    b = S.P.p.locator(sel).bounding_box()
+    S.P.p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    S.P.p.mouse.down()
+    pre = [S.js(PEND_P)]
+    t = 0
+    while t < data:
+        S.js("() => __moAdv(16, 16)"); t += 16
+        if t == release:
+            S.P.p.mouse.up()
+        pre.append(S.js(PEND_P))
+    S.P.p.wait_for_function("() => !!window.__defer")
+    k0 = pre[-1]["last"]
+    S.js("() => { const f = __defer; window.__defer = null; f(); }")
+    S.P.p.wait_for_function("(k) => JSON.stringify(STAGE._ST.last && [STAGE._ST.last.playing, STAGE._ST.last.track, STAGE._ST.last.state]) !== JSON.stringify(k) || STAGE.holding()", arg=k0)
+    return pre, S.js(PEND_P)
+
+
+@pytest.mark.parametrize("lv", ["full", "lite"])
+@pytest.mark.parametrize("what", ["song", "scene", "play"])
+def test_data_commits_the_frame_it_arrives(env, lv, what):
+    """必修 1（5/5：数据 150ms 回来，画面 233ms 才换，旧标题多淡了约 83ms）：要换掉的字在 pointerdown 起就压到还读得出的一档（≥ .3，不是 0），
+    数据到的那一帧（轮询处理的那一个任务里，不推时钟）就整份提交——不欠着、标题已是新的，而且字从压到的那一档接着提亮（不先跳回 1、也不再往下压）。"""
+    playing, sel, api, k = ACT[what]
+    S = frozen(env, lv, playing=playing)
+    pre, f = _press_and_hold(S, sel, api)
+    assert all(x["last"] == pre[0]["last"] and not x["hold"] for x in pre), pre        # 数据到之前：一份都没提交（旧的一套）
+    lo = pre[-1][k]
+    assert .25 - 1e-3 <= lo <= .6, pre[-1]                                             # 等回话：压到还读得出的那一档（起线那句说明 / 眉标 .25，换场景 / 换歌 .4）
+    assert not f["hold"] and f["last"] != pre[-1]["last"], f                          # 数据到的那一帧就是新的一套
+    assert f[k] >= lo - 1e-3 and f[k] < .95, (lo, f)                                  # 从那一档接着提亮
+    fr = [f]
+    for _ in range(40):
+        S.js("() => __moAdv(16, 16)"); fr.append(S.js(PEND_P))
+        if not fr[-1]["live"]:
+            break
+    assert all(x["last"] == f["last"] and x["title"] == f["title"] for x in fr), fr     # 提交以后不再回头
+    assert all(b[k] >= a[k] - 1e-3 for a, b in zip(fr, fr[1:])), [x[k] for x in fr]   # 只亮不暗
+    S.close()
+
+
+@pytest.mark.parametrize("what", ["scene", "song"])
+def test_system_change_commits_immediately(env, what):
+    """系统自己换（游戏阶段变了 / 后端自己换歌，没有按下）：数据到的那一帧就提交，新字从 .55（还读得出）起提亮，不再先压暗 80ms。"""
+    S = frozen(env, "full")
+    if what == "scene":
+        S.cur.update(playing="dragon", song="dragon-0", paused=False)
+    else:
+        S.cur["song"] = "lobby-1"
+    S.P.p.wait_for_function("(k) => MO.TL.live(k)", arg=what)
+    f = S.js(PEND_P)
+    k = "nop" if what == "scene" else "sop"
+    assert not f["hold"] and f["title"] == ("Ember Run" if what == "scene" else "Paper Lanterns") and .55 - 1e-3 <= f[k] < .95, f
+    log = S.js("(k) => __moLog.filter(l => l.kind === k).slice(-1)[0]", what)
+    assert log["input"] - log["t0"] <= 17, log                                         # 时间轴的原点就是数据到的那一刻（没有先压暗的一段）
+    S.close()
+
+
+@pytest.mark.parametrize("what", ["scene", "song", "play"])
+def test_press_pending_holds_until_data(env, what):
+    """必修 3（4/5：松手后底色就撤了，100–233ms 手上是空的）：会换数据的按下，松手以后到数据回来之前每一帧都有看得见的「等回话」——
+    卡片：压痕（> .5）+ 旗顶平针（> .5）；舞台按钮：平针圈（> .5）。数据回来后 --d-fast 内交给新状态（标记淡完、删掉）。数据晚到 400ms 也一样。"""
+    playing, sel, api, _ = ACT[what]
+    S = frozen(env, "full", playing=playing)
+    pre, f = _press_and_hold(S, sel, api, data=400)
+    after = [x for i, x in enumerate(pre) if i * 16 >= 96]
+    card = sel.startswith("#lg")
+    for x in after:
+        if card:
+            assert x["pat"] > .5 and x["pin"] > .5, x
+        else:
+            assert x["ring"] > .5, x
+    fr = [f]
+    for _ in range(int((S.js("() => MO.D.fast") + 34) / 16)):
+        S.js("() => __moAdv(16, 16)"); fr.append(S.js(PEND_P))
+    assert fr[-1]["pat"] + fr[-1]["pin"] + fr[-1]["ring"] < .02, fr[-1]                  # --d-fast 内交完（节点跟着这次动效的时间轴走完再删）
+    assert any((x["pat"] + x["pin"] + x["ring"]) > .2 for x in fr[:3]), fr[:3]          # 交接：不是在数据到的那一帧一下子没了
+    drain(S)
+    assert S.js("() => document.querySelectorAll('.sx-pat, .sx-pin, .sx-ring').length") == 0
+    S.close()
+
+
+def test_pending_without_reply_returns_to_rest(env):
+    """按了「换一首」后端一直不回话：--d-hold 内一直等着（字压着、平针圈留着），之后 --d-exit-bar 退回原样，什么都不留。"""
+    S = frozen(env, "full")
+    S.js(DEFER, "scene_jump")
+    b = S.P.p.locator("#st-sw").bounding_box()
+    S.P.p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    S.P.p.mouse.down(); S.js("() => __moAdv(96, 16)"); S.P.p.mouse.up()
+    D = S.js("() => MO.D")
+    S.js("(ms) => __moAdv(ms, 16)", D["hold"] - 200)
+    x = S.js(PEND_P)
+    assert x["pend"] and x["sop"] < .7 and x["ring"] > .5, x
+    S.js("(ms) => __moAdv(ms, 16)", 200 + D["exitBar"] // 2)
+    m = S.js(PEND_P)
+    assert x["sop"] + .1 < m["sop"] < 1 and 0 < m["ring"] < x["ring"], (x, m)          # 退回是 --d-exit-bar 里慢慢回去的（不是到点一帧跳回）
+    S.js("(ms) => __moAdv(ms, 16)", D["exitBar"] - D["exitBar"] // 2 + 32)
+    x = S.js(PEND_P)
+    assert not x["live"] and x["sop"] == 1 and x["ring"] == 0 and x["title"] == "Night Harbor", x
+    assert S.js("() => [document.querySelectorAll('.sx-pat, .sx-pin, .sx-ring').length, STAGE._ST.el.song.getAttribute('style') || '', MO.G.dim]") == [0, "", 1]
+    S.close()
+
+
+# 每一块「看得见的程度」（自己和祖先的透明度连乘；hidden / display:none = 0）。起线时要连续交接的那些块
+BLOCKS = """() => { const e = STAGE._ST.el, vis = n => { if (!n || n.hidden || !n.isConnected || !n.getClientRects().length) return 0; let o = 1;
+    for (let x = n; x && x.nodeType === 1; x = x.parentElement) o *= +getComputedStyle(x).opacity; return o; };
+  const c = document.querySelector('#lkr .lg-card[data-state=playing]'), cs = c && getComputedStyle(c, '::after'), sc = cs && cs.scale && cs.scale !== 'none' ? +cs.scale.split(' ')[0] : 1;
+  const ck = c ? [...c.children].filter(n => !/\\bsx-/.test(n.getAttribute('class') || '') && n.getClientRects().length) : [];   // 旗里看得见的字（display:none 的不算）
+  const tv = n => (n.textContent.trim() ? vis(n) : 0);   // 时间标签没在放时是空的（盒子在、没字）：没字 = 看不见
+  return {eb: vis(e.eb), song: vis(e.song), msg: vis(e.msg), t0: tv(e.t0), tp: tv(e.tp), t1: tv(e.t1), nx: tv(e.nx), pi: +getComputedStyle(e.pp, '::after').opacity,
+    flag: c ? +cs.opacity * sc : 0, card: ck.length ? Math.min(...ck.map(vis)) : 0, base: MO.G.base, front: MO.G.front, live: MO.TL.live(), last: STAGE._ST.last.state}; }"""
+
+
+@pytest.mark.parametrize("lv", ["full", "lite"])
+def test_play_start_is_a_continuous_handover(env, lv):
+    """必修 2（4 票「不行」：167ms 副标题、波形、状态、卡片高亮同一帧整块弹出）：从 pointerdown 到落定，每一块（眉标、歌名行、那句说明、时间标签、
+    下一首、播放键字形、正在放的旗、旗里的字）任何一帧的可见度变化 ≤ .35；丝带（full）由针从左往右缝出来：一帧前沿最多走 .35、针前面是平线（base = 0），
+    不是整条一起鼓。"""
+    S = frozen(env, lv, playing="")
+    S.js(DEFER, "test")
+    S.js("() => MUSIC.tick(MO.now(), {energy: .5, pulse: .5, once: true})")
+    fr = [S.js(BLOCKS)]
+    b = S.P.p.locator("#st-pp").bounding_box()
+    S.P.p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    S.P.p.mouse.down(); fr.append(S.js(BLOCKS))
+    for i in range(1, 10):
+        S.js("() => __moAdv(16, 16)")
+        if i == 6:
+            S.P.p.mouse.up()
+        fr.append(S.js(BLOCKS))
+    S.P.p.wait_for_function("() => !!window.__defer")
+    S.js("() => { const f = __defer; window.__defer = null; f(); }")
+    S.P.p.wait_for_function("() => STAGE._ST.last.state === 'play'")
+    fr.append(S.js(BLOCKS))
+    for _ in range(40):
+        S.js("() => __moAdv(16, 16)"); fr.append(S.js(BLOCKS))
+        if not fr[-1]["live"]:
+            break
+    assert fr[-1]["last"] == "play" and not fr[-1]["live"]
+    # 「下一首」（nx）不在这里数：它来自另一次请求（scene_queue），按真实时间可能在起线之后的另一次提交里才有字——那是另一次数据到（它在起线的时间轴里也从 IN_A 起亮）
+    keys = ["eb", "song", "msg", "t0", "tp", "t1", "pi", "flag", "card"]
+    jumps = {k: max(abs(b[k] - a[k]) for a, b in zip(fr, fr[1:])) for k in keys}
+    assert all(v <= .35 + 1e-3 for v in jumps.values()), repr(jumps)
+    if lv == "full":
+        fronts = [(x["base"], x["front"]) for x in fr if x["base"] < 1]
+        assert fronts and all(bs == 0 for bs, _ in fronts), fronts                    # 针前面是平线
+        steps = [b[1] - a[1] for a, b in zip(fronts, fronts[1:])]
+        assert steps and max(steps) <= .35, steps
+    S.close()
+
+
+
+def test_beat_accent_reaches_ahead_of_knot(env):
+    """必修 4（5/5「beat 太弱」）：亮度上限不动（每个像素 ≤ 38 级 = 15%），重拍上亮的那段线拉长、做实——线结前 40–300px 里 ≥ 2500 个像素变了 ≥ 8 级
+    （pr6c：460；1440 下 1 拍 = 线结前约 1/4 条线都亮一下）。线结光晕的放大照旧 ≤ 4%（test_beat_drives_playhead_glow_only_in_full）。"""
+    from PIL import Image
+    S = frozen(env, "full")
+    S.js("() => { MUSIC.curPos = () => 100; }")
+    S.js(TICK1)
+    box = S.js("""() => { const p = STAGE._ST.el.ph.getBoundingClientRect(), w = STAGE._ST.el.wave.getBoundingClientRect();
+      return {x: p.left - 60, y: w.top, width: 420, height: w.height, k: p.left + p.width / 2 - (p.left - 60)}; }""")
+    k = int(round(box.pop("k")))
+    shots = []
+    for bt in (0, 1):
+        S.js("""(b) => { STAGE._ST.el.ph.style.setProperty('--beat', String(b));
+          MUSIC._WV.last = {t: 1, energy: .5, beat: b}; MUSIC._SG.key = ''; STAGE.tick(MO.now(), true); }""", bt)
+        shots.append(Image.open(io.BytesIO(S.P.p.screenshot(clip=box))).convert("L"))
+    S.close()
+    w = shots[0].width
+    d = [abs(p - q) for p, q in zip(shots[0].getdata(), shots[1].getdata())]
+    ahead = sum(1 for i, v in enumerate(d) if v >= 8 and k + 40 <= i % w < k + 300)
+    assert ahead >= 2500 and max(d) <= 38, (ahead, max(d))
