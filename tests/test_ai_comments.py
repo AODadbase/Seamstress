@@ -61,8 +61,9 @@ class FakeDS:
 
     def __call__(self, method, url, headers, body, timeout):
         self.calls.append({"url": url, "headers": dict(headers), "body": json.loads(body.decode("utf-8")), "timeout": timeout})
-        if self.delay:
-            time.sleep(self.delay)
+        d = self.delays.pop(0) if getattr(self, "delays", None) else self.delay   # delays：按顺序每次各睡多久
+        if d:
+            time.sleep(d)
         if self.exc is not None:
             raise self.exc
         if self.status != 200:
@@ -1048,3 +1049,47 @@ def test_no_rewrite_when_everything_passes(ds, usage):
     rep = rift(3, win=True)
     ds.reply = good_reply(rep)
     assert AC.apply(rep, gen(), usage) == "ok" and len(ds.calls) == 1
+
+
+def _first_with_one_bad(rep):
+    first = good_reply(rep)
+    first["p2"] = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+    return first
+
+
+def test_no_rewrite_when_first_call_used_up_the_budget(ds, usage):
+    """第一次就快到点了 → 不发第二次，作废的那位用池，合格的照用（PM 12-30：两次共用一个期限）。"""
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    first = _first_with_one_bad(rep)
+    ds.queue = [first, {"p2": {"zh": "不该有第二次", "en": "no"}}]
+    ds.delays = [0.5]
+    assert AC.apply(rep, gen(), usage, timeout=AC.REWRITE_MIN_S + 0.3) == "partial"
+    assert len(ds.calls) == 1
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]
+    assert rep.comments["zh"][ps[0].key] == first["p1"]["zh"]
+
+
+def test_rewrite_only_gets_what_is_left_and_total_stays_under_the_limit(ds, usage):
+    """重写只拿第一次剩下的时间：重写卡住时，两次加起来也不超过 timeout（加线程收尾的一点余量）。"""
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    first = _first_with_one_bad(rep)
+    ds.queue = [first, {"p2": {"zh": "锤石这把真能扛", "en": "Thresh held it."}}]
+    ds.delays = [1.0, 10.0]                                                        # 重写那次卡住
+    limit = 3.5
+    t0 = time.monotonic()
+    assert AC.apply(rep, gen(), usage, timeout=limit) == "partial"
+    took = time.monotonic() - t0
+    assert len(ds.calls) == 2
+    assert took < limit + 0.8, took                                                # 原来是 1 + 3.5 + 0.3 ≈ 4.8 秒以上
+    assert rep.comments["zh"][ps[0].key] == first["p1"]["zh"]                    # 重写超时：第一版合格的照用
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]              # 作废的那位用池
+    assert usage.day()["reports"] == 1
+
+
+def test_default_budget_is_shared_not_doubled():
+    """文件头承诺的「战报最多晚 TIMEOUT_S 秒」：重写的门槛比总期限小得多，留得出重写的余地。"""
+    assert 0 < AC.REWRITE_MIN_S < AC.TIMEOUT_S / 2

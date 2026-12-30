@@ -33,6 +33,7 @@ log = logging.getLogger(__name__)
 
 SETTING = "report_ai_comments"
 TIMEOUT_S = 8.0                    # 整个请求的硬上限：到点不等了，这一局用句子池（战报最多晚这么久）
+REWRITE_MIN_S = 2.0                # 带原因重写和第一次共用 TIMEOUT_S（PM 12-30）：第一次用剩不到这么多就不重写，作废的几位直接用池
 MAX_TOKENS = 700
 # DeepSeek 官方建议（https://api-docs.deepseek.com/quick_start/parameter_settings）：对话 1.3、创作 1.5。
 # 短评要的是 JSON（格式要稳），用 1.3；再开 JSON 输出（`response_format`），解析照样宽松
@@ -433,6 +434,7 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
     rows = facts(rep, ps)
     team = want_team(rep)
     system, user = prompt(rep, rows, team)
+    deadline = time.monotonic() + timeout               # 第一次和重写共用这一个期限：战报最多晚 timeout 秒（不是两倍）
     try:
         r = _ask(s, system, user, timeout)
     except AI.AIError as e:
@@ -456,9 +458,12 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
     stats = {row["key"]: stat_player(by_key[row["key"]], row) for row in rows}
     game = ai_facts.of(rep, prof)
     good, bad, team_got = grade(d, rows, stats, prof, game, team)
-    if bad:                                             # 带原因重写一次（PM 12-29）：只问作废的那几位；不另占当天的局数；失败照旧用池
+    left = deadline - time.monotonic()
+    if bad and left < REWRITE_MIN_S:
+        log.info("AI 短评：只剩 %.1f 秒，不重写，作废的几位用句子池", max(left, 0.0))
+    elif bad:                                           # 带原因重写一次（PM 12-29）：只问作废的那几位；不另占当天的局数；失败照旧用池
         try:
-            r2 = _ask(s, *rewrite_prompt(system, user, bad, d), timeout)
+            r2 = _ask(s, *rewrite_prompt(system, user, bad, d), left)   # 只拿第一次剩下的时间
             try:
                 u.add(tok_in=r2["tok_in"], tok_out=r2["tok_out"])
             except Exception:
