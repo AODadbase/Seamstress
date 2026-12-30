@@ -241,7 +241,7 @@ def _rewrite(s: dict, row: dict, rep) -> None:
     except AI.AIError as e:
         row["rewrite"] = {"asked": len(bad), "error": e.detail, "result": row["result"]}
         return
-    merged = {**first, **{k: v for k, v in fix.items() if k in bad}}
+    merged = AC.merge_fix(first, fix, bad)              # 和线上同一份合并
     res = judge({**row, "text": json.dumps(merged, ensure_ascii=False)})
     row["rewrite"] = {"asked": len(bad), "tok_in": r["tok_in"], "tok_out": r["tok_out"], "ms": r["ms"], "result": res,
                       "text": json.dumps(merged, ensure_ascii=False)}
@@ -266,7 +266,7 @@ def player_breakdown(rows: list, after: bool = True) -> dict:
             continue
         for why in per.values():
             if why != "ok":
-                out["length" if why == "length" else "other"] += 1
+                out["length" if why == "length" else "infra" if why == "bad_json_part" else "other"] += 1
     for kind in PLAYER_KINDS:
         out[kind + "_rate"] = round(out[kind] / n_p, 4) if n_p else 0.0
     return out

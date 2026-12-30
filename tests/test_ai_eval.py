@@ -962,3 +962,27 @@ def test_first_comments_call_uses_the_production_budget(monkeypatch, tmp_path):
     monkeypatch.setattr(E.AI, "text_ready", lambda s: True)
     E.live(1, str(tmp_path / "out"), 10_000, False, 0, cases=[E.K.ids()[0]], targets=("comments",))
     assert got and set(got) == {AC.TIMEOUT_S}
+
+
+
+def test_eval_comments_report_alternates_and_salvage():
+    """评测端：checks.comments 带回 alt_used / alt_same / salvaged，summary 汇总；坏 JSON 没捞回的那位算 infra。"""
+    import json as _j
+    from seamstress import ai_comments as AC
+    rep = E.rep_of("blowout_win", "zh")
+    rows = AC.facts(rep, E.C.eligible(rep))
+    good = ["前排扛得稳稳当当", "团战进场时机太准了", "人在场上魂在泉水", "这波输出拉满了", "纯纯观光旅游"]
+    d = {r["id"]: {"zh": good[i % 5], "en": "Held the front."[: 10 + i]} for i, r in enumerate(rows)}
+    d[rows[0]["id"]] = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+    d[rows[0]["id"] + "b"] = {"zh": "开团的人永远是他", "en": "Always first in."}
+    raw = _j.dumps({k: v for k, v in d.items() if k != rows[1]["id"]}, ensure_ascii=False)[:-1] + ', "' + rows[1]["id"] + '": {"zh": "坏'
+    row = {"id": "x", "case": "blowout_win", "lang": "zh", "target": "comments", "text": raw, "players": len(rows), "ms": 3000}
+    row["result"] = E.judge(row)
+    assert row["result"]["salvaged"] is True
+    assert row["result"]["per"][rows[1]["id"]] == "bad_json_part"
+    assert row["result"]["alt_used"] >= 1 or row["result"]["per"][rows[0]["id"]] != "ok"
+    b = E.player_breakdown([row], after=False)
+    assert b["infra"] == 1
+    s = E.summarize([row], "fp", "m")
+    c = s["totals"]["comments"]
+    assert c["salvaged"] == 1 and c["alt_used"] == row["result"]["alt_used"] and c["players"] == len(rows)

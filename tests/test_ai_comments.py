@@ -1242,8 +1242,6 @@ def test_reworded_second_candidate_is_not_an_alternative():
     """第二句是第一句换个词 → 不算备选（两句一起超长时也救不了），记 alt_same；原因报第一句的。"""
     reworded = {"zh": "这句话写得实在是太长了已经超出了十八个字的上限", "en": "Way too long."}
     assert AC.similar(LONG, reworded) and not AC.similar({"zh": ZH[0]}, {"zh": ZH[4]})
-    cands, same = AC.candidates([LONG, reworded])
-    assert cands == [LONG] and same == 1
     good, bad, meta = AC.choose({"p1": [LONG, reworded]}, _rows(1), _check_len)
     assert good == {} and bad == {"p1": "length"} and meta["alt_same"] == 1
 
@@ -1319,7 +1317,7 @@ def test_broken_json_salvages_readable_entries():
     assert d["p1"]["zh"] == "前排扛得稳稳当当" and d["p3"]["en"] == "Perfect engage."
     assert "p2" not in d and "p4" not in d and d["_salvaged"] is True
     good, bad, _ = AC.choose(d, _rows(3), _check_len)
-    assert set(good) == {"k1", "k3"} and bad == {"p2": "shape"}
+    assert set(good) == {"k1", "k3"} and bad == {"p2": "bad_json_part"}
     with pytest.raises(AV.AIError):
         AC.parse('{"p1": "没有一条能读的"')
 
@@ -1332,3 +1330,52 @@ def test_apply_recovers_from_half_broken_json(ds, usage):
     ds.queue = [raw, {"p2": {"zh": "锤石这把真能扛", "en": "Thresh held it."}}]
     assert AC.apply(rep, gen(), usage) == "ok"
     assert len(ds.calls) == 2 and rep.comments["zh"][ps[1].key] == "锤石这把真能扛"
+
+
+
+def test_shortened_rewording_is_used_when_first_was_too_long():
+    """第一句超长，第二句是删短的同一句：照样用（超长是最主要的退回原因）；第一句合格时换词的第二句不当备选。"""
+    long_ = {"zh": "前排扛得稳稳当当一整局都没有退过半步啊", "en": "Held the front."}
+    short = {"zh": "前排扛得稳稳当当一整局都没有退过", "en": "Held the front."}
+    assert AC.similar(long_, short)
+    good, bad, meta = AC.choose({"p1": long_, "p1b": short}, _rows(1), _check_len)
+    assert good["k1"]["zh"] == short["zh"] and meta == {"alt_used": 1, "alt_same": 1}
+    ok_first = {"zh": "前排扛得稳稳当当", "en": "a"}
+    good, bad, meta = AC.choose({"p1": ok_first, "p1b": {"zh": "前排扛得稳稳当当的", "en": "b"}}, _rows(1), _check_len)
+    assert good["k1"] == ok_first and meta == {"alt_used": 0, "alt_same": 1}
+
+
+def test_flat_batch_swap_uses_second_candidate():
+    d = {"p1": {"zh": "这把打得真漂亮", "en": "Clean game."},
+         "p2": {"zh": "这局全程在梦游", "en": "Sleepwalked."}, "p2b": {"zh": "前排扛得稳稳当当", "en": "Held the front."}}
+    good, bad, meta = AC.choose(d, _rows(2), _check_len)
+    assert bad == {} and good["k2"]["zh"] == "前排扛得稳稳当当" and meta["alt_used"] == 1
+
+
+def test_swap_is_kept_only_if_more_people_pass():
+    """reviewer 12-30 的例子：p2 换上第二句后会把本来合格的 p3 挤掉 → 先换 p2 不划算就不换；p3 不受牵连。"""
+    d = {"p1": {"zh": "这把打得真漂亮？", "en": "Clean?"},
+         "p2": {"zh": "你这波到底在干嘛？", "en": "What was that?"}, "p2b": {"zh": "这局稳稳的", "en": "Steady."},
+         "p3": {"zh": "前排扛得稳", "en": "Held."}}
+    good, bad, meta = AC.choose(d, _rows(3), _check_len)
+    assert "k3" in good and good["k1"]["zh"] == "这把打得真漂亮？"
+    assert len(good) == 2 and bad == {"p2": "batch_question"}
+    d["p3"] = {"zh": "这把真的拉了", "en": "Rough."}
+    d["p3b"] = {"zh": "前排扛得稳", "en": "Held."}
+    good, bad, _ = AC.choose(d, _rows(3), _check_len)
+    assert len(good) >= 2 and all(why.startswith("batch_") for why in bad.values())
+
+
+def test_rewrite_merge_replaces_bad_players_and_drops_their_old_second_line():
+    d = {"p1": {"zh": "a"}, "p1b": {"zh": "a2"}, "p2": LONG, "p2b": {"zh": "旧第二句"}, "_salvaged": True}
+    out = AC.merge_fix(d, {"p2": {"zh": "新"}, "p2b": {"zh": "不要"}, "p1": {"zh": "不该换"}}, {"p2": "length"})
+    assert out == {"p1": {"zh": "a"}, "p1b": {"zh": "a2"}, "p2": {"zh": "新"}}
+    _, user = AC.rewrite_prompt("s", "u", {"p2": "length"}, d)
+    assert "每位只要一句" in user
+
+
+def test_missing_entry_after_salvage_is_reported_as_broken_json():
+    d = AC.parse('{"p1": {"zh": "前排扛得稳稳当当", "en": "Held."}, "p2": {"zh": "坏')
+    _, bad, _ = AC.choose(d, _rows(2), _check_len)
+    assert bad == {"p2": "bad_json_part"}
+    assert "JSON" in AC.rewrite_prompt("s", "u", bad, d)[1]
