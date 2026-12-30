@@ -205,3 +205,10 @@ def test_replay_tool_counts_blocked_sentences(tmp_path):
     (tmp_path / "records.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows), encoding="utf-8")
     r = E.champ_replay([str(tmp_path), str(tmp_path / "missing")])
     assert r["sentences"] == 5 and r["blocked"] == 3 and r["rate"] == 0.6
+
+
+def test_lineup_title_containing_another_nickname_is_not_foreign():
+    """「德玛西亚之翼」（奎因的称号）里有盖伦的外号「德玛」：本局有奎因、没有盖伦 → 先抹掉本局的名字，不误拦。"""
+    k = dict(ours=("Yasuo", "Quinn", "Thresh", "Jinx", "Malphite"), theirs=("Ahri", "Soraka", "Zed", "Lux", "Darius"))
+    assert not blocked("德玛西亚之翼一路飞过来", "zh", **k)
+    assert blocked("德玛一个大宝剑", "zh", **k)
