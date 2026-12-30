@@ -55,6 +55,46 @@ UNSYNCED_SECS = 2.0             # 已扣款的注 2 秒没有回显 → bet_unsy
 BAL_SECS = 60.0                 # bal 每 60 秒（余额变了才发，E.7b）
 STALE_ESCROW_SECS = 24 * 3600   # 没拿到 eog 的旧 escrow 超过 24 小时 → 退还（E.7 掉线表）
 LOCKED_KEEP = 4                 # 本机保留的锁定快照数
+RECV_BATCH = 64                 # _pump 一轮最多读几条中转消息
+FULL_DRAIN_ROUNDS = 3           # 连续这么多轮都读满 RECV_BATCH 条也算"读空过"（不让 M5 一直挂起）
+
+
+class _Out(str):
+    """发送队列里的一条消息：本身就是 JSON 字符串（测试 / 旧代码照常 json.loads），另外带上类型和盘口，
+    _pump 发出时不用再解析字符串。"""
+    kind = ""
+    market = ""
+
+
+def _out(s: str, obj: dict) -> "_Out":
+    o = _Out(s)
+    o.kind = str(obj.get("type") or "")
+    o.market = str(obj.get("market") or "") if o.kind == "bet" else ""
+    return o
+
+
+def load_key(path: str | None) -> str:
+    """本机的组排密钥（hello.sk，32 位十六进制）：存在 path（建的时候就是 0600），软件重启后不变，中转凭 pid + sk
+    认出"同一台电脑上的同一个账号又连上来了"，踢掉崩溃 / 重启前留下的幽灵连接。只发给中转，不进日志、不上界面。
+    path 为 None 或读写失败：只在内存里随机一把（等于以前的行为：重启后要等幽灵超时）。"""
+    import os
+    if path:
+        try:
+            with open(path, encoding="ascii") as f:
+                k = f.read().strip()
+            if re.fullmatch(r"[0-9a-f]{32}", k):
+                return k
+        except (OSError, ValueError):
+            pass
+    k = uuid.uuid4().hex
+    if path:
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as f:
+                f.write(k)
+        except OSError:
+            log.info("组排：密钥文件写不了，本次只用内存里的")
+    return k
 
 
 def room_code(party_id: str) -> str:
@@ -77,9 +117,12 @@ def relay_ws_url(relay: str, code: str) -> str:
 def setup_fingerprint(cfg, lib, player: str) -> str:
     """把“会影响放什么歌”的设置压成一个短指纹：播放器、各场景开关、各场景能放的歌。"""
     data = {"player": player, "scenes": {}}
+    # 不看今天抽到的塔罗（base_*）：塔罗是每个人自己随机抽的，算进来两个人歌单一样也永远"设置不同"
+    tracks_of = getattr(lib, "base_tracks", None) or getattr(lib, "scene_tracks", None)
+    fb_of = getattr(lib, "base_fallback", None) or getattr(lib, "scene_fallback", None)
     for mid, m in sorted(cfg.moments.items()):
-        tracks = sorted(lib.scene_tracks(mid)) if lib is not None else []
-        fb = list(lib.scene_fallback(mid) or ()) if lib is not None else []
+        tracks = sorted(tracks_of(mid)) if lib is not None else []
+        fb = list(fb_of(mid) or ()) if lib is not None else []
         data["scenes"][mid] = [bool(m.enabled), tracks, fb]
     return hashlib.sha1(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
 
@@ -128,7 +171,7 @@ class PartySync(threading.Thread):
     `live_ok()` = Live Client 可用；`on_debrief(msg)` 收到队友的组队战报消息（P8 用）。"""
 
     def __init__(self, cfg, lib, engine, director, lcu_factory, version: str, connect=None,
-                 coins=None, friends=None, hof=None, clock=time.time):
+                 coins=None, friends=None, hof=None, clock=time.time, key_path: str | None = None):
         super().__init__(daemon=True, name="party")
         self.cfg = cfg
         self.lib = lib
@@ -148,6 +191,8 @@ class PartySync(threading.Thread):
         self.on_debrief = None
         self.poll_secs = POLL_SECS
         self.me = uuid.uuid4().hex[:12]
+        self._sk = load_key(key_path)         # hello.sk：本机密钥（重启不变），中转凭 pid + sk 认出断线 / 重启前的幽灵连接
+        self._full_rounds = 0
         self.name = ""
         self.tag = ""
         self.level = 0
@@ -295,11 +340,21 @@ class PartySync(threading.Thread):
     def _my_player(self) -> str:
         return str(self.cfg.general.get("player") or "netease")
 
+    FP_TTL = 3.0                # 指纹缓存秒数：设置 / 歌单改了最多 3 秒后重新报（指纹随曲库变大，每次现算会卡）
+
     def fingerprint(self) -> str:
+        """设置指纹（缓存 FP_TTL 秒）。party 线程每轮、界面每 250 ms 的 state() 都会读；现算一次是 O(曲库)，
+        2000 首 × 19 个场景约 8 ms，并且一直占着 GIL，两个人在房间里时界面会一顿一顿的。"""
+        now = time.monotonic()
+        c = getattr(self, "_fp_cache", None)
+        if c is not None and now - c[0] < self.FP_TTL:
+            return c[1]
         try:
-            return setup_fingerprint(self.cfg, self.lib, self._my_player())
+            fp = setup_fingerprint(self.cfg, self.lib, self._my_player())
         except Exception:
-            return ""
+            fp = ""
+        self._fp_cache = (now, fp)
+        return fp
 
     def _send(self, obj: dict) -> bool:
         """排队发一条消息；超过 8192 码元的不发（E.7 v4 minor 8：发送前自查）。"""
@@ -311,7 +366,7 @@ class PartySync(threading.Thread):
         if js_len(s) > MSG_MAX:
             log.warning("组排：消息 %s 超过 %d 字符，没有发送", obj.get("type"), MSG_MAX)
             return False
-        self.out.put(s)
+        self.out.put(_out(s, obj))
         return True
 
     @staticmethod
@@ -542,41 +597,73 @@ class PartySync(threading.Thread):
         except Exception:
             return ""
 
+    def _hello_key(self) -> tuple:
+        """hello 里会变的身份字段：任何一个变了都要重新报（尤其是连上时还没读到账号、pid 为空的情况）。"""
+        return (self.fingerprint(), self.me_pid, self.name, self.tag, int(self.level))
+
     def _hello(self):
         hof = self._equipped()
-        self._send({"type": "hello", "id": self.me, "name": self.name, "setup": self.fingerprint(),
+        key = self._hello_key()
+        self._send({"type": "hello", "id": self.me, "name": self.name, "setup": key[0],
                     "player": self._my_player(), "version": self.version,
                     "pid": self.me_pid, "tag": self.tag[:ATTACH_MAX], "level": int(self.level), "proto": PROTO,
-                    "hof": hof, "wh": ""})
-        self._sent_fp = self.fingerprint()
+                    "hof": hof, "wh": "", "sk": self._sk})
+        self._sent_fp = key[0]
+        self._sent_key = key
         self._sent_hof = hof
 
     def _pump(self, now: float):
         ws = self.ws
-        # 设置改了 / 拿到了 pid：重新报一次
-        if self._sent_fp != self.fingerprint():
+        # 设置改了 / 拿到了 pid（连上时账号还没读到）/ 名字变了：重新报一次。只比指纹的话，先连上、后读到账号的人
+        # 永远是"没有 pid"的旧版样子，队友那边认不出他也开着 Seamstress。
+        if getattr(self, "_sent_key", None) != self._hello_key():
             self._hello()
+        sent_bet = False
         while True:
             try:
                 msg = self.out.get_nowait()
             except queue.Empty:
                 break
             ws.send(msg)
+            if getattr(msg, "kind", "") == "bet":
+                self._bet_sent(msg.market)
         if now - self._last_ping > PING_SECS:
             self._last_ping = now
             ws.send(json.dumps({"type": "ping"}))
+        # 一次把已经到了的消息都读完：以前每轮只读一条，客户端（LCU）一慢，中转发来的快照就越积越多、越来越晚
         try:
-            data = ws.recv()
-        except Exception as e:
-            if type(e).__name__ in ("WebSocketTimeoutException", "TimeoutError", "timeout"):
-                return
-            raise
-        if not data:
-            raise ConnectionError("中转断开了")
+            base = ws.gettimeout()
+        except Exception:
+            base = 0.5
         try:
-            self._on_msg(json.loads(data))
-        except (ValueError, TypeError):
-            pass
+            for i in range(RECV_BATCH):
+                if i == 1:
+                    ws.settimeout(0.01)
+                try:
+                    data = ws.recv()
+                except Exception as e:
+                    if type(e).__name__ in ("WebSocketTimeoutException", "TimeoutError", "timeout"):
+                        self._drained_t = self.clock()   # 读空了：这一刻之前到的回显都已经处理过
+                        self._full_rounds = 0
+                        break
+                    raise
+                if not data:
+                    raise ConnectionError("中转断开了")
+                try:
+                    self._on_msg(json.loads(data))
+                except (ValueError, TypeError):
+                    pass
+            else:                                        # 这一轮读满了还没读空（消息很多）：连续几轮读满也算读空过
+                self._full_rounds += 1
+                if self._full_rounds >= FULL_DRAIN_ROUNDS:
+                    self._drained_t = self.clock()
+                    self._full_rounds = 0
+        finally:
+            if self.ws is ws:
+                try:
+                    ws.settimeout(base)
+                except Exception:
+                    pass
 
     # ---------- 收消息 ----------
     def _on_msg(self, d: dict):
@@ -706,6 +793,9 @@ class PartySync(threading.Thread):
         if not self.relay_enabled:
             return "no_relay"
         if self.ws is None:
+            # 基线 bug #6：只有在组排房间里（≥ 2 人）才连中转。没进房间 = 本来就不连，不是"断开 / 重连中"，按"只有你"算
+            if not (self.party_id and self.party_size >= 2):
+                return "solo"
             return "offline"
         if self.proto == 1:
             return "old_relay"
@@ -807,6 +897,12 @@ class PartySync(threading.Thread):
             self._lock_sent = r
             self._send({"type": "lock", "round": r})
 
+    def _bet_sent(self, m: str):
+        """M5 的 2 秒从这条注真正发出去算（不是从排队算）：party 线程被慢的客户端卡住时，注可能在队列里等了好几秒。"""
+        if m in self._unsynced:
+            want, _t = self._unsynced[m]
+            self._unsynced[m] = (want, self.clock())
+
     def _check_unsynced(self, now: float):
         """M5：已扣款的注 2 秒没有回显 → 退回差额（bet_unsynced），并重发一次本机认为的绝对值。"""
         if not self._unsynced or not self.round:
@@ -817,7 +913,12 @@ class PartySync(threading.Thread):
             if mine.get(m, 0) >= want:
                 self._unsynced.pop(m, None)
                 continue
-            if now - t < UNSYNCED_SECS:
+            # 从真正发出去、并且之后已经把中转的回显读空过 2 秒算起：party 线程被慢的客户端卡住时，
+            # 注可能还没发出去 / 回显还在 socket 里没读，不能当成"没有送达"退回（否则本机退了、中转却记着这笔注）
+            ref = t
+            if now - ref < UNSYNCED_SECS:
+                continue
+            if self.ws is not None and getattr(self, "_drained_t", 0.0) < ref + UNSYNCED_SECS:
                 continue
             self._unsynced.pop(m, None)
             if esc.get("round") != self.round:
@@ -954,7 +1055,7 @@ class PartySync(threading.Thread):
         if not self.relay_enabled:
             raise ApiError("closed")
         if self.ws is None:
-            raise ApiError("offline")
+            raise ApiError("offline" if self.party_id and self.party_size >= 2 else "closed")   # 和 window_reason 一致（基线 bug #6）
         if self.proto == 1:
             raise ApiError("old_relay")
         st, _ = self.bet_state()
@@ -1124,6 +1225,14 @@ class PartySync(threading.Thread):
         rows = [h for h in d.get("holds") or [] if isinstance(h, dict)]
         if not day or not rows:
             return
+
+        try:                                      # 先在拷贝上试：没有新东西就不落盘（每次重连 / 进房都会收到一遍）
+            probe = (self.coins.fame_state() or {}).get("holds") or {}         # fame_state 已经是拷贝
+            if not any(fame.merge_hold(probe, day, str(h.get("title") or ""), h)
+                       for h in rows[:16] if str(h.get("title") or "")):
+                return
+        except Exception:
+            log.debug("预检占有记录失败", exc_info=True)
 
         def fn(f):
             ch = False

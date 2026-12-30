@@ -81,13 +81,14 @@ html:not([data-motion=full]) .sw-tabs .patch{transition:none}
   background:radial-gradient(circle at 4px 0,var(--lace) 0 1.4px,transparent 1.6px) 0 0/8px 8px repeat-x,
              radial-gradient(circle at 4px 0,transparent 0 3px,color-mix(in srgb,var(--lace) 30%,transparent) 3.2px 3.8px,transparent 4px) 0 0/8px 8px repeat-x;
   border-top:1px solid color-mix(in srgb,var(--lace) 35%,transparent)}
-.sw-bar{display:flex;align-items:center;gap:8px;height:44px;padding:0 24px;flex:none}
-.sw-q{position:relative;flex:0 1 280px;min-width:160px}
+.sw-bar{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 24px;flex:none;flex-wrap:wrap;row-gap:6px}   /* 一行放不下就折行（任何宽度；品鉴师二次复验：1101–1260 西语溢出、搜索框被挤成短版） */
+.sw-q{position:relative;flex:0 1 280px;min-width:max(160px,min(var(--q-need,160px),100%))}   /* 至少放得下完整占位文字（fitPh 写 --q-need） */
 .sw-q input{width:100%;height:32px;border-radius:var(--r-md);border:1px solid var(--line-strong);background:var(--surface-1);color:var(--text);
   padding:0 12px;font:inherit;font-size:var(--fs-md);user-select:text;transition:border-color var(--d-fast) var(--ease-out)}
 .sw-q input:focus{border-color:var(--gwen-hi);outline:none}
-.sw-bar select{height:32px;border-radius:var(--r-md);border:1px solid var(--line-strong);background:var(--surface-1);color:var(--text);font:inherit;font-size:var(--fs-md);padding:0 8px;max-width:180px}
-@media (max-width:1100px){.sw-q{flex:1 1 140px;min-width:120px}.sw-bar select{max-width:136px;min-width:0}}
+.sw-bar select{height:32px;border-radius:var(--r-md);border:1px solid var(--line-strong);background:var(--surface-1);color:var(--text);font:inherit;font-size:var(--fs-md);padding:0 8px;max-width:240px}
+/* 基线 bug #14：≤ 1100 原来把下拉压到 136px（英文「Closest to unloc」被截）、搜索框压到 120px。改成下拉按内容宽、放不下就换成两行 */
+@media (max-width:1100px){.sw-q{flex:1 1 200px;min-width:max(180px,min(var(--q-need,180px),100%))}.sw-bar select{max-width:none}}
 .sw-tb{display:flex;gap:4px}
 .sw-tb button{height:32px;padding:0 10px;border-radius:var(--r-md);border:1px solid var(--line);font-size:var(--fs-sm);color:var(--muted);display:flex;align-items:center;gap:6px;
   transition:color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
@@ -417,7 +418,7 @@ function build() {
   document.addEventListener('focusin', onFocusIn, true);
   const mo = new MutationObserver(onModalClass);
   document.querySelectorAll('.modal').forEach(m => mo.observe(m, {attributes: true, attributeFilter: ['class']}));
-  document.addEventListener('i18n:applied', () => { if (S.open) { labels(); renderHead(); if (S.mode === 'grid') { cells.forEach(c => (c._key = '')); vrender(); } } });
+  document.addEventListener('i18n:applied', () => { if (S.open) { labels(); renderHead(); renderBanner(); if (S.mode === 'grid') { cells.forEach(c => (c._key = '')); vrender(); if (S.kind !== 'titles') renderBar(); } } });   // 基线 bug #4：横幅、筛选栏也跟语言
   (document.getElementById('screens') || document.body).append(root);
 }
 
@@ -443,16 +444,17 @@ function labels() {
 // ---------------------------------------------------------------- 页头计数（hall_of_fame 的 ach 摘要；不读旧字段）
 // 占位文字放不下就换短版（gate U4 复审非阻塞：英文 "Search champions (name or English nai"）；完整说明留在 aria-label / title
 let phCtx = null, phRaf = 0;
-const phMemo = new Map();                       // "文字 | 字体 | 宽度" → 是否放得下：切页签不再每次设 canvas 字体、量字（gate U4 r2：3–5ms）
+const phMemo = new Map();                       // "文字 | 字体" → 文字宽度：切页签不再每次设 canvas 字体、量字（gate U4 r2：3–5ms）
 function fitPh() {
   const q = els.qin, full = q.getAttribute('aria-label') || '', ci = S.kind === 'champion' && !S.champ;
-  const cs = getComputedStyle(q), room = q.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 4;
-  const font = `${cs.fontSize} ${cs.fontFamily}`, key = full + '|' + font + '|' + room;
-  let over = phMemo.get(key);
-  if (over === undefined) {
-    phCtx = phCtx || document.createElement('canvas').getContext('2d'); phCtx.font = font;
-    over = room > 0 && phCtx.measureText(full).width > room; phMemo.set(key, over);
-  }
+  const cs = getComputedStyle(q), font = `${cs.fontSize} ${cs.fontFamily}`, side = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 4;
+  phCtx = phCtx || document.createElement('canvas').getContext('2d');
+  const nk = full + '|' + font; let need = phMemo.get(nk);
+  if (need === undefined) { phCtx.font = font; need = Math.ceil(phCtx.measureText(full).width); phMemo.set(nk, need); }
+  // 品鉴师复验：工具栏一行放不下就折行，搜索框至少放得下完整占位文字，其余控件折到第二行。
+  // 框外多出来的 = 盒宽 − 可用宽（边框、内边距、搜索框自带的清除按钮位）；还没排版（宽 0）时不写，等下一次量
+  if (q.offsetWidth > 0) q.parentElement.style.setProperty('--q-need', Math.ceil(need + q.offsetWidth - (q.clientWidth - side)) + 'px');
+  const room = q.clientWidth - side, over = room > 0 && need > room;     // 写完 --q-need 再量：框可能刚变宽（reviewer 复审：换语言后仍是短版）
   q.placeholder = over ? t(ci ? 'sw_champ_search_s' : 'sw_search_ph_s') : full;
   q.title = full;
 }
@@ -918,18 +920,19 @@ function loadHof() { return hofP || (hofP = loadHof1().finally(() => { hofP = nu
 async function loadHof1() {
   try { S.hof = await callApi('hall_of_fame'); } catch (e) { S.hof = null; }
   if (S.hof && W.setHof) W.setHof(S.hof);
-  renderHead();
-  if (S.hof && S.hof.ach) {
-    const k = S.hof.ach.kinds || [], found = k.reduce((a, x) => a + (x.found || 0), 0);
-    els.banner.hidden = found > 0; baseTop = null;
-    if (!found) {
-      els.banner.innerHTML = EMPTY_ART.replace('viewBox', 'width="48" height="48" viewBox');
-      const p = h('p', null, t('sw_empty_all')), b = h('button', 'sw-btn', t('sw_easiest')); b.type = 'button';
-      b.onclick = () => { S.kind = 'personal'; S.champ = null; S.sort = 'near'; S.cat = ''; S.tiers = []; S.status = 'all'; S.q = ''; placePatch(); refilter(true); };
-      els.banner.append(p, b);
-    }
-  }
+  renderHead(); renderBanner();
   if (S.kind !== 'titles' && S.mode === 'grid') renderBar();
+}
+// 全空横幅：每次打开 / 换语言都按当前语言重画（基线 bug #4：缓存了 S.hof 时只重画页头，横幅留着上一种语言）
+function renderBanner() {
+  if (!(S.hof && S.hof.ach)) return;
+  const k = S.hof.ach.kinds || [], found = k.reduce((a, x) => a + (x.found || 0), 0);
+  els.banner.hidden = found > 0; baseTop = null;
+  if (found) return;
+  els.banner.innerHTML = EMPTY_ART.replace('viewBox', 'width="48" height="48" viewBox');
+  const p = h('p', null, t('sw_empty_all')), b = h('button', 'sw-btn', t('sw_easiest')); b.type = 'button';
+  b.onclick = () => { S.kind = 'personal'; S.champ = null; S.sort = 'near'; S.cat = ''; S.tiers = []; S.status = 'all'; S.q = ''; placePatch(); refilter(true); };
+  els.banner.append(p, b);
 }
 
 // ---------------------------------------------------------------- 详情抽屉
@@ -1164,10 +1167,11 @@ async function open(opts = {}) {
   S.open = true; revealDone = false;
   if (!readHash()) { if (opts.kind) S.kind = opts.kind; }
   root.classList.add('on');
+  if (window.NAV && NAV.tabsSw) NAV.tabsSw(true);   // 顶栏当前页立刻换过来，不等数据（基线 bug #5）
   const tk = document.getElementById('track'); if (tk) tk.inert = true;
   if (root.parentElement) root.parentElement.classList.add('sw-open');
   labels(); placePatch(); enterAnim();
-  if (!S.hof) loadHof(); else renderHead();
+  if (!S.hof) loadHof(); else { renderHead(); renderBanner(); }
   await refilter();
   if (S.mode === 'grid') cardsIn();
   SW.tti = performance.now() - firstOpenAt;

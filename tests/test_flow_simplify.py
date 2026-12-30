@@ -721,3 +721,13 @@ def test_official_channels_network_error_is_relay_unreachable(appdir, official, 
     assert call(a, "discord_official_channels")["data"]["error"] == "relay_unreachable"
     monkeypatch.setattr(D, "official_channels", lambda *x, **k: {"ok": False, "error": "bad_link"})
     assert call(a, "discord_official_channels")["data"]["error"] == "bad_link"
+
+
+def test_baseline2_settings_get_carries_system_language_only_when_unset(appdir, monkeypatch):
+    """基线 bug #2：没选过语言时 settings_get 带上后端读到的系统语言（新装界面默认用它），选过就不带。"""
+    a = make_app(appdir)
+    monkeypatch.setattr(app_mod, "_sys_lang", lambda: "zh")
+    a.cfg.general["language"] = ""
+    assert call(a, "settings_get")["data"]["sys_lang"] == "zh"
+    a.cfg.general["language"] = "en"
+    assert call(a, "settings_get")["data"]["sys_lang"] == ""

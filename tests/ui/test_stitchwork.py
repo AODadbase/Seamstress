@@ -124,8 +124,8 @@ def test_slash_focuses_search_and_hash_restores_filters(page, hof):
     pg.p.wait_for_function("n => SW.state.total === n", arg=want)
     last = [a for n, a in pg.calls if n == "ach_list"][-1]
     assert last["tiers"] == ["prism"] and last["limit"] == 120
+    n0 = len([1 for n, _ in pg.calls if n == "ach_list"])                    # 上面已等到 total 对上 = 那次 ach_list 已落地；关页面不发请求
     pg.js("() => SW.close({instant: true})")
-    n0 = len([1 for n, _ in pg.calls if n == "ach_list"])
     pg.js("() => { history.replaceState(null, '', '#ach?kind=personal&tier=prism'); }")
     open_sw(pg)
     assert pg.js("() => SW.state.tiers") == ["prism"]
@@ -331,9 +331,9 @@ COUNT_RAF = """() => { window.__raf = 0; if (!window.__rafWrapped) { const o = w
     window.requestAnimationFrame = f => { window.__raf++; return o(f); }; window.__rafWrapped = true; } }"""
 
 
-@pytest.mark.parametrize("state", ["party", "stitchwork", "paused", "music_lite"])
+@pytest.mark.parametrize("state", ["party", "stitchwork", "paused"])
 def test_flow_schedules_no_raf_unless_music_playing_full(page, state):
-    pg = page(motion="lite" if state == "music_lite" else "full")
+    pg = page(motion="full")
     pg.js("() => { playing = 'rift'; PAUSED = false; flowKick(); }")
     if state == "party":
         pg.js("() => NAV.go('party', 'key')")
@@ -344,10 +344,38 @@ def test_flow_schedules_no_raf_unless_music_playing_full(page, state):
     pg.p.wait_for_timeout(1000)                                             # 转场 / 进入动画结束
     pg.js(COUNT_RAF)
     pg.p.wait_for_timeout(2000)
-    if state == "music_lite":                                               # R-007 PR C：lite 放歌时流线 / 音浪按 12fps 走（每秒只排 12 个 rAF）
-        assert 12 <= pg.js("() => window.__raf") <= 30
-    else:
-        assert pg.js("() => window.__raf") == 0
+    assert pg.js("() => window.__raf") == 0
+    assert pg.js("() => MO.rafLive()") is False
+
+
+# R-007 PR C：lite 放歌时流线 / 音浪按 12fps 画（LITE_FPS）。
+# 12-28 查明原来「2 秒内 rAF 次数 12–30」偶发 31 的根因（PR 155 CI、PR 159 本地全量并行各一次）：
+#   lite 的 frame() 每 1/12 秒才画一帧；定时器到点后排的 rAF 如果时间戳比到点早（帧开始时刻），这一次不画、再排一次（flowNext）。
+#   这种「早到的 rAF」不画任何东西，机器忙时变多：本地 8 核占满时 2 秒内 24 帧画面 + 5 个早到 rAF = 29，画的帧数从没超过 12fps。
+#   另外窗口是两次跨进程调用之间的墙上时间，负载下比 2000ms 长。产品没有多画帧，是计数口径把「唤醒」当成了「画」。
+# 现在：在页面里按 frame() 是否真的画了（liteAt 变了）分开数「画的帧」和「早到的唤醒」，用页面内的 performance.now() 量窗口：
+#   画的帧 ≤ 窗口 × 12fps + 1（上限，就是这条要守的：lite 不许超过 12fps）；早到的唤醒 ≤ 2（不许空转）。
+#   早到的唤醒原来按 rAF 时间戳比 + 一帧余量，机器忙时时间戳比 setTimeout 到点早出几十毫秒，一帧要多排一到两轮 setTimeout + rAF；
+#   现在 frame() 按 performance.now() 比，到点后排的 rAF 一定画。实测 2 秒窗口：改前空闲 0–1、6 个忙循环占满 4 核时 4–10；
+#   改后空闲和占满时都是 0（各 10 次）。上限 2 留给 flowKick 直接排、不经 flowNext 的那一帧和计数窗口两头。
+#   下限（真的在动，2 秒至少 12 帧）取决于机器给不给时间片，属于计时类，整条放进串行的 timing 组。
+LITE_COUNT = """() => { window.__raf = 0; window.__draw = 0; window.__early = 0; window.__t0 = performance.now();
+    if (!window.__liteWrapped) { const o = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = f => { window.__raf++; return o(t => { const b = liteAt; f(t); if (liteAt !== b) window.__draw++; else window.__early++; }); };
+      window.__liteWrapped = true; } }"""
+
+
+@pytest.mark.timing
+def test_flow_lite_draws_at_most_12fps_while_music_plays(page):
+    pg = page(motion="lite")
+    pg.js("() => { playing = 'rift'; PAUSED = false; flowKick(); }")
+    pg.p.wait_for_timeout(1000)
+    pg.js(LITE_COUNT)
+    pg.p.wait_for_timeout(2000)
+    r = pg.js("() => ({raf: window.__raf, draw: window.__draw, early: window.__early, ms: performance.now() - window.__t0})")
+    assert r["draw"] <= r["ms"] / 1000 * 12 + 1, r                          # 上限：不超过 12fps
+    assert r["early"] <= 2, r                                                # 早到的唤醒（不画只再排）：改前忙时 4–10，改后 0
+    assert r["draw"] >= 12, r                                                # 2 秒里真的在画（串行跑）
     assert pg.js("() => MO.rafLive()") is False
 
 
@@ -432,6 +460,9 @@ def big():
     return E.big_hof(games=850, cycle=True)
 
 
+# timing：量的是滚动处理的真实耗时（p95 < 8ms）。单独跑 p95 约 5.7–6.1ms；和另外 3 个 Chromium 抢 4 个核时被抬到 8.8ms，
+# 是测量环境被挤占，不是产品变慢，所以只在串行步骤里跑（CI 的 ui-tests job 第二步），门槛不放宽
+@pytest.mark.timing
 def test_scroll_thousands_no_long_tasks(browser, server, big):
     total = big.ach_list({"kind": "all", "collapse": False, "limit": 1})["total"]
     assert total > 5000

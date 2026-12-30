@@ -44,6 +44,10 @@ function sceneGroup(id) {
   return g ? tr('grp_' + g.group) : '';
 }
 const sceneName = id => (typeof W.sceneName === 'function' ? W.sceneName(id) : id);
+// round9 PR-3：新外观（<html data-look> 不为空）开着时经典主角条藏在 #rail 里不显示；数据照常更新（切回经典时直接是对的），
+// 但经典自己的换场景演出（接棒、连线、歌名揭开）不播，音浪数据改按 #stage 的波形盒推（stage.js），每次状态变化后由 STAGE.commit 同帧提交新骨架
+const stageOn = () => !!(W.STAGE && W.STAGE.on());
+const stageCommit = () => { if (stageOn()) W.STAGE.commit(); };
 
 // ---------- 主角条 ----------
 function build() {
@@ -232,7 +236,10 @@ function waveCols() {
   const cs = getComputedStyle(document.documentElement), g = (n, d) => cs.getPropertyValue(n).trim() || d;
   const C = {gold: g('--gold', '#E8C77A'), pink: g('--stitch-pink', '#F4A9C8'), lav: g('--lavender', '#C9B8F0'), gwen: g('--gwen', '#7BA4F0'),
     teal: g('--cat-games', '#7FD1C7'), mist: g('--mist', '#EEF3FF'), chalk: g('--chalk', '#9AA6CC'), bg: g('--bg-deep', '#070B1C'),
-    silver: g('--silver', '#C7CFDF'), muted: g('--muted', '#9AA6CC'), light: document.documentElement.dataset.theme === 'blue-white'};
+    silver: g('--silver', '#C7CFDF'), muted: g('--muted', '#9AA6CC'), light: document.documentElement.dataset.theme === 'blue-white',
+    // round9 PR-4：丝绸丝带（ribbon）的三样：已播放 = --stage-hi-lo → --stage-hi 提亮，未播放 = --gwen-hi 薄纱，中线 = --text
+    hi: g('--stage-hi', '#62D4FF'), hiLo: g('--stage-hi-lo', '#2F8BFF'), un: g('--gwen-hi', '#B4CCFF'), text: g('--text', '#F5F7FF')};
+  { const a = hexRgb(C.hi), b = hexRgb(C.text); C.hiPale = `rgb(${a.map((v, i) => Math.round(v * .55 + b[i] * .45)).join(',')})`; }
   // 色带：0 金（超低频）→ .2 热粉 → .45 紫（--lavender 往紫拧 8°）→ .7 格温蓝 → 1 青
   C.band = [[0, vivid(C.gold, .9, .6)], [.2, vivid(C.pink, .92, .64)], [.45, vivid(C.lav, .78, .68, 8)], [.7, vivid(C.gwen, .88, .64)], [1, vivid(C.teal, .7, .58)]];
   C.bandMuted = [[0, muted(C.gold)], [.2, muted(C.pink)], [.45, muted(C.lav)], [.7, muted(C.gwen)], [1, muted(C.teal)]];
@@ -286,6 +293,8 @@ function waveCalm(i) { return WV.base[i] * (.05 + .045 * WV.hv[i]); }
 function waveSettle() {
   if (!el || !WV.n || !WV.h || !S.playing) return;
   const seq = ++WV.settleSeq;
+  // round9 PR-4：新外观的静态 PR 只有瞬时状态变化（MOTION-DESIGN §10）：暂停 = 直接换成平静帧，由 STAGE.commit 补画一次；落定动画进 M-2
+  if (stageOn()) { WV.settling = false; WV.last = null; for (let i = 0; i < WV.n; i++) WV.h[i] = waveCalm(i); return; }
   if (lvl() !== 'full' || el.root.hidden || !waveFit()) { WV.settling = false; WV.stillKey = ''; waveStill(true); return; }
   const hs = WV.h, from = Float32Array.from(hs), to = Float32Array.from(from, (_, i) => waveCalm(i));
   WV.settling = true; WV.last = null;
@@ -346,7 +355,7 @@ function waveGrad() {              // 渐变缓存：只在尺寸 / 场景色 / 
 }
 // a = null → 静止帧（暂停 = 平静短针；lite / off 没在动 = 定格频谱）；'keep' = 照 WV.h 现在的高度画（暂停落定动画）；否则 {t 秒, energy 0–1, beat 0–1}
 function waveDraw(a) {
-  if (!el || !WV.n || el.root.hidden) return;
+  if (!el || !WV.n || el.root.hidden || stageOn()) return;
   if (!WV.col || WV.colTheme !== (document.documentElement.dataset.theme || '')) waveCols();
   waveSeed();
   if (a === 'keep') a = null;
@@ -387,8 +396,12 @@ function waveDraw(a) {
 }
 // ---------- 音浪风格（设置 › 常规 general.wave_style；方案 George 12-21 确认）：同一份 WV.h（模拟 / 平静短针 / 落定都不变），四种画法 ----------
 // bars 镜像频谱（上面那段，默认）· line 缝线示波 · cross 十字绣点阵 · matte 素缎。已缝 / 未缝的区分每种都保留（未缝去饱和、42% 左右）。
-const WAVE_STYLES = ['bars', 'line', 'cross', 'matte'];
-const waveStyle = () => { const v = W.visPref ? W.visPref('wave_style') : null; return WAVE_STYLES.includes(v) ? v : 'bars'; };
+// round9 PR-4：加 auto（新默认）= 跟配乐屏外观走：丝绸 = ribbon 丝带，海报 / 经典 = bars。用户手动选过的四种在新外观里照常生效（画在 #st-cv 上）。
+const WAVE_STYLES = ['auto', 'bars', 'line', 'cross', 'matte'];
+const looked = () => document.documentElement.dataset.look || '';
+const autoStyle = lk => (lk === 'silk' ? 'ribbon' : 'bars');
+const waveStyle = () => { const v = W.visPref ? W.visPref('wave_style') : null; return WAVE_STYLES.includes(v) && v !== 'auto' ? v : 'bars'; };   // 经典：auto = 镜像频谱（和以前一样）
+const stageStyle = lk => { const v = W.visPref ? W.visPref('wave_style') : null; return WAVE_STYLES.includes(v) && v !== 'auto' ? v : autoStyle(lk); };
 function waveStyled(style, c, d, Wd, H, G, cy, pad, span, ind, nx, g0, g1, live) {
   const n = WV.n, pitch = Wd / n, cut = ind ? Wd + 1 : nx;
   if (style === 'line') {
@@ -439,6 +452,7 @@ function waveStyled(style, c, d, Wd, H, G, cy, pad, span, ind, nx, g0, g1, live)
 // 设置页的小预览（index.html 的音浪风格方块）：用一份合成的柱高，按同一套画法画在任意画布上；不碰配乐屏那条音浪的状态
 function wavePreview(cx, w, h, style, t) {
   if (!WV.col || WV.colTheme !== (document.documentElement.dataset.theme || '')) waveCols();
+  if (style === 'auto') style = autoStyle(looked());               // 「跟随外观」方块：画当前外观会用的那一种
   const C = WV.col, sc = (typeof COLOR !== 'undefined' && COLOR[S.playing]) || C.gold, n = 18;
   const hs = new Float32Array(n);
   for (let i = 0; i < n; i++) { const u = i / (n - 1); hs[i] = Math.min(1, .22 + .5 * Math.exp(-(((u - .2) / .2) ** 2)) * (.7 + .3 * Math.sin(t * 5 + i))
@@ -458,6 +472,12 @@ function wavePreview(cx, w, h, style, t) {
     const pitch = w / n, bw = Math.max(2, Math.round(pitch * .55)), p = new Path2D();
     for (let i = 0; i < n; i++) { const up = Math.max(1, Math.round(hs[i] * span)); p.rect(Math.round(i * pitch + (pitch - bw) / 2), cy - up, bw, up * 2); }
     cx.fillStyle = G.vivid; cx.fill(p); return;
+  }
+  if (style === 'ribbon') {                                                      // 丝带：同一个画法，未播放 + 已播放两层画在同一块上（预览整条算已播放）
+    const keep = {n: WV.n, h: WV.h, seed: WV.seed};
+    WV.n = n; WV.h = hs; WV.seed = 'preview';
+    try { ribbon(cx, cx, 1, w, h, cy, w); } finally { WV.n = keep.n; WV.h = keep.h; WV.seed = keep.seed; }
+    return;
   }
   const keep = {n: WV.n, h: WV.h, t: WV.t};
   WV.n = n; WV.h = hs; WV.t = t;
@@ -544,7 +564,7 @@ async function queueFetch() {
   if (ls !== Q.listSig) { Q.listSig = ls; Q.listV++; }
   Q.loop = !!(d && d.loop); Q.kind = (d && d.kind) || ''; Q.tarot = !!(d && d.tarot); Q.hidden = +(d && d.hidden) || 0; Q.remote = !!(d && d.remote);
   Q.label = Q.tarot ? tr('q_tarot') : (d && d.label) || '';
-  queueRender();
+  queueRender(); stageCommit();      // round9 PR-3：列表回来了，新骨架的「第几首」「下一首」同帧补上
 }
 function queueRender() {
   if (!el) return;
@@ -664,6 +684,13 @@ function queueJump(id) {
     if (ok) { Q.expect = {id: want, until: performance.now() + D.idleAfter}; Q.cur = want; }
     queueRender();
   }, D.fast);
+}
+// round9 PR-3：新骨架的「换一首」= 跳到播放列表里的下一首能放的歌（绕回开头）；没有列表 / 只有一首 / 跟队友放 = false（调用方改开选歌面板）
+function queueNext() {
+  if (!S.playing || Q.remote) return false;
+  const L = Q.list, n = L.length, i = L.findIndex(x => x.id === (Q.busy || Q.cur));
+  for (let k = 1; k < n; k++) { const sg = L[(Math.max(0, i) + k) % n]; if (sg.ok !== false && sg.id !== (Q.busy || Q.cur)) { queueJump(sg.id); return true; } }
+  return false;
 }
 // onState 调：后端报告的「在放哪首」（网易云自己换歌也跟着走）。刚点过一行时，期望内的旧值不算数
 function queueSong(song) {
@@ -932,7 +959,9 @@ function volRender() {                           // 每次 state：同步 SET �
   const e = el.vol;
   const lab = tr(S.ext ? 'vol_label_ext' : 'music_vol');
   e.trk.setAttribute('aria-label', lab); setT(e.capSr, lab);
-  setT(e.capL, tr('vol_cap')); setT(e.capE, tr('vol_cap_ext')); e.cap.classList.toggle('ext', !!S.ext);
+  // round9 PR-4（pr4b 复比第 6 条）：丝绸里音量搬进舞台的播放控制，看得见的那句按定稿写「音量」（不像在给滑条起名「本地音乐」）；外接播放器时照旧「外部播放器」。
+  // 读屏名字不变：内置 = music_vol「本地音乐音量」、外接 = vol_label_ext——两种都说清是哪个音量
+  setT(e.capL, tr(looked() === 'silk' && !el.inner.contains(e.root) ? 'vol_cap_silk' : 'vol_cap')); setT(e.capE, tr('vol_cap_ext')); e.cap.classList.toggle('ext', !!S.ext);
   e.root.title = '';
   volPaint();
 }
@@ -1139,6 +1168,7 @@ function onState(s) {
   S.prevTitle = el ? el.title.textContent : '';
   S.playing = s.playing || ''; S.paused = !!s.paused; S.waiting = s.waiting || ''; S.track = s.track || '';
   S.bpm = s.bpm || 0; S.ext = !!s.external; S.remote = !!s.remote;
+  S.song = s.song || '';                                             // round9 PR-3：后端报告的这一首（新骨架的「第几首 / 下一首」和歌名出自同一次轮询）
   if (changed) queueReset();                                         // 2.4.1 播放列表：换场景 = 旧列表、排着的点击全作废
   queueSong(s.song);                                                 // 哪一行在放以后端为准（网易云自己换歌也跟着走）
   const dur = +s.dur || 0, pos = +s.pos || 0;
@@ -1149,13 +1179,15 @@ function onState(s) {
   if (S.paused && !wasPaused && !changed && S.built && S.seen) waveSettle();      // 别处暂停（轮询才知道）也落定
   else if (WV.settling && (changed || !S.paused)) settleCancel();                // 换场景 / 别处继续：这一轮落定作废
   render();
+  if (stageOn() && !S.playing) volRender();                          // round9 PR-4：音量在舞台上，没在放也要按设置 / 外接播放器对齐（经典的 render 没在放就不走到这）
+  if (stageOn()) { S.seen = true; W.STAGE.commit(); return; }        // round9 PR-3：新骨架同帧提交；经典的接棒演出不播（主角条藏着）
   if (changed && S.playing && prev && S.built && S.seen) handoff(prev, S.playing);        // 从收起态出来不接棒：整条展开本身就是进场
   else if (!changed && S.playing && S.built && S.seen && S.prevTitle && el && S.prevTitle !== el.title.textContent) handoff(prev, S.playing, false);   // R-007 PR C：同场景换歌
   S.seen = true;
 }
 // 卡片重画之后（loadMoments）：光斑位置补一次
 // 播放条 / 键盘按下暂停（index.html stopMusic）：不等轮询，立刻落定音浪
-function pauseNow() { if (!S.playing || S.paused) return; S.paused = true; waveSettle(); render(); }   // render：❚❚ / ▶ 和「暂停中」也立刻换
+function pauseNow() { if (!S.playing || S.paused) return; S.paused = true; waveSettle(); render(); stageCommit(); }   // render：❚❚ / ▶ 和「暂停中」也立刻换
 // 按下继续：落定作废，音浪从当前高度立刻接着跳（不等轮询；下一帧 tick 就是活的）
 function settleCancel() { WV.settleSeq++; WV.settling = false; WV.stillKey = ''; }
 function resumeNow() {
@@ -1163,9 +1195,9 @@ function resumeNow() {
   S.paused = false; settleCancel();
   // rAF 第一帧来之前，轮询的 render() 会补一帧：给它一个"活的"起点（从当前高度推一步），别先跳回定格频谱
   WV.last = {t: performance.now() / 1000, energy: 0, beat: 0}; WV.t = NaN;
-  render();
+  render(); stageCommit();
 }
-function onCards() { Q.key = ''; S.glow = NaN; if (S.playing) paintProgress(true); else render(); ambWatch(); }
+function onCards() { Q.key = ''; S.glow = NaN; if (S.playing) paintProgress(true); else render(); ambWatch(); if (W.STAGE) W.STAGE.onCards(); }
 // R-007 PR C（V4.1 §2.2）：本局时间轴当前节点（最后一段 = 正在放的场景）呼吸。节点外一圈 1px 线框（.ms-br），每 --d-breath 一次：
 //   full = 从 .5 倍扩到 1.6 倍同时淡出（前 70%，--ease-out），后 30% 不显示；lite / off / 暂停 / 停 / 看不见 = 不显示、静止
 //   （PM 裁定 3 / reviewer 阻断 2：lite 的常驻动态只有放歌时的音浪和 #flow，呼吸不在内；SKILL §3.5 例外清单里只列 full 放歌时的这一个呼吸）。
@@ -1184,6 +1216,7 @@ function breathe(now, live) {
 // index.html 唯一的 rAF：full + 放歌时每帧调；停下 / 暂停 / 换档时 once = true 调一次（补画静态）。不另开时钟。
 function tick(now, a) {
   if (!S.playing || !el) return;
+  if (stageOn()) { stageTick(now, a); return; }
   breathe(now, a && !a.once);
   if (!S.paused) paintProgress(false, now);
   if (!waveFit()) return;
@@ -1191,6 +1224,139 @@ function tick(now, a) {
     WV.last = {t: now / 1000, energy: +a.energy || 0, beat: Math.max(0, Math.min(1, ((+a.pulse || .5) - .5) * 2))};
     WV.stillKey = ''; waveDraw(WV.last);
   } else waveStill(true);
+}
+
+// round9 PR-4：新外观的波形画布 #st-cv（STAGE.looks[外观].draw → 这里）。同一份 WV.h，画法 = stageStyle（auto：丝绸 = ribbon）。
+// live（full + 正在放）每帧画；其余只在「进度走过半列 / 柱高（换歌、暂停的平静帧）/ 画法 / 尺寸 / 主题 / 外观」变了才画（PM 裁定 7：lite / off 没有装饰帧，≤ 2 次 / 秒）。
+// 播放头是 DOM（stage.js .st-ph）：画布只在播放头两侧给 bars / line / cross 留一点空，丝带不留（线结压在中线上）。
+const SG = {w: 0, h: 0, dpr: 0, key: '', G: null, gk: '', ctx: null, cv: null, draws: 0, ms: 0};
+function stageGrad(c, Wd, H, cy, pad) {
+  const C = WV.col, sc = (typeof COLOR !== 'undefined' && COLOR[S.playing]) || C.gold, key = [Wd, H, sc, WV.colTheme].join();
+  if (key === SG.gk && SG.G) return SG.G;
+  SG.gk = key;
+  const band = stops => { const g = c.createLinearGradient(0, 0, Wd, 0); for (const [o, col] of stops) g.addColorStop(o, col); return g; };
+  const [mr, mg, mb] = hexRgb(C.mist), [br, bg_, bb] = hexRgb(C.bg), mist = a => `rgba(${mr},${mg},${mb},${a})`, deep = a => `rgba(${br},${bg_},${bb},${a})`;
+  const tip = c.createLinearGradient(0, 0, 0, H), f = y => Math.max(0, Math.min(1, y / H));
+  tip.addColorStop(f(pad), mist(.62)); tip.addColorStop(f(cy - (cy - pad) * .55), mist(0)); tip.addColorStop(f(cy), deep(.14));
+  tip.addColorStop(f(cy + (cy - pad) * .55), mist(0)); tip.addColorStop(f(H - pad), mist(.62));
+  const [sh, ss] = hsl(hexRgb(sc)), soft = band([[0, hslCss(sh - 8, ss * .45, C.light ? .42 : .6)], [1, hslCss(sh + 8, ss * .4, C.light ? .46 : .68)]]);
+  return (SG.G = {vivid: band(C.band), muted: band(C.bandMuted), tip, sc, soft});
+}
+function stageBars(c, d, Wd, H, G, cy, pad, span, ind, nx, g0, g1) {     // 镜像频谱，柱宽按这张画布的列距算（经典那条的柱位表不动）
+  const n = WV.n, pd = Wd / n, gap = Math.round(2 * d), bw = Math.max(1, Math.min(Math.floor(pd) - gap, Math.max(Math.round(3 * d), Math.round(pd * .62))));
+  const r = Math.min(bw >> 1, Math.round(1.5 * d)), minH = Math.max(1, Math.round(1.5 * d)), dn = H - pad - cy;
+  const done = new Path2D(), todo = new Path2D();
+  for (let i = 0; i < n; i++) {
+    const x = Math.round(i * pd + (pd - bw) / 2);
+    if (!ind && x + bw >= g0 && x <= g1) continue;
+    const v = Math.min(1, WV.h[i]), up = Math.max(minH, Math.round(v * span)), lo = Math.max(minH, Math.round(v * dn)), p = ind || x < nx ? done : todo;
+    if (p.roundRect && up + lo >= 4 * r) p.roundRect(x, cy - up, bw, up + lo, r); else p.rect(x, cy - up, bw, up + lo);
+  }
+  c.globalAlpha = 1; c.fillStyle = G.vivid; c.fill(done);
+  c.globalAlpha = .42; c.fillStyle = G.muted; c.fill(todo);
+  c.globalCompositeOperation = 'source-atop';
+  c.globalAlpha = .1; c.fillStyle = G.sc; c.fillRect(0, 0, Wd, H);
+  c.globalAlpha = 1; c.fillStyle = G.tip; c.fillRect(0, 0, Wd, H);
+  c.globalCompositeOperation = 'source-over';
+}
+// 丝绸丝带（LANDING-PLAN §1.3；定稿 silk-final/index.html 的画法）：每 4 CSS px 一个点（1312 宽 ≈ 330 点），点高 = 这首歌的「布纹」× 这一刻的音浪。
+//   布纹 RB.tex：按歌名 + 场景播种（和 waveSeed 同一个 key，换歌才变）——定稿 waveData 的三段正弦起伏 + 一段副歌鼓包 + 逐点 0.55–1.15 的粗细，静态不动；
+//   音浪：同一份 WV.h（waveSim 每帧推的频谱，经典柱子用的那份）按 x 线性插值，2 × 柱高^0.75、封顶 1.35（暂停的平静帧 ≈ 0.27，放歌时 1–1.35）。
+//   乘起来平滑两遍（1-2-1），两端 4.5% 收成针尖，半宽 = 0.46 × 画布高。不逐帧分配：缓冲按点数复用。
+// 两层：#st-cv = 整条未播放（--gwen-hi 薄纱 + 细边 + 25% 中线）；.st-cvp = 整条已播放（--stage-hi-lo → 提亮的渐变 + 亮边 + 实心中线），
+//   由 stage.js 在写播放头的同一处按同一个 px 裁切（clip-path），所以填充永远停在播放头上（PR 171 评审 bug 1）
+const RB = {key: '', m: 0, tex: null, v: null, w: null, ctx: null, cv: null};
+function ribbonTex(m) {
+  const key = WV.seed + '|' + m;
+  if (RB.key === key && RB.tex) return RB.tex;
+  RB.key = key; RB.m = m;
+  let hsh = 2166136261; for (let i = 0; i < key.length; i++) { hsh ^= key.charCodeAt(i); hsh = Math.imul(hsh, 16777619); }
+  const rnd = () => { hsh = Math.imul(hsh ^ (hsh >>> 15), 2246822507); hsh = Math.imul(hsh ^ (hsh >>> 13), 3266489909); hsh ^= hsh >>> 16; return (hsh >>> 0) / 4294967296; };
+  const p1 = rnd() * 6.283, p2 = rnd() * 6.283, p3 = rnd() * 6.283, ch = .4 + .3 * rnd(), cw = .07 + .04 * rnd();
+  const t = RB.tex = new Float32Array(m); RB.v = new Float32Array(m); RB.w = new Float32Array(m);
+  for (let j = 0; j < m; j++) {
+    const x = m > 1 ? j / (m - 1) : 0;
+    const env = .35 + .25 * Math.sin(x * Math.PI * 3.1 + p1) + .22 * Math.sin(x * Math.PI * 9.3 + p2) + .1 * Math.sin(x * Math.PI * 23 + p3) + .22 * sstep(cw, 0, Math.abs(x - ch));
+    t[j] = Math.max(.06, Math.min(1, env * (.55 + .6 * rnd())));
+  }
+  return t;
+}
+function ribbonLayer(cv, w, h, on) {
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  if (cv !== RB.cv) { RB.cv = cv; RB.ctx = cv.getContext('2d'); }
+  RB.ctx.clearRect(0, 0, w, h);
+  return on;
+}
+function ribbon(c, g, d, Wd, H, cy, L) {
+  const n = WV.n, m = Math.max(16, Math.round(Wd / d / 4)), tex = ribbonTex(m), v = RB.v, w = RB.w, C = WV.col;
+  for (let j = 0; j < m; j++) {
+    const f = n > 1 ? j / (m - 1) * (n - 1) : 0, i = Math.floor(f), u = f - i, a = WV.h[Math.min(n - 1, i)], b = WV.h[Math.min(n - 1, i + 1)];
+    v[j] = Math.min(1.08, tex[j] * Math.min(1.35, 2 * Math.pow(Math.max(0, Math.min(1, a + (b - a) * u)), .75)));
+  }
+  for (let k = 0; k < 2; k++) { w[0] = v[0]; w[m - 1] = v[m - 1]; for (let j = 1; j < m - 1; j++) w[j] = (v[j - 1] + 2 * v[j] + v[j + 1]) / 4; v.set(w); }
+  const span = H * .46, X = j => j / (m - 1) * Wd;
+  for (let j = 0; j < m; j++) { const x = j / (m - 1); v[j] *= Math.min(1, x / .045, (1 - x) / .045) * span; }
+  const trace = g => { g.beginPath(); g.moveTo(0, cy); for (let j = 0; j < m; j++) g.lineTo(X(j), cy - v[j]); for (let j = m - 1; j >= 0; j--) g.lineTo(X(j), cy + v[j]); g.closePath(); };
+  const lw = Math.max(1, Math.round(d));
+  c.lineJoin = 'round'; trace(c);
+  c.globalAlpha = .12; c.fillStyle = C.un; c.fill(); c.globalAlpha = .34; c.lineWidth = lw; c.strokeStyle = C.un; c.stroke();
+  c.globalAlpha = .25; c.fillStyle = C.text; c.fillRect(0, Math.round(cy - lw / 2), Wd, lw); c.globalAlpha = 1;
+  if (!g) return;
+  g.lineJoin = 'round'; trace(g);
+  const gr = g.createLinearGradient(0, 0, Math.max(1, Math.min(Wd, L)), 0); gr.addColorStop(0, C.hiLo); gr.addColorStop(1, C.hiPale);
+  g.globalAlpha = .78; g.fillStyle = gr; g.fill(); g.globalAlpha = 1; g.lineWidth = Math.max(1, 1.2 * d); g.strokeStyle = C.hiPale; g.stroke();
+  const t = Math.max(1, Math.round(1.5 * d)); g.fillStyle = C.text; g.fillRect(0, Math.round(cy - t / 2), Wd, t);
+}
+function stageDraw(d, o) {
+  const cv = o.cv; if (!cv || !WV.n || !WV.h) return false;
+  const t0 = performance.now(), dpr = Math.min(2, W.devicePixelRatio || 1), w = cv.clientWidth, hh = cv.clientHeight;
+  if (!(w > 0) || !(hh > 0)) return false;
+  if (cv !== SG.cv) { SG.cv = cv; SG.ctx = cv.getContext('2d'); SG.w = 0; }
+  if (dpr !== SG.dpr || w !== SG.w || hh !== SG.h) { SG.dpr = dpr; SG.w = w; SG.h = hh; cv.width = Math.round(w * dpr); cv.height = Math.round(hh * dpr); SG.key = ''; SG.gk = ''; }
+  if (!WV.col || WV.colTheme !== (document.documentElement.dataset.theme || '')) waveCols();
+  const style = stageStyle(o.look), ind = !(o.k >= 0), k = ind ? 1 : o.k;
+  if (!o.live) {
+    let sum = 0; for (let i = 0; i < WV.n; i++) sum += WV.h[i];
+    const key = [style, ind ? -1 : Math.floor(k * WV.n * 2), WV.n, sum.toFixed(4), cv.width, cv.height, WV.colTheme, o.look, o.playing, S.playing, S.paused].join();
+    if (key === SG.key) return false;
+    SG.key = key;
+  } else SG.key = '';
+  const c = SG.ctx, Wd = cv.width, H = cv.height;
+  c.clearRect(0, 0, Wd, H);
+  if (o.cvp) ribbonLayer(o.cvp, Wd, H, style === 'ribbon' && o.playing);   // 已播放那一层：只有丝带用（别的画法自己按 nx 切，这一层清空）
+  SG.draws++;
+  if (!o.playing) { SG.ms = performance.now() - t0; return true; }
+  const cy = Math.round(H / 2), pad = Math.round(WAVE_PAD * dpr), nx = ind ? -1 : Math.round(k * Wd), gp = 8 * dpr;
+  if (style === 'ribbon') ribbon(c, o.cvp ? RB.ctx : null, dpr, Wd, H, cy, ind ? Wd : nx);
+  else {
+    const G = stageGrad(c, Wd, H, cy, pad);
+    if (style === 'bars') stageBars(c, dpr, Wd, H, G, cy, pad, cy - pad, ind, nx, nx - gp, nx + gp);
+    else waveStyled(style, c, dpr, Wd, H, G, cy, pad, cy - pad, ind, nx, nx - gp, nx + gp, !!o.live);
+  }
+  SG.ms = performance.now() - t0;
+  return true;
+}
+// 音量组件只有一份（经典功能对照表 A12 / A13）：新外观开着时整块搬进 #stage 的播放控制（p），换回经典时放回主角条原处
+function volMount(p) {
+  const e = build(); if (!e) return;
+  const r = e.vol.root;
+  if (p) { if (r.parentNode !== p) p.append(r); volRender(); }
+  else if (r.parentNode !== e.inner) { e.inner.insertBefore(r, e.game.parentNode === e.inner ? e.game : null); volRender(); }   // 放回经典：小字换回「本地音乐」
+}
+
+// round9 PR-3（LANDING-PLAN §1.2「波形数据和模拟共用，只换最后一步怎么画」）：新外观下音浪数据照常用 waveSim 推，
+// 柱数按 #stage 波形盒的宽度定（和经典同一个间距）；画法由各外观的 PR 挂到 STAGE.draw 上，这一版不画（灰盒）。
+// 只在 full + 放歌时推（PM 裁定 7：新外观 lite / off 没有装饰帧）；暂停 / 其他档 = 平静帧 / 定格帧，只在变化时算一次。
+function stageTick(now, a) {
+  const w = W.STAGE.waveWidth();
+  if (!(w > 0)) return;
+  const n = Math.max(8, Math.min(WAVE_MAX, Math.floor(w / WAVE_PITCH)));
+  if (n !== WV.n) { WV.n = n; WV.seed = ''; }
+  waveSeed();
+  const live = a && !a.once && waveLive() && lvl() === 'full';
+  if (live) { WV.last = {t: now / 1000, energy: +a.energy || 0, beat: Math.max(0, Math.min(1, ((+a.pulse || .5) - .5) * 2))}; waveSim(WV.last); }
+  else if (!WV.settling) for (let i = 0; i < WV.n; i++) WV.h[i] = S.paused ? waveCalm(i) : waveRest(i);
+  W.STAGE.tick(now, live);
 }
 
 // ---------- PR B2：场景卡光斑的环境漂移（George 12-19：卡片原样，光点要动） ----------
@@ -1503,7 +1669,7 @@ html:not([data-motion=full]) .card.active .name i::after{opacity:.35}
 html[data-motion=off] .card.active .glow{transform:scale(1.6)}
 `;
 document.head.append(css);
-document.addEventListener('i18n:applied', () => { WV.col = null; if (el) { el.segs.textContent = ''; render(); } });   // 换语言 / 主题后重读针脚颜色
+document.addEventListener('i18n:applied', () => { WV.col = null; if (el) { el.segs.textContent = ''; render(); } stageCommit(); });   // 换语言 / 主题后重读针脚颜色
 document.addEventListener('nav:change', () => { finishJob(); gameOpen(false); });
 // 主角条里最后一个有焦点的控件（QA M5 用）：焦点移到别处 / 在别处按下指针就清掉
 document.addEventListener('focusin', e => { if (el) S.lastFocus = el.root.contains(e.target) ? e.target : null; });
@@ -1543,5 +1709,15 @@ build(); render();
 W.MUSIC = {onState, onCards, tick, _AMB: AMB, _linkRoute: linkRoute, ambPoke, beatEls: () => (el && S.playing ? [el.nd] : []), gsKey, gsLabel, GS, _S: S, _WV: WV,
   volSync: v => volSet(v, 'settings', CH.int), volValue: () => (volFromSet(), cur(CH.int)), volFlush, volTake, volMute, _V: V, gameOpen, pauseNow, resumeNow,
   wavePreview, WAVE_STYLES,
+  // round9 PR-3：新骨架（stage.js）读的共用数据。curPos = 现在的播放位置（秒，full 档在两次轮询之间插值）；queue = 这个场景的播放列表（只读）
+  curPos: (now = performance.now()) => curPos(now), queue: () => ({list: Q.list, cur: Q.busy || Q.cur, loop: Q.loop, label: Q.label, remote: Q.remote}),
+  queueNext, waveData: () => ({n: WV.n, h: WV.h}),
+  // round9 PR-4：#st-cv 的画法（silk.js 挂到 STAGE.looks.silk.draw）、音量搬家、画法解析（测试用）
+  stageDraw, volMount, stageStyle, _SG: SG, stageLive: () => waveLive() && lvl() === 'full',
+  // round9 PR-5：「播放列表」「本局」弹层（stage.js popOpen）借用经典的那两份：popNode 交出节点（先按现在的状态画好），popHome 放回主角条原处
+  hasGame: () => !!el && S.segs.length > 0 && (S.game || !!S.playing),   // 和 renderSegs 同一个条件（经典没在放时不重画，el.game.hidden 可能是旧值）
+  popNode: k => { if (!el) return null; if (k === 'q') { queueRender(); return el.qu.root.hidden ? null : el.qu.root; } if (k === 'g') { renderSegs(); el.game.hidden = !(S.segs.length > 0 && (S.game || !!S.playing)); return el.game.hidden ? null : el.game; } return null; },
+  popHome: k => { if (!el) return; if (k === 'q' && el.qu.root.parentNode !== el.inner) el.inner.append(el.qu.root);
+    if (k === 'g' && el.game.parentNode !== el.inner) el.inner.insertBefore(el.game, el.qu.root.parentNode === el.inner ? el.qu.root : null); },
   waveRestyle: () => { WV.stillKey = ''; if (WV.last && waveLive()) waveDraw(WV.last); else waveStill(true); }};
 }

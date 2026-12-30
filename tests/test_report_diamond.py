@@ -32,7 +32,9 @@ PIL = pytest.importorskip("PIL")
 from PIL import Image, ImageChops, ImageDraw, ImageFilter  # noqa: E402
 
 DEFAULT_SWITCH = RD.ENABLED                                # 模块刚导入时的值
-DIAMOND = tuple(RD.CANVAS)                                 # 称号从注册表里来：加一个称号不用改这个文件里的名单和个数
+DIAMOND = tuple(t for t in RD.CANVAS if t in V.DIAMOND)    # 称号从注册表里来：加一个称号不用改这个文件里的名单和个数
+# 宗师画布（整张卡自己画，契约不同：没有名牌 / 金属框 / 行模块 / 本 PR 不带动效）在 tests/test_hf_fleece.py 等各自的文件里测
+GRANDMASTER = tuple(t for t in RD.CANVAS if t in V.GRANDMASTER)
 PLAT = tuple(RD.PLATINUM)
 FIVE = PLAT + DIAMOND
 LONG = ["Thunderlord Malzahar", "xX Shadow Reaper Xx", "Bartholomew the 3rd", "Quintessential Mid", "NoFlashNoProblem77"]
@@ -49,43 +51,46 @@ NAVY = charts._rgb(charts.S["surface3"])[:3]
 # 以后哪个 PR 正当地改了默认卡 / 原来的铂金画法的卡面，这个 job 会红——那时由改卡面的 PR 作者在钉住的环境里重新生成
 # （python tests/hof_identity.py），在 PR 说明里写明哪几项变了、为什么，由审这个 PR 的人对着前后图确认；不要为了让它变绿
 # 而顺手重生成。
+# 2026-12-28（PR 153，两行胶囊字小一号）：重新生成，变了 12 项，全是英文卡（只有英文称号会折两行），中文 31 项不变。
+# 2026-12-28（动图调色板给雷达图例 / 叠图线的混色留格，charts._radar_keep）：重新生成，变了 6 项，全是峡谷 GIF 的动图那一半
+# （默认卡 + 5 张铂金 / 钻石卡的 GIF）；所有 PNG、斗魂的 2 张 GIF（没有雷达）不变。
 MAIN_ENV = ('linux', '13.0.0', '2.14.3', '1.3')
 MAIN_SHA = {
-    "rift|None|win|cm|zh|gif": "a0e84f53ffec8e85d11e+f0178ec7fadd56d53eec",
+    "rift|None|win|cm|zh|gif": "a0e84f53ffec8e85d11e+2aafe6aff46f1251c3c8",
     "rift|None|win|base|zh|": "5433744f2901492656e9",
-    "rift|None|lose|cm|en|": "59f615a40d308faec95a",
-    "rift|None|lose|base|en|": "5c4e53b0fa4aac4cc771",
+    "rift|None|lose|cm|en|": "0b3a4519459db6c92b1a",
+    "rift|None|lose|base|en|": "98815ce9944d6a10906d",
     "rift|hf_thimble|win|cm|zh|": "5205d21acd489492f224",
     "rift|hf_thimble|win|base|zh|": "9f909990de8e04c8bc0b",
     "rift|hf_thimble|lose|cm|zh|": "8eebc2bff16d0be66c41",
-    "rift|hf_brocade|win|cm|en|": "9d2c917a74162acf5cc4",
-    "rift|hf_brocade|win|base|en|": "d25d92d98ec0200c2d69",
+    "rift|hf_brocade|win|cm|en|": "d789192357708b2895e2",
+    "rift|hf_brocade|win|base|en|": "982ceab90e3342bc580d",
     "rift|hf_brocade|lose|cm|zh|": "0e3207af32428275e63b",
     "rift|hf_brocade|lose|base|zh|": "a1d27023a1d902fd03d5",
     "rift|hf_loom|win|cm|zh|": "981849f9bcd5b93434cc",
     "rift|hf_loom|win|base|zh|": "eff4418c0d601ea7b1a2",
-    "rift|hf_loom|lose|cm|en|": "6aeaabe4791d5ceffd7c",
+    "rift|hf_loom|lose|cm|en|": "3de3c51f964884395d96",
     "rift|hf_spindle|win|cm|zh|": "9a294c54aa5d4191517d",
     "rift|hf_spindle|win|base|zh|": "37b6e4565ad80cd0d0f4",
     "rift|hf_spindle|lose|cm|zh|": "83e04ac6900d27a4ca38",
     "rift|hf_spindle|lose|base|zh|": "fbf817578bec38b5ab1f",
-    "rift|hf_red_thread|win|cm|en|gif": "d8a08078c65f1fe39e55+067100cae06944f3652b",
-    "rift|hf_red_thread|win|base|en|": "036a98a4580f4753f631",
+    "rift|hf_red_thread|win|cm|en|gif": "b6cfa5b47ed3074a090e+60bb5f975c2c0aa44041",
+    "rift|hf_red_thread|win|base|en|": "5a5582ca7d39e9a575c5",
     "rift|hf_red_thread|lose|cm|zh|": "9d5aad5810dfa90f1ece",
-    "rift|hf_lighthouse|win|cm|zh|gif": "10ad00324f6c8bed2c93+08ac907473a144cee3bc",
+    "rift|hf_lighthouse|win|cm|zh|gif": "10ad00324f6c8bed2c93+05338f54aca24aee1a95",
     "rift|hf_lighthouse|win|base|zh|": "fce05abc92174b4ec712",
-    "rift|hf_lighthouse|lose|cm|en|": "c42599a1e0dad27c71ab",
-    "rift|hf_lighthouse|lose|base|en|": "d0dd6cdb4e603ad74cd6",
-    "rift|hf_couture|win|cm|zh|gif": "bcc79b3e8effd0d4c61d+1624fcdd90cf39f284ea",
+    "rift|hf_lighthouse|lose|cm|en|": "6301e2f0a6ee273f6321",
+    "rift|hf_lighthouse|lose|base|en|": "4d10b16a4b9448afb5fb",
+    "rift|hf_couture|win|cm|zh|gif": "bcc79b3e8effd0d4c61d+25611e7b6429516a1e3b",
     "rift|hf_couture|win|base|zh|": "c87b640dc687f67f52ce",
     "rift|hf_couture|lose|cm|zh|": "b89a2b822070eecb253b",
-    "rift|hf_twin_souls|win|cm|en|gif": "f46c4d79bea2daa9aa39+34a749f8e0a93b0fee0f",
-    "rift|hf_twin_souls|win|base|en|": "f7eac0cdaedb691348a5",
+    "rift|hf_twin_souls|win|cm|en|gif": "2f857c0739e6176aa700+15054808eaf84f30df07",
+    "rift|hf_twin_souls|win|base|en|": "7be403451b78274ed8ff",
     "rift|hf_twin_souls|lose|cm|zh|": "f31bb8e29a5bedb4b6bd",
     "rift|hf_twin_souls|lose|base|zh|": "5530b452101ef0709833",
-    "rift|hf_dragon_robe|win|cm|zh|gif": "49c4cbdf555729ce1c39+532e9b56bf2af709c095",
+    "rift|hf_dragon_robe|win|cm|zh|gif": "49c4cbdf555729ce1c39+3b46faf5aab2c7ff6ef2",
     "rift|hf_dragon_robe|win|base|zh|": "3360f91607fa23b4c9d6",
-    "rift|hf_dragon_robe|lose|cm|en|": "d93d3faa0468ef06c84f",
+    "rift|hf_dragon_robe|lose|cm|en|": "7ca291a48dc03b1815fc",
     "tall|hf_couture": "2f0da1c470f375f5218e",
     "local|hf_couture": "4094bbcd7efe221054b4",
     "arena|hf_couture": "fbf406917e568d1fcf0d+ff0d702af29eb3dfde39",
@@ -219,17 +224,25 @@ def test_switch_is_off_by_default():
 
 def test_registries_are_one_place():
     """一处登记：钻石画布在 CANVAS（每个称号一个文件），铂金基座在 PLATINUM；title_visual.DIAMOND 的每一项这里都有画法。"""
-    assert set(RD.CANVAS) == set(V.DIAMOND) == set(DIAMOND) and RD.PILOT == tuple(RD.CANVAS)
+    assert set(RD.CANVAS) == set(V.DIAMOND) | set(V.GRANDMASTER) and RD.PILOT == tuple(RD.CANVAS)
+    assert set(DIAMOND) == set(V.DIAMOND) and set(GRANDMASTER) == set(V.GRANDMASTER) and not set(V.DIAMOND) & set(V.GRANDMASTER)
     assert set(RD.PLATINUM) == set(PLAT)
-    for tid, spec in RD.CANVAS.items():
+    for tid in GRANDMASTER:                                 # 宗师：T0，整张卡自己画（两个入口都在自己的文件里）
+        spec = RD.CANVAS[tid]
+        assert V.TITLES[tid].tier == "T0" and spec.tid == tid and RD.whole_card(tid)
+        assert spec.paint_ground.__module__.endswith(tid) and spec.paint_canvas.__module__.endswith(tid)
+        assert "full" in spec.states and set(spec.ground) == {"win", "lose"} and spec.own is None
+    assert not [t for t in DIAMOND if RD.whole_card(t)]
+    for tid in DIAMOND:
+        spec = RD.CANVAS[tid]
         assert V.TITLES[tid].tier == "T1" and spec.tid == tid
         assert spec.hero.__module__.endswith(tid) and spec.build.__module__.endswith(tid)
         for fn in (spec.hero, spec.under, spec.over, spec.header, spec.build, spec.row_under, spec.row_deco, spec.motif):
             assert callable(fn)
         assert spec.plaque in art.PLAQUE_ENDS and "full" in spec.states and set(spec.ground) == {"win", "lose"}
         assert V.DIAMOND[tid]["metal"] in core.METAL
-    n = len(RD.CANVAS)                                      # 每个称号自己的名牌收头和母题，没有两个撞的（不写死有几个称号）
-    assert n >= 1 and len({s.plaque for s in RD.CANVAS.values()}) == n and len({s.motif for s in RD.CANVAS.values()}) == n
+    n = len(DIAMOND)                                        # 每个称号自己的名牌收头和母题，没有两个撞的（不写死有几个称号）
+    assert n >= 1 and len({RD.CANVAS[t].plaque for t in DIAMOND}) == n and len({RD.CANVAS[t].motif for t in DIAMOND}) == n
     for tid, base in RD.PLATINUM.items():
         assert V.TITLES[tid].tier == "T2" and base.family == V.TITLES[tid].family and callable(base.punch) and callable(base.frame)
     assert len({b.family for b in RD.PLATINUM.values()}) == len(RD.PLATINUM)
@@ -307,12 +320,12 @@ def test_every_diamond_module_is_a_static_import():
     src = pathlib.Path(RD.__file__).read_text(encoding="utf-8")
     tree = ast.parse(src)
     static = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.level == 1 and not n.module for a in n.names}
-    missing = sorted(set(V.DIAMOND) - static)
-    assert not missing, f"这些钻石称号的画法模块没有写死的 import，打包后进不了包：{missing}"
+    missing = sorted((set(V.DIAMOND) | set(V.GRANDMASTER)) - static)
+    assert not missing, f"这些钻石 / 宗师称号的画法模块没有写死的 import，打包后进不了包：{missing}"
     dyn = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
            and getattr(n.func, "attr", getattr(n.func, "id", "")) in ("import_module", "__import__")]
     assert not dyn, "report_diamond/__init__.py 里不要按名字动态导入画法模块"
-    assert set(RD.CANVAS) == set(V.DIAMOND)
+    assert set(RD.CANVAS) == set(V.DIAMOND) | set(V.GRANDMASTER)
 
 
 # ---------------------------------------------------------------- 每个称号一个冒烟测试
@@ -1997,3 +2010,104 @@ def test_hard_line_asks_for_the_plain_card_before_walking_down(monkeypatch):
     assert s["info"].get("diamond") == "dropped" and s["info"]["motion"] == off["info"]["motion"]
     layered = [c for c in calls if c[0]]
     assert 1 <= len(layered) <= 3 and all(sc == charts.SCALE for _l, sc in layered) and len(calls) - len(layered) == 1, calls
+
+
+# ---------------------------------------------------------------- 动图：雷达图例色签 / 叠图线的混色（GIF 调色板）
+# 线上 bug（2026-12-28）：_semantic_rgb() 只给纯身份色 p1–p5 留了格，没置顶的人的图例色签是 _mix(身份色, .7, 底)、
+# 叠图线是 _mix(身份色, rest_mix, 底)；面积小，中位切分把它们并进邻近的大色块（线上 14 张卡 11 张色签 ΔE2000 > 5，
+# 最坏 hf_crowned 胜 · 英 ΔE 12）。charts._radar_keep 给这些混色各留一格。test_report_gif.test_gif_keeps_semantic_colours
+# 只认和 token 完全相同的像素，所以漏了混色；这里按图例几何量。
+# 卡：默认卡（快档，所有平台都跑）+ 慢档（hof-identity job）：默认卡英文 / 负局，每个名人堂称号当本队第一名的那张卡
+# （开关关着 = 线上），以及钻石 / 宗师画布（开关打开）。
+LEGEND_DE = 3.0                                            # CIEDE2000：≤ 2 看不出，> 5 在 3u 宽的色签上就能看出不是一个颜色
+LEGEND_CARDS = ([pytest.param(None, "win", "zh", False, id="default-win-zh"),
+                 pytest.param(None, "win", "en", False, id="default-win-en", marks=pytest.mark.slow),
+                 pytest.param(None, "lose", "zh", False, id="default-lose-zh", marks=pytest.mark.slow)]
+                + [pytest.param(t, "win", "en" if i % 2 else "zh", False, id=f"{t}-off", marks=pytest.mark.slow)
+                   for i, t in enumerate(H.F.IDS)]
+                + [pytest.param(t, "win", "zh", True, id=f"{t}-on", marks=pytest.mark.slow) for t in RD.CANVAS])
+
+
+def _de(a: tuple, b: tuple) -> float:
+    """两个 8 位 sRGB 色的 CIEDE2000（seamstress.palette 的实现，Sharma 2005）。"""
+    from seamstress import palette as PAL
+    return PAL.de2000(*(PAL.lab(tuple(PAL._lin(v / 255) for v in c[:3])) for c in (a, b)))
+
+
+def _mode(im, box) -> tuple:
+    return max(im.crop(box).getcolors(1 << 16))[1][:3]
+
+
+def _pal_map(pal: list, c: tuple) -> tuple:
+    """c 在这张 GIF 的色表里映射到的颜色（和编码时一样：Pillow 取 RGB 最近的那一格、不抖动）。"""
+    p = Image.new("P", (1, 1))
+    p.putpalette(pal)
+    return Image.new("RGB", (1, 1), c[:3]).quantize(palette=p, dither=Image.Dither.NONE).convert("RGB").getpixel((0, 0))
+
+
+@pytest.mark.parametrize("tid,rep,lang,on", LEGEND_CARDS)
+def test_gif_keeps_legend_mixes(tid, rep, lang, on):
+    """GIF 第 0 帧和每个停留帧（每个人置顶的那一段）里：
+    - 雷达图例每枚色签（内部众数色）和同一状态的全彩图（第 0 帧 = 导出图 cv.out）ΔE2000 ≤ 3；全彩图上的色签本身 = 设计值
+      _mix(身份色, .7 + .3e, 底)（量的确实是色签，不是底）；
+    - 每条叠图线的设计色 _mix(身份色, rest_mix + (1 − rest_mix)e, 底) 经这张 GIF 的色表映射后 ΔE2000 ≤ 3（所有帧共用一张
+      色表，线芯的像素就落在这一格；细线抗锯齿、互相压，逐像素量不稳，所以量映射）。
+    底 = radar_stack 画这一状态时画布的 face（spy 记下）。"""
+    faces: dict = {}
+    stack = charts.radar_stack
+
+    def spy(cv, rows, axes, geo, emph, lang_):
+        faces[tuple(sorted((k, round(v, 4)) for k, v in emph.items()))] = tuple(cv.face[:3])
+        return stack(cv, rows, axes, geo, emph, lang_)
+    charts.radar_cache_clear()                             # 每个雷达状态都真画一遍，spy 才记得到它的底
+    charts.radar_stack = spy
+    try:
+        s = shot(tid, rep, on=on, lang=lang, motion="gif", cache=False)
+    finally:
+        charts.radar_stack = stack
+    cv, gif = s["cv"], s["info"]["motion"]
+    assert gif and cv.radar, "这张卡应该出带雷达的动图"
+    rd = cv.radar
+    gi = Image.open(io.BytesIO(gif))
+    scale = gi.width / cv.w
+    x0, y0, x1, y1 = rd["box"]
+    rbox = (round(x0 * scale), round(y0 * scale), round(x0 * scale) + round((x1 - x0) * scale),
+            round(y0 * scale) + round((y1 - y0) * scale))
+    base = cv.out.convert("RGB")
+    if base.size != gi.size:
+        base = base.resize(gi.size, Image.LANCZOS)
+    tops = [i for i, r in enumerate(rd["rows"]) if r["scored"]]
+    src = charts._radar_states(cv, [{i: 1.0} for i in tops if i != rd["top"]], scale)      # 编码时画过的，缓存里取
+    src = {i: src[((i, 1.0),)] for i in tops if i != rd["top"]}
+    src[rd["top"]] = base.crop(rbox)                       # 首个置顶 = 导出图上的那一块（编码时也这样取）
+    faces.setdefault(((rd["top"], 1.0),), tuple(cv.face[:3]))
+    g, rows = rd["geo"], rd["rows"][:5]
+    side = g.get("legend") == "side"
+    cw, gap = (g["chip_w"], 5) if side else (g["lw"] / 5, 6)
+    rest = charts.S["wide"]["dims"]["radar"]["rest_mix"]
+    pal = gi.getpalette()                                  # 全局色表（所有帧共用，test_report_gif 卡着）
+    bad, seen = [], set()
+    for f in range(gi.n_frames):
+        gi.seek(f)
+        if f and gi.info.get("duration", 0) < 500:
+            continue
+        fr = gi.convert("RGB").crop(rbox)
+        top = min(src, key=lambda i: ImageChops.difference(fr, src[i]).convert("L").resize((48, 48), Image.BOX).getextrema()[1])
+        seen.add(top)
+        face = faces[((top, 1.0),)]
+        for i, r in enumerate(rows):
+            e = 1.0 if i == top else 0.0
+            col = charts._rgb(charts.S[r.get("color") or "p1"])
+            x = g["lx"] + i * cw
+            box = tuple(round(v * scale) for v in (x + 1.2 - x0, g["ly"] - .6 - y0, x + cw - gap - 1.2 - x0, g["ly"] + .6 - y0))
+            want, got = _mode(src[top], box), _mode(fr, box)
+            assert _de(want, charts._mix(col, .7 + .3 * e, face)) <= LEGEND_DE, (f, i, want)      # 量的是色签
+            if _de(want, got) > LEGEND_DE:
+                bad.append(f"帧 {f} 置顶 {top} 色签 {i}：{want} → {got} ΔE {_de(want, got):.1f}")
+            if r["scored"]:
+                lc = charts._mix(col, rest + (1 - rest) * e, face)
+                m = _pal_map(pal, lc)
+                if _de(lc, m) > LEGEND_DE:
+                    bad.append(f"帧 {f} 置顶 {top} 线 {i}：{lc} → {m} ΔE {_de(lc, m):.1f}")
+    assert len(seen) == len(tops) or len(seen) == 1, f"停留帧只置顶过 {sorted(seen)}（应该每个人都轮到）"
+    assert not bad, f"{len(bad)} 处超过 ΔE {LEGEND_DE}：" + "；".join(bad[:8])

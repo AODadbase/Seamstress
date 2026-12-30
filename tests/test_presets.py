@@ -25,7 +25,7 @@ H1_GENERAL = ("fade_out_ms fade_in_ms music_volume music_fade min_play_seconds e
               "beat_sync mute_game_music netease_bg stream_only overlay overlay_clickthrough overlay_opacity "
               "discord_report discord_enemy discord_target party_sync bets_enabled discord_coins fame_announce "
               "motion_level discord_radar loan_confirm debrief_auto overlay_secs").split()   # gate P9 裁定 1：25 个；2.2.1 加赛后小窗秒数
-H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discord_webhook party_relay overlay_x overlay_y "
+H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discord_webhook party_relay overlay_x overlay_y overlay_w overlay_h "
               "auto_update debug_mode rules_v onboard_v nav_page share_balance nav_hint_v "     # N1：一次性提示布片的版本
               "show_solo_kill show_double_kill show_triple_kill show_quadra_kill fight_v "     # WS3：团战时刻显示开关
               "discord_mode discord_bot_token discord_app_id discord_public_key discord_channel_id "
@@ -33,11 +33,11 @@ H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discor
               "report_trends_visible "
               "opgg_ref score_learn "
               "voice_enabled voice_user_id voice_name voice_lang voice_volume voice_when "
-              "title_frame ui_theme theme_hint_v manage_hint_v bg_form wave_style "
+              "title_frame ui_theme ui_look theme_hint_v manage_hint_v bg_form wave_style "
               "voice_engine_mode ai_deepseek_key ai_azure_key ai_azure_region ai_azure_voice ai_daily_cap report_ai_comments "
               "relay_mode discord_link_key discord_guild_name discord_channel_name "
               "discord_official_channel_id discord_official_channel_name discord_official_guild_name discord_split_v relay_off_asked "
-              "discord_guild_id discord_official_guild_id discord_official_voice_first "
+              "discord_guild_id discord_official_guild_id discord_official_voice_first discord_report_auto "
               "bets_mini bets_mini_x bets_mini_y "
               "fame_cloud music_volume_ext").split()  # 2.4.1 外部播放器音量（本机）  # 2.5.0 离线称号：上不上传是本机 / 本人的隐私选择  # R-007 D1：押注小窗开关 / 位置（本机）  # 2.2 flow：中转模式（本机）/ Link key（机密）  # R212：语音播报（本机选择）；round 4：面板走势开关（界面状态）；R211：联网查询 / 本机数据开关；R210 round 2：跟频道走；WS3：机器人（机密）
 SECRET_HOOK = "https://discord.com/api/webhooks/123/SECRET-TOKEN"

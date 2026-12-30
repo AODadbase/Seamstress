@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sw_env as E  # noqa: E402
+from ui_wait import quiet  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 
@@ -244,7 +245,9 @@ def test_lock_and_settle_end_in_static_state(env):
 
 def test_idle_three_seconds_no_loops(env):
     P = open_page(env, stubs())
+    t0 = P.js("() => MO.now()")                # 按共享时钟等够 3.2s（见 test_idle_f3.idle）
     P.p.wait_for_timeout(3200)
+    P.p.wait_for_function("t => MO.now() >= t", arg=t0 + 3200, timeout=30000)
     assert P.js("() => document.getAnimations().filter(a => a.playState === 'running').length") == 0
     assert P.js("() => MO.activeCount()") == 0
     # 配乐屏（看不见、inert）上的 spin 被 .screen[inert] 规则停住（paused），不算空闲循环；组排屏自己一个无限循环都没有
@@ -443,11 +446,12 @@ def test_stake_input_takes_whole_numbers_only(env):
         assert "只能填整数" in P.js("() => document.querySelector('[data-m=dmg] .pt-merr').textContent")
         assert P.js("() => document.querySelector('#pt-in-dmg').getAttribute('aria-invalid')") == "true"
         P.p.click(".pt-mkt[data-m=dmg] .pt-form button")
-    P.p.wait_for_timeout(300)
+    quiet(P.p, 300, "不是整数：本地就拦下，不该发 bet_preview / bet_place")
     assert not [a for n, a in P.calls if n in ("bet_preview", "bet_place")]
     P.p.fill("#pt-in-dmg", "0")
     P.p.click(".pt-mkt[data-m=dmg] .pt-form button")
     assert "最少押" in P.js("() => document.querySelector('[data-m=dmg] .pt-merr').textContent")
+    quiet(P.p, 300, "押 0：本地就拦下，不该发 bet_place")
     assert not [a for n, a in P.calls if n == "bet_place"]
     P.p.fill("#pt-in-dmg", "５０")
     P.p.wait_for_function("() => !document.querySelector('.pt-mkt[data-m=dmg] .pt-prev').hidden")

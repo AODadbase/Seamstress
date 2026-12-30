@@ -11,6 +11,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sw_env as E  # noqa: E402
 import test_party_page as T  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 
@@ -39,13 +40,13 @@ def env():
     srv.terminate()
 
 
-def page(env, w=1440, h=900, lang="zh", motion="full", dpr=1, **stub):
+def page(env, w=1440, h=900, lang="zh", motion="full", dpr=1, init=None, **stub):
     b, port = env
     st = {"preset_list": T.fx("preset_list.one"), "preset_diff": T.fx("preset_diff.ok"), "preset_apply": T.fx("preset_apply.ok"),
           "preset_undo": T.fx("preset_undo.ok"), "preset_save": T.fx("preset_save.ok"), "preset_rename": T.fx("preset_rename.ok"),
           "preset_delete": T.fx("preset_delete.ok"), "reset": T.fx("reset.ok"), "library": {"ok": True, "data": {"songs": {}, "playlists": {}, "scenes": {}}}}
     st.update(stub)
-    P = E.Page(b, port, None, w=w, h=h, lang=lang, motion=motion, stub=st, dpr=dpr)
+    P = E.Page(b, port, None, w=w, h=h, lang=lang, motion=motion, stub=st, dpr=dpr, init=init)
     P.dialogs = []
     P.p.on("dialog", lambda d: (P.dialogs.append(d.message), d.dismiss()))      # 原生 confirm / prompt 一个都不许出现
     return P
@@ -257,13 +258,16 @@ def test_more_menu_rename_and_delete(env):
     P.p.fill(".ask-in", "大乱斗")
     P.p.click(".modal.ask .ft .btn:last-child")
     P.p.wait_for_function("() => window.__calls_done || true")
-    P.p.wait_for_timeout(300)
+    wait_until(P.p, lambda: ("preset_rename", {"id": "p1", "name": "大乱斗"}) in P.calls)
     assert ("preset_rename", {"id": "p1", "name": "大乱斗"}) in P.calls
+    # 原来的固定 300ms 也顺带等了重命名框退场；去掉后要显式等它关掉，否则下一个 ask() 读到的还是正在退场的重命名框（role=dialog）
+    P.p.wait_for_function("() => !document.querySelector('.modal.ask.on')")
     P.p.click(".pset-more"); P.p.click(".pset-menu [role=menuitem]:nth-child(3)")
     a = ask(P)
     assert a["role"] == "alertdialog" and a["go"] == "删除" and a["focus"] == "取消"
     P.p.click(".modal.ask .ft .btn:last-child")
-    P.p.wait_for_timeout(900)
+    quiet(P.p, 900, "删除走自己的确认框：之后不该再弹原生对话框")
+    wait_until(P.p, lambda: ("preset_delete", {"id": "p1"}) in P.calls)
     assert ("preset_delete", {"id": "p1"}) in P.calls and P.dialogs == []
     P.close()
 

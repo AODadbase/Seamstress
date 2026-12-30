@@ -15,6 +15,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "flow_tester"))
 import fx_env as F  # noqa: E402
 import test_shell as TS  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 pytest.importorskip("playwright.sync_api")
 env = TS.env
@@ -29,12 +30,10 @@ def patches(P):
 
 
 def wait_patch(P, path, value=None, tries=50):
-    for _ in range(tries):
-        got = [a for a in calls(P, "settings_patch") if a["path"] == path]
-        if got and (value is None or got[-1]["value"] == value):
-            return got
-        P.p.wait_for_timeout(100)
-    return []
+    def got():
+        g = [a for a in calls(P, "settings_patch") if a["path"] == path]
+        return g if g and (value is None or g[-1]["value"] == value) else []
+    return wait_until(P.p, got, timeout=tries * 100, step=100)
 
 
 def txt(P, sel):
@@ -58,7 +57,8 @@ def test_admin_wait_can_check_later_or_stop(env):
     assert "已发给管理员" in t and "继续等待" in t and P.state.get("pend")
     n = len(calls(P, "discord_official_poll"))
     P.js("() => window.dispatchEvent(new Event('focus'))")             # 回到窗口：悄悄查一次
-    P.p.wait_for_timeout(200)
+    quiet(P.p, 200, "回到窗口只该查一次，不连着查")
+    wait_until(P.p, lambda: len(calls(P, "discord_official_poll")) > n)
     assert len(calls(P, "discord_official_poll")) == n + 1 and calls(P, "discord_official_poll")[-1] == {"verifier": "b" * 64}
     P.p.click("text=继续等待")
     P.p.wait_for_selector("#setbody .fx-offbox .fx-st[data-k=wait]")
@@ -89,7 +89,8 @@ def test_pagehide_beacons_pending_changes(env):
     TS.open_sec(P, "party")
     P.js("() => { draft.general.share_balance = false; }")
     P.js("() => window.dispatchEvent(new Event('pagehide'))")
-    P.p.wait_for_timeout(250)                                          # < 600ms 防抖
+    # 要在 600ms 防抖之前就到（是 pagehide 交出去的，不是防抖发的）：上限保持原来的 250ms
+    wait_until(P.p, lambda: {"path": "general.share_balance", "value": False} in calls(P, "settings_patch"), timeout=250)
     assert {"path": "general.share_balance", "value": False} in calls(P, "settings_patch")
     P.close()
 
@@ -99,14 +100,16 @@ def test_take_pending_hands_over_and_clears(env):
     TS.open_sec(P, "party")
     r = P.js("() => { draft.general.debrief_auto = false; draft.general.relay_mode = SET.general.relay_mode; return FLOW.takePending(); }")
     assert r == [["general.debrief_auto", False]]                      # 和服务器上一样的不算改动
-    P.p.wait_for_timeout(800)
+    quiet(P.p, 800, "过了 600ms 防抖：交出去的改动界面自己不该再发")
     assert calls(P, "settings_patch") == []                            # 交出去了：界面自己不再发
     P.close()
 
 
 # ---------------- S3：中转 ----------------
 def test_party_status_names_the_relay_and_split_note(env):
-    P = F.page(env)
+    # 组排状态也放进 state 桩（12-29）：只在页面里改 PARTY 不够，下一次状态轮询会用桩里的 state 把 PARTY 改回 null，
+    # 设置页渲染时就没有「另一个中转」那句（满载时复现）。
+    P = F.page(env, state=F.ok({"seq": 0, "logs": [], "party": {"enabled": True, "connected": True, "role": "solo", "peers": [], "relay_split": True, "lobby": 3}}))
     P.js("() => { PARTY = {enabled: true, connected: true, role: 'solo', peers: [], relay_split: true, lobby: 3}; }")
     TS.open_sec(P, "party")
     t = txt(P, "#setbody")
@@ -117,7 +120,7 @@ def test_party_status_names_the_relay_and_split_note(env):
     c = P.js("() => __copied")[-1]
     assert F.OFFICIAL in c and "官方中转" in c
     P.close()
-    P = F.page(env, general={"relay_mode": "custom", "party_relay": "https://mine.example.workers.dev"})
+    P = F.page(env, state=F.ok({"seq": 0, "logs": [], "party": {"enabled": True, "connected": True, "role": "solo", "peers": [], "relay_split": True, "lobby": 2}}), general={"relay_mode": "custom", "party_relay": "https://mine.example.workers.dev"})
     P.js("() => { PARTY = {enabled: true, connected: true, role: 'solo', peers: [], relay_split: true, lobby: 2}; }")
     TS.open_sec(P, "party")
     t = txt(P, "#setbody")
@@ -191,6 +194,7 @@ def test_bad_token_switches_main_button_to_reopen_token_page(env):
     b = "#setbody .fx-s3 .fx-acts .btn.fill"
     assert "重新打开令牌页" in P.js(f"() => document.querySelector('{b}').textContent")
     P.p.click(b)
+    wait_until(P.p, lambda: {"page": "token"} in calls(P, "relay_open"))
     assert {"page": "token"} in calls(P, "relay_open")
     P.p.wait_for_selector("#setbody .fx-s3 .fx-st[data-k=wait]")
     assert len(calls(P, "relay_deploy")) == 1                           # 没拿同一个坏令牌再部署
@@ -268,7 +272,7 @@ def test_wizard_switch_shows_the_config_value_and_skip_leaves_it(env):
     n0 = len(calls(P, "settings_save"))
     P.p.click("#wzft .wz-skip")                                         # 跳过引导（原"以后再说"，每页同一个位置）
     P.p.wait_for_function("() => !document.querySelector('#wizard').classList.contains('on')")
-    P.p.wait_for_timeout(50)
+    wait_until(P.p, lambda: len(calls(P, "settings_save")) > n0)
     assert len(calls(P, "settings_save")) > n0
     assert "party_sync" not in calls(P, "settings_save")[-1]["general"]
     P.close()
@@ -290,8 +294,9 @@ def test_playlist_name_request_carries_ui_language_base(env):
     P.js("() => sessionStorage.clear()")
     P.js("() => openDrawer('dragon')")
     P.p.wait_for_selector("#drawer.open")
+    n0 = len(calls(P, "pl_suggest_name"))
     P.js("() => PLBasket.add({id: 's1', name: 'x', dur: 60})")
-    P.p.wait_for_timeout(200)
+    wait_until(P.p, lambda: len(calls(P, "pl_suggest_name")) > n0)
     assert calls(P, "pl_suggest_name")[-1] == {"scene": "dragon", "base": "Dragon mix"}
     P.close()
 

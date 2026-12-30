@@ -284,9 +284,13 @@ function chalkBlock(kind) {
   if (kind === 'error') { const b = h('button', 'btn', t('pt_retry')); b.type = 'button'; b.dataset.act = 'retry'; e.append(b); if (S.err) e.title = String(S.err); }
   return e;
 }
-function renderMembers(v) {
+// 成员行的显示顺序（我第一列，其余按客户端大厅顺序）。fame.js 挂称号缎带也按这个顺序对行，两边只能用这一个函数。
+function memberOrder(v) {
   const raw = (v && Array.isArray(v.members)) ? v.members : [];
-  const list = raw.filter(m => m.me).concat(raw.filter(m => !m.me));          // 我永远第一列，其余按客户端大厅顺序
+  return raw.filter(m => m.me).concat(raw.filter(m => !m.me));
+}
+function renderMembers(v) {
+  const list = memberOrder(v);                                                 // 我永远第一列，其余按客户端大厅顺序
   const prev = S.members, next = new Map(), animate = visible() && prev.size > 0;
   const frag = [], relay = relayOk(v);
   els.mems.classList.toggle('skel', !v && !S.err);
@@ -306,7 +310,7 @@ function renderMembers(v) {
     const sub = [m.level ? t('pt_lv', {n: m.level}) : '', m.me && m.version ? m.version : '', m.friend ? t('pb_friend') : '',
       kind === 'old' ? t('pb_ver_old', {v: m.version || '—'}) : '', kind === 'none' && !m.me ? (relay ? t('pt_no_app') : t('pb_after_relay')) : ''].filter(Boolean);
     // QA L1：卡片在 1100–1599 宽时变窄（右栏 396）：副标题最多两行、只在"·"之后换行（不换在版本号中间），版本号不被省略号吃掉
-    const ms = h('div', 'pt-msub', sub.join('\u00a0· ')); ms.title = sub.join(' · '); tx.append(nm, ms);
+    const ms = h('div', 'pt-msub', sub.join('\u00a0· ')); ms.title = sub.join(' · '); if (W.noOrphan) noOrphan(ms); tx.append(nm, ms);   // 基线 bug #12
     row.append(av, tx);
     const right = h('div', 'pt-mright');
     const rb = h('div', 'pt-rb'); rb.dataset.pid = m.pid || ''; right.append(rb);      // U6：称号缎带插在这里（只缎带，不整卡平铺，BL 2-1）
@@ -1096,7 +1100,7 @@ function onFocusIn(e) {
 }
 // nav.js 的 anyOverlay() 也认这两个（抽屉 / 借款框开着时不切屏）
 build();
-W.PARTYUI = Object.assign(W.PARTYUI || {}, {onState, cseq, load, openDrawer, closeDrawer, glyphs: {spool, looseEnd}, expectSpend: n => { S.expect += n; }, _S: S});
+W.PARTYUI = Object.assign(W.PARTYUI || {}, {onState, cseq, load, memberOrder, openDrawer, closeDrawer, glyphs: {spool, looseEnd}, expectSpend: n => { S.expect += n; }, _S: S});
 
 const css = document.createElement('style');
 css.textContent = `

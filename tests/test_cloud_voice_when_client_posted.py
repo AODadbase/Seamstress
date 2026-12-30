@@ -75,10 +75,11 @@ def test_real_relay_guild_posted_reply_maps_to_voice_only(monkeypatch):
     assert len(calls) == 1 and calls[0]["skip_if_guild_posted"] is True
 
 
-def test_channel_dup_from_another_cloud_post_does_not_speak(monkeypatch):
-    bot, posted, log, claims = _bot(monkeypatch, "")
+def test_channel_dup_still_claims_voice_and_yields_if_taken(monkeypatch):
+    """2026-12-28：这个频道已经有人发过文字（或文字没发出去）→ 语音照样去认领；别人已经念过（认领不到）→ 不进频道。"""
+    bot, posted, log, claims = _bot(monkeypatch, "", claim=False)
     _deliver(bot)
-    assert log == [] and claims == []
+    assert claims == [(str(VC), "5300000001")] and log == []
 
 
 def test_client_own_bot_spoke_first_cloud_yields(monkeypatch):

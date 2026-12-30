@@ -12,6 +12,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_idle_f3 as I  # noqa: E402
 import test_refresh_music as M  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 env = M.env
@@ -42,7 +43,11 @@ def drawer(P, scene="lobby"):
 
 
 def plus(P, sid, view="pk-main"):
-    return P.p.locator(f"#{view} .pk-row[data-sid={sid}] .pk-plb-add")
+    # 基线 bug #10 起，行内的 ＋ 只在行悬停 / 高亮 / 聚焦时接指针：像真人一样先把指针移到这一行
+    row = P.p.locator(f"#{view} .pk-row[data-sid={sid}]")
+    row.wait_for()
+    row.locator(".info").hover()
+    return row.locator(".pk-plb-add")
 
 
 def toast(P):
@@ -134,6 +139,7 @@ def test_netease_row_plus_adds_song_first_then_basket(env):
     P = page(env)
     drawer(P)
     P.p.fill("#q", "Cloud")
+    P.p.locator("#pk-main .pk-row[data-kind=ne-song] .info").first.hover()      # 行悬停后 ＋ 才接指针（基线 bug #10）
     b = P.p.locator("#pk-main .pk-row[data-kind=ne-song] .pk-plb-add")
     b.wait_for()
     b.click()
@@ -295,7 +301,8 @@ def test_click_preview_double_click_use_unchanged(env):
     P.calls.clear()
     P.p.wait_for_timeout(600)
     P.p.locator("#pk-main .pk-row[data-sid=s3] .info").dblclick()
-    P.p.wait_for_timeout(400)
+    quiet(P.p, 400, "双击只使用一次：不该再发第二次 scene_set")
+    wait_until(P.p, lambda: [a for n, a in P.calls if n == "scene_set"])
     assert [a for n, a in P.calls if n == "scene_set"] == [{"scene": "lobby", "type": "song", "ref": "s3"}]
     assert P.js("() => PLBasket.count()") == 0
     P.close()

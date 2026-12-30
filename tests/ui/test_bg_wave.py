@@ -24,6 +24,12 @@ DRAW = """([w, h, t, a]) => {
 def page(env, **kw):
     P = M.open_page(env, state=M.playing_state(), **kw)
     P.js("() => { window.__flowHold = true; }")          # 停掉 index.html 的 rAF，由测试自己调 BGF.draw
+    # 也停掉轮询对 MUSIC 状态的改写：index.html 每 250ms 轮询一次，回包（桩里 pos=40、未暂停）经 MUSIC.onState 覆盖测试刚设的
+    # MUSIC._S（pos / dur / at / paused）并重画音浪。12-28 CI 上两种偶发红都是它：
+    #   test_no_rotation_near_song_edges[190]：reset_rot 设好 pos=190（结尾 15 秒内不许换形态），轮询把 pos 改回 40 → 换成了别的形态；
+    #   test_paused_every_style_is_calm：设好暂停画了平静短针，轮询把 paused 改回 false 并重画 → 音浪高度超过 40%。
+    # 机器忙时测试两步之间更容易夹进一次轮询。同 test_c_motion 的 OWN：入口换成空函数，测试自己设状态
+    P.js("() => { if (!window.__os) { window.__os = MUSIC.onState; MUSIC.onState = () => {}; } }")
     return P
 
 
@@ -33,7 +39,8 @@ def test_config_clean_values():
     assert C._clean_general("bg_form", "ripple") == "ripple"
     assert C._clean_general("bg_form", "spool") == "auto" and C._clean_general("bg_form", None) == "auto"
     assert C._clean_general("wave_style", "cross") == "cross"
-    assert C._clean_general("wave_style", 3) == "bars"
+    assert C._clean_general("wave_style", 3) == "auto"          # round9 PR-4：新默认 auto（跟外观走；经典 = bars，样子和以前一样）
+    assert C._clean_general("wave_style", "auto") == "auto"
     assert {"bg_form", "wave_style"} <= set(C.SETTINGS_GENERAL_KEYS)
 
 
@@ -190,7 +197,7 @@ def test_settings_tiles_save_and_lock(env):
     TS.open_sec(P, "general")
     assert P.js("() => document.querySelectorAll('#setbody .vtiles').length") == 2
     assert P.js("() => [...document.querySelectorAll('#setbody .vtiles')[0].querySelectorAll('.vtile')].map(b => b.dataset.v)") == ["auto", "flow", "ripple", "wrap"]
-    assert P.js("() => [...document.querySelectorAll('#setbody .vtiles')[1].querySelectorAll('.vtile')].map(b => b.dataset.v)") == ["bars", "line", "cross", "matte"]
+    assert P.js("() => [...document.querySelectorAll('#setbody .vtiles')[1].querySelectorAll('.vtile')].map(b => b.dataset.v)") == ["auto", "bars", "line", "cross", "matte"]
     assert P.js("() => document.querySelector('#setbody .vtile[data-v=auto]').getAttribute('aria-checked')") == "true"
     P.p.click("#setbody .vtile[data-v=ripple]")
     P.p.click("#setbody .vtile[data-v=cross]")

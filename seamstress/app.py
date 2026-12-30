@@ -544,6 +544,13 @@ def window_theme(cfg) -> tuple[str, str]:
     return "?theme=" + t, config_mod.UI_THEME_WINDOW_BG.get(t, config_mod.UI_THEME_WINDOW_BG[""])
 
 
+def window_look(cfg) -> str:
+    """round9 PR-2：建窗口时地址上的 "&look=…"（接在 window_theme 的 "?theme=…" 后面），按设置里的 ui_look。经典也带上空值，
+    这样 <head> 的首帧脚本不会被 localStorage 里别的旧值带偏（和主题同一做法）。"""
+    v = config_mod._clean_general("ui_look", (getattr(cfg, "general", None) or {}).get("ui_look", ""))
+    return "&look=" + v
+
+
 def ui_dir() -> str:
     return os.path.join(config_mod.resource_dir(), "seamstress", "ui")
 
@@ -683,7 +690,8 @@ class App:
         from .riot import LcuClient
         self.party = party_mod.PartySync(self.cfg, self.lib, self.engine, self.director,
                                          lambda: LcuClient(self.cfg.general["league_path"]), APP_VERSION,
-                                         coins=self.coinhub.coins, friends=self.friends, hof=self.postgame.hof)
+                                         coins=self.coinhub.coins, friends=self.friends, hof=self.postgame.hof,
+                                         key_path=os.path.join(config_mod.app_dir(), "party_key"))
         self.party.hub = self.coinhub
         from . import title_cloud                  # 2.5.0 离线称号：我装备的称号同步到官方中转 + 大厅阶段预取队友的
         self.titles = title_cloud.TitleCloud(self.cfg, self.coinhub.coins, config_mod.app_dir())
@@ -1118,6 +1126,7 @@ class App:
         gen["discord_webhook"] = ""
         gen["relay_mode"] = config_mod.relay_mode_of(g)  # 2.2 flow：没选过的也给生效值（official / custom）
         return {"general": gen,
+                "sys_lang": _sys_lang() if not g.get("language") else "",   # 基线 bug #2：新装时界面按系统语言选（WKWebView 的 navigator.languages 跟着 app 本地化走，不可靠）
                 "official_relay": config_mod.official_relay(),   # 2.2 flow：官方中转地址；"" = 没有（界面退回自部署 / 官方机器人"即将推出"）
                 "moments": {mid: {"enabled": m.enabled, "team": m.team, "game_volume": m.game_volume,
                                   "cooldown": m.cooldown, "phase": m.phase}
@@ -1305,6 +1314,16 @@ class App:
             return True
         if name == "overlay_preview":
             return self.overlay.preview()
+        if name == "overlay_resize":         # 小窗四边四角拖动缩放：begin（edge + 页面可见区）/ move（dx, dy，屏幕 CSS px）/ end
+            ph = a.get("phase")
+            if ph == "begin":
+                return self.overlay.resize_begin(str(a.get("edge") or ""), a.get("vw"), a.get("vh"))
+            if ph == "move":
+                return self.overlay.resize_move(a.get("dx"), a.get("dy"), a.get("seq"))
+            return self.overlay.resize_end(a.get("seq")) is not None
+        if name == "overlay_edge":           # 指针进 / 出缩放热区（Mac：暂时关掉按住拖窗口）
+            self.overlay.edge_hover(bool(a.get("on")))
+            return True
         if name == "score_data_clear":       # R211：设置 › 战报 ›"清除积累数据"（本机评分校准数据 + OP.GG 缓存）
             adj = getattr(self.postgame, "adjuster", None)
             if adj is None:
@@ -1801,13 +1820,31 @@ class App:
                 with open(full, "rb") as f:
                     self._send(200, f.read(), ctype)
 
+            def _reject(self, code: int):
+                # 拒绝之前先把请求体读掉（最多 1MB）：不读就回包、关连接，请求体若在关之后才到（客户端常把头和体分两次发），
+                # 本机会回 RST；Windows 收到 RST 会丢掉已经收到的回包，客户端读到的是 WinError 10053 而不是 403 / 404
+                # （12-28 查明：押注小窗那组接口测试在 Windows CI 上第三次偶发 ConnectionAbortedError 的根因）。
+                # 超过 1MB 的不读（不让外来请求拖着本程序收大文件），照旧直接关。
+                # 读最多等 2 秒：报了长度却不发体的请求不能一直占着这个线程，到点照样回 403 / 404 并关连接。
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    n = 0
+                if 0 < n <= 1 << 20:
+                    try:
+                        self.connection.settimeout(2.0)
+                        self.rfile.read(n)
+                    except OSError:                                   # socket.timeout 也是 OSError
+                        pass
+                return self._send(code, b"", "text/plain")
+
             def do_POST(self):
                 if not self.path.startswith("/api/"):
-                    return self._send(404, b"", "text/plain")
+                    return self._reject(404)
                 # 只接受本程序自己页面发来的请求
                 origin = self.headers.get("Origin")
                 if origin and origin != f"http://127.0.0.1:{self.server.server_address[1]}":
-                    return self._send(403, b"", "text/plain")
+                    return self._reject(403)
                 n = int(self.headers.get("Content-Length") or 0)
                 if self.path.startswith("/api/upload"):
                     # 导入本地音频：请求体就是文件本身，文件名 / 类型 / 时长放在网址参数里
@@ -2101,7 +2138,9 @@ class App:
                 # 无边框窗口：不要系统的白色标题栏，顶栏由界面自己画（可拖动，带最小化 / 最大化 / 关闭按钮）
                 # R-007 PR A：首帧按设置里的主题画（打包版 WebView 不一定保留 localStorage）：窗口底色 = 该主题的 --bg，
                 # 地址带上 ?theme=，index.html <head> 里的脚本在第一帧之前就套上 data-theme
+                # round9 PR-2：再带上 &look=（配乐屏外观），首帧就套好 data-look
                 url_t, bg = window_theme(self.cfg)
+                url_t += window_look(self.cfg)
                 self.window = webview.create_window("Seamstress", url + url_t, width=1180, height=860,
                                                     min_size=(960, 680), background_color=bg,
                                                     frameless=True, easy_drag=False)
@@ -2452,6 +2491,32 @@ def _ui_lang() -> str:
             return lang
     except Exception:
         pass
+    return _sys_lang() or "en"
+
+
+_SYS_LANG = None
+
+
+def _sys_lang() -> str:
+    """系统界面语言的两字母代码（zh / en / es / ja / ko）；认不出 = ""。zh-TW、zh-HK 也归 zh。
+    进程内只读一次（settings_get 很频繁，macOS 分支要起 defaults 子进程）。"""
+    global _SYS_LANG
+    if _SYS_LANG is None:
+        _SYS_LANG = _sys_lang_read()
+    return _SYS_LANG
+
+
+def _mac_ui_lang() -> str:
+    """macOS 界面语言 = AppleLanguages 第一项（AppleLocale 是区域格式，不是界面语言）。"""
+    out = subprocess.run(["defaults", "read", "-g", "AppleLanguages"], capture_output=True, text=True, timeout=2).stdout
+    for tok in out.replace("(", " ").replace(")", " ").replace(",", " ").split():
+        tok = tok.strip().strip('"')
+        if tok:
+            return tok
+    return ""
+
+
+def _sys_lang_read() -> str:
     code = ""
     try:
         if sys.platform == "win32":
@@ -2460,14 +2525,13 @@ def _ui_lang() -> str:
             code = locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
         else:
             import locale
-            code = os.environ.get("LANG", "") or (locale.getlocale()[0] or "")
-            if sys.platform == "darwin" and not code:
-                code = subprocess.run(["defaults", "read", "-g", "AppleLocale"], capture_output=True,
-                                      text=True, timeout=2).stdout
+            if sys.platform == "darwin":
+                code = _mac_ui_lang()
+            code = code or os.environ.get("LANG", "") or (locale.getlocale()[0] or "")
     except Exception:
         pass
     code = code.strip().lower()[:2]
-    return code if code in STUCK_MSG else "en"
+    return code if code in STUCK_MSG else ""
 
 
 def _stuck_instance(waited: float):
