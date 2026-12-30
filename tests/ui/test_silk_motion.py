@@ -248,8 +248,8 @@ SETTLED = """() => { const e = STAGE._ST.el, m = STAGE._ST.last, op = n => { let
   const pc = [...document.querySelectorAll('.lg-card[data-state=playing]')];
   return {scene: m.playing, name: e.name.textContent, want: sceneName(m.playing), title: e.title.textContent, track: m.track, card: pc.map(c => c.dataset.scene).join(','),
     now: pc[0] ? pc[0].querySelector('.lg-now').textContent : '', ops: [e.name, e.song, e.eb].map(op).map(v => +v.toFixed(3)),
-    left: document.querySelectorAll('.sx-nd, .sx-was, .sx-eye, .sx-pin, .sx-th').length + [...document.querySelectorAll('#lkr [style]')].filter(n => /opacity|transform|--sx-hi/.test(n.getAttribute('style'))
-      && !n.matches('.st-tp, .st-ph, .st-pp, .st-cvp, .lg-name, .st-title, .lg-now, .st-name')).length,
+    left: document.querySelectorAll('.sx-nd, .sx-was, .sx-eye, .sx-pin, .sx-th, .sx-pat, .sx-ring').length + [...document.querySelectorAll('#lkr [style]')].filter(n => /opacity|transform|--sx-hi/.test(n.getAttribute('style'))
+      && !n.matches('.st-tp, .st-ph, .st-pp, .st-cvp, .lg-name, .st-title, .lg-now, .st-name')).length + document.querySelectorAll('#lkr [style*="--sx-fs"]').length,
     nst: [e.name, e.song, e.eb].map(n => n.style.opacity + n.style.transform).join(''), g: [MO.G.base, MO.G.front], hold: STAGE.holding(), live: MO.TL.live(), lang: document.documentElement.lang}; }"""
 
 
@@ -325,9 +325,9 @@ def test_master_switch_falls_back_to_static_swap(env):
 
 
 # ---------------- C3：按下试听 / 舞台按钮 = 扎一针 ----------------
-PRESS = """(sel) => { const b = document.querySelector(sel), t = b.closest('.lg-card') || b, pin = document.querySelector('.sx-pin');
+PRESS = """(sel) => { const b = document.querySelector(sel), t = b.closest('.lg-card') || b, pin = document.querySelector('.sx-pin'), o = s => { const n = document.querySelector(s); return n ? +getComputedStyle(n).opacity : 0; };
   return {tf: t.style.transform, op: t.style.opacity, eye: document.querySelectorAll('.sx-eye').length, eyeOp: (document.querySelector('.sx-eye') || {style: {}}).style.opacity || '',
-    pin: pin ? +getComputedStyle(pin).opacity : 0}; }"""
+    pin: pin ? +getComputedStyle(pin).opacity : 0, pat: o('.sx-pat'), ring: o('.sx-ring'), marks: document.querySelectorAll('.sx-pat, .sx-ring').length}; }"""
 
 
 @pytest.mark.parametrize("lv", ["full", "lite", "off"])
@@ -343,19 +343,21 @@ def test_press_feedback(env, lv, sel):
     S.P.p.mouse.up()
     S.js("() => __moAdv(200, 16)")
     end = S.js(PRESS, sel)
-    card = sel.startswith("#lg-")                   # pr6b：按在卡片上（名字或试听钮）= 整面旗被挑住；舞台按钮 = 沉 1px + .97
+    card = sel.startswith("#lg-")                   # pr6c：按在卡片上（名字或试听钮）= 整面布被针压下去 3px + .98；舞台按钮 = 沉 1px + .95（播放键 .92）
     if lv == "full":
-        assert f0["tf"] and ("scale" in f0["tf"]) != card and f0["eye"] == 1 and float(f0["eyeOp"]) > .3, f0
-        assert (f0["pin"] > .5) == card, f0                                 # 旗顶那道平针：pointerdown 当帧就在
-        nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", f1["tf"])]
-        assert nums == ([2] if card else [1, .97]), f1                      # 走完 --d-instant：沉到底（卡片 2px；按钮 1px + .97）
+        assert f0["tf"] and f0["eye"] == 1 and float(f0["eyeOp"]) > .3, f0
+        assert (f0["pin"] > .5) == card and (f0["pat"] > .8) == card and (f0["ring"] > .8) != card, f0   # 平针 + 压痕（卡片）/ 平针圈（按钮）：pointerdown 当帧就在
+        want = [3, .98] if card else [1, .95]
+        for x in (f0, f1):                                                  # pr6c：pointerdown 当帧就沉到底（不再在 --d-instant 里慢慢沉，首帧只有 40%）
+            nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", x["tf"])]
+            assert nums == want, (x, want)
         assert S.js("() => __moLog.filter(l => l.kind === 'eye').slice(-1)[0].end") <= 140 + 17
     elif lv == "lite":
         assert f0["tf"] == "" and f0["eye"] == 0 and f0["pin"] == 0 and f0["op"] and float(f0["op"]) < 1, f0
     else:
-        assert f0 == {"tf": "", "op": "", "eye": 0, "eyeOp": "", "pin": 0}, f0
-    end = {k: v for k, v in end.items() if k != "pin"}
-    assert end == {"tf": "", "op": "", "eye": 0, "eyeOp": ""}, end
+        assert f0 == {"tf": "", "op": "", "eye": 0, "eyeOp": "", "pin": 0, "pat": 0, "ring": 0, "marks": 0}, f0
+    end = {k: v for k, v in end.items() if k not in ("pin", "pat", "ring")}
+    assert end == {"tf": "", "op": "", "eye": 0, "eyeOp": "", "marks": 0}, end
     assert S.js("() => ['press', 'eye', 'release'].some(k => MO.TL.live(k))") is False   # （点试听会换场景：那条时间轴不归这里管）
     S.js("(ms) => __moAdv(ms, 16)", 1900)                  # 试听钮留着的那道线：--d-hold 内没被换场景接走就淡掉
     assert S.js("() => [document.querySelectorAll('.sx-pin').length, MO.TL.live('pin')]") == [0, False]
@@ -382,7 +384,8 @@ def test_cards_hang_in_on_return(env, lv):
     f0 = S.js("() => [...document.querySelectorAll('#lkr .lg-card')].map(c => [c.style.opacity, c.style.transform])")
     if lv == "full":
         assert all(o == "0" and t == "translateY(-12px)" for o, t in f0), f0      # 第 0 帧就是起始态（不闪终态）
-        assert S.js("() => [...document.querySelectorAll('#lkr .lg-grp')].every(g => g.style.getPropertyValue('--sx-rb') === '0 1')")   # 缎带也从 0 起
+        # 缎带也从 0 起（pr6c：硬切以后针在按键那一帧就起走，第 0 帧最多缝出一点点）
+        assert S.js("() => [...document.querySelectorAll('#lkr .lg-grp')].every(g => parseFloat(g.style.getPropertyValue('--sx-rb')) <= .05)")
         seen = []
         for _ in range(40):                                                         # 逐帧：针在走时，针左边的卡已经挂好、右边的还没开始
             S.js("() => __moAdv(16, 16)")
@@ -800,7 +803,9 @@ def test_click_pressed_state_on_pointerdown_frame(env, sel):
     S.P.p.mouse.down()
     c = Image.open(io.BytesIO(S.P.p.screenshot(clip=box))).convert("RGB")
     n, mx, _ = diff_px(a, c)
-    assert n >= 400 and mx >= 60, (n, mx)
+    assert n >= 5000 and mx >= 60, (n, mx)                                # pr6c：整面布压下去 + 压痕（pr6b 只有 1.8k：一条细虚线，评审 5/5 看不出按下）
+    moved = S.js("(s) => document.querySelector(s).closest('.lg-card').getBoundingClientRect().top", sel) - box["y"] - 16
+    assert moved >= 2.5, moved                                            # 当帧就沉下去 ≥ 2.5px（pr6b 首帧 1.4px）
     S.P.p.mouse.up()
     S.js("() => __moAdv(200, 16)")
     pins = S.js("() => document.querySelectorAll('.sx-pin').length")
@@ -848,4 +853,144 @@ def test_flag_has_no_separate_delay(env):
     i = next(k for k, x in enumerate(fr) if not x["hold"])
     assert fr[i]["hi"] and .6 <= float(fr[i]["hi"]) < 1 and fr[i]["tf"].startswith("translateY"), fr[i]
     assert all(x["hi"] == "" and x["tf"] == "" for x in fr[:i]), fr[:i]
+    S.close()
+
+
+# ---------------- pr6c（评审 ui-critic/reviews/landing-pr6b-motion.md 的 4 个必修项）----------------
+# 不钉 MUSIC.curPos：换歌走产品自己的路径（轮询带回 → MUSIC.onState 写 S.pos → curPos → stage.js progress）。测试桩后端每次都报 pos = 30，
+# 这里只把换到的那首按真后端的样子报：从 0 起、按真实时间往前走
+FREEZE_POS = ("() => { window.__flowHold = true; window.__moManual = true; document.activeElement && document.activeElement.blur();"
+              " document.querySelector('#flow').style.visibility = 'hidden'; let t1 = null; const o = MUSIC.onState;"
+              " MUSIC.onState = function (s) { if (s && s.song === 'lobby-1') { if (t1 == null) t1 = performance.now(); s = Object.assign({}, s, {pos: (performance.now() - t1) / 1000}); }"
+              " return o.call(this, s); }; }")
+SONGP = """() => { const e = STAGE._ST.el, m = STAGE._ST.last, c = m && e.cards[m.playing]; return {title: e.title.textContent, tp: e.tp.textContent,
+  rem: c ? c.rem.textContent : '', x: e.ph._x, k: e.pp.style.getPropertyValue('--st-k'), hold: STAGE.holding(), live: MO.TL.live()}; }"""
+
+
+@pytest.mark.parametrize("lv", ["full", "lite"])
+def test_song_change_progress_commits_with_title_and_never_runs_backwards(env, lv):
+    """必修 1：换歌提交那一帧（标题已是新歌）播放头、时间读数、卡片「还剩」、播放键进度环也已经是新歌的位置（0:00 / 还剩 3:20），
+    之后只往前走——不再从 0:30 倒着退回 0:00（和从左往右缝的新波形方向相反）。每帧先补 index.html 那一个 rAF（STAGE.tick）、再推共享时钟（最坏的次序）。"""
+    S = SK.Stage(env, look="silk", motion=lv)
+    S.js(FREEZE_POS)
+    S.js("() => STAGE.tick(performance.now(), false)")
+    sec = lambda v: int(v.split(":")[0]) * 60 + int(v.split(":")[1])
+    before = S.js(SONGP)
+    assert 30 <= sec(before["tp"]) <= 33 and before["x"] > 100, before      # （桩后端报 30，两次轮询之间按真实时间插值）
+    S.cur["song"] = "lobby-1"
+    S.P.p.wait_for_function("() => MO.TL.live('song')")
+    fr = [S.js(SONGP)]
+    for _ in range(40):
+        S.js("() => STAGE.tick(performance.now(), false)")
+        S.js("() => __moAdv(16, 16)")
+        fr.append(S.js(SONGP))
+        if not fr[-1]["live"]:
+            break
+    for x in fr:
+        if x["hold"]:                                            # 压暗中：旧的一套（旧标题 + 旧进度）
+            assert x["title"] == "Night Harbor" and sec(x["tp"]) >= 30, x
+        else:                                                    # 提交之后：新的一套，进度从新歌的位置起（新歌按真实时间往前走了一点；0:30 在 172px）
+            p = sec(x["tp"])
+            assert x["title"] == "Paper Lanterns" and p <= 4 and x["rem"] == "还剩 3:%02d" % (20 - p) and x["x"] <= 30 and float(x["k"]) <= .025, x
+    new = [x for x in fr if not x["hold"]]
+    assert new and all(b["x"] >= a["x"] for a, b in zip(new, new[1:])), [x["x"] for x in new]
+    S.close()
+
+
+@pytest.mark.parametrize("sel", ["#st-pp", "#st-sw"])
+def test_stage_button_pointerdown_frame_feedback(env, sel):
+    """必修 3：播放键 / 换一首按下那一帧（不推时钟、后端还没回话）就有看得见的反馈：按钮当帧缩到底（.92 / .95）+ 一圈亮青平针（.sx-ring）+ 针眼；
+    按钮附近 ≥ 1400 个像素变了（pr6b：1184 / 1062，评审 5/5「0–133ms 没变化」）。"""
+    from PIL import Image
+    S = frozen(env, "full")
+    r = S.js("(s) => { const x = document.querySelector(s).getBoundingClientRect(); return {x: x.left - 16, y: x.top - 16, width: x.width + 32, height: x.height + 32}; }", sel)
+    b = S.P.p.locator(sel).bounding_box()
+    S.P.p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    a = Image.open(io.BytesIO(S.P.p.screenshot(clip=r))).convert("RGB")
+    S.P.p.mouse.down()
+    c = Image.open(io.BytesIO(S.P.p.screenshot(clip=r))).convert("RGB")
+    f0 = S.js(PRESS, sel)
+    n, mx, _ = diff_px(a, c)
+    assert n >= 1400 and mx >= 60, (n, mx)
+    nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", f0["tf"])]
+    assert nums == [1, .92 if sel == "#st-pp" else .95] and f0["ring"] > .8, f0
+    S.P.p.mouse.up()
+    S.js("() => __moAdv(400, 16)")
+    assert S.js("() => document.querySelectorAll('.sx-ring, .sx-eye').length") == 0
+    S.close()
+
+
+ENTP = """() => { const op = s => { const n = document.querySelector(s), c = getComputedStyle(n), r = n.getBoundingClientRect();
+    const on = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) / innerWidth; return c.visibility === 'hidden' || on < .02 ? 0 : +c.opacity; };
+  const nd = document.querySelector('#lkr .sx-ndl'), lg = STAGE._ST.el.lg, lr = lg.getBoundingClientRect(), m = nd && /translate\\(([-\\d.]+)px/.exec(nd.style.transform);
+  return {t: MO.now(), music: op('#scr-music'), party: op('#scr-party'), nd: nd ? +getComputedStyle(nd).opacity : 0, nx: m ? +m[1] : null,
+    right: Math.max(...[...lg.querySelectorAll('.lg-card')].map(c => c.getBoundingClientRect().right)) - lr.left, live: MO.TL.live('entry') || NAV.busy()}; }"""
+
+
+@pytest.mark.parametrize("lv", ["full", "lite"])
+def test_entry_one_page_at_a_time_and_needle_leaves(env, lv):
+    """必修 2：回到配乐页任何一帧只有一页看得见（pr6b 90–110ms 新旧两页半透明叠影）——full 硬切（按键那一帧配乐页就完整），lite 先退完再进；
+    full 的针走到最后一张卡挂好就淡掉，不停在卡片区右缘外面（pr6b 352–608ms），输入 → 走完 ≤ 400ms（pr6b ≈ 630ms）。"""
+    S = frozen(env, lv)
+    S.js("() => NAV.go('party', 'key')")
+    S.js("() => __moAdv(700, 16)")
+    t0 = S.js("() => MO.now()")
+    S.js("() => NAV.go('music', 'key')")
+    fr = [S.js(ENTP)]
+    for _ in range(60):
+        S.js("() => __moAdv(16, 16)")
+        fr.append(S.js(ENTP))
+        if not fr[-1]["live"]:
+            break
+    assert not fr[-1]["live"], fr[-1]
+    both = [round(x["t"] - t0) for x in fr if x["music"] > .02 and x["party"] > .02]
+    assert both == [], both
+    if lv == "full":
+        assert fr[0]["music"] == 1 and fr[0]["party"] == 0, fr[0]                  # 硬切：按键那一帧就是配乐页
+        assert any(x["nd"] > .5 for x in fr), "针没有走"
+        dwell = [round(x["t"] - t0) for x in fr if x["nd"] > .05 and x["nx"] is not None and x["nx"] >= x["right"] - 1]
+        assert dwell == [], dwell                                                   # 不走到卡片区右缘外面
+        far = max(x["nx"] for x in fr if x["nx"] is not None)
+        tail = [(round(x["t"] - t0), x["nd"]) for x in fr if x["nx"] is not None and x["nx"] >= .97 * far and x["nd"] > .2]
+        assert tail == [], tail                                                     # 走到头之前就淡掉：最后 3% 的路上已经看不见（不停留）
+        end = S.js("() => __moLog.filter(l => l.kind === 'entry').slice(-1)[0]")
+        assert end["how"] == "end" and end["end"] <= 400 + 17, end
+    assert fr[-1]["t"] - t0 <= 400 + 16, fr[-1]["t"] - t0
+    S.close()
+
+
+FLAGP = """() => { const o = {};
+  for (const c of document.querySelectorAll('#lkr .lg-card[data-state=playing]')) { const cs = getComputedStyle(c, '::after'), s = cs.scale && cs.scale !== 'none' ? cs.scale.split(' ').map(Number) : [1, 1];
+    o[c.dataset.scene] = +cs.opacity * s[0] * (s.length > 1 ? s[1] : s[0]); }
+  return {p: o, hold: STAGE.holding(), live: MO.TL.live()}; }"""
+
+
+@pytest.mark.parametrize("what", ["scene", "click", "play"])
+def test_flag_handover_is_sewn_not_a_hard_jump(env, what):
+    """必修 4：高亮不再一帧跳过去（pr6b：旧旗 1 → 0、新旗 0 → .6 都在提交那一帧）——旧旗在压暗里被抽走（提交前收到 ≤ .25），新旗跟着针缝上；
+    冻结时钟每帧 16ms，任何一张卡的「旗面」（::after 透明度 × scale）一帧最多变 .45，至少 3 帧是半面旗；一帧只有一面旗（test_one_flag_* 照旧）。"""
+    S = frozen(env, "full", playing="" if what == "play" else "lobby")
+    if what == "play":
+        _press_play(S); S.P.p.wait_for_function("() => MO.TL.live('play')")
+    elif what == "click":
+        b = S.P.p.locator("#lg-dragon .lg-act").bounding_box()
+        S.P.p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2); S.P.p.mouse.down(); S.P.p.mouse.up()
+        S.P.p.wait_for_function("() => MO.TL.live('scene')")
+    else:
+        to_scene(S, "dragon", "full")
+    fr = [S.js(FLAGP)]
+    for _ in range(40):
+        S.js("() => __moAdv(16, 16)")
+        fr.append(S.js(FLAGP))
+        if not fr[-1]["live"]:
+            break
+    ids = {k for x in fr for k in x["p"]} | ({"lobby"} if what != "play" else set())
+    jumps = [max(abs(b["p"].get(k, 0) - a["p"].get(k, 0)) for k in ids) for a, b in zip(fr, fr[1:])]
+    assert max(jumps) <= .45, jumps
+    assert sum(1 for x in fr if any(.08 < v < .92 for v in x["p"].values())) >= 3, fr
+    assert all(len(x["p"]) == 1 for x in fr), fr
+    if what != "play":
+        last_hold = [x for x in fr if x["hold"]][-1]
+        assert last_hold["p"].get("lobby", 0) <= .25, last_hold          # 旧旗提交前已经收完（不和新旗交叉）
+    assert S.js("() => document.querySelectorAll('#lkr [style*=\"--sx-fs\"], .sx-ndf').length") == 0
     S.close()

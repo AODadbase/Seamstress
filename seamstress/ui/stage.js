@@ -456,7 +456,7 @@ const GAP = 8, KNOT = 8, POSTER_DX = 10;
 function progress(now, how) {
   const e = ST.el, m = ST.last; if (!e || !m || !m.playing || ST.hold) return;   // 压暗中：进度停在旧的那一套上（新歌的位置等提交了再写）
   let pos = W.MUSIC && MUSIC.curPos ? MUSIC.curPos(now) : 0; const dur = m.dur;
-  if (STAGE.fx.pos) pos = STAGE.fx.pos(pos, dur);                      // round9 PR-6：换歌时已播放的那段退回 0（动效给的显示位置；没有动效 = 真位置）
+  // pr6c：换歌不再有「已播放的那段退回」的显示位置（评审 landing-pr6b-motion 必修 1：读起来像旧歌在倒带）——提交那一帧就是新歌的真位置
   const txt = dur > 0 ? mmss(pos) : '';
   ST.k = dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : NaN;
   if (e.tp.textContent !== txt || how === 'text') {
@@ -705,7 +705,7 @@ const STAGE = W.STAGE = {
     return [...ST.el.ctl.querySelectorAll('button')].find(b => !b.hidden && !b.disabled && b.getClientRects().length && !b.closest('[inert],[hidden]')) || null;
   },
   // 动效挂钩（MOTION-DESIGN §10：M-PR 才往这里挂；这一版全空 = 状态变化全部瞬时）
-  fx: {commit: null, hold: null, pos: null},
+  fx: {commit: null, hold: null},
   release,                                                             // round9 PR-6：压暗走完，做欠着的那次提交
   repaint: () => { if (STAGE.on()) paint(false); },                    // 动效改了音浪门控（MO.G）：补画一帧（逐帧画面在跑时由 rAF 画，这里不插帧）
   reprogress: () => { if (STAGE.on()) progress(performance.now()); },  // 动效改了显示位置：补摆一次播放头 / 已播放 / 时间标签

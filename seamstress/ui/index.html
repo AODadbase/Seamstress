@@ -1404,6 +1404,8 @@ html[data-look="silk"] .lg-card[data-state=playing]::after{background:linear-gra
 /* round9 PR-6：换场景时新旗从 .6 提亮（pr6b：屏上任何一帧只有一面旗——旧旗在提交那一帧随 data-state 消失，不再交叉淡化）。预先画好的两层伪元素只改透明度
    （--sx-hi 由 silk_fx.js 的时间轴写，平时不写 = 1，和静态逐像素相同） */
 html[data-look="silk"] .lg-card[data-state=playing]::before,html[data-look="silk"] .lg-card[data-state=playing]::after{opacity:var(--sx-hi,1);transition:none!important}
+/* pr6c：旗的交接（评审 landing-pr6b-motion 必修 4：高亮一帧硬跳）——旧旗拆线 / 新旗跟着针缝上 = 两层伪元素的 scale（--sx-fs，原点 --sx-fo；平时不写 = none，和静态逐像素相同） */
+html[data-look="silk"] .lg-card[data-state=playing]::before,html[data-look="silk"] .lg-card[data-state=playing]::after{scale:var(--sx-fs,none);transform-origin:var(--sx-fo,0 50%)}
 /* round9 PR-6：节拍（LANDING-PLAN §5.2 / 功能表 A11）——播放头线结的光跟 --beat（index.html 那一个 rAF 写在 .st-ph 上，BPM > 150 每两拍一次），亮度变化 ≤ 15%；
    只在 full + 正在放；lite / off / 暂停不写 --beat、这条也不命中（= 静态）。丝带的振幅跟 --energy：同一份 waveSim（MUSIC.tick 的 energy）推的柱高 */
 html[data-look="silk"][data-motion=full] .stg[data-state=play] .st-ph::before{opacity:calc(.85 + .15 * var(--beat,0));scale:calc(var(--sx-k,1) * (1 + .04 * var(--beat,0)))}
@@ -1419,7 +1421,14 @@ html[data-look="silk"] .sx-nd .nt{fill:var(--mist)}
 /* 按下舞台 / 卡片按钮的「扎一针」（MOTION-DESIGN A13 / B2，功能表 C3）：落点一个针眼凹点，--d-fast 内从 .4 放到 1.3 同时淡出，走完就删 */
 /* pr6b：按在卡片上 = 旗顶边被针挑住的一道平针（--mist 虚线 8 / 4，silk_fx.js 只写 transform scaleX / opacity，走完就删）；大字下面缝的那一道同一画法；
    回到配乐页时沿组缎带走的那根针（.sx-ndl，挂在下半屏里、按组缎带的高度摆）；缎带跟着针缝出来 = 伪元素的 scale（--sx-rb，平时不写 = none） */
-html[data-look="silk"] .sx-pin{position:absolute;left:4px;right:4px;top:-8px;height:2px;pointer-events:none;z-index:2;background:repeating-linear-gradient(90deg,var(--mist) 0 8px,transparent 8px 12px)}
+html[data-look="silk"] .sx-pin{position:absolute;left:4px;right:4px;top:-8px;height:3px;pointer-events:none;z-index:2;background:repeating-linear-gradient(90deg,var(--stage-hi) 0 8px,transparent 8px 12px)}
+/* pr6c（评审必修 3「按下只出一条细虚线，卡片不下沉」）：按下卡片 = 整面布被针压下去（silk_fx.js 当帧写 transform），布面一块 --stage-hi 的压痕（.sx-pat，在卡片内容后面）；
+   旗顶那道平针加粗到 3px、改亮青（上一版 2px --mist，1440 下几乎看不见、被读成焦点框）。按下舞台按钮 = 线结被按下去，外面一圈 --stage-hi 平针（.sx-ring，贴着按钮外 5px）。
+   都只改透明度 / transform，走完就删 */
+html[data-look="silk"] .sx-pat{position:absolute;inset:-6px -10px;z-index:-1;border-radius:var(--r-md);pointer-events:none;opacity:0;background:color-mix(in srgb,var(--stage-hi) 22%,transparent)}
+html[data-look="silk"] .sx-ring{position:fixed;box-sizing:border-box;border:2px dashed var(--stage-hi);border-radius:var(--r-pill);pointer-events:none;z-index:96;opacity:0}
+/* 新旗沿旗顶的亮杆缝上来的那根针（挂在卡上） */
+html[data-look="silk"] .sx-nd.sx-ndf{top:-6px;z-index:3}
 html[data-look="silk"] .sx-th{position:absolute;height:2px;pointer-events:none;transform-origin:0 50%;background:repeating-linear-gradient(90deg,var(--mist) 0 8px,transparent 8px 12px)}
 html[data-look="silk"] .lgs{position:relative}
 html[data-look="silk"] .sx-nd.sx-ndl{z-index:3}
