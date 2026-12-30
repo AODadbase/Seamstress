@@ -210,7 +210,7 @@ def uncapped_dim(S, gv, res: dict, i: int, pv, dim: str, baselines) -> float | N
     return num / den if den else None
 
 
-def lobby_best(S, res: dict, i: int, arch: str, gate: float = 1.0) -> tuple[float, list]:
+def lobby_best(S, res: dict, i: int, arch: str, gate: float = 1.0, seconds: list | None = None) -> tuple[float, list]:
     """(加分, [全场第一的小维度 id])。只看这种打法的核心维 + 击杀 / 输出。并列第一 = 第二名的加分，领先越多越接近满额（连续）；承伤按存活打折。"""
     dims = set(ARCH[arch][0]) | {"kda", "dmg"}
     b, firsts = 0.0, []
@@ -241,8 +241,12 @@ def lobby_best(S, res: dict, i: int, arch: str, gate: float = 1.0) -> tuple[floa
                 b += g * q * (BEST_SECOND + (BEST_FIRST * lead - BEST_SECOND) * ramp)
                 if ramp > 0 and g * q >= 0.5:
                     firsts.append(mid)
+                elif seconds is not None:          # 并列第一 / 领先太少：按第二名算，原因写「前二」
+                    seconds.append(mid)
             elif me >= vals[1]:
                 b += g * q * BEST_SECOND
+                if seconds is not None:
+                    seconds.append(mid)
     return min(BEST_CAP, b), firsts
 
 
@@ -292,13 +296,14 @@ def index(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, dict]:
     if "tank" in unc:
         unc["tank"] *= gate
     # 强项加成取所有打法里最强的那组（不按混合占比摊）：多做一件事改变了打法占比，也不会让强项加成变少
-    peak, best, firsts, pdims = 0.0, 0.0, [], []
+    peak, best, firsts, pdims, secs = 0.0, 0.0, [], [], []
     for a in ARCH:
         top = sorted(((unc[k], k) for k in ARCH[a][0] if k in unc), reverse=True)[:2]
         pk = PEAK_K * max(0.0, (sum(v for v, _ in top) / len(top) if top else 0.0) - PEAK_AT)
-        b, f = lobby_best(S, res, i, a, gate)
+        sc = []
+        b, f = lobby_best(S, res, i, a, gate, sc)
         if pk + b > peak + best:
-            peak, best, firsts = pk, b, f
+            peak, best, firsts, secs = pk, b, f, sc
             pdims = [k for v, k in top if v > PEAK_AT] if pk > 0 else []
     pen, why = fatal(S, gv, res, i, pv, baselines)
     eff = {**d, **({"tank": d["tank"] * gate} if "tank" in d else {})}
@@ -312,7 +317,7 @@ def index(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, dict]:
         shown = cand if strong(cand) else None
     weak = shown is None
     return t + peak + best - pen, {"arch": "none" if weak else shown, "w_arch": arch, "mix": p, "peak": peak, "best": best,
-                                   "firsts": firsts, "peak_dims": pdims, "pen": pen, "why": why}
+                                   "firsts": firsts, "seconds": secs, "peak_dims": pdims, "pen": pen, "why": why}
 
 
 def calibrate(role: str, x: float) -> float:
@@ -397,7 +402,7 @@ def apply(S, gv, res: dict, baselines) -> tuple[list, list]:
         lane = y - final(pv.role, x, win, 0.0)
         brks.append({"arch": b["arch"], "peak": round(max(0.0, up) * k, 1), "pen": round(max(0.0, down) * k, 1),
                      "lane": round(lane * k, 1), "lane_dims": ldims, "firsts": b["firsts"],
-                     "peak_dims": b.get("peak_dims", []), "why": b["why"]})
+                     "seconds": b.get("seconds", []), "peak_dims": b.get("peak_dims", []), "why": b["why"]})
     return tots, brks
 
 
@@ -412,6 +417,15 @@ FIRST_NAMES = {
            "cc_pm": "most CC", "kp": "top kill participation", "assists": "most assists", "heal_shield": "most heals & shields",
            "vis_pm": "best vision score", "wards_pm": "most wards", "alive": "longest alive"},
 }
+SUB_NAMES = {   # 「全场前二」用的小项名
+    "zh": {"kills": "击杀", "kda_ratio": "KDA", "dmg_pm": "分均伤害", "dmg_share": "伤害占比", "gold_pm": "分均经济", "cs_pm": "补刀",
+           "tank_pm": "分均承伤", "taken_pm": "承伤", "cc_pm": "控制", "kp": "参团率", "assists": "助攻", "heal_shield": "治疗护盾",
+           "vis_pm": "视野得分", "wards_pm": "插眼", "alive": "存活时间"},
+    "en": {"kills": "kills", "kda_ratio": "KDA", "dmg_pm": "damage/min", "dmg_share": "damage share", "gold_pm": "gold/min",
+           "cs_pm": "CS", "tank_pm": "tanked/min", "taken_pm": "damage taken", "cc_pm": "CC", "kp": "kill participation",
+           "assists": "assists", "heal_shield": "heals & shields", "vis_pm": "vision score", "wards_pm": "wards", "alive": "time alive"},
+}
+REASON_MAX = 3            # 强项括号里最多写几条（第一 > 前二 > 核心维）
 WHY_NAMES = {"zh": {"deaths": "死得太多", "kda": "KDA 太低"}, "en": {"deaths": "too many deaths", "kda": "KDA too low"}}
 DIM_NAMES = {"zh": {"farm": "发育", "kda": "KDA", "dmg": "输出", "tank": "承伤", "cc": "控制", "support": "团队贡献",
                     "map": "视野", "survive": "生存"},
@@ -427,22 +441,25 @@ def _why(items, zh: bool) -> str:
 
 def breakdown_text(brk: dict, lang: str) -> str:
     """「打法：输出核心 · 强项 +1.8（全场分均伤害最高）· 短板 −2.4（死得太多）· 对位 +0.4（KDA、发育压过对手）」。
-    括号里是原因：强项 = 全场第一的小项；短板 = 死太多 / KDA 太低；对位 = 和对手差得明显的维度。没有分解 → ""。"""
+    括号里是原因：强项 = 全场第一 / 前二的小项 + 打得高的核心维（最多 REASON_MAX 条）；短板 = 死太多 / KDA 太低；对位 = 和对手差得明显的维度。没有分解 → ""。"""
     if not brk or not brk.get("arch"):
         return ""
     zh = lang == "zh"
     L = "zh" if zh else "en"
     parts = [("打法：" if zh else "Style: ") + ARCH_NAMES[L].get(brk["arch"], brk["arch"])]
     if brk.get("peak", 0) >= 0.3:                     # 太小的加分像噪音，不写
-        fs = [x for x in (FIRST_NAMES[L].get(m) for m in brk.get("firsts") or ()) if x]
-        if fs:                                        # 有全场第一就写第一；没有就写拿了加成的核心维
+        fs = [x for x in (FIRST_NAMES[L].get(m) for m in brk.get("firsts") or ()) if x][:REASON_MAX]
+        if fs:
             if zh:
                 fs[0] = "全场" + (" " if fs[0][:1].isascii() else "") + fs[0]
             else:
                 fs[-1] += " in the lobby"
-        else:
-            ds = [DIM_NAMES[L][k] for k in brk.get("peak_dims") or () if k in DIM_NAMES[L]]
-            fs = ["、".join(ds) + "突出"] if zh and ds else ([" & ".join(ds) + " stood out"] if ds else [])
+        sc = [x for x in (SUB_NAMES[L].get(m) for m in brk.get("seconds") or ()) if x][:REASON_MAX - len(fs)]
+        if sc:
+            fs.append("、".join(sc) + "全场前二" if zh else " & ".join(sc) + " top 2 in the lobby")
+        ds = [DIM_NAMES[L][k] for k in brk.get("peak_dims") or () if k in DIM_NAMES[L]]
+        if ds and len(fs) < REASON_MAX:               # 核心维本身打得高的那份加成
+            fs.append("、".join(ds) + "突出" if zh else " & ".join(ds) + " stood out")
         parts.append(("强项 +" if zh else "Strengths +") + f"{brk['peak']:.1f}" + _why(fs, zh))
     if brk.get("pen", 0) >= 0.1:
         parts.append(("短板 −" if zh else "Weak spots −") + f"{brk['pen']:.1f}"

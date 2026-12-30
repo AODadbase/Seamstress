@@ -715,3 +715,72 @@ def test_minute_snapshots_never_go_through_v4(monkeypatch):
     import hof_identity as H
     H.rift(3, True)
     assert called and not any(called)                               # 只有整局那一次（snapshot=False）进了 v4
+
+
+def _brk_games():
+    import hof_identity as H
+    for seed in range(1, 13):
+        yield H.rift(seed, seed % 2 == 0)
+
+
+def _strength_reasons(b, lang="zh"):
+    """按分解推出强项括号里应有的原因（独立于 breakdown_text 的拼法）。"""
+    zh = lang == "zh"
+    out = [PS.FIRST_NAMES[lang][m] for m in b["firsts"]][:PS.REASON_MAX]
+    sc = [PS.SUB_NAMES[lang][m] for m in b["seconds"]][:PS.REASON_MAX - len(out)]
+    if sc:
+        out.append(("、" if zh else " & ").join(sc) + ("全场前二" if zh else " top 2 in the lobby"))
+    ds = [PS.DIM_NAMES[lang][k] for k in b["peak_dims"]]
+    if ds and len(out) < PS.REASON_MAX:
+        out.append(("、" if zh else " & ").join(ds) + ("突出" if zh else " stood out"))
+    return out
+
+
+def test_breakdown_reasons_are_the_real_items():
+    """原因和实际加减分项一一对应（PM 2026-12-30）：强项有加分就一定有原因，原因都来自分解里拿了加分的那几项；
+    原因是真的——「全场击杀 / 助攻最多」就是全场最多，「死得太多」的人死亡数 ≥ 5，「对位」写的维度方向和对位分一致。"""
+    checked = {"firsts": 0, "seconds": 0, "pdims": 0, "why": 0, "lane": 0}
+    for rep in _brk_games():
+        for p in (q for q in rep.players if q.brk):
+            b, t = p.brk, PS.breakdown_text(p.brk, "zh")
+            seg = {s[:2]: s for s in t.split(" · ")}
+            if b["peak"] >= 0.3:
+                want = _strength_reasons(b)
+                assert want, ("强项加分却没有原因", b)
+                body = seg["强项"].split("（", 1)[1][:-1]
+                if b["firsts"]:
+                    assert body.startswith("全场")
+                    body = body[2:].lstrip()
+                assert body == "、".join(want), (t, b)
+                for k in ("firsts", "seconds"):
+                    checked[k] += bool(b[k])
+                checked["pdims"] += bool(b["peak_dims"])
+                for m in ("kills", "assists"):
+                    if m in b["firsts"]:
+                        assert getattr(p, m) == max(getattr(q, m) for q in rep.players), (t, m)
+                    if m in b["seconds"]:
+                        assert sorted((getattr(q, m) for q in rep.players), reverse=True).index(getattr(p, m)) <= 1, (t, m)
+            else:
+                assert "强项" not in seg
+            if b["pen"] >= 0.1:
+                assert seg["短板"].split("（", 1)[1][:-1].split("、") == [PS.WHY_NAMES["zh"][w] for w in b["why"]], (t, b)
+                assert b["why"], b
+                checked["why"] += 1
+                if "deaths" in b["why"]:
+                    assert p.deaths >= 5, (t, p.deaths)
+            else:
+                assert "短板" not in seg
+            if abs(b["lane"]) >= 0.2:
+                same = sorted((d for d in b["lane_dims"] if (d[1] > 0) == (b["lane"] > 0)), key=lambda d: -abs(d[1]))[:2]
+                s = seg["对位"]
+                assert s.startswith("对位 " + ("+" if b["lane"] > 0 else "−")), t
+                if same:
+                    assert s.endswith("（" + "、".join(PS.DIM_NAMES["zh"][k] for k, _ in same)
+                                      + ("压过对手）" if b["lane"] > 0 else "被对手压）")), (t, b)
+                else:
+                    assert "（" not in s
+                checked["lane"] += 1
+            else:
+                assert "对位" not in seg
+            assert PS.breakdown_text(p.brk, "en").count("(") == t.count("（"), t
+    assert all(v >= 2 for v in checked.values()), checked
