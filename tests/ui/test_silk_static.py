@@ -17,6 +17,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sw_env as E  # noqa: E402
 import test_stage_skeleton as SK  # noqa: E402
+from ui_wait import FRAME_PROBE, frame_shortfall  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 
@@ -264,10 +265,14 @@ def test_no_scissors_on_stage_and_display_weight_via_token(env):
 def test_per_frame_js_under_3ms_at_1440(env):
     S = SK.Stage(env, look="silk", w=1440, h=900, motion="full")
     S.P.p.wait_for_function("() => MUSIC._SG.draws > 5")
-    r = S.js("""() => new Promise(ok => { const t = []; const f = STAGE.tick;
-        STAGE.tick = (now, live) => { const a = performance.now(); f(now, live); t.push(performance.now() - a); };
-        setTimeout(() => { STAGE.tick = f; t.sort((a, b) => a - b); ok({n: t.length, p95: t[Math.floor(t.length * .95)], max: t[t.length - 1]}); }, 4000); })""")
-    assert r["n"] > 100 and r["p95"] <= 3, r
+    S.js(FRAME_PROBE)
+    r = S.js("""() => new Promise(ok => { const t = [], t0 = performance.now(), at = [], probe = __frameProbe(4000); const f = STAGE.tick;
+        STAGE.tick = (now, live) => { const a = performance.now(); f(now, live); t.push(performance.now() - a); at.push(a - t0); };
+        setTimeout(async () => { STAGE.tick = f; t.sort((a, b) => a - b); ok({n: t.length, p95: t[Math.floor(t.length * .95)], max: t[t.length - 1], at, probe: await probe}); }, 4000); })""")
+    # 帧数下限：原来写死 4 秒 > 100 帧（量的是 CI 机器的帧率）；现在跟同一段时间帧探针记到的帧数比，和机器快慢无关。
+    # full + 放歌每帧都 tick，但机器跟不上 60 帧时（帧间隔均值 > 22ms，index.html WS2）循环按设计隔帧画一次——所以是 40%，不是 80%
+    short = frame_shortfall(r.pop("at"), r.pop("probe"), fraction=.4)
+    assert r["n"] >= 20 and not short and r["p95"] <= 3, (short, r)
     S.close()
 
 

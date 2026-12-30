@@ -46,3 +46,37 @@ REPAINT = r"""() => { const raf2 = () => new Promise(r => requestAnimationFrame(
 def repaint(page):
     """整页从头重画一遍再返回（见上面 REPAINT）：之后的截图只取决于此刻的 DOM 和样式，不取决于它之前怎么一路画过来。"""
     page.evaluate(REPAINT)
+
+
+# 帧探针：和被测的采样器同时起一条独立的 rAF 链（用页面原生的 requestAnimationFrame，不经测试自己包过的计数器），
+# 记下这段时间里浏览器真正出了哪些帧（performance.now()，ms）。frame_shortfall 拿它当「这台机器这段时间该有多少帧」的参照。
+# 用法（页面里）：const probe = __frameProbe(ms); ……  await probe → 时间戳数组
+FRAME_PROBE = r"""() => { if (window.__frameProbe) return; const raf = window.requestAnimationFrame.bind(window);
+  window.__frameProbe = ms => new Promise(res => { const out = [], t0 = performance.now();
+    const f = () => { const t = performance.now() - t0; out.push(t); if (t < ms) raf(f); else res(out); }; raf(f); }); }"""
+
+
+def frame_shortfall(ts, ref, fraction=.8, cap_ms=None):
+    """逐帧采样够不够密：下限跟着这台机器这段时间的真实帧数走，和机器快慢无关（2026-12-30）。
+
+    原来写死「N 秒里至少 M 帧」（比如 22 段 × 700ms 至少 220 帧），量的其实是 CI 机器的帧率：满载的 runner 上
+    rAF 只有十几帧每秒，采样器一帧没漏也凑不够 M（test_multi_switch_same_page 在慢 runner 上红过 8 条）。现在：
+        要求帧数 = 同一段时间里帧探针（FRAME_PROBE）记到的帧数（≈ 经过的毫秒 / 这台机器的帧间隔）× fraction
+    cap_ms：被测的东西自己限了帧率（lite 档 12fps = 83.3ms）时，参照帧数按 cap_ms 一格数（一格里有帧才算一帧）。
+    采样器每帧都记、只是机器慢：探针也慢，要求跟着少；采样器中途停了 / 改成低频计时器 / 只在两头记了几帧：比探针少一大截，照样不够。
+    另外要求采样一直采到探针的最后一段（最后一帧离探针最后一帧不超过两个帧间隔），防止提前结束。
+    ts、ref 都是同一个起点量的 ms。返回 None = 够；否则返回一句说明（直接放进 assert 的消息里）。"""
+    ts, ref = sorted(ts), sorted(ref)
+    if len(ref) < 2:
+        return "帧探针只记到 %d 帧" % len(ref)
+    gaps = sorted(b - a for a, b in zip(ref, ref[1:]))
+    med = gaps[len(gaps) // 2]
+    exp = len({int(t // cap_ms) for t in ref}) if cap_ms else len(ref)
+    need = exp * fraction
+    if len(ts) < need:
+        return "采了 %d 帧；同一段 %.0fms 里浏览器出了 %d 帧（帧间隔中位数 %.1fms）%s，至少该有 %.0f 帧" % (
+            len(ts), ref[-1] - ref[0], len(ref), med, "，按 %.1fms 一格算 %d 格" % (cap_ms, exp) if cap_ms else "", need)
+    end = max(med, cap_ms or 0)
+    if not ts or ts[-1] < ref[-1] - 2 * end:
+        return "采样停在 %.0fms，帧探针一直到 %.0fms" % (ts[-1] if ts else -1, ref[-1])
+    return None
