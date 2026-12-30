@@ -135,26 +135,27 @@ def header(cv, w: float, h: float, tok: dict, lose: bool) -> None:
     """页眉下沿：一排朝下的鳞弧（页眉布的下摆是扇贝边，不是一条直线），鳞弧上压一道称号色的滚边；分栏线顶上垂一枚
     如意头（落进数据区 10u，D1）。鳞弧从字标脚下经过：画完把字标重新盖回去。"""
     cc = RS.cloth_colors(TID, lose)
+    H0 = core.h0(cv)
     x0, x1 = core.FW, w - core.FW
     r, drop = SCALLOP["r"], SCALLOP["drop"]
-    box = (0, core.H0 - 2, w, core.H0 + SCALLOP["lobe"][1] + 3)
+    box = (0, H0 - 2, w, H0 + SCALLOP["lobe"][1] + 3)
     px = core.box_px(cv, box)
     before = cv.img.crop(px)
     L = core.layer(cv, box)
-    sc = _scallops(x0, x1, core.H0 - 1.4, r, drop)
+    sc = _scallops(x0, x1, H0 - 1.4, r, drop)
     L.fills([[(x + .4, y + 1.0) for x, y in s] for s in sc], DEEP, .32)
     L.fills(sc, tok["accent"])
-    L.fills(_scallops(x0, x1, core.H0 - 1.4, r, drop, .9), cc["band"])
-    L.fills([[(x, y - 1.5) for x, y in s] for s in _scallops(x0, x1, core.H0 - 1.4, r, drop, 2.3)], cc["hi"], .55)
-    L.fill(core.rect(x0, core.H0 - 2.4, x1, core.H0 - 1.7), _mix(cc["band"], DEEP, .35), .7)
+    L.fills(_scallops(x0, x1, H0 - 1.4, r, drop, .9), cc["band"])
+    L.fills([[(x, y - 1.5) for x, y in s] for s in _scallops(x0, x1, H0 - 1.4, r, drop, 2.3)], cc["hi"], .55)
+    L.fill(core.rect(x0, H0 - 2.4, x1, H0 - 1.7), _mix(cc["band"], DEEP, .35), .7)
     hw, hd = SCALLOP["lobe"]
     lx = core.DIV_X
-    lobe = art.place(art.outline(art.LOBE), lx, core.H0 - .4, hw, hd)
+    lobe = art.place(art.outline(art.LOBE), lx, H0 - .4, hw, hd)
     L.fills([[(x + .5, y + 1.1) for x, y in p] for p in lobe], DEEP, .4)
     L.fills(lobe, tok["accent"])
-    L.fills(art.place(art.outline(art.LOBE), lx, core.H0 - .4, hw - 1.0, hd - 1.0), cc["band"])
+    L.fills(art.place(art.outline(art.LOBE), lx, H0 - .4, hw - 1.0, hd - 1.0), cc["band"])
     m, d = L.new()
-    L.dot(d, lx, core.H0 + hd * .44, 1.7)
+    L.dot(d, lx, H0 + hd * .44, 1.7)
     L.paint(m, tok["ink"])
     L.commit()
     reg = cv.img.crop(px)

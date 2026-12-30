@@ -149,15 +149,16 @@ def header(cv, w: float, h: float, tok: dict, lose: bool) -> None:
     x0, x1 = b + RS.HEAD["gap"], w - core.FW
     if x1 <= x0:
         return
-    L = core.layer(cv, (x0 - 1, core.H0 - .5, x1 + 1, core.H0 + 5))
-    L.fill(core.rect(x0, core.H0, x1, core.H0 + 1), mt["top"])
-    L.fill(core.rect(x0, core.H0 + 1, x1, core.H0 + 1 + 1 / 3), _mix(mt["low"], DEEP, .3))
+    H0 = core.h0(cv)
+    L = core.layer(cv, (x0 - 1, H0 - .5, x1 + 1, H0 + 5))
+    L.fill(core.rect(x0, H0, x1, H0 + 1), mt["top"])
+    L.fill(core.rect(x0, H0 + 1, x1, H0 + 1 + 1 / 3), _mix(mt["low"], DEEP, .3))
     m, d = L.new()
     m2, d2 = L.new()
     x = x0 + 2.2
     while x < x1 - 1.5:
-        L.dot(d, x, core.H0 + 3.0, 1.0)
-        L.dot(d2, x - .28, core.H0 + 2.7, .38)
+        L.dot(d, x, H0 + 3.0, 1.0)
+        L.dot(d2, x - .28, H0 + 2.7, .38)
         x += 3.6
     L.paint(m, _mix(tok["ink"], tok["accent"], .35))
     L.paint(m2, WHITE, .85)
@@ -172,7 +173,8 @@ def _flag_geo(cv) -> dict | None:
     y = slot["y"]
     drop = min(FLAG["drop"], slot["q"]["row"] - 2.0 + (0 if slot["three"] else 6.0))
     k = (drop - 8) / (FLAG["drop"] - 8)
-    return {"x0": FLAG["x0"], "x1": FLAG["x1"], "yt": FLAG["top"], "yb": y + drop, "notch": FLAG["notch"],
+    yt = FLAG["top"] - core.H0 + core.h0(cv)               # 旗顶跟这张卡的页眉高走（FLAG["top"] 是默认页眉下的值）
+    return {"x0": FLAG["x0"], "x1": FLAG["x1"], "yt": yt, "yb": y + drop, "notch": FLAG["notch"],
             "num": y + FLAG["num"] * (.94 if k < 1 else 1), "star": y + FLAG["star"] - (FLAG["drop"] - drop) * .72,
             "star_r": FLAG["star_r"] * (1 if k >= 1 else .9), "rank": str(slot["row"]["rank"])}
 
@@ -244,7 +246,7 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
         return None
     cols = _flag_cols(tok, lose)
     # 旗和页眉是同一块布：字标脚下那一小段（页眉底到旗顶）先补成页眉布色，不盖字标的墨迹
-    jb = core.box_px(cv, (g["x0"], core.H0, g["x1"], g["yt"]))
+    jb = core.box_px(cv, (g["x0"], core.h0(cv), g["x1"], g["yt"]))
     reg = cv.img.crop(jb)
     reg.paste(cols["band"] + (255,), (0, 0), core.exact(reg, cv.ground["base"]))
     cv.img.paste(reg, jb[:2])

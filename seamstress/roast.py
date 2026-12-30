@@ -117,6 +117,49 @@ def load_team(path: str | None = None) -> list:
     return _load(TEAM_FILE, TEAM_TRIGGERS, TEAM_FACTS, path)
 
 
+BREAK_MARK = "|"
+_BREAKS: dict = {}
+
+
+def team_breaks(path: str | None = None) -> dict:
+    """[refresh r3] 全队一句话的手工断点表：{原句: 断开的下标}。来自 team_roast.json 每条可选的 "br"
+    （{"zh": "这把不是对面赢的，|是你们送的。", "en": "They didn't win it.|You gave it."}，用 | 标一处断点；英文的 | 顶替断开处的空格）。
+    去掉 | 和原句对不上、不是正好一处的，那一条不进表（记日志），排版退回按宽度平衡。AI 现生成的句子不在表里。"""
+    key = path or TEAM_FILE
+    if key in _BREAKS:
+        return _BREAKS[key]
+    out: dict = {}
+    try:
+        with open(path or _path(TEAM_FILE), encoding="utf-8") as f:
+            raw = json.load(f)
+        for o in raw if isinstance(raw, list) else []:
+            br = o.get("br") if isinstance(o, dict) else None
+            if not isinstance(br, dict):
+                continue
+            for lg in ("zh", "en"):
+                m, t = br.get(lg), o.get(lg)
+                if not (isinstance(m, str) and isinstance(t, str)) or m.count(BREAK_MARK) != 1:
+                    continue
+                i = m.index(BREAK_MARK)
+                if lg == "en":
+                    ok = m.replace(BREAK_MARK, " ") == t.strip()
+                else:
+                    ok = m.replace(BREAK_MARK, "") == t.strip()
+                if not ok:
+                    log.warning("%s: %s 的断点和原句对不上，跳过", TEAM_FILE, o.get("id"))
+                    continue
+                out[t.strip()] = i if lg != "en" else i + 1
+    except (OSError, ValueError):
+        log.warning("%s 读不到，全队一句话按宽度平衡断行", TEAM_FILE, exc_info=True)
+    _BREAKS[key] = out
+    return out
+
+
+def team_break(text: str) -> int | None:
+    """这句在句子池断点表里的断开下标（text[:i] | text[i:]）；不在表里 → None。"""
+    return team_breaks().get(" ".join(str(text or "").split()))
+
+
 def _mode_ok(line: dict, profile: str) -> bool:
     """模式严格：峡谷的只在峡谷，大乱斗 / 斗魂的只在各自模式；mode = any 的在峡谷以外还要过一遍峡谷专属词。"""
     if line["mode"] != "any" and line["mode"] != profile:

@@ -44,6 +44,13 @@ NEED = 4.5                                          # 胶囊字、织唛字的�
 # mix = enamel 占比（其余是卡底）：暖色族不再像另一张卡拼上去，蓝族（集结）在胜场仍比卡底亮一档（REVIEW 有全 105 个的 ΔE）。
 HEAD = {"h": 45, "mix": .40, "mix_lose": .30, "seam": 2, "gap": 3, "piping": 1}   # gap = 接缝在字标两侧多让出的 u；piping = 滚边
 
+
+def head_h(cv=None):
+    """这张卡的页眉高（u）。版式可以在画布上另给：cv.head_h（[refresh r3] 拼旗的刊头是 96u）；没给 = HEAD["h"]（原值、原类型）。
+    按画布读、不改全局——线上 4 线程同时出图，改 HEAD / core.H0 会串到别的卡上。"""
+    v = getattr(cv, "head_h", None) if cv is not None else None
+    return HEAD["h"] if v is None else v
+
 # ---------------------------------------------------------------- 织唛（缝在信息条右边的一枚签）
 # u / h = 字号 / 签高；pad = 字到折边的留白；end = 两端折边宽（折进去的那一截，里面走一道竖针脚）；gap = 签左缘到信息条右缘
 # （信息条整体左移让出来；墨迹间距实测 ≥ 6u）；face = 签底里 enamel 的占比（其余 DEEP）；stitch = 针脚线宽、针距（针 / 空）；
@@ -595,7 +602,7 @@ def _weave(cv, tid: str, lose: bool) -> None:
     from PIL import Image, ImageChops, ImageDraw, ImageFilter
     k = cv.k
     col = cloth_colors(tid, lose)
-    hi, lo = cloth_masks(V.TITLES[tid].family, cv.w, HEAD["h"], k)
+    hi, lo = cloth_masks(V.TITLES[tid].family, cv.w, head_h(cv), k)
     box = (0, 0, hi.width, hi.height)
     region = cv.img.crop(box)
     flat = Image.new("RGB", hi.size, col["band"])
@@ -679,7 +686,7 @@ class Skin:
         if dia and report_diamond.whole_card(self.tid):
             cv.meta_reserve = reserve                # 宗师画布：页眉也是它自己铺的，不盖页眉布
             return
-        cv.rect(0, 0, cv.w, HEAD["h"], band)
+        cv.rect(0, 0, cv.w, head_h(cv), band)
         cv.meta_reserve = reserve if reserve is not None else _tag_size(cv, self.tid, self.emblem_slot)[0] + TAG["gap"]
 
     def frame(self, cv, w, h, cut) -> None:
@@ -704,12 +711,12 @@ class Skin:
             _seam(cv, tok)
             _tag(cv, self.tid, tok, xr, self.emblem_slot)
             _metal(cv, w, h, cut)                     # 细边最后画
-        cv.line_blend = HEAD["h"] + HEAD["seam"] + HEAD["piping"]       # charts._framed：页眉这一段的外框明线真半透明
+        cv.line_blend = head_h(cv) + HEAD["seam"] + HEAD["piping"]       # charts._framed：页眉这一段的外框明线真半透明
 
 
 def _seam(cv, tok: dict) -> None:
     """页眉底边的 accent 接缝 + 下面一道冷银滚边，都在结果字标下方断开（字标的实际墨迹左右 = cv.mark_span）。"""
-    H, sw, gap = HEAD["h"], HEAD["seam"], HEAD["gap"]
+    H, sw, gap = head_h(cv), HEAD["seam"], HEAD["gap"]
     a, b = getattr(cv, "mark_span", (0, 0))
     for x0, x1 in ((0, a - gap), (b + gap, cv.w)):
         if x1 > x0:

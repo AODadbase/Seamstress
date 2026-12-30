@@ -118,7 +118,7 @@ def ground(cv, tid: str, lose: bool) -> float:
         return reserve
     base = ground_base(spec, lose)
     k = cv.k
-    cv.img.paste(base + (255,), (0, round(H0 * k), cv.img.width, cv.img.height))
+    cv.img.paste(base + (255,), (0, round(core.h0(cv) * k), cv.img.width, cv.img.height))
     cv.face = base
     tok = RS.tokens(tid, lose)
 
@@ -183,8 +183,11 @@ def plaque_size(cv, tid: str) -> tuple:
 
 def plaque_box(cv, tid: str) -> tuple:
     w = plaque_size(cv, tid)[0]
+    at = getattr(cv, "plaque_at", None)              # 版式另给的名牌左上角（u；[refresh r3] 拼旗：挂在舞台布左上）
+    if at is not None:
+        return at[0], at[1], at[0] + w, at[1] + PLAQUE["h"]
     x1 = charts.S["wide"]["margin"][1]
-    cy = H0 / 2
+    cy = core.h0(cv) / 2
     return x1 - w, cy - PLAQUE["h"] / 2, x1, cy + PLAQUE["h"] / 2
 
 
@@ -337,7 +340,7 @@ def under_box(cv, slot: dict) -> tuple | None:
         return None
     x0, y0, x1, y1 = slot["box"]
     if owns_canvas(cv, r):
-        return 0, H0, core.DIV_X - 1, y1 + 8
+        return 0, core.h0(cv), core.DIV_X - 1, y1 + 8
     return x0 - 10, y0 - 3, x1 + 9, y1 + 2
 
 

@@ -202,7 +202,7 @@ def test_layout_is_recorded_on_the_canvas(rep, monkeypatch):
     cv = got["cv"]
     assert cv.head_grow == 12 and cv.meta_cy == 40
     assert cv.head_layout == {"grow": 12.0, "grow_back": 0.0, "meta_by": 40, "meta_xr": None, "mark_dx": 0.0, "mark_dy": 0.0,
-                            "roast_xr": None}
+                            "roast_xr": None, "roast_slot": None, "mark_scale": 1.0, "roast_own": False}   # refresh 草案新增的三个钩子键
 
 
 # ---------------------------------------------------------------- roast_xr：全队一句话最远到哪
