@@ -96,6 +96,7 @@ DEFAULT_GENERAL = {
     "relay_off_asked": "",
     # ---- 赛后战报 ----
     "discord_report": False,      # 每局结束后把战报（伤害/承伤/治疗 + 称号 + 成就）发到 Discord
+    "discord_report_auto": False, # 2026-12-28：连上官方机器人时替用户打开过 discord_report（只开一次；之后用户关掉就不再动）
     "discord_webhook": "",        # 旧版：只有一个 Webhook（会自动迁移到 discord_hooks）
     "discord_hooks": [],          # 多个 Discord 频道：[{"name": "开黑群", "url": "https://discord.com/api/webhooks/..."}]
     "discord_target": "",         # 战报发到哪一个（名字）；空 = 第一个
@@ -159,12 +160,14 @@ DEFAULT_GENERAL = {
     # ---- 2.2 UI 修 bug 轮次 2（BACKLOG-2.2 0-d）----
     # ---- 配乐背景形态 / 音浪风格（设置 › 常规；方案 George 2026-12-21 确认）----
     "bg_form": "auto",            # auto（换歌按 BPM 挑，放久了 64 小节且 ≥ 90 秒再换）/ flow / ripple / wrap
-    "wave_style": "bars",         # bars 镜像频谱（默认，2.2 的样子）/ line 缝线示波 / cross 十字绣点阵 / matte 素缎
+    "wave_style": "auto",         # auto 跟配乐屏外观（round9 PR-4：丝绸 = 丝带 ribbon，海报 / 经典 = bars 镜像频谱，经典和以前一样）/ bars / line 缝线示波 / cross 十字绣点阵 / matte 素缎
     "title_frame": "on",          # 设置 › 常规"称号外框"：on（装备时全屏画框演出一次 + 窗口边缘常驻滚边）/ ribbon（只留名字旁的缎带）/ off（画框与成员卡横幅都关）
     # ---- 2.2 UI 刷新（配乐屏 / 场景管理模式）----
     # ---- 界面主题（reviewer 1219 先登记键名，设置页由界面线做）----
     "ui_theme": "",               # "" = 格温深蓝（现状）/ "ink" 墨白 / "blue-white" 蓝白（浅色，赛后小窗的图暂出格温深蓝）；旧值 "A" 读成 ink
                                   # 这里的 "" 是老用户（升级上来）的值；新装的默认见 UI_THEME_NEW_INSTALL（只写在那一处）
+    "ui_look": "",                # 配乐屏外观（round9 LANDING-PLAN §2，PR-2 骨架）："" = 经典（现状）/ "silk" 丝绸 / "poster" 海报；
+                                  # PR-2 起只登记键、不迁移、没有设置入口；未知值读成 ""。新装默认与老用户迁移在 PR-10
     "theme_hint_v": 0,            # R-007 PR A：看过的"新主题墨白"一次性提示版本（0 = 还没看过 → 老用户出一次；新装首次启动直接记 1，不出）
     "manage_hint_v": 0,           # 看过的"下次可以直接在配乐屏上画个圈"一次性提示版本（0 = 还没看过；第 2 次用按钮进入管理场景时出现一次）
     # ---- 2.1.4（R214）：AI 赛后语音（可切换；key 只存在本机设置里，不进预设、不进日志）----
@@ -210,6 +213,8 @@ NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key"
 NEW_GENERAL_KEYS_AI_COMMENTS = ("report_ai_comments",)
 # 界面主题（V4 墨白 / 蓝白；赛后小窗的图跟着换底色，overlay.theme_setting 读）
 NEW_GENERAL_KEYS_UI_THEME = ("ui_theme", "theme_hint_v")
+# 配乐屏外观（round9 PR-2；显示偏好，不进预设）
+NEW_GENERAL_KEYS_UI_LOOK = ("ui_look",)
 # 押注小窗（R-007 PR D1）：开关 + 记住的位置（不进预设：位置是这台电脑的，开关跟着真机检查走）
 NEW_GENERAL_KEYS_BETS_MINI = ("bets_mini", "bets_mini_x", "bets_mini_y")
 # 2.5.0 离线称号（设置 › 战报 › 战报内容）
@@ -217,9 +222,10 @@ NEW_GENERAL_KEYS_FAME_CLOUD = ("fame_cloud",)
 # 配乐背景形态 / 音浪风格（显示偏好，不进预设）
 NEW_GENERAL_KEYS_BG_WAVE = ("bg_form", "wave_style")
 BG_FORMS = ("auto", "flow", "ripple", "wrap")
-WAVE_STYLES = ("bars", "line", "cross", "matte")
+WAVE_STYLES = ("auto", "bars", "line", "cross", "matte")
 NEW_GENERAL_KEYS_2_4_1 = ("music_volume_ext",)   # 2.4.1 播放器音量滑条接外部播放器
 NEW_GENERAL_KEYS_OVERLAY_SIZE = ("overlay_w", "overlay_h")   # 赛后小窗四边四角拖动缩放（2026-12-27）
+NEW_GENERAL_KEYS_VOICE_P1 = ("discord_report_auto",)          # 语音播报第一阶段（2026-12-28）
 UI_THEMES = ("", "ink", "blue-white")
 # R-007 PR A（PM 12-19）：2.4.0 起新装默认墨白；老用户保持 ""（格温深蓝），界面里给一次提示（theme_hint_v）。
 # 新装默认只写在这一处：George 不同意时把它改回 "" 即可（新装就和老用户一样是格温，提示也不会再对新装出现）。
@@ -228,6 +234,8 @@ UI_THEME_ALIASES = {"a": "ink", "inkwhite": "ink", "b": "blue-white", "gwen": ""
 # 原生窗口底色（app.py create_window）= 各主题的 --bg（index.html :root / html[data-theme=…]；tests/test_theme_switch.py 核对同值）。
 # 页面加载前 WebView 先画这一色，不同主题各给各的，启动时不先闪一帧格温深蓝
 UI_THEME_WINDOW_BG = {"": "#0D1430", "ink": "#0C0D0F", "blue-white": "#EEF1F5"}
+# 配乐屏外观（round9 LANDING-PLAN §2）：<html data-look>。"" = 经典（data-look 为空 → 旧配乐屏）。和 ui_theme 互相独立
+UI_LOOKS = ("", "silk", "poster")
 RELAY_MODES = ("official", "custom")
 DISCORD_MODES = ("webhook", "bot", "official")
 
@@ -287,8 +295,8 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "overlay", "overlay_secs", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
     + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1 \
     + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4 + NEW_GENERAL_KEYS_2_2 + NEW_GENERAL_KEYS_AI_COMMENTS \
-    + NEW_GENERAL_KEYS_UI_THEME + NEW_GENERAL_KEYS_BETS_MINI + NEW_GENERAL_KEYS_FAME_CLOUD + NEW_GENERAL_KEYS_BG_WAVE \
-    + NEW_GENERAL_KEYS_2_4_1 + NEW_GENERAL_KEYS_OVERLAY_SIZE
+    + NEW_GENERAL_KEYS_UI_THEME + NEW_GENERAL_KEYS_UI_LOOK + NEW_GENERAL_KEYS_BETS_MINI + NEW_GENERAL_KEYS_FAME_CLOUD + NEW_GENERAL_KEYS_BG_WAVE \
+    + NEW_GENERAL_KEYS_2_4_1 + NEW_GENERAL_KEYS_OVERLAY_SIZE + NEW_GENERAL_KEYS_VOICE_P1
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {
@@ -621,11 +629,14 @@ def _clean_general(k: str, v):
     if k == "bg_form":
         return v if v in BG_FORMS else "auto"
     if k == "wave_style":
-        return v if v in WAVE_STYLES else "bars"
+        return v if v in WAVE_STYLES else "auto"
     if k == "ui_theme":                                   # 语义值；旧的 "A" / "B" 兼容成 ink / blue-white，其余 = 默认
         t = str(v or "").strip().lower()
         t = UI_THEME_ALIASES.get(t, t)
         return t if t in UI_THEMES else ""
+    if k == "ui_look":                                    # round9 PR-2：未知值 / 旧值一律读成 ""（经典），迁移到 silk 在 PR-10
+        t = str(v or "").strip().lower()
+        return t if t in UI_LOOKS else ""
     if k in ("manage_hint_v", "theme_hint_v"):            # 2.2 / R-007 PR A：一次性提示版本号（非负整数）
         try:
             return max(0, min(99, int(v)))

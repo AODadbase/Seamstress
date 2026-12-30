@@ -98,7 +98,8 @@ SAME_OK = {
           "party_relay_ph", "as_bgm", "dcx_cmd_text",                                            # 示例 URL
           "cx_season_n", "hd_ms"},                                                               # 纯格式串（海克斯图鉴赛季下拉「{s}」；称号详情小扣子「{a}：{h} / {n}」）
     "es": {"local", "pt_mode_arena", "rc_cs_min", "rc_m3", "sec_general", "sec_unit", "sw_dur_h", "sw_dur_m", "tarot_badge",
-           "ov_close_30", "ov_close_120"},                                         # 赛后小窗秒数："30 s" / "2 min"
+           "ov_close_30", "ov_close_120",                                          # 赛后小窗秒数："30 s" / "2 min"
+           "st_list_sep"},                                                          # 配乐屏「跳过」名单的分隔符，西语也是 ", "
     "ja": {"rc_pos_s_top", "rc_pos_s_jg", "rc_pos_s_mid", "rc_pos_s_bot", "rc_pos_s_sup"},   # 日服通用 TOP / JG / MID / BOT / SUP
     "ko": set(),
 }
@@ -136,3 +137,33 @@ def test_placeholders_match_english(values):
         bad = [k for k, v in en.items() if isinstance(v, str) and isinstance(values[lang].get(k), str)
                and set(ph.findall(v)) != set(ph.findall(values[lang][k]))]
         assert not bad, (lang, bad[:20])
+
+
+# 文案修正（PM 12-29）：en / es 数到 1 说单数（t() 在 vars.n === 1 时取 key + '_1'）
+def _t_vars(cases):
+    import json
+    import subprocess
+    from i18n_util import I18N_JS
+    js = (r"const fs = require('fs'), vm = require('vm'); const ctx = {document: {documentElement: {}, querySelectorAll: () => []}}; vm.createContext(ctx);"
+          r"vm.runInContext(fs.readFileSync(process.argv[1], 'utf8') + '\n;globalThis.__out = ' + process.argv[2] +"
+          r"'.map(([l, k, v]) => { LANG = l; return t(k, v); });', ctx); process.stdout.write(JSON.stringify(ctx.__out));")
+    out = subprocess.run([NODE, "-e", js, I18N_JS, json.dumps(cases)], capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    return json.loads(out)
+
+
+PLURAL_KEYS = ("songs_n", "synced_ok", "confirm_remove_n", "sync_n", "preset_applied_skip", "plx_saved", "plx_saved_only", "plx_cleared", "q_count")
+
+
+def test_one_song_is_singular_in_en_es_and_unchanged_elsewhere():
+    v = {"x": "Mix", "s": "Lobby", "a": 0}
+    cases = [[l, k, dict(v, n=n, b=n)] for l in ("zh", "en", "es", "ja", "ko") for k in PLURAL_KEYS for n in (1, 2)]
+    got = dict(zip([(l, k, a["n"]) for l, k, a in cases], _t_vars(cases)))
+    for k in PLURAL_KEYS:
+        one, two = got[("en", k, 1)], got[("en", k, 2)]
+        assert "songs" not in one and ("song" in one), (k, one)
+        assert "songs" in two, (k, two)
+        assert "canciones" not in got[("es", k, 1)] and "canción" in got[("es", k, 1)], (k, got[("es", k, 1)])
+        for l in ("zh", "ja", "ko"):                                   # 没有单复数：1 和 2 只差那个数字
+            assert got[(l, k, 1)].replace("1", "#") == got[(l, k, 2)].replace("2", "#"), (l, k)
+    assert got[("en", "songs_n", 1)] == "1 song" and got[("en", "songs_n", 2)] == "2 songs"
+    assert got[("es", "songs_n", 1)] == "1 canción" and got[("zh", "songs_n", 1)] == "1 首"

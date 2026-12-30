@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sw_env as E  # noqa: E402
+from ui_wait import quiet  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 
@@ -445,11 +446,12 @@ def test_stake_input_takes_whole_numbers_only(env):
         assert "只能填整数" in P.js("() => document.querySelector('[data-m=dmg] .pt-merr').textContent")
         assert P.js("() => document.querySelector('#pt-in-dmg').getAttribute('aria-invalid')") == "true"
         P.p.click(".pt-mkt[data-m=dmg] .pt-form button")
-    P.p.wait_for_timeout(300)
+    quiet(P.p, 300, "不是整数：本地就拦下，不该发 bet_preview / bet_place")
     assert not [a for n, a in P.calls if n in ("bet_preview", "bet_place")]
     P.p.fill("#pt-in-dmg", "0")
     P.p.click(".pt-mkt[data-m=dmg] .pt-form button")
     assert "最少押" in P.js("() => document.querySelector('[data-m=dmg] .pt-merr').textContent")
+    quiet(P.p, 300, "押 0：本地就拦下，不该发 bet_place")
     assert not [a for n, a in P.calls if n == "bet_place"]
     P.p.fill("#pt-in-dmg", "５０")
     P.p.wait_for_function("() => !document.querySelector('.pt-mkt[data-m=dmg] .pt-prev').hidden")

@@ -3,12 +3,12 @@
 在墨白主题下打开主要页面（配乐 / 组排 / 名人堂侧栏与衣橱整页 / 设置三栏 / 组队战报 / 针织成就 / 押注小窗 / 战报小窗），
 扫所有可见元素（含 ::before / ::after）的计算样式：颜色、边框、描边、填充、accent-color、背景图、阴影里出现的每一个颜色，
 色相 170°–260°、饱和度 ≥ 0.30、不透明度 ≥ 0.06 的都算"蓝"。青也算蓝（PM 12-28，PR 159：原来 200° 起，
-logo N 的 #62D4FF 约 196°、#3FD8E8 约 185° 都漏过去了）。SVG 滤镜 / 渐变里的颜色（flood-color、stop-color、lighting-color）也扫：
-<defs> / <filter> 里的节点没有盒子，按所在 <svg> 是否可见算（logo N 的刀身、描边、光晕都是滤镜里的 feFlood）。
+#62D4FF 约 196°、#3FD8E8 约 185° 这类青都漏过去了）。SVG 滤镜 / 渐变里的颜色（flood-color、stop-color、lighting-color）也扫：
+<defs> / <filter> 里的节点没有盒子，按所在 <svg> 是否可见算。
 
 内容色不算（三套主题共用，蓝是它们自己的身份）：
 - 元素或祖先在 style 上带 --c / --dc / --th：场景卡颜色、类别色、战报玩家线色（JS 按内容写上去的）。分组缎带（--g）墨白下统一白金，不豁免。
-- CONTENT_SEL：段位徽记（钻石蓝）、双冠押注的棱彩、称号特效、Discord 品牌色、玩家身份色。
+- CONTENT_SEL：段位徽记（钻石蓝）、双冠押注的棱彩、称号特效、Discord 品牌色、玩家身份色、左上角应用图标。
 
 本地跑（同 tests/ui 其余文件：CI 的 Tests 步不装 Playwright，importorskip 跳过）。
 """
@@ -35,6 +35,7 @@ CONTENT_SEL = ", ".join([
     "[class^='tfx-'], [class*=' tfx-']",   # 称号特效图层本身（tfx.js 的 .tfx-edge / .tfx-bg …）；宿主行 .tfx 不豁免
     ".tf",                            # 称号框（称号自己的染色）
     "[class*=discord]",               # Discord 品牌色
+    ".brand .aura",                   # 左上角应用图标（头像 + 光环，George 12-29 定：一直用原来的应用图标、三套主题同一个样子，不换色）；只豁免这一格，字标 h1 照扫
 ])
 PROBE = """() => {
   const PROPS = ['color','background-color','border-top-color','border-right-color','border-bottom-color','border-left-color','outline-color','text-decoration-color','fill','stroke','accent-color','caret-color','column-rule-color',
@@ -81,7 +82,6 @@ PROBE = """() => {
 
 
 def _ink(P):
-    P.p.wait_for_function("() => window.LOGO_N && document.querySelector('header [data-logo-n] .lgn-svg')")   # 顶栏 logo N 已内联（扫得到它的颜色）
     P.js("() => THEME.apply('ink', {instant: true})")
     assert P.js("() => document.documentElement.dataset.theme") == "ink"
     P.p.wait_for_timeout(200)
@@ -191,28 +191,43 @@ def test_probe_catches_old_blue(env):
         P.ctx.close()
 
 
-def test_probe_catches_cyan_logo_face(env):
-    """变异检查（PM 12-28）：墨白下 logo N 的刀面（.lf 的 fill）回到格温的青 #62D4FF（色相约 196°），必须被扫出来。"""
+def test_probe_catches_cyan_text(env):
+    """变异检查（PM 12-28）：墨白下页签文字改成青 #62D4FF（色相约 196°，200° 起算时会漏），必须被扫出来。"""
     P = _main_page(env, "music")
     try:
         _ink(P)
         assert not P.p.evaluate(PROBE)
-        P.p.add_style_tag(content='html[data-theme="ink"] .lgn-svg .lf{fill:#62D4FF}')
+        P.p.add_style_tag(content='html[data-theme="ink"] .hdr-tab.on{color:#62D4FF}')
         P.p.wait_for_timeout(100)
         hits = P.p.evaluate(PROBE)
-        assert any(".lf" in h["sel"] and h["prop"] == "fill" for h in hits), _fmt(hits)
+        assert any(".hdr-tab" in h["sel"] and h["prop"] == "color" for h in hits), _fmt(hits)
     finally:
         P.ctx.close()
 
 
-def test_probe_catches_cyan_logo_body(env):
-    """变异检查：墨白下 logo N 的刀身（滤镜里的 feFlood）回到格温的青 #3FD8E8（约 185°），必须被扫出来。"""
+def test_probe_catches_cyan_svg_flood(env):
+    """变异检查：滤镜里的 feFlood 是青 #3FD8E8（约 185°）也要被扫出来（<filter> 里的节点没有盒子，按所在 <svg> 算可见）。"""
     P = _main_page(env, "music")
     try:
         _ink(P)
-        P.p.add_style_tag(content='html[data-theme="ink"] .lgn-svg .lb{flood-color:#3FD8E8}')
+        P.js("""() => { const d = document.createElement('div');
+            d.innerHTML = '<svg class="mut-svg" width="20" height="20"><defs><filter id="mutF"><feFlood class="mutf" flood-color="#3FD8E8"/></filter></defs><rect width="20" height="20" filter="url(#mutF)"/></svg>';
+            document.querySelector('#screens').prepend(d.firstChild); }""")
         P.p.wait_for_timeout(100)
         hits = P.p.evaluate(PROBE)
-        assert any("feflood.lb" in h["sel"] and h["prop"] == "flood-color" for h in hits), _fmt(hits)
+        assert any("feflood.mutf" in h["sel"] and h["prop"] == "flood-color" for h in hits), _fmt(hits)
+    finally:
+        P.ctx.close()
+
+
+def test_app_icon_exemption_is_only_the_badge(env):
+    """应用图标的豁免只管 .brand .aura 这一格：品牌字标改成青照样要被扫出来。"""
+    P = _main_page(env, "music")
+    try:
+        _ink(P)
+        P.p.add_style_tag(content='html[data-theme="ink"] .brand h1{color:#62D4FF}')
+        P.p.wait_for_timeout(100)
+        hits = P.p.evaluate(PROBE)
+        assert any("h1" in h["sel"] and h["prop"] == "color" for h in hits), _fmt(hits)
     finally:
         P.ctx.close()

@@ -12,6 +12,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sw_env as E  # noqa: E402
 import test_party_page as T  # noqa: E402
+from ui_wait import quiet  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 
@@ -126,6 +127,7 @@ def test_in_game_disabled_with_reason_and_no_banner(env):
     P.p.click("#upd-row-btn", force=True)
     r = row(P)
     assert r["off"] and r["msg"] == "对局结束后可以更新"
+    quiet(P.p, 300, "对局中按钮置灰：强点也不该发 update_install")
     assert not any(c[0] == "update_install" for c in P.calls)
     P.live.update(update=NEW, update_hold=False)                      # 回到大厅：按钮可点、横幅出来
     settle(P)

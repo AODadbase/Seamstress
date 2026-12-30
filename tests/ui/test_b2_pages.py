@@ -14,6 +14,7 @@ import codex_env as C  # noqa: E402
 import sw_env as E  # noqa: E402
 import test_idle_f3 as F  # noqa: E402
 import test_shell_b1 as T  # noqa: E402
+from ui_wait import wait_until  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 
@@ -123,7 +124,7 @@ def test_scene_card_click_preview_and_open_unchanged(env):
     """单击「试听」= 试听（不打开选歌面板）；单击卡片 = 打开选歌面板（双击在面板里用）。"""
     P = music(env, w=1600, h=900, test={"ok": True, "data": None})
     P.p.click("#card-lobby .actions .btn.fill")
-    P.p.wait_for_timeout(100)
+    wait_until(P.p, lambda: [a for n, a in P.calls if n == "test"])
     assert [a for n, a in P.calls if n == "test"] == [{"id": "lobby"}]
     assert P.js("() => target") is None
     P.p.click("#card-dragon .track")

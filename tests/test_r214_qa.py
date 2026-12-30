@@ -96,8 +96,12 @@ def test_remake_is_skipped_and_not_counted(http, usage):
 def test_english_scenario(http, usage):
     http.text = EN_TEXT
     vc = cast(ai_general(language="en"), usage)
-    assert vc.run(rift(6, win=False)) == "ok" and vc.last["ai"] == "ai" and vc.last["text"] == EN_TEXT
+    assert vc.run(rift(6, win=True)) == "ok" and vc.last["ai"] == "ai" and vc.last["text"] == EN_TEXT
     assert "en-US-AndrewNeural" in http.of("tts")[0]["body"].decode()
+    # 同一句「What a win!」放到输掉的局：和对局数据矛盾（ai_facts）→ 退回经典版
+    vc = cast(ai_general(language="en"), usage)
+    vc.run(rift(6, win=False))
+    assert vc.last["ai"] == "ai_fallback:text_facts"
 
 
 def test_missing_keys_matrix(http, usage):
@@ -317,7 +321,8 @@ def test_ai_budget_leaves_room_for_playback(http, usage, monkeypatch):
     vc = cast(ai_general(), usage)
     assert vc.run(rift(5, win=True)) == "ok" and vc.last["ai"] == "ai"
     reserve = VS.MAX_S + 1.0 + V.STAGGER_MAX + 5.0                      # 念完 + 留白 + 错峰 + 连网关 / 进频道的典型值
-    assert seen and seen[0] >= reserve and seen[0] <= V.DEADLINE_S
+    # 时钟是真 monotonic 加偏移：macOS 上这个数很大，减法有 1e-13 级的浮点误差（CI 上见过 40.000000000000114 > 40.0）
+    assert seen and seen[0] >= reserve and seen[0] <= V.DEADLINE_S + 1e-6
     assert AV.AI_BUDGET_S <= AV.TEXT_TIMEOUT_S + AV.TTS_TIMEOUT_S
 
 

@@ -95,6 +95,50 @@ const tween = (dur, fn, ease = E.inOut) => new Promise(res => { const t0 = MO.no
 const wait = ms => tween(ms, () => {}, E.lin);
 const lerp = (a, b, k) => a + (b - a) * k;
 Object.assign(MO, {tween, wait, run});
+// ---------- round9 PR-3：配乐屏新外观的动效底座（MOTION-DESIGN §2 第 1–3 条、§5.11、§10；这一版没有任何画面，只有底座和测试钩子）----------
+// MO.TL(kind, segs, o)：一个动画 = 一组分段 {t 开始, d 时长, e 缓动（MO.E 里的函数，默认匀速）, fn(eased, k)}，挂在共享时钟上（__moManual / __moAdv 能冻结、逐帧推）。
+// - 同一类（kind：scene / song / pp / prev / pick / pickrow / look / entry / press）任何时刻最多一个：新的开始前先 finish() 旧的；
+// - finish()：所有分段直接写成终态（fn(1, 1)），删掉登记的节点（o.nodes：针、剪刀、针脚），退订时钟——屏幕上不留半截线头；
+// - 首帧规则：时间原点 t0 = 输入时刻 − lead（默认一帧 16.7ms），创建时同步跑一次 step，事件处理函数里就写出第 1 帧，不等 rAF；
+// - window.__moLog 记每条时间轴 {kind, t0, input, end, how}（end 相对 t0，how = 'end' 自然走完 / 'finish' 被打断或跳终态），时序测试读它。
+// MO.G：音浪门控（§2 第 1 条），转场只写 base（整体高度系数）和 front（重新长出来的前沿 x，0–1）；各外观的画法读它，不另开循环。
+const TLS = new Map();
+const LOG = window.__moLog = window.__moLog || [];
+const LEAD = 16.7;                                        // 一帧（60Hz）；首帧规则的时间轴提前量，不是动画时长
+MO.G = {base: 1, front: 1};
+function tlStep(x, now) {
+  const t = now - x.t0;
+  for (const g of x.segs) {
+    if (g.k >= 1 || t < g.t) continue;
+    const k = g.d > 0 ? Math.min(1, (t - g.t) / g.d) : 1;
+    g.k = k; g.fn((g.e || E.lin)(k), k);
+  }
+  return t < x.end;
+}
+function tlEnd(x, how) {
+  if (x.done) return;
+  x.done = true; tasks.delete(x.task); if (TLS.get(x.kind) === x) TLS.delete(x.kind);
+  if (how === 'finish') for (const g of x.segs) if (g.k < 1) { g.k = 1; g.fn(1, 1); }
+  for (const n of x.nodes) if (n && n.remove) n.remove();
+  x.rec.end = Math.round((MO.now() - x.t0) * 10) / 10; x.rec.how = how;
+  if (x.onEnd) try { x.onEnd(how); } catch (e) { console.error(e); }
+}
+MO.TL = (kind, segs, o = {}) => {
+  MO.TL.finish(kind);
+  const input = o.input != null ? o.input : MO.now(), lead = o.lead != null ? o.lead : LEAD;
+  const x = {kind, segs: segs.map(g => Object.assign({}, g, {k: -1})), t0: input - lead, input, nodes: o.nodes || [], onEnd: o.onEnd, done: false};
+  x.end = Math.max(0, ...x.segs.map(g => g.t + (g.d || 0)));
+  x.rec = {kind, t0: x.t0, input, end: null, how: ''};
+  LOG.push(x.rec); if (LOG.length > 200) LOG.splice(0, LOG.length - 200);
+  TLS.set(kind, x);
+  x.finish = () => tlEnd(x, 'finish');
+  if (!tlStep(x, MO.now())) { tlEnd(x, 'end'); return x; }      // 第 1 帧：同步写出
+  x.task = run(now => { if (x.done) return false; if (tlStep(x, now)) return; tlEnd(x, 'end'); return false; });
+  return x;
+};
+MO.TL.finish = kind => { const x = TLS.get(kind); if (x) tlEnd(x, 'finish'); };
+MO.TL.finishAll = () => { for (const x of [...TLS.values()]) tlEnd(x, 'finish'); };
+MO.TL.live = kind => (kind ? TLS.has(kind) : TLS.size > 0);
 // 雾环（分镜 G.2）：环带径向渐变，半径 1.42×宿主；full 带 4–6 粒上飘薄雾点，lite 只有环且更淡。
 // 用 WAAPI（__moAdv 能逐帧推进），结束即移除节点，不留循环。
 MO.mistRing = (host, o = {}) => new Promise(res => {

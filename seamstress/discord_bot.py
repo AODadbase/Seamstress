@@ -622,7 +622,11 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
         # 结构化结果（只有 puuid 和编号，没有文字），中转存 15 分钟给云端取一次。见 voice_relay.py
         if str(g.get("discord_mode") or "") == "official":
             from . import voice_relay
-            vr = voice_relay.pack(rep)
+            why: list = []
+            vr = voice_relay.pack(rep, why)
+            if not vr:
+                # 2026-12-28：以前静默。只写原因码（不写名字 / puuid / 对局号）
+                log.info("语音素材：这一局没交给云端（%s）", why[0] if why else "?")
             if vr:
                 out["voice_report"] = vr
                 # 2026-12-20 快速播报：第 2 版（加击杀 / 死亡 / 助攻和八维分数，云端能走 AI 版）另放一个字段——旧中转只认
@@ -891,6 +895,8 @@ def post_info(g: dict, data: dict, timeout: float = 20, session=None, players=No
             info["voice_channel"] = True
         if j.get("dup") and j.get("reason"):            # 云端机器人 S4：guild_posted = 同一服务器里软件已经发过这一局
             info["reason"] = str(j["reason"])
+        if "voice_report" in data:                     # 2026-12-28：中转有没有收下语音素材（以前客户端看不到）
+            log.info("语音素材：%s", "中转已收下" if j.get("voice_report") else "中转没收下（旧中转，或这个频道 / 这一局已经有人交过）")
         return True, "duplicate" if j.get("dup") else "", info
     if r.status_code == 404 and not j:
         return False, "discord_not_enabled", {}      # 旧中转：没有 /discord/ 路由（需要重新部署）

@@ -246,6 +246,8 @@ const PLAYER_NAMES = {
 
 let LANG = 'zh';
 function t(key, vars) {
+  // 单复数（PM 12-29「1 songs」）：vars.n === 1 且有 key + '_1' 就用它（en / es 是单数说法，zh / ja / ko 和复数同一句）。q_count_1 是同一个约定
+  if (vars && +vars.n === 1 && ((I18N[LANG] && I18N[LANG][key + '_1']) || I18N.en[key + '_1'])) key += '_1';
   let s = (I18N[LANG] && I18N[LANG][key]) || (LANG === 'zh' ? '' : I18N.en[key]) || I18N.zh[key] || key;   // es / ja / ko 缺键回退英文（F.1）
   if (vars) for (const k in vars) s = s.split('{' + k + '}').join(vars[k]);
   return s;
@@ -633,7 +635,7 @@ I18N_134.es = I18N_134.ja = I18N_134.ko = I18N_134.en;
 for (const k in I18N_134) Object.assign(I18N[k], I18N_134[k]);
 
 const I18N_135 = {
-  zh: {dc_chip_on: '战报 · {x}', dc_chip_off: '战报 关', dc_chip_tip: '单击：开 / 关 Discord 战报　双击：选择发到哪个频道',
+  zh: {dc_chip_on: '战报 · {x}', dc_chip_off: '战报 · 关', dc_chip_tip: '单击：开 / 关 Discord 战报　双击：选择发到哪个频道',
     dc_need_hook: '先在这里设置战报发到哪个 Discord 频道', dc_toggled_on: 'Discord 战报已开启', dc_toggled_off: 'Discord 战报已关闭',
     dc_pick: '战报发到', dc_pick_off: '不发送', dc_pick_manage: '管理频道…', dc_target_set: '战报会发到「{x}」',
     dc_hooks: 'Discord 频道', dc_hooks_d: '可添加多个，★ 为默认发送频道。在顶栏“战报”上双击可切换。',
@@ -641,7 +643,7 @@ const I18N_135 = {
     dc_report: '每局结束后发送战报到 Discord',
     dc_guide_4: '如需发送到多个服务器，可重复以上步骤分别添加，并命名以便区分。',
     dc_perm: '右键频道看不到“编辑频道”？说明你在这个服务器没有“管理 Webhook”权限。请服务器管理员按上面步骤创建一个 Webhook，并将链接发给你。Discord 只允许通过 Webhook 或机器人向频道发送消息，因此必须有一个 Webhook。'},
-  en: {dc_chip_on: 'Report · {x}', dc_chip_off: 'Report off', dc_chip_tip: 'Click: turn Discord reports on / off   Double-click: choose the channel',
+  en: {dc_chip_on: 'Report · {x}', dc_chip_off: 'Report · off', dc_chip_tip: 'Click: turn Discord reports on / off   Double-click: choose the channel',
     dc_need_hook: 'Choose a Discord channel for reports here first', dc_toggled_on: 'Discord reports on', dc_toggled_off: 'Discord reports off',
     dc_pick: 'Send reports to', dc_pick_off: "Don't send", dc_pick_manage: 'Manage channels…', dc_target_set: 'Reports will go to "{x}"',
     dc_hooks: 'Discord channels', dc_hooks_d: 'Add as many as you like. ★ marks the default. Double-click "Report" in the top bar to switch.',
@@ -2883,7 +2885,7 @@ const I18N_M4_L10N = {
     about_title: "Acerca de Seamstress",
     dc_bad: "No se pudo enviar: {x}",
     dc_bad_url: "Eso no es una URL de webhook. Debe empezar por https://discord.com/api/webhooks/",
-    dc_chip_off: "Informe desactivado",
+    dc_chip_off: "Informe · desactivado",
     dc_chip_on: "Informe · {x}",
     dc_chip_tip: "Clic: activar / desactivar los informes de Discord   Doble clic: elegir el canal",
     dc_enemy: "Incluir al equipo enemigo",
@@ -2993,7 +2995,7 @@ const I18N_M4_L10N = {
     about_title: "Seamstress について",
     dc_bad: "送信できませんでした：{x}",
     dc_bad_url: "ウェブフック URL ではありません。https://discord.com/api/webhooks/ で始まる必要があります",
-    dc_chip_off: "レポート オフ",
+    dc_chip_off: "レポート · オフ",
     dc_chip_on: "レポート · {x}",
     dc_chip_tip: "クリック：Discord レポートのオン / オフ   ダブルクリック：チャンネルを選ぶ",
     dc_enemy: "敵チームも載せる",
@@ -3104,7 +3106,7 @@ const I18N_M4_L10N = {
     about_title: "Seamstress 정보",
     dc_bad: "보내지 못했습니다: {x}",
     dc_bad_url: "웹후크 URL이 아닙니다. https://discord.com/api/webhooks/ 로 시작해야 합니다",
-    dc_chip_off: "리포트 꺼짐",
+    dc_chip_off: "리포트 · 꺼짐",
     dc_chip_on: "리포트 · {x}",
     dc_chip_tip: "클릭: Discord 리포트 켜기 / 끄기   더블클릭: 채널 선택",
     dc_enemy: "상대 팀도 포함",
@@ -3604,27 +3606,27 @@ const I18N_BGWAVE = {
   zh: {bg_form: '配乐背景', bg_form_d: '背景那几根线的样子。随歌换：换歌时按歌的速度挑一种，同一首放久了再换一次',
        bg_form_auto: '随歌换', bg_form_flow: '流线', bg_form_ripple: '涟漪', bg_form_wrap: '缠线', bg_form_lite: '简化档：背景 12 帧，不自动换形态',
        wave_style: '音浪风格', wave_style_d: '播放条上音浪的画法',
-       wave_style_bars: '镜像频谱', wave_style_line: '缝线示波', wave_style_cross: '十字绣', wave_style_matte: '素缎',
+       wave_style_auto: '跟随外观', wave_style_bars: '镜像频谱', wave_style_line: '缝线示波', wave_style_cross: '十字绣', wave_style_matte: '素缎',
        vis_lock_off: '动效已关闭：保持静止画面', vis_lock_sys: '系统开了「减弱动态效果」：背景线静止，不换形态'},
   en: {bg_form: 'Music background', bg_form_d: 'How the background threads look. Follow songs picks one by tempo when the song changes, and again if a song plays for a long time.',
        bg_form_auto: 'Follow songs', bg_form_flow: 'Flow', bg_form_ripple: 'Ripple', bg_form_wrap: 'Wrap', bg_form_lite: 'Reduced: background at 12 fps, no automatic changes',
        wave_style: 'Waveform style', wave_style_d: 'How the waveform on the player bar is drawn',
-       wave_style_bars: 'Mirror bars', wave_style_line: 'Stitch line', wave_style_cross: 'Cross-stitch', wave_style_matte: 'Plain satin',
+       wave_style_auto: 'Match the look', wave_style_bars: 'Mirror bars', wave_style_line: 'Stitch line', wave_style_cross: 'Cross-stitch', wave_style_matte: 'Plain satin',
        vis_lock_off: 'Animations are off: the picture stays still', vis_lock_sys: 'Your system has Reduce Motion on: the background stays still and does not change'},
   es: {bg_form: 'Fondo de la música', bg_form_d: 'El aspecto de los hilos del fondo. Según la canción elige uno por el tempo al cambiar de canción, y otra vez si suena mucho rato.',
        bg_form_auto: 'Según la canción', bg_form_flow: 'Flujo', bg_form_ripple: 'Ondas', bg_form_wrap: 'Trenzado', bg_form_lite: 'Reducido: fondo a 12 fps, sin cambios automáticos',
        wave_style: 'Estilo de la onda', wave_style_d: 'Cómo se dibuja la onda en la barra de reproducción',
-       wave_style_bars: 'Barras espejo', wave_style_line: 'Línea cosida', wave_style_cross: 'Punto de cruz', wave_style_matte: 'Satén liso',
+       wave_style_auto: 'Según el aspecto', wave_style_bars: 'Barras espejo', wave_style_line: 'Línea cosida', wave_style_cross: 'Punto de cruz', wave_style_matte: 'Satén liso',
        vis_lock_off: 'Animaciones desactivadas: la imagen queda fija', vis_lock_sys: 'Tu sistema tiene activado reducir movimiento: el fondo queda fijo y no cambia'},
   ja: {bg_form: '音楽画面の背景', bg_form_d: '背景の糸の見た目。曲に合わせる：曲が変わるとテンポで選び、同じ曲が長く続くともう一度変わります',
        bg_form_auto: '曲に合わせる', bg_form_flow: '流線', bg_form_ripple: '波紋', bg_form_wrap: '撚り糸', bg_form_lite: '簡易：背景は 12 fps、自動では変わりません',
        wave_style: '波形のスタイル', wave_style_d: '再生バーの波形の描き方',
-       wave_style_bars: 'ミラーバー', wave_style_line: 'ステッチ線', wave_style_cross: 'クロスステッチ', wave_style_matte: '無地サテン',
+       wave_style_auto: '外観に合わせる', wave_style_bars: 'ミラーバー', wave_style_line: 'ステッチ線', wave_style_cross: 'クロスステッチ', wave_style_matte: '無地サテン',
        vis_lock_off: 'アニメーションはオフ：静止表示です', vis_lock_sys: 'システムの「視差効果を減らす」がオン：背景は静止し、変わりません'},
   ko: {bg_form: '음악 화면 배경', bg_form_d: '배경 실의 모양. 곡에 맞춤: 곡이 바뀌면 템포에 맞춰 고르고, 한 곡이 오래 이어지면 한 번 더 바뀝니다',
        bg_form_auto: '곡에 맞춤', bg_form_flow: '흐름', bg_form_ripple: '물결', bg_form_wrap: '꼰 실', bg_form_lite: '간소화: 배경 12fps, 자동으로 바뀌지 않음',
        wave_style: '파형 스타일', wave_style_d: '재생 바의 파형을 그리는 방식',
-       wave_style_bars: '미러 막대', wave_style_line: '스티치 선', wave_style_cross: '십자수', wave_style_matte: '무지 새틴',
+       wave_style_auto: '외관에 맞춤', wave_style_bars: '미러 막대', wave_style_line: '스티치 선', wave_style_cross: '십자수', wave_style_matte: '무지 새틴',
        vis_lock_off: '애니메이션 꺼짐: 화면이 멈춰 있습니다', vis_lock_sys: '시스템의 동작 줄이기가 켜짐: 배경이 멈춰 있고 바뀌지 않습니다'}
 };
 for (const k in I18N_BGWAVE) Object.assign(I18N[k], I18N_BGWAVE[k]);
@@ -4692,6 +4694,15 @@ const I18N_FLOW_FIX3 = {
        party_st_idle: '아직 파티 없음'},
 };
 for (const k in I18N_FLOW_FIX3) Object.assign(I18N[k], I18N_FLOW_FIX3[k]);
+// 2026-12-28 语音播报第一阶段：连上官方机器人时替用户打开了「战报」开关
+const I18N_VOICE_P1 = {
+  zh: {dcx_report_on: '已帮你打开「每局结束后发送战报到 Discord」，每局打完会自动发到这个服务器。不想发的话，可以在下面关掉。'},
+  en: {dcx_report_on: 'We turned on "Post a report to Discord after every game", so each game is posted to this server when it ends. You can turn it off below.'},
+  es: {dcx_report_on: 'Activamos «Publicar un informe en Discord tras cada partida»: cada partida se publica en este servidor al terminar. Puedes desactivarlo abajo.'},
+  ja: {dcx_report_on: '「毎試合後に Discord へレポートを投稿」をオンにしました。試合が終わるたびにこのサーバーへ送ります。下でオフにできます。'},
+  ko: {dcx_report_on: '"매 게임 후 Discord에 리포트 올리기"를 켜 두었습니다. 게임이 끝날 때마다 이 서버에 올립니다. 아래에서 끌 수 있어요.'},
+};
+for (const k in I18N_VOICE_P1) Object.assign(I18N[k], I18N_VOICE_P1[k]);
 // 2.2 UI 刷新 A（配乐屏 / 选音乐抽屉 / 管理场景，George 2026-12-16）
 const I18N_UIR_A = {
   zh: {now_sewing: '正在播放', ms_paused: '暂停中',
@@ -5049,21 +5060,21 @@ const I18N_THEME = {   // R-007 PR A：设置 › 常规 › 界面主题（conf
        theme_hint_tried: '먹백으로 바꿨어요. 되돌리려면 ‘그웬 네이비로 되돌리기’를 누르거나 나중에 설정 › 일반에서 바꾸세요.', theme_hint_back: '그웬 네이비로 되돌리기', theme_hint_backed: '그웬 네이비로 되돌렸어요.', theme_hint_ok: '확인'},
 };
 for (const k in I18N_THEME) Object.assign(I18N[k], I18N_THEME[k]);
-const I18N_B1 = {   // R-007 PR B1：外壳（顶栏页签、右栏空闲说明、配乐音量、底栏「本局」按钮）。2.4.1：vol_cap / vol_cap_ext = 播放条音量那一行看得见的小字；vol_label_ext = 外接播放器时滑块的读屏名字（内置时用设置页同一个 music_vol）
+const I18N_B1 = {   // R-007 PR B1：外壳（顶栏页签、右栏空闲说明、配乐音量、底栏「本局」按钮）。2.4.1：vol_cap / vol_cap_ext = 播放条音量那一行看得见的小字；vol_cap_silk = 丝绸外观（音量在舞台播放控制里，定稿写「音量」）内置播放器时的那句，外接时仍是 vol_cap_ext；vol_label_ext = 外接播放器时滑块的读屏名字（内置时用设置页同一个 music_vol）
   zh: {hdr_nav: '页面', rail_idle: '没在播放', rail_idle_d: '进入客户端后，这里显示正在播放的歌。',
-       vol_mute: '静音', vol_label_ext: '外部播放器音量', vol_cap: '本地音乐', vol_cap_ext: '外部播放器',
+       vol_mute: '静音', vol_label_ext: '外部播放器音量', vol_cap: '本地音乐', vol_cap_silk: '音量', vol_cap_ext: '外部播放器',
        ms_game_tip: '本局时间轴', skip_player: '跳到播放控制'},
   en: {hdr_nav: 'Pages', rail_idle: 'Nothing playing', rail_idle_d: 'Once the client is open, the song that’s playing shows up here.',
-       vol_mute: 'Mute', vol_label_ext: 'External player volume', vol_cap: 'Local music', vol_cap_ext: 'External player',
+       vol_mute: 'Mute', vol_label_ext: 'External player volume', vol_cap: 'Local music', vol_cap_silk: 'Volume', vol_cap_ext: 'External player',
        ms_game_tip: 'Game timeline', skip_player: 'Skip to playback controls'},
   es: {hdr_nav: 'Páginas', rail_idle: 'No suena nada', rail_idle_d: 'Con el cliente abierto, aquí verás la canción que está sonando.',
-       vol_mute: 'Silenciar', vol_label_ext: 'Volumen del reproductor externo', vol_cap: 'Música local', vol_cap_ext: 'Reproductor externo',
+       vol_mute: 'Silenciar', vol_label_ext: 'Volumen del reproductor externo', vol_cap: 'Música local', vol_cap_silk: 'Volumen', vol_cap_ext: 'Reproductor externo',
        ms_game_tip: 'Línea de tiempo de la partida', skip_player: 'Ir a los controles de reproducción'},
   ja: {hdr_nav: 'ページ', rail_idle: '再生していません', rail_idle_d: 'クライアントを開くと、再生中の曲がここに表示されます。',
-       vol_mute: 'ミュート', vol_label_ext: '外部プレーヤーの音量', vol_cap: 'ローカル音楽', vol_cap_ext: '外部プレーヤー',
+       vol_mute: 'ミュート', vol_label_ext: '外部プレーヤーの音量', vol_cap: 'ローカル音楽', vol_cap_silk: '音量', vol_cap_ext: '外部プレーヤー',
        ms_game_tip: '試合のタイムライン', skip_player: '再生コントロールへ移動'},
   ko: {hdr_nav: '페이지', rail_idle: '재생 중인 곡 없음', rail_idle_d: '클라이언트를 열면 재생 중인 곡이 여기에 표시됩니다.',
-       vol_mute: '음소거', vol_label_ext: '외부 플레이어 볼륨', vol_cap: '로컬 음악', vol_cap_ext: '외부 플레이어',
+       vol_mute: '음소거', vol_label_ext: '외부 플레이어 볼륨', vol_cap: '로컬 음악', vol_cap_silk: '볼륨', vol_cap_ext: '외부 플레이어',
        ms_game_tip: '이번 게임 타임라인', skip_player: '재생 컨트롤로 건너뛰기'},
 };
 for (const k in I18N_B1) Object.assign(I18N[k], I18N_B1[k]);
@@ -5227,3 +5238,79 @@ const I18N_D1S = {  // R-007 PR D1 ④：设置 › 组排同步 里「押注小
        set_bets_mini_off: '먼저 위의 「파티 게임에서 베팅 사용」을 켜 주세요'},
 };
 for (const k in I18N_D1S) Object.assign(I18N[k], I18N_D1S[k]);
+// round9 PR-3：配乐屏新骨架（stage.js；只在 data-look 不为空时出现，用户在 PR-10 之前看不到）。眉标 / 播放控制 / 下一首 / 下一站 / 场景卡的读屏名字
+const I18N_STAGE = {
+  zh: {st_meta_pl: '歌单「{x}」', st_meta_gs: '游戏声{x}', st_no_music: '还没有歌', st_empty: '还没有配乐', st_empty_k: '先给一个场景配首歌', st_idle: '没在放', st_first: '选第一首',
+       st_play_scene: '播放「{s}」', st_sw_next: '换一首：{x}', st_next_song: '下一首', st_next_stop: '下一站', st_stay_k: '不换歌', st_stay: '接着放这首',
+       st_skipped: '「{x}」已关，跳过', st_list_sep: '」「', st_unset_stay: '那里还没配歌，不换',
+       st_why_queue: '开始匹配时', st_why_cs: '进入英雄选择时', st_why_load: '载入完成、出泉水后', st_why_end: '对局结束时', st_why_home: '回到大厅时', st_why_after: '这首放完后',
+       st_card_now: '{s}，正在播放「{x}」。点按为它选歌', st_card_l: '{s}，{st}。点按为它选歌', st_add: '＋ 添加歌曲', st_left: '还剩 {t}', st_preview_l: '试听「{s}」'},
+  en: {st_meta_pl: 'Playlist “{x}”', st_meta_gs: 'Game audio: {x}', st_no_music: 'No music yet', st_empty: 'No music yet', st_empty_k: 'Give a scene its first song', st_idle: 'Not playing', st_first: 'Pick the first song',
+       st_play_scene: 'Play {s}', st_sw_next: 'Change music: {x}', st_next_song: 'Up next', st_next_stop: 'Next stop', st_stay_k: 'No change', st_stay: 'keeps playing this track',
+       st_skipped: '{x} off, skipped', st_list_sep: ', ', st_unset_stay: 'no music there, no change',
+       st_why_queue: 'once you queue up', st_why_cs: 'when champ select starts', st_why_load: 'after loading, out of the fountain', st_why_end: 'when the game ends', st_why_home: 'back in the lobby', st_why_after: 'after this track',
+       st_card_now: '{s}, now playing “{x}”. Press to pick music', st_card_l: '{s}, {st}. Press to pick music', st_add: '+ Add songs', st_left: '{t} left', st_preview_l: 'Preview {s}'},
+  es: {st_meta_pl: 'Lista «{x}»', st_meta_gs: 'Sonido del juego: {x}', st_no_music: 'Sin música', st_empty: 'Aún sin música', st_empty_k: 'Ponle la primera canción a una escena', st_idle: 'Sin reproducir', st_first: 'Elegir la primera',
+       st_play_scene: 'Reproducir {s}', st_sw_next: 'Cambiar música: {x}', st_next_song: 'Siguiente', st_next_stop: 'Próxima parada', st_stay_k: 'Sin cambio', st_stay: 'sigue esta pista',
+       st_skipped: '{x} desactivada, se salta', st_list_sep: ', ', st_unset_stay: 'sin música allí, sin cambio',
+       st_why_queue: 'al buscar partida', st_why_cs: 'al entrar en la selección', st_why_load: 'tras la carga, al salir de la fuente', st_why_end: 'al terminar la partida', st_why_home: 'al volver a la sala', st_why_after: 'al terminar esta pista',
+       st_card_now: '{s}, sonando «{x}». Pulsa para elegir música', st_card_l: '{s}, {st}. Pulsa para elegir música', st_add: '+ Añadir canciones', st_left: 'Quedan {t}', st_preview_l: 'Escuchar {s}'},
+  ja: {st_meta_pl: 'プレイリスト「{x}」', st_meta_gs: 'ゲーム音：{x}', st_no_music: 'まだ曲なし', st_empty: 'まだ曲がありません', st_empty_k: 'まずシーンに曲を 1 つ', st_idle: '再生していません', st_first: '最初の曲を選ぶ',
+       st_play_scene: '「{s}」を再生', st_sw_next: '曲を変える：{x}', st_next_song: '次の曲', st_next_stop: '次のシーン', st_stay_k: '変更なし', st_stay: 'この曲を続けます',
+       st_skipped: '「{x}」はオフ、スキップ', st_list_sep: '」「', st_unset_stay: '曲が未設定、変更なし',
+       st_why_queue: 'マッチング開始時', st_why_cs: 'チャンピオン選択に入ったとき', st_why_load: 'ロード後、泉を出たとき', st_why_end: '試合終了時', st_why_home: 'ロビーに戻ったとき', st_why_after: 'この曲のあと',
+       st_card_now: '{s}、「{x}」を再生中。押して選曲', st_card_l: '{s}、{st}。押して選曲', st_add: '＋ 曲を追加', st_left: '残り {t}', st_preview_l: '「{s}」を試聴'},
+  ko: {st_meta_pl: '플레이리스트 「{x}」', st_meta_gs: '게임 소리 {x}', st_no_music: '아직 음악 없음', st_empty: '아직 음악이 없어요', st_empty_k: '먼저 장면에 곡을 하나 넣어 주세요', st_idle: '재생 안 함', st_first: '첫 곡 고르기',
+       st_play_scene: '「{s}」 재생', st_sw_next: '음악 바꾸기: {x}', st_next_song: '다음 곡', st_next_stop: '다음 장면', st_stay_k: '그대로', st_stay: '이 곡을 계속 재생',
+       st_skipped: '「{x}」 꺼짐, 건너뜀', st_list_sep: '」「', st_unset_stay: '음악이 없어 그대로',
+       st_why_queue: '매칭을 시작하면', st_why_cs: '챔피언 선택에 들어가면', st_why_load: '로딩 후 우물에서 나오면', st_why_end: '게임이 끝나면', st_why_home: '로비로 돌아오면', st_why_after: '이 곡이 끝나면',
+       st_card_now: '{s}, 「{x}」 재생 중. 눌러서 음악 고르기', st_card_l: '{s}, {st}. 눌러서 음악 고르기', st_add: '+ 곡 추가', st_left: '{t} 남음', st_preview_l: '「{s}」 미리 듣기'},
+};
+for (const k in I18N_STAGE) Object.assign(I18N[k], I18N_STAGE[k]);
+// round9 PR-5：丝绸 960 / 720 两档 + 各种状态（LANDING-PLAN §4）：没在放 / 空 / 没连上客户端时歌名行那句说明、读取中（倒数）、读不出（+ 重试）、跟队友放
+const I18N_STAGE5 = {
+  zh: {st_idle_d: '到了这个场景会自动开始，也可以现在就放', st_empty_d: '选好以后，到了那个场景就会自动放', st_offline: '没连上英雄联盟客户端',
+       st_offline_d: '打开客户端后会按对局阶段自动配乐；现在也可以先试听', st_load_k: '正在读取', st_load: '正在读歌单…', st_load_n: '最多再等 {n} 秒',
+       st_err_k: '读不出来', st_err: '读不出场景和歌单。过几秒再试，还不行就重启 Seamstress', st_retry: '重试', st_remote: '跟着队友放',
+       st_game_n: '{n} 个场景', st_game_n_1: '{n} 个场景'},
+  en: {st_idle_d: 'Starts by itself when this scene comes up, or play it now', st_empty_d: 'Once it’s set, it plays by itself when that scene comes up',
+       st_offline: 'League client not connected', st_offline_d: 'Music follows the game once the client is open. You can still preview now',
+       st_load_k: 'Loading', st_load: 'Reading your playlists…', st_load_n: 'at most {n}s more',
+       st_err_k: 'Couldn’t load', st_err: 'Couldn’t read your scenes and playlists. Try again in a few seconds, or restart Seamstress', st_retry: 'Retry', st_remote: 'Following your teammate',
+       st_game_n: '{n} scenes', st_game_n_1: '{n} scene'},
+  es: {st_idle_d: 'Empieza sola cuando llegue esta escena, o ponla ya', st_empty_d: 'Cuando la elijas, sonará sola al llegar esa escena',
+       st_offline: 'Cliente de League no conectado', st_offline_d: 'La música sigue la partida cuando abras el cliente. Ya puedes escuchar una prueba',
+       st_load_k: 'Cargando', st_load: 'Leyendo tus listas…', st_load_n: 'como mucho {n} s más',
+       st_err_k: 'No se pudo cargar', st_err: 'No se pudieron leer tus escenas y listas. Reinténtalo en unos segundos o reinicia Seamstress', st_retry: 'Reintentar', st_remote: 'Siguiendo a tu compañero',
+       st_game_n: '{n} escenas', st_game_n_1: '{n} escena'},
+  ja: {st_idle_d: 'このシーンになると自動で始まります。今すぐ再生もできます', st_empty_d: '選んでおけば、そのシーンで自動で流れます', st_offline: 'LoL クライアント未接続',
+       st_offline_d: 'クライアントを開くと試合の流れに合わせて再生します。今は試聴できます', st_load_k: '読み込み中', st_load: 'プレイリストを読み込み中…', st_load_n: 'あと最大 {n} 秒',
+       st_err_k: '読み込めません', st_err: 'シーンとプレイリストを読み込めません。数秒後に再試行するか、Seamstress を再起動してください', st_retry: '再試行', st_remote: '味方に合わせて再生中',
+       st_game_n: '{n} シーン', st_game_n_1: '{n} シーン'},
+  ko: {st_idle_d: '이 장면이 되면 자동으로 시작돼요. 지금 바로 재생할 수도 있어요', st_empty_d: '골라 두면 그 장면에서 자동으로 재생돼요', st_offline: '롤 클라이언트 연결 안 됨',
+       st_offline_d: '클라이언트를 열면 게임 흐름에 맞춰 재생해요. 지금은 미리 듣기만 돼요', st_load_k: '불러오는 중', st_load: '플레이리스트를 읽는 중…', st_load_n: '최대 {n}초 더',
+       st_err_k: '불러오지 못했어요', st_err: '장면과 플레이리스트를 읽지 못했어요. 몇 초 뒤 다시 시도하거나 Seamstress를 다시 시작하세요', st_retry: '다시 시도', st_remote: '팀원 따라 재생 중',
+       st_game_n: '장면 {n}개', st_game_n_1: '장면 {n}개'},
+};
+for (const k in I18N_STAGE5) Object.assign(I18N[k], I18N_STAGE5[k]);
+
+// PM 12-29「1 songs」：数到 1 首时的单数说法（t() 在 vars.n === 1 时自动取 key + '_1'）。zh / ja / ko 没有单复数，和原句一样；
+// sync_n 数的是 {b}（总数），调用处顺手把 n 也传成总数
+const I18N_PLURAL = {
+  zh: {songs_n_1: '{n} 首', synced_ok_1: '已同步「{x}」，共 {n} 首', confirm_remove_n_1: '从歌曲库删除选中的 {n} 首歌？', sync_n_1: '{a} / {b} 首',
+       preset_applied_skip_1: '已回退，{n} 首歌 / 歌单已不在歌曲库，保留现在的选择', plx_saved_1: '已保存「{x}」（{n} 首），用于【{s}】',
+       plx_saved_only_1: '已保存「{x}」（{n} 首）', plx_cleared_1: '已清空 {n} 首', selected_n_1: '已选 {n} 首'},
+  en: {songs_n_1: '{n} song', synced_ok_1: 'Synced "{x}" ({n} song)', confirm_remove_n_1: 'Remove {n} selected song from your library?', sync_n_1: '{a} / {b} song',
+       preset_applied_skip_1: 'Rolled back. {n} song / playlist is no longer in your library, so it keeps its current choice', plx_saved_1: 'Saved “{x}” ({n} song) for {s}',
+       plx_saved_only_1: 'Saved “{x}” ({n} song)', plx_cleared_1: 'Cleared {n} song', selected_n_1: '{n} selected'},
+  es: {songs_n_1: '{n} canción', synced_ok_1: '«{x}» sincronizada ({n} canción)', confirm_remove_n_1: '¿Quitar {n} canción de tu biblioteca?', sync_n_1: '{a} / {b} canción',
+       preset_applied_skip_1: 'Hecho. {n} canción o lista ya no está en tu biblioteca, así que conserva la elección actual', plx_saved_1: 'Guardada «{x}» ({n} canción) para {s}',
+       plx_saved_only_1: 'Guardada «{x}» ({n} canción)', plx_cleared_1: 'Se quitó {n} canción', selected_n_1: '{n} seleccionada'},
+  ja: {songs_n_1: '{n} 曲', synced_ok_1: '「{x}」を同期しました（{n} 曲）', confirm_remove_n_1: '選択した {n} 曲をライブラリから削除しますか？', sync_n_1: '{a} / {b} 曲',
+       preset_applied_skip_1: '戻しました。{n} 件の曲 / プレイリストがライブラリにないため、その部分は今の選択のままです', plx_saved_1: '「{x}」（{n} 曲）を保存して【{s}】に設定しました',
+       plx_saved_only_1: '「{x}」（{n} 曲）を保存しました', plx_cleared_1: '{n} 曲を取り出しました', selected_n_1: '{n} 曲を選択中'},
+  ko: {songs_n_1: '{n}곡', synced_ok_1: '"{x}" 동기화 완료 ({n}곡)', confirm_remove_n_1: '선택한 {n}곡을 라이브러리에서 삭제할까요?', sync_n_1: '{a} / {b}곡',
+       preset_applied_skip_1: '되돌렸습니다. 곡 / 플레이리스트 {n}개가 라이브러리에 없어 해당 항목은 지금 선택을 유지합니다', plx_saved_1: "'{x}'({n}곡)를 저장하고 [{s}]에 설정했습니다",
+       plx_saved_only_1: "'{x}'({n}곡)를 저장했습니다", plx_cleared_1: '{n}곡을 비웠습니다', selected_n_1: '{n}곡 선택됨'},
+};
+for (const k in I18N_PLURAL) Object.assign(I18N[k], I18N_PLURAL[k]);

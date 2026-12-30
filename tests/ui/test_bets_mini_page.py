@@ -22,6 +22,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mini_env as E  # noqa: E402
+from ui_wait import quiet, wait_until  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
 
@@ -266,12 +267,12 @@ def test_idle_has_no_loops_and_no_requests(env):
     P.p.evaluate("() => { window.__raf = 0; const r = window.requestAnimationFrame; window.requestAnimationFrame = f => { window.__raf++; return r(f); }; }")
     P.settle()
     r0 = P.p.evaluate("() => window.__raf")
-    P.p.wait_for_timeout(3000)
+    quiet(P.p, 3000, "可见空闲 3 秒：不该有动画、rAF、请求")
     assert P.p.evaluate("() => document.getAnimations().filter(a => a.playState === 'running').length") == 0
     assert P.p.evaluate("() => window.__raf") == r0
     assert [c[0] for c in P.calls] == ["bets_mini_state"]               # 可见空闲：只有加载时那一次
     P.p.evaluate("() => window.miniClose('user')")
-    P.p.wait_for_timeout(1500)
+    quiet(P.p, 1500, "收起后不该再有请求")
     assert [c[0] for c in P.calls] == ["bets_mini_state"]               # 收起后：0 请求
     P.close()
 
@@ -285,10 +286,11 @@ def test_hover_asks_for_a_preview_only_after_dwelling(env):
     m.move(b1["x"] + b1["width"] / 2, b1["y"] + b1["height"] / 2)
     m.move(b2["x"] + b2["width"] / 2, b2["y"] + b2["height"] / 2)
     m.move(300, 360)                                                    # 扫过去（三次 move 紧挨着发）：不问
-    P.p.wait_for_timeout(400)
+    quiet(P.p, 400, "扫过去没停留：过了 --d-fast 也不该发 bet_preview")
     assert [c[0] for c in P.calls] == ["bets_mini_state"]
+    n0 = len(P.calls)
     c2.hover()
-    P.p.wait_for_timeout(400)
+    wait_until(P.p, lambda: len(P.calls) > n0)                          # 停留够 --d-fast 才问
     assert P.calls[-1] == ("bet_preview", {"market": "tank", "add": 100})
     assert "+47" in P.p.inner_text('.m[data-id="tank"] .st')
     P.close()

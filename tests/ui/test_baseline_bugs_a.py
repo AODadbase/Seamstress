@@ -90,6 +90,16 @@ def fresh(browser, port, locale, langs=None, sys_lang=""):
     return ctx, p, saved, errs
 
 
+def wait_saved(p, saved, n0=0, timeout=3000):
+    """等 settings_save 的记录多于 n0 条。记录在路由桩里写，桩只在 Playwright 调用期间执行：
+    点完马上读，请求可能还没被桩处理（12-29 PR 171 CI：zh-TW 读到空列表）。短等待推动路由，3 秒上限，永远不存照样红。"""
+    for _ in range(timeout // 20):
+        if len(saved) > n0:
+            return True
+        p.wait_for_timeout(20)
+    return len(saved) > n0
+
+
 @pytest.mark.parametrize("locale,langs,want", [
     ("zh-CN", None, "zh"), ("zh-TW", None, "zh"), ("zh-HK", ["zh-HK", "en"], "zh"),
     ("ja-JP", None, "ja"), ("ko-KR", None, "ko"), ("es-ES", None, "es"), ("fr-FR", ["fr-FR", "fr"], "en"),
@@ -104,8 +114,9 @@ def test_b2_fresh_install_language_follows_system_locale(browser, server, locale
         assert boot == want and s["lang"] == want and s["wz"] == want, s
         assert s["on"] == p.evaluate("k => LANGS[k]", want)
         # 首开 → 向导 → 主界面：一路下一步 / 跳过，存下来的语言和主界面一致（品鉴师新标准）
+        n0 = len(saved)
         p.click("#wzft .btn.fill")
-        assert saved and saved[-1]["general"]["language"] == want
+        assert wait_saved(p, saved, n0) and saved[-1]["general"]["language"] == want
         p.click("#wzft .wz-skip")
         p.wait_for_function("() => !document.querySelector('#wizard.on')")
         assert p.evaluate("() => LANG") == want

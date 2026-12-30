@@ -1178,5 +1178,29 @@ def cloud_clip(g: dict, rep, usage=None, engine=None) -> tuple:
     eng, voice, lang, _why = vc.choose()
     if (eng is None or voice is None) and not vc._ai_speaks():
         return {"text": "", "ids": {}, "skip": "no_voice"}, None, (lambda code: None)
+    if not champs_known(rep, lang):
+        # 2026-12-28：我方有人的英雄名读不出来（编号 0 / 新英雄 / 目录没加载）→ 不交给 AI（以前提示词里全是「英雄：未知」，
+        # 模型说出过「这把我方都没有英雄」）。用经典版台词，同样交给云端的 Azure 念；不占 AI 每日局数
+        script, clip = classic_clip(g, rep, engine=engine)
+        script = dict(script, ai="ai_fallback:no_champ")
+        return script, clip, (lambda code: None)
     script, clip = vc.make_clip(rep, lang, eng, voice, settings(g)["volume"], kind="game")
     return script, clip, (lambda code: vc._settle(script, code))
+
+
+def champs_known(rep, lang: str) -> bool:
+    """我方（squad）每个人的英雄名都念得出来？"#904" / "?" / 空 / 这门语言念不出来都算不知道。没有人 → False。"""
+    from . import postgame as P, voice_script as VS
+    try:
+        team = [p for p in P.squad(rep) if not getattr(p, "afk", False) and not getattr(p, "bot", False)]   # 和 cast 同一批人
+    except Exception:
+        return False
+    if not team:
+        return False
+    for p in team:
+        raw = str(getattr(p, "champion", "") or "").strip()
+        if not raw or raw.startswith("#") or raw == "?":
+            return False
+        if not VS.champ_spoken(raw, "zh" if str(lang or "").startswith("zh") else "en", getattr(p, "champion_id", 0)):
+            return False
+    return True

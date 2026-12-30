@@ -11,7 +11,9 @@ title_visual.DIAMOND 里一行；本文件里不出现任何称号的名字。
 """
 from __future__ import annotations
 
+import contextlib
 import logging
+import threading
 import time
 
 from .. import charts
@@ -19,7 +21,7 @@ from .. import report_skin as RS
 from .. import title_visual as V
 from . import art, core
 from .core import (DEEP, FRAME, FW, GOLD, GOLD_NEAR, H0, LANE, LANE_X, METAL, PANEL_X, SIG, WHITE, Layer, Moment, Path,  # noqa: F401
-                   delta_e, gold_like, grey, ground_base, metal, moment, row_colors, suspended)
+                   delta_e, gold_like, grey, ground_base, metal, moment, row_colors)
 
 ENABLED = False
 
@@ -98,9 +100,14 @@ def ground(cv, tid: str, lose: bool) -> float:
     小画布怎么铺同一块底、主人那一格图例上的记号、卡底要不要多留一截。返回页眉里要给称号名牌让出的宽度。"""
     spec = CANVAS[tid]
     if spec.paint_ground is not None:                     # 宗师：整张卡自己铺（页眉也是它的），之后的约定同钻石
+        _paint_acquire(tid)                               # 同一时间只画一张宗师卡（排队；canvas() 画完卡底放开）
         cv.ground = {"tid": tid, "lose": lose, "base": None, "spec": spec}
-        cv.paint_t0 = time.monotonic()                    # 宗师画布的耗时从这里算（canvas() 里按 PAINT_BUDGET 查）
-        reserve = spec.paint_ground(cv, lose)
+        cv.paint_t0 = time.monotonic()                    # 宗师画布的耗时从轮到它算起（排队的时间不算；canvas() 里按 PAINT_BUDGET 查）
+        try:
+            reserve = spec.paint_ground(cv, lose)
+        except BaseException:
+            paint_release()                               # 铺底就出错：这张卡走退路，不占着队
+            raise
         cv.ground["base"] = tuple(cv.face)
         cv.legend_dim = legend_dim(tuple(cv.face))
         cv.foot = spec.foot(cv) if spec.foot else 0
@@ -412,6 +419,47 @@ PAINT_BUDGET = 5.0
 log = logging.getLogger(__name__)
 
 
+# 同一时间只画一张宗师卡（PM 12-28）：机器人在线程池里并发出卡（discord_bot.PLAYER_WORKERS），线上只有 2 个共享 vCPU，
+# 几张宗师卡一起画会互相抢 CPU，单张就可能超过 PAINT_BUDGET 退回原画法。锁从 ground() 铺底之前拿，到 canvas() 画完卡底
+# 放开（中间的主角行、各行装饰都在锁里）；放不到 canvas() 的那些退路——铺底出错、主角行没画成、卡超高退一级、
+# 整卡出错——在 suspended()（退路重画都走它）和 charts.render_card 的收尾里放开。普通卡（默认卡 / 铂金 / 钻石）不碰这把锁。
+# 同一条线程里已经拿着（同一张卡超高后重排，ground 会再调一次）→ 不再拿。排队超过 PAINT_WAIT 秒 → 这张卡按退路重画，记日志。
+PAINT_WAIT = 4 * PAINT_BUDGET
+_PAINT_LOCK = threading.Lock()
+_HELD = threading.local()                                 # .tid = 这条线程现在拿着锁在画的宗师称号（None = 没拿）
+
+
+def _paint_acquire(tid: str) -> None:
+    if getattr(_HELD, "tid", None) is not None:
+        return
+    t = time.monotonic()
+    if not _PAINT_LOCK.acquire(timeout=PAINT_WAIT):
+        log.warning("宗师画布 %s 排队等了 %.1f 秒还没轮到（同一时间只画一张），这张卡按退路重画", tid, time.monotonic() - t)
+        raise TimeoutError(f"宗师画布 {tid} 排队超时 {PAINT_WAIT:.1f}s")
+    _HELD.tid = tid
+
+
+def paint_held() -> bool:
+    """这条线程现在是不是拿着宗师画布的锁。"""
+    return getattr(_HELD, "tid", None) is not None
+
+
+def paint_release() -> None:
+    """放开这条线程拿着的宗师画布锁（没拿着 → 什么都不做；可以重复调）。"""
+    if getattr(_HELD, "tid", None) is None:
+        return
+    _HELD.tid = None
+    _PAINT_LOCK.release()
+
+
+@contextlib.contextmanager
+def suspended():
+    """core.suspended（这一段按开关关着出图）；进来之前先放开这条线程拿着的宗师画布锁：退路重画的那一张不画宗师画布。"""
+    paint_release()
+    with core.suspended():
+        yield
+
+
 def _over_budget(cv, tid: str, where: str) -> None:
     t0 = getattr(cv, "paint_t0", None)
     if t0 is None:
@@ -426,15 +474,20 @@ def canvas(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) 
     """钻石画布在卡定高之后画的全部（report_skin.Skin.frame）：页眉布纹 → 称号的页眉构造（D1：下沿轮廓、落进数据区的
     那一处）→ 称号名牌 → 指名金属的外框 → 称号的贯穿线 / 主角行组合 / 卡底（Title.build，返回瞬间的画法）。"""
     spec = CANVAS[tid]
+    if spec.paint_canvas is not None:                     # 宗师：整张卡底自己画；画完（或出错）放开排队的锁
+        try:
+            if getattr(cv, "canvas_broken", False):
+                raise RuntimeError("钻石画布的主角行没画成，整张卡按退路重画")
+            _over_budget(cv, tid, "画卡底之前")
+            spec.paint_canvas(cv, w, h, cut, tok, lose)
+            _over_budget(cv, tid, "画完卡底")
+            core.redraw(cv)
+            cv.sig_main = None
+        finally:
+            paint_release()
+        return
     if getattr(cv, "canvas_broken", False):
         raise RuntimeError("钻石画布的主角行没画成，整张卡按退路重画")
-    if spec.paint_canvas is not None:                     # 宗师：整张卡底自己画
-        _over_budget(cv, tid, "画卡底之前")
-        spec.paint_canvas(cv, w, h, cut, tok, lose)
-        _over_budget(cv, tid, "画完卡底")
-        core.redraw(cv)
-        cv.sig_main = None
-        return
     RS._weave(cv, tid, lose)
     spec.header(cv, w, h, tok, lose)
     core.redraw(cv)

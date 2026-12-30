@@ -162,9 +162,10 @@ async function plbToggle(d, b) {          // ＋ = 开关：在托盘里就拿�
 const inField = el => !!(el && el.closest && el.closest('input, textarea, select'));
 
 // ---------- 打开 / 关闭 ----------
-const cardBtn = id => { const c = document.getElementById('card-' + id); return c ? (c.querySelector('button.name') || c) : null; };
+const cardBtn = id => { const n = W.STAGE && STAGE.cardBtn(id); if (n) return n;          // round9 PR-3：新外观下还给新骨架里同一张卡
+  const c = document.getElementById('card-' + id); return c ? (c.querySelector('button.name') || c) : null; };
 // 基线 bug #9：抽屉还盖住播放器（≥ 1100 在右栏、< 1100 在底栏，都被抽屉 / 抽屉底栏压着）：一起 inert，Tab 不落到看不见的暂停 / 音量上
-const under = () => [$('#groups'), $('#mstrip')];
+const under = () => [$('#groups'), $('#mstrip'), $('#lkr')];      // round9 PR-3：新外观的骨架（#stage + #lgroups）同样挡住
 function open(id) {
   build(); if (!E) return;
   P.open = true; P.from = cardBtn(id) || document.activeElement;

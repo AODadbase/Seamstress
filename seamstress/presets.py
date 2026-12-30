@@ -66,6 +66,7 @@ EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hoo
            "title_frame",                # 2.2：称号外框开 / 只缎带 / 关是这台电脑的显示偏好
            "bg_form", "wave_style",      # 配乐背景形态 / 音浪风格：这台电脑的显示偏好
            "ui_theme",                   # 界面主题（墨白 / 蓝白）也是这台电脑的显示偏好
+           "ui_look",                    # round9：配乐屏外观（丝绸 / 海报）同上，是这台电脑的显示偏好
            "bets_mini", "bets_mini_x", "bets_mini_y",   # R-007 PR D1：押注小窗开关 / 位置是这台电脑的选择
            "theme_hint_v",               # R-007 PR A：新主题一次性提示看过没有（界面状态）
            "manage_hint_v",              # 2.2：场景管理模式一次性提示看过没有（界面状态）
@@ -83,7 +84,8 @@ EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hoo
            "discord_official_channel_id", "discord_official_channel_name", "discord_official_guild_name", "discord_split_v",
            "relay_off_asked",             # R2-S3：官方中转上线提示问过没有（界面状态）
            "discord_guild_id", "discord_official_guild_id",   # 云端机器人 S4：所选服务器 id 跟着机器人设置走
-           "discord_official_voice_first")                    # 2026-12-19：发到我所在的语音频道（跟着官方机器人设置走）
+           "discord_official_voice_first",                    # 2026-12-19：发到我所在的语音频道（跟着官方机器人设置走）
+           "discord_report_auto")                             # 2026-12-28：替用户开过一次战报开关（界面状态）
 
 
 class PresetError(LookupError):

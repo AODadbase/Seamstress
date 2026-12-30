@@ -121,7 +121,13 @@ def test_bundle_carries_it_only_in_official_mode():
 
 # ======================================================================= 云端：校验与还原
 def _good():
-    return VR.pack(client_rep())
+    """老写法的包（"u" 是云端名单里的 puuid）：下面这些合理性检查按 puuid 写。2026-12-28 起客户端改按 Riot ID 的哈希对人
+    （test_voice_phase1.py），云端两种都认。"""
+    d = VR.pack(client_rep())
+    to_puuid = {VR.rid_key(p["riotIdGameName"], "NA1"): p["puuid"] for p in PARTS}
+    for q in d["p"]:
+        q["u"] = to_puuid.get(q["u"], q["u"])
+    return d
 
 
 @pytest.mark.parametrize("mut", [
@@ -159,7 +165,15 @@ def test_rebuild_names_come_only_from_the_cloud_roster():
 def test_rebuild_plausibility_checks():
     vr = VR.parse(_good())
     full = roster()
-    assert VR.rebuild(vr, {k: v for k, v in full.items() if k != LP(2)}, GAME, 2400, [PA])[1] == "not_in_roster"
+    mvp = next(p["u"] for p in vr["p"] if p["m"])
+    # MVP 对不上名单（PM 复核 1）：只丢他，剩下的人照念，但这一局不点 MVP（不拿第一个人顶替）
+    rep, why = VR.rebuild(vr, {k: v for k, v in full.items() if k != mvp}, GAME, 2400, [PA])
+    assert why == "" and rep.score8.get("no_mvp") and not any(p.mvp for p in rep.players)
+    assert VS.cast(rep)["mvp"] is None and VS.eligible(rep) == ""
+    # 不是 MVP 的人对不上名单：只丢他一个（2026-12-28），其余照念、名次往前补
+    other = next(p["u"] for p in vr["p"] if not p["m"] and p["u"] != PA)
+    rep, why = VR.rebuild(vr, {k: v for k, v in full.items() if k != other}, GAME, 2400, [PA])
+    assert why == "" and len(rep.players) == 4
     mixed = copy.deepcopy(full)
     mixed[LP(2)]["team"] = 200
     assert VR.rebuild(vr, mixed, GAME, 2400, [PA])[1] == "mixed_teams"
@@ -177,9 +191,10 @@ def test_rebuild_plausibility_checks():
 def test_too_many_players_for_the_team():
     vr = VR.parse(_good())
     full = roster()
-    # 我们这一队在名单里只剩 4 人（第 5 人当成机器人没进名单）→ 包里 5 人 → 名单外
+    # 我们这一队在名单里只剩 4 人（第 5 人当成机器人没进名单）→ 包里 5 人 → 只丢名单外那一个（2026-12-28 起；MVP 不在名单才整份不念）
     ros = {k: v for k, v in full.items() if k != vr["p"][4]["u"]}
-    assert VR.rebuild(vr, ros, GAME, 2400, [PA])[1] == "not_in_roster"
+    rep, why = VR.rebuild(vr, ros, GAME, 2400, [PA])
+    assert why == "" and len(rep.players) == 4
     # 名单人数对不上：把 100 队一人挪到 200 队，同时包里还写着他 → mixed_teams；人数上限按 roster 里这一队的人数
     vr2 = dict(vr, p=vr["p"][:2])
     ros2 = {vr["p"][0]["u"]: full[vr["p"][0]["u"]], vr["p"][1]["u"]: full[vr["p"][1]["u"]]}
@@ -357,17 +372,18 @@ def test_full_flow_client_relay_cloud_voice(relay, monkeypatch, caplog):
     _client_posts(relay)
     assert (str(G), str(GAME)) in relay.vr
     bot, log, spoken, claims = _cloud(monkeypatch)
-    # 云端开局时的名单里，MVP（下路炮台）叫 "Cloud Gun"、垫底的 Lux 叫 "Cloud Mid"：念的一定是云端名单里的名字
+    # 云端开局时的名单里，MVP（下路炮台）写成 "下路 炮台"、垫底的 Lux 写成全角 "ＬＵＸ"、tag 小写：按 Riot ID 规整后还是同一个人
+    # （2026-12-28 起素材按 Riot ID 对人），念的一定是云端名单里的写法
     game = spectator_game()
     names = {p["puuid"]: p for p in game["participants"]}
-    names[LP(4)]["riotId"], names[LP(3)]["riotId"] = "Cloud Gun#NA1", "Cloud Mid#NA1"
+    names[LP(4)]["riotId"], names[LP(3)]["riotId"] = "下路 炮台#na1", "ＬＵＸ#NA1"
     t0 = time.monotonic()
     ready = asyncio.run(_run_game(bot, game, t0))
     assert len(ready) == 1 and ready[0].match is None
     assert bot.paths == ["cloud"]                                      # 第 2 版带数字：和平时一样走 cloud_clip（配了密钥就是 AI 版）
     assert [e[0] for e in log] == ["join", "play", "leave"]
     assert claims == [(str(VC), str(GAME))]                            # 念之前照样认领（和客户端同一个 key）
-    assert spoken and "Cloud Gun" in spoken[0] and "Cloud Mid" in spoken[0]
+    assert spoken and "下路 炮台" in spoken[0] and "LUX" in spoken[0]          # 全角在念之前转成了半角
     assert "下路炮台" not in spoken[0] and "Lux的" not in spoken[0]
     assert (str(G), str(GAME)) not in relay.vr                         # 读一次即删
     msgs = " ".join(r.getMessage() for r in caplog.records)

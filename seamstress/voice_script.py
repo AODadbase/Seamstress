@@ -213,7 +213,8 @@ def cast(rep) -> dict:
     out = {"team_n": len(team), "mvp": None, "worst": None, "worst2": None}
     if not team:
         return out
-    out["mvp"] = next((p for p in team if p.mvp), team[0])
+    if not (getattr(rep, "score8", None) or {}).get("no_mvp"):   # 云端素材里 MVP 对不上名单：不点 MVP（不拿第一个人顶替）
+        out["mvp"] = next((p for p in team if p.mvp), team[0])
     if len(team) >= 2:
         out["worst"] = team[-1]
         if len(team) >= 3:
@@ -329,7 +330,11 @@ def eligible(rep) -> str:
         return "remake"
     if not P.rated(rep):
         return "unrated"
-    if cast(rep)["mvp"] is None:
+    cs = cast(rep)
+    if (rep.score8 or {}).get("no_mvp"):
+        if cs["worst"] is None:                    # 不点 MVP、也没有可点名的人：只剩开场 + 收尾，不念
+            return "nobody"
+    elif cs["mvp"] is None:
         return "nobody"
     return ""
 
@@ -386,7 +391,8 @@ def build(rep, lang: str = "zh", budget_s: float = TARGET_S, speed: float = 1.0,
     worst_slot = "roast" if poor(rep, worst) else "weak"
     second = worst2 is not None and worst2 is not mvp and worst2 is not worst and poor(rep, worst2)
     if result == "win":
-        person("mvp", "mvp", mvp, 0, "mvp", title_rank=3)
+        if mvp is not None:
+            person("mvp", "mvp", mvp, 0, "mvp", title_rank=3)
         if worst is not None:
             person("roast", worst_slot, worst, 0, "worst", title_rank=2)
         if second:
