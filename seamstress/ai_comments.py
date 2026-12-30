@@ -185,6 +185,7 @@ _WHY = {"length": "太长：中文不超过 {zh} 个字，英文最多 {w} 个�
         "tag_word": "英文句尾补了一个单词的评语（Respect. / Cute. 这种）",
         "batch_question": "整批问号太多，最多一句用问号",
         "facts": "和这局的数据矛盾（输赢、有没有英雄）",
+        "champ": "提到了这局没有的英雄：只说给出的英雄，别的英雄一个都别提",
         "lang": "中文那句要是中文、英文那句要是英文",
         "copied": "照抄了提示词里的例句",
         "duplicate": "和别人那句一模一样",
@@ -277,8 +278,9 @@ def check(s, lang: str, limit: int, name: str = "", own=None, team=None, game=No
     if (own is not None or team is not None) and ai_numbers.check(out, lang, team or [], own=own, invented=ai_numbers.INVENTED_BLOCKS,
                                                                   whole_team=own is None):
         raise _Bad("numbers")
-    if ai_facts.contradicts(out, lang, game):
-        raise _Bad("facts")
+    why = ai_facts.contradicts(out, lang, game)
+    if why:
+        raise _Bad("champ" if why == "foreign_champ" else "facts")
     if AI.ai_ese(out):
         raise _Bad("ai_ese")
     cjk = len(_CJK_RE.findall(out))

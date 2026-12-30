@@ -1,0 +1,1046 @@
+{
+ "v": 1,
+ "patch": "16.24.8469498",
+ "source": "raw.communitydragon.org champion-summary (default + zh_cn)",
+ "note": "Regenerate with tools/gen_champ_names.py when new champions ship. Nicknames live in seamstress/ai_champs.py.",
+ "champs": {
+  "1": {
+   "alias": "Annie",
+   "en": "Annie",
+   "zh": "安妮",
+   "zh_title": "黑暗之女"
+  },
+  "2": {
+   "alias": "Olaf",
+   "en": "Olaf",
+   "zh": "奥拉夫",
+   "zh_title": "狂战士"
+  },
+  "3": {
+   "alias": "Galio",
+   "en": "Galio",
+   "zh": "加里奥",
+   "zh_title": "正义巨像"
+  },
+  "4": {
+   "alias": "TwistedFate",
+   "en": "Twisted Fate",
+   "zh": "崔斯特",
+   "zh_title": "卡牌大师"
+  },
+  "5": {
+   "alias": "XinZhao",
+   "en": "Xin Zhao",
+   "zh": "赵信",
+   "zh_title": "德邦总管"
+  },
+  "6": {
+   "alias": "Urgot",
+   "en": "Urgot",
+   "zh": "厄加特",
+   "zh_title": "无畏战车"
+  },
+  "7": {
+   "alias": "Leblanc",
+   "en": "LeBlanc",
+   "zh": "乐芙兰",
+   "zh_title": "诡术妖姬"
+  },
+  "8": {
+   "alias": "Vladimir",
+   "en": "Vladimir",
+   "zh": "弗拉基米尔",
+   "zh_title": "猩红收割者"
+  },
+  "9": {
+   "alias": "FiddleSticks",
+   "en": "Fiddlesticks",
+   "zh": "费德提克",
+   "zh_title": "远古恐惧"
+  },
+  "10": {
+   "alias": "Kayle",
+   "en": "Kayle",
+   "zh": "凯尔",
+   "zh_title": "正义天使"
+  },
+  "11": {
+   "alias": "MasterYi",
+   "en": "Master Yi",
+   "zh": "易",
+   "zh_title": "无极剑圣"
+  },
+  "12": {
+   "alias": "Alistar",
+   "en": "Alistar",
+   "zh": "阿利斯塔",
+   "zh_title": "牛头酋长"
+  },
+  "13": {
+   "alias": "Ryze",
+   "en": "Ryze",
+   "zh": "瑞兹",
+   "zh_title": "符文法师"
+  },
+  "14": {
+   "alias": "Sion",
+   "en": "Sion",
+   "zh": "赛恩",
+   "zh_title": "亡灵战神"
+  },
+  "15": {
+   "alias": "Sivir",
+   "en": "Sivir",
+   "zh": "希维尔",
+   "zh_title": "战争女神"
+  },
+  "16": {
+   "alias": "Soraka",
+   "en": "Soraka",
+   "zh": "索拉卡",
+   "zh_title": "众星之子"
+  },
+  "17": {
+   "alias": "Teemo",
+   "en": "Teemo",
+   "zh": "提莫",
+   "zh_title": "迅捷斥候"
+  },
+  "18": {
+   "alias": "Tristana",
+   "en": "Tristana",
+   "zh": "崔丝塔娜",
+   "zh_title": "麦林炮手"
+  },
+  "19": {
+   "alias": "Warwick",
+   "en": "Warwick",
+   "zh": "沃里克",
+   "zh_title": "祖安怒兽"
+  },
+  "20": {
+   "alias": "Nunu",
+   "en": "Nunu & Willump",
+   "zh": "努努和威朗普",
+   "zh_title": "雪原双子"
+  },
+  "21": {
+   "alias": "MissFortune",
+   "en": "Miss Fortune",
+   "zh": "厄运小姐",
+   "zh_title": "赏金猎人"
+  },
+  "22": {
+   "alias": "Ashe",
+   "en": "Ashe",
+   "zh": "艾希",
+   "zh_title": "寒冰射手"
+  },
+  "23": {
+   "alias": "Tryndamere",
+   "en": "Tryndamere",
+   "zh": "泰达米尔",
+   "zh_title": "蛮族之王"
+  },
+  "24": {
+   "alias": "Jax",
+   "en": "Jax",
+   "zh": "贾克斯",
+   "zh_title": "武器大师"
+  },
+  "25": {
+   "alias": "Morgana",
+   "en": "Morgana",
+   "zh": "莫甘娜",
+   "zh_title": "堕落天使"
+  },
+  "26": {
+   "alias": "Zilean",
+   "en": "Zilean",
+   "zh": "基兰",
+   "zh_title": "时光守护者"
+  },
+  "27": {
+   "alias": "Singed",
+   "en": "Singed",
+   "zh": "辛吉德",
+   "zh_title": "炼金术士"
+  },
+  "28": {
+   "alias": "Evelynn",
+   "en": "Evelynn",
+   "zh": "伊芙琳",
+   "zh_title": "痛苦之拥"
+  },
+  "29": {
+   "alias": "Twitch",
+   "en": "Twitch",
+   "zh": "图奇",
+   "zh_title": "瘟疫之源"
+  },
+  "30": {
+   "alias": "Karthus",
+   "en": "Karthus",
+   "zh": "卡尔萨斯",
+   "zh_title": "死亡颂唱者"
+  },
+  "31": {
+   "alias": "Chogath",
+   "en": "Cho'Gath",
+   "zh": "科加斯",
+   "zh_title": "虚空恐惧"
+  },
+  "32": {
+   "alias": "Amumu",
+   "en": "Amumu",
+   "zh": "阿木木",
+   "zh_title": "殇之木乃伊"
+  },
+  "33": {
+   "alias": "Rammus",
+   "en": "Rammus",
+   "zh": "拉莫斯",
+   "zh_title": "披甲龙龟"
+  },
+  "34": {
+   "alias": "Anivia",
+   "en": "Anivia",
+   "zh": "艾尼维亚",
+   "zh_title": "冰晶凤凰"
+  },
+  "35": {
+   "alias": "Shaco",
+   "en": "Shaco",
+   "zh": "萨科",
+   "zh_title": "恶魔小丑"
+  },
+  "36": {
+   "alias": "DrMundo",
+   "en": "Dr. Mundo",
+   "zh": "蒙多医生",
+   "zh_title": "祖安狂人"
+  },
+  "37": {
+   "alias": "Sona",
+   "en": "Sona",
+   "zh": "娑娜",
+   "zh_title": "琴瑟仙女"
+  },
+  "38": {
+   "alias": "Kassadin",
+   "en": "Kassadin",
+   "zh": "卡萨丁",
+   "zh_title": "虚空行者"
+  },
+  "39": {
+   "alias": "Irelia",
+   "en": "Irelia",
+   "zh": "艾瑞莉娅",
+   "zh_title": "刀锋舞者"
+  },
+  "40": {
+   "alias": "Janna",
+   "en": "Janna",
+   "zh": "迦娜",
+   "zh_title": "风暴之怒"
+  },
+  "41": {
+   "alias": "Gangplank",
+   "en": "Gangplank",
+   "zh": "普朗克",
+   "zh_title": "海洋之灾"
+  },
+  "42": {
+   "alias": "Corki",
+   "en": "Corki",
+   "zh": "库奇",
+   "zh_title": "英勇投弹手"
+  },
+  "43": {
+   "alias": "Karma",
+   "en": "Karma",
+   "zh": "卡尔玛",
+   "zh_title": "天启者"
+  },
+  "44": {
+   "alias": "Taric",
+   "en": "Taric",
+   "zh": "塔里克",
+   "zh_title": "瓦洛兰之盾"
+  },
+  "45": {
+   "alias": "Veigar",
+   "en": "Veigar",
+   "zh": "维迦",
+   "zh_title": "邪恶小法师"
+  },
+  "48": {
+   "alias": "Trundle",
+   "en": "Trundle",
+   "zh": "特朗德尔",
+   "zh_title": "巨魔之王"
+  },
+  "50": {
+   "alias": "Swain",
+   "en": "Swain",
+   "zh": "斯维因",
+   "zh_title": "诺克萨斯统领"
+  },
+  "51": {
+   "alias": "Caitlyn",
+   "en": "Caitlyn",
+   "zh": "凯特琳",
+   "zh_title": "皮城女警"
+  },
+  "53": {
+   "alias": "Blitzcrank",
+   "en": "Blitzcrank",
+   "zh": "布里茨",
+   "zh_title": "蒸汽机器人"
+  },
+  "54": {
+   "alias": "Malphite",
+   "en": "Malphite",
+   "zh": "墨菲特",
+   "zh_title": "熔岩巨兽"
+  },
+  "55": {
+   "alias": "Katarina",
+   "en": "Katarina",
+   "zh": "卡特琳娜",
+   "zh_title": "不祥之刃"
+  },
+  "56": {
+   "alias": "Nocturne",
+   "en": "Nocturne",
+   "zh": "魔腾",
+   "zh_title": "永恒梦魇"
+  },
+  "57": {
+   "alias": "Maokai",
+   "en": "Maokai",
+   "zh": "茂凯",
+   "zh_title": "扭曲树精"
+  },
+  "58": {
+   "alias": "Renekton",
+   "en": "Renekton",
+   "zh": "雷克顿",
+   "zh_title": "荒漠屠夫"
+  },
+  "59": {
+   "alias": "JarvanIV",
+   "en": "Jarvan IV",
+   "zh": "嘉文四世",
+   "zh_title": "德玛西亚皇子"
+  },
+  "60": {
+   "alias": "Elise",
+   "en": "Elise",
+   "zh": "伊莉丝",
+   "zh_title": "蜘蛛女皇"
+  },
+  "61": {
+   "alias": "Orianna",
+   "en": "Orianna",
+   "zh": "奥莉安娜",
+   "zh_title": "发条魔灵"
+  },
+  "62": {
+   "alias": "MonkeyKing",
+   "en": "Wukong",
+   "zh": "孙悟空",
+   "zh_title": "齐天大圣"
+  },
+  "63": {
+   "alias": "Brand",
+   "en": "Brand",
+   "zh": "布兰德",
+   "zh_title": "复仇焰魂"
+  },
+  "64": {
+   "alias": "LeeSin",
+   "en": "Lee Sin",
+   "zh": "李青",
+   "zh_title": "盲僧"
+  },
+  "67": {
+   "alias": "Vayne",
+   "en": "Vayne",
+   "zh": "薇恩",
+   "zh_title": "暗夜猎手"
+  },
+  "68": {
+   "alias": "Rumble",
+   "en": "Rumble",
+   "zh": "兰博",
+   "zh_title": "机械公敌"
+  },
+  "69": {
+   "alias": "Cassiopeia",
+   "en": "Cassiopeia",
+   "zh": "卡西奥佩娅",
+   "zh_title": "魔蛇之拥"
+  },
+  "72": {
+   "alias": "Skarner",
+   "en": "Skarner",
+   "zh": "斯卡纳",
+   "zh_title": "上古领主"
+  },
+  "74": {
+   "alias": "Heimerdinger",
+   "en": "Heimerdinger",
+   "zh": "黑默丁格",
+   "zh_title": "大发明家"
+  },
+  "75": {
+   "alias": "Nasus",
+   "en": "Nasus",
+   "zh": "内瑟斯",
+   "zh_title": "沙漠死神"
+  },
+  "76": {
+   "alias": "Nidalee",
+   "en": "Nidalee",
+   "zh": "奈德丽",
+   "zh_title": "狂野女猎手"
+  },
+  "77": {
+   "alias": "Udyr",
+   "en": "Udyr",
+   "zh": "乌迪尔",
+   "zh_title": "兽灵行者"
+  },
+  "78": {
+   "alias": "Poppy",
+   "en": "Poppy",
+   "zh": "波比",
+   "zh_title": "圣锤之毅"
+  },
+  "79": {
+   "alias": "Gragas",
+   "en": "Gragas",
+   "zh": "古拉加斯",
+   "zh_title": "酒桶"
+  },
+  "80": {
+   "alias": "Pantheon",
+   "en": "Pantheon",
+   "zh": "潘森",
+   "zh_title": "不屈之枪"
+  },
+  "81": {
+   "alias": "Ezreal",
+   "en": "Ezreal",
+   "zh": "伊泽瑞尔",
+   "zh_title": "探险家"
+  },
+  "82": {
+   "alias": "Mordekaiser",
+   "en": "Mordekaiser",
+   "zh": "莫德凯撒",
+   "zh_title": "铁铠冥魂"
+  },
+  "83": {
+   "alias": "Yorick",
+   "en": "Yorick",
+   "zh": "约里克",
+   "zh_title": "牧魂人"
+  },
+  "84": {
+   "alias": "Akali",
+   "en": "Akali",
+   "zh": "阿卡丽",
+   "zh_title": "离群之刺"
+  },
+  "85": {
+   "alias": "Kennen",
+   "en": "Kennen",
+   "zh": "凯南",
+   "zh_title": "狂暴之心"
+  },
+  "86": {
+   "alias": "Garen",
+   "en": "Garen",
+   "zh": "盖伦",
+   "zh_title": "德玛西亚之力"
+  },
+  "89": {
+   "alias": "Leona",
+   "en": "Leona",
+   "zh": "蕾欧娜",
+   "zh_title": "曙光女神"
+  },
+  "90": {
+   "alias": "Malzahar",
+   "en": "Malzahar",
+   "zh": "玛尔扎哈",
+   "zh_title": "虚空先知"
+  },
+  "91": {
+   "alias": "Talon",
+   "en": "Talon",
+   "zh": "泰隆",
+   "zh_title": "刀锋之影"
+  },
+  "92": {
+   "alias": "Riven",
+   "en": "Riven",
+   "zh": "锐雯",
+   "zh_title": "放逐之刃"
+  },
+  "96": {
+   "alias": "KogMaw",
+   "en": "Kog'Maw",
+   "zh": "克格莫",
+   "zh_title": "深渊巨口"
+  },
+  "98": {
+   "alias": "Shen",
+   "en": "Shen",
+   "zh": "慎",
+   "zh_title": "暮光之眼"
+  },
+  "99": {
+   "alias": "Lux",
+   "en": "Lux",
+   "zh": "拉克丝",
+   "zh_title": "光辉女郎"
+  },
+  "101": {
+   "alias": "Xerath",
+   "en": "Xerath",
+   "zh": "泽拉斯",
+   "zh_title": "远古巫灵"
+  },
+  "102": {
+   "alias": "Shyvana",
+   "en": "Shyvana",
+   "zh": "希瓦娜",
+   "zh_title": "龙血武姬"
+  },
+  "103": {
+   "alias": "Ahri",
+   "en": "Ahri",
+   "zh": "阿狸",
+   "zh_title": "九尾妖狐"
+  },
+  "104": {
+   "alias": "Graves",
+   "en": "Graves",
+   "zh": "格雷福斯",
+   "zh_title": "法外狂徒"
+  },
+  "105": {
+   "alias": "Fizz",
+   "en": "Fizz",
+   "zh": "菲兹",
+   "zh_title": "潮汐海灵"
+  },
+  "106": {
+   "alias": "Volibear",
+   "en": "Volibear",
+   "zh": "沃利贝尔",
+   "zh_title": "不灭狂雷"
+  },
+  "107": {
+   "alias": "Rengar",
+   "en": "Rengar",
+   "zh": "雷恩加尔",
+   "zh_title": "傲之追猎者"
+  },
+  "110": {
+   "alias": "Varus",
+   "en": "Varus",
+   "zh": "韦鲁斯",
+   "zh_title": "惩戒之箭"
+  },
+  "111": {
+   "alias": "Nautilus",
+   "en": "Nautilus",
+   "zh": "诺提勒斯",
+   "zh_title": "深海泰坦"
+  },
+  "112": {
+   "alias": "Viktor",
+   "en": "Viktor",
+   "zh": "维克托",
+   "zh_title": "奥术先驱"
+  },
+  "113": {
+   "alias": "Sejuani",
+   "en": "Sejuani",
+   "zh": "瑟庄妮",
+   "zh_title": "北地之怒"
+  },
+  "114": {
+   "alias": "Fiora",
+   "en": "Fiora",
+   "zh": "菲奥娜",
+   "zh_title": "无双剑姬"
+  },
+  "115": {
+   "alias": "Ziggs",
+   "en": "Ziggs",
+   "zh": "吉格斯",
+   "zh_title": "爆破鬼才"
+  },
+  "117": {
+   "alias": "Lulu",
+   "en": "Lulu",
+   "zh": "璐璐",
+   "zh_title": "仙灵女巫"
+  },
+  "119": {
+   "alias": "Draven",
+   "en": "Draven",
+   "zh": "德莱文",
+   "zh_title": "荣耀行刑官"
+  },
+  "120": {
+   "alias": "Hecarim",
+   "en": "Hecarim",
+   "zh": "赫卡里姆",
+   "zh_title": "战争之影"
+  },
+  "121": {
+   "alias": "Khazix",
+   "en": "Kha'Zix",
+   "zh": "卡兹克",
+   "zh_title": "虚空掠夺者"
+  },
+  "122": {
+   "alias": "Darius",
+   "en": "Darius",
+   "zh": "德莱厄斯",
+   "zh_title": "诺克萨斯之手"
+  },
+  "126": {
+   "alias": "Jayce",
+   "en": "Jayce",
+   "zh": "杰斯",
+   "zh_title": "未来守护者"
+  },
+  "127": {
+   "alias": "Lissandra",
+   "en": "Lissandra",
+   "zh": "丽桑卓",
+   "zh_title": "冰霜女巫"
+  },
+  "131": {
+   "alias": "Diana",
+   "en": "Diana",
+   "zh": "黛安娜",
+   "zh_title": "皎月女神"
+  },
+  "133": {
+   "alias": "Quinn",
+   "en": "Quinn",
+   "zh": "奎因",
+   "zh_title": "德玛西亚之翼"
+  },
+  "134": {
+   "alias": "Syndra",
+   "en": "Syndra",
+   "zh": "辛德拉",
+   "zh_title": "暗黑元首"
+  },
+  "136": {
+   "alias": "AurelionSol",
+   "en": "Aurelion Sol",
+   "zh": "奥瑞利安·索尔",
+   "zh_title": "铸星龙王"
+  },
+  "141": {
+   "alias": "Kayn",
+   "en": "Kayn",
+   "zh": "凯隐",
+   "zh_title": "影流之镰"
+  },
+  "142": {
+   "alias": "Zoe",
+   "en": "Zoe",
+   "zh": "佐伊",
+   "zh_title": "暮光星灵"
+  },
+  "143": {
+   "alias": "Zyra",
+   "en": "Zyra",
+   "zh": "婕拉",
+   "zh_title": "荆棘之兴"
+  },
+  "145": {
+   "alias": "Kaisa",
+   "en": "Kai'Sa",
+   "zh": "卡莎",
+   "zh_title": "虚空之女"
+  },
+  "147": {
+   "alias": "Seraphine",
+   "en": "Seraphine",
+   "zh": "萨勒芬妮",
+   "zh_title": "星籁歌姬"
+  },
+  "150": {
+   "alias": "Gnar",
+   "en": "Gnar",
+   "zh": "纳尔",
+   "zh_title": "迷失之牙"
+  },
+  "154": {
+   "alias": "Zac",
+   "en": "Zac",
+   "zh": "扎克",
+   "zh_title": "生化魔人"
+  },
+  "157": {
+   "alias": "Yasuo",
+   "en": "Yasuo",
+   "zh": "亚索",
+   "zh_title": "疾风剑豪"
+  },
+  "161": {
+   "alias": "Velkoz",
+   "en": "Vel'Koz",
+   "zh": "维克兹",
+   "zh_title": "虚空之眼"
+  },
+  "163": {
+   "alias": "Taliyah",
+   "en": "Taliyah",
+   "zh": "塔莉垭",
+   "zh_title": "岩雀"
+  },
+  "164": {
+   "alias": "Camille",
+   "en": "Camille",
+   "zh": "卡蜜尔",
+   "zh_title": "青钢影"
+  },
+  "166": {
+   "alias": "Akshan",
+   "en": "Akshan",
+   "zh": "阿克尚",
+   "zh_title": "影哨"
+  },
+  "200": {
+   "alias": "Belveth",
+   "en": "Bel'Veth",
+   "zh": "卑尔维斯",
+   "zh_title": "虚空女皇"
+  },
+  "201": {
+   "alias": "Braum",
+   "en": "Braum",
+   "zh": "布隆",
+   "zh_title": "弗雷尔卓德之心"
+  },
+  "202": {
+   "alias": "Jhin",
+   "en": "Jhin",
+   "zh": "烬",
+   "zh_title": "戏命师"
+  },
+  "203": {
+   "alias": "Kindred",
+   "en": "Kindred",
+   "zh": "千珏",
+   "zh_title": "永猎双子"
+  },
+  "221": {
+   "alias": "Zeri",
+   "en": "Zeri",
+   "zh": "泽丽",
+   "zh_title": "祖安花火"
+  },
+  "222": {
+   "alias": "Jinx",
+   "en": "Jinx",
+   "zh": "金克丝",
+   "zh_title": "暴走萝莉"
+  },
+  "223": {
+   "alias": "TahmKench",
+   "en": "Tahm Kench",
+   "zh": "塔姆",
+   "zh_title": "河流之王"
+  },
+  "233": {
+   "alias": "Briar",
+   "en": "Briar",
+   "zh": "贝蕾亚",
+   "zh_title": "狂厄蔷薇"
+  },
+  "234": {
+   "alias": "Viego",
+   "en": "Viego",
+   "zh": "佛耶戈",
+   "zh_title": "破败之王"
+  },
+  "235": {
+   "alias": "Senna",
+   "en": "Senna",
+   "zh": "赛娜",
+   "zh_title": "涤魂圣枪"
+  },
+  "236": {
+   "alias": "Lucian",
+   "en": "Lucian",
+   "zh": "卢锡安",
+   "zh_title": "圣枪游侠"
+  },
+  "238": {
+   "alias": "Zed",
+   "en": "Zed",
+   "zh": "劫",
+   "zh_title": "影流之主"
+  },
+  "240": {
+   "alias": "Kled",
+   "en": "Kled",
+   "zh": "克烈",
+   "zh_title": "暴怒骑士"
+  },
+  "245": {
+   "alias": "Ekko",
+   "en": "Ekko",
+   "zh": "艾克",
+   "zh_title": "时间刺客"
+  },
+  "246": {
+   "alias": "Qiyana",
+   "en": "Qiyana",
+   "zh": "奇亚娜",
+   "zh_title": "元素女皇"
+  },
+  "254": {
+   "alias": "Vi",
+   "en": "Vi",
+   "zh": "蔚",
+   "zh_title": "皮城执法官"
+  },
+  "266": {
+   "alias": "Aatrox",
+   "en": "Aatrox",
+   "zh": "亚托克斯",
+   "zh_title": "暗裔剑魔"
+  },
+  "267": {
+   "alias": "Nami",
+   "en": "Nami",
+   "zh": "娜美",
+   "zh_title": "唤潮鲛姬"
+  },
+  "268": {
+   "alias": "Azir",
+   "en": "Azir",
+   "zh": "阿兹尔",
+   "zh_title": "沙漠皇帝"
+  },
+  "350": {
+   "alias": "Yuumi",
+   "en": "Yuumi",
+   "zh": "悠米",
+   "zh_title": "魔法猫咪"
+  },
+  "360": {
+   "alias": "Samira",
+   "en": "Samira",
+   "zh": "莎弥拉",
+   "zh_title": "沙漠玫瑰"
+  },
+  "412": {
+   "alias": "Thresh",
+   "en": "Thresh",
+   "zh": "锤石",
+   "zh_title": "魂锁典狱长"
+  },
+  "420": {
+   "alias": "Illaoi",
+   "en": "Illaoi",
+   "zh": "俄洛伊",
+   "zh_title": "海兽祭司"
+  },
+  "421": {
+   "alias": "RekSai",
+   "en": "Rek'Sai",
+   "zh": "雷克塞",
+   "zh_title": "虚空遁地兽"
+  },
+  "427": {
+   "alias": "Ivern",
+   "en": "Ivern",
+   "zh": "艾翁",
+   "zh_title": "翠神"
+  },
+  "429": {
+   "alias": "Kalista",
+   "en": "Kalista",
+   "zh": "卡莉丝塔",
+   "zh_title": "复仇之矛"
+  },
+  "432": {
+   "alias": "Bard",
+   "en": "Bard",
+   "zh": "巴德",
+   "zh_title": "星界游神"
+  },
+  "497": {
+   "alias": "Rakan",
+   "en": "Rakan",
+   "zh": "洛",
+   "zh_title": "幻翎"
+  },
+  "498": {
+   "alias": "Xayah",
+   "en": "Xayah",
+   "zh": "霞",
+   "zh_title": "逆羽"
+  },
+  "516": {
+   "alias": "Ornn",
+   "en": "Ornn",
+   "zh": "奥恩",
+   "zh_title": "山隐之焰"
+  },
+  "517": {
+   "alias": "Sylas",
+   "en": "Sylas",
+   "zh": "塞拉斯",
+   "zh_title": "解脱者"
+  },
+  "518": {
+   "alias": "Neeko",
+   "en": "Neeko",
+   "zh": "妮蔻",
+   "zh_title": "万花通灵"
+  },
+  "523": {
+   "alias": "Aphelios",
+   "en": "Aphelios",
+   "zh": "厄斐琉斯",
+   "zh_title": "残月之肃"
+  },
+  "526": {
+   "alias": "Rell",
+   "en": "Rell",
+   "zh": "芮尔",
+   "zh_title": "镕铁少女"
+  },
+  "555": {
+   "alias": "Pyke",
+   "en": "Pyke",
+   "zh": "派克",
+   "zh_title": "血港鬼影"
+  },
+  "711": {
+   "alias": "Vex",
+   "en": "Vex",
+   "zh": "薇古丝",
+   "zh_title": "愁云使者"
+  },
+  "777": {
+   "alias": "Yone",
+   "en": "Yone",
+   "zh": "永恩",
+   "zh_title": "封魔剑魂"
+  },
+  "799": {
+   "alias": "Ambessa",
+   "en": "Ambessa",
+   "zh": "安蓓萨",
+   "zh_title": "铁血狼母"
+  },
+  "800": {
+   "alias": "Mel",
+   "en": "Mel",
+   "zh": "梅尔",
+   "zh_title": "流光镜影"
+  },
+  "804": {
+   "alias": "Yunara",
+   "en": "Yunara",
+   "zh": "芸阿娜",
+   "zh_title": "不破之誓"
+  },
+  "805": {
+   "alias": "Locke",
+   "en": "Locke",
+   "zh": "洛克",
+   "zh_title": "灰烬驱魔人"
+  },
+  "875": {
+   "alias": "Sett",
+   "en": "Sett",
+   "zh": "瑟提",
+   "zh_title": "腕豪"
+  },
+  "876": {
+   "alias": "Lillia",
+   "en": "Lillia",
+   "zh": "莉莉娅",
+   "zh_title": "含羞蓓蕾"
+  },
+  "887": {
+   "alias": "Gwen",
+   "en": "Gwen",
+   "zh": "格温",
+   "zh_title": "灵罗娃娃"
+  },
+  "888": {
+   "alias": "Renata",
+   "en": "Renata Glasc",
+   "zh": "烈娜塔 · 戈拉斯克",
+   "zh_title": "炼金男爵"
+  },
+  "893": {
+   "alias": "Aurora",
+   "en": "Aurora",
+   "zh": "阿萝拉",
+   "zh_title": "双界灵兔"
+  },
+  "895": {
+   "alias": "Nilah",
+   "en": "Nilah",
+   "zh": "尼菈",
+   "zh_title": "不羁之悦"
+  },
+  "897": {
+   "alias": "KSante",
+   "en": "K'Sante",
+   "zh": "奎桑提",
+   "zh_title": "纳祖芒荣耀"
+  },
+  "901": {
+   "alias": "Smolder",
+   "en": "Smolder",
+   "zh": "斯莫德",
+   "zh_title": "炽炎雏龙"
+  },
+  "902": {
+   "alias": "Milio",
+   "en": "Milio",
+   "zh": "米利欧",
+   "zh_title": "明烛"
+  },
+  "904": {
+   "alias": "Zaahen",
+   "en": "Zaahen",
+   "zh": "亚恒",
+   "zh_title": "不落魔锋"
+  },
+  "910": {
+   "alias": "Hwei",
+   "en": "Hwei",
+   "zh": "彗",
+   "zh_title": "异画师"
+  },
+  "950": {
+   "alias": "Naafiri",
+   "en": "Naafiri",
+   "zh": "纳亚菲利",
+   "zh_title": "百裂冥犬"
+  }
+ }
+}

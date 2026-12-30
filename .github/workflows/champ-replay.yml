@@ -1,0 +1,52 @@
+name: Champ replay
+
+# 外来英雄检查（seamstress/ai_champs.py）改了 → 把往期 AI eval 真跑的全部句子回放一遍，日志里打出误拦率和拦下的句子
+# （PM 12-30：误拦 ≤ 1%）。句子都是题库里造的对局（tests/r210_sim.py 的名字），不含真实玩家；不花 DeepSeek 的钱。
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "seamstress/ai_champs.py"
+      - "seamstress/champ_names.json"
+      - "seamstress/ai_facts.py"
+      - ".github/workflows/champ-replay.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  # 往期 AI eval 真跑（构件 ai-eval-run 留 30 天）：PR 179 的三次 + PR 173 的几次 + 其他分支的
+  RUN_IDS: >-
+    52712985860 52717091047 52472346838 52468584653 52464015485 52459836287 52713400917 52709380512
+    52705084001 52700502463 52699413047 52679579101 52661048094 52629838178 52608274766 52591703438
+    52563894267 52556521273 52517082010 52498015312 52492696318 52477770640 52461319566
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Download past runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/runs"
+          for id in $RUN_IDS; do
+            gh run download "$id" --repo "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/runs/$id" || echo "跳过 $id（构件没了）"
+          done
+      - name: Replay
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          dirs=$(find "$RUNNER_TEMP/runs" -name records.jsonl -printf '%h\n' | sort -u)
+          python tools/ai_eval.py champ-replay $dirs

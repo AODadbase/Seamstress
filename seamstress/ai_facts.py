@@ -6,6 +6,7 @@ George 12-24：机器人念过一次「这把我方都没有英雄」——这�
 - no_champ：说我们这边没有英雄 / 一个英雄都没有（每个上场的人都有英雄，这句话不可能对）；
 - unknown：把「未知 / unknown」当英雄念出来（输入里没读到英雄名时漏进来的占位字）；
 - result：整局的输赢说反（输了说赢了、赢了说输了）。斗魂竞技场按名次算，不查输赢。
+- foreign_champ：提到了这局双方阵容以外的英雄（George 12-30：云端语音说了提莫，那局没有提莫）。规则在 `ai_champs`。
 
 只认明确的说法，宁可漏也不误杀：
 - 「没有英雄能挡住他」「对面没有英雄扛得住」是正常解说，不拦：没有英雄那句要以我们这边起头、而且说完就收句；
@@ -18,7 +19,8 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-REASONS = ("no_champ", "unknown", "result")
+TEXT_REASONS = ("no_champ", "unknown", "result")      # 只看句子本身就能判的（回归集 tests/ai_facts_cases.json 每类各 ≥ 15 条）
+REASONS = TEXT_REASONS + ("foreign_champ",)            # 外来英雄要看阵容，用例在 tests/test_ai_champs.py
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,7 @@ class Game:
     names = 这局所有人的名字（小写）：有人就叫 Unknown / 未知 → 不查 unknown 那一类（念他的名字不算漏占位字）。"""
     win: bool | None = None
     names: frozenset = field(default_factory=frozenset)
+    champs: frozenset = field(default_factory=frozenset)   # 这局能提的英雄（代号，`ai_champs.lineup`）；空 = 不查外来英雄
 
     @property
     def unknown_named(self) -> bool:
@@ -38,10 +41,12 @@ def of(rep, profile: str = "") -> Game:
     if rep is None:
         return Game()
     names = frozenset(norm(str(getattr(p, "name", "") or "")).lower() for p in (getattr(rep, "players", None) or ()))
+    from . import ai_champs
+    champs = ai_champs.lineup(rep)
     if profile == "arena" or str(getattr(rep, "mode", "") or "") == "CHERRY":
-        return Game(win=None, names=names)
+        return Game(win=None, names=names, champs=champs)
     w = getattr(rep, "win", None)
-    return Game(win=None if w is None else bool(w), names=names)
+    return Game(win=None if w is None else bool(w), names=names, champs=champs)
 
 
 # 繁体（规则里用到的那几个字）→ 简体；全角 → 半角（NFKC）；零宽字符去掉
@@ -310,6 +315,11 @@ def contradicts(text, lang: str, g: Game | None) -> str:
     if g is None:
         return ""
     s = norm(text)
-    if lang == "zh":
-        return _zh(re.sub(r"(?:\.\s?){2,}|[⋯‥]+", "…", s), g)       # NFKC 把「…」拆成 "..."：中文的收句字符里只有「…」
-    return _en(s, g)
+    why = _zh(re.sub(r"(?:\.\s?){2,}|[⋯‥]+", "…", s), g) if lang == "zh" else _en(s, g)   # NFKC 把「…」拆成 "..."
+    if why:
+        return why
+    if g.champs:
+        from . import ai_champs
+        if ai_champs.foreign(text, lang, g.champs, g.names):
+            return "foreign_champ"
+    return ""
