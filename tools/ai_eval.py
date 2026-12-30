@@ -208,14 +208,14 @@ def _ask_voice(s: dict, rep, lang: str) -> dict:
     return r
 
 
-def _ask_comments(s: dict, rep, bad: dict | None = None, first: dict | None = None) -> dict:
+def _ask_comments(s: dict, rep, bad: dict | None = None, first: dict | None = None, budget: float = 30.0) -> dict:
     ps = C.eligible(rep)
     rows = AC.facts(rep, ps)
     system, user = AC.prompt(rep, rows, AC.want_team(rep))
     if bad:
         system, user = AC.rewrite_prompt(system, user, bad, first)
     t0 = time.monotonic()
-    r = AI.deepseek_chat(s, system, user, time.monotonic() + 30, max_tokens=AC.MAX_TOKENS, temperature=AC.TEMPERATURE,
+    r = AI.deepseek_chat(s, system, user, time.monotonic() + budget, max_tokens=AC.MAX_TOKENS, temperature=AC.TEMPERATURE,
                          json_mode=True)
     r["ms"] = int((time.monotonic() - t0) * 1000)
     return r
@@ -231,8 +231,12 @@ def _rewrite(s: dict, row: dict, rep) -> None:
         first = AC.parse(row["text"])
     except AI.AIError:
         return
+    left = AC.TIMEOUT_S - (row.get("ms") or 0) / 1000      # 和线上一样：重写只拿第一次剩下的时间（PM 12-30）
+    if left < AC.REWRITE_MIN_S:
+        row["rewrite"] = {"asked": len(bad), "error": "no_time", "result": row["result"]}
+        return
     try:
-        r = _ask_comments(s, rep, bad, first)
+        r = _ask_comments(s, rep, bad, first, budget=left)
         fix = AC.parse(r["text"])
     except AI.AIError as e:
         row["rewrite"] = {"asked": len(bad), "error": e.detail, "result": row["result"]}
