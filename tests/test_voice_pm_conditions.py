@@ -210,7 +210,7 @@ def test_fresh_window_counts_from_when_the_player_left_arena():
     mine = M.player_end_ms(g, whole)
     assert abs((whole - mine) / 1000 - 20 * 60) < 2
     assert M.player_end_ms(types.SimpleNamespace(left_at=None), whole) == whole
-    assert M.player_end_ms(g, 0) == mine
+    assert abs(M.player_end_ms(g, 0) - mine) <= 50        # 单调时钟换成墙钟每次现算，两次调用之间差 1 毫秒是常事（Windows CI 上见过）
 
 
 def test_arena_deliver_uses_the_players_own_end(monkeypatch):

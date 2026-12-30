@@ -246,3 +246,24 @@ def test_prompt_never_says_unknown_champion(lg):
         assert len(rows) == len(ps) and sum("英雄：" in ln for ln in rows) == len(ps) - 1
     finally:
         ach_hidden._CFG["champs"] = saved
+
+
+def test_voice_clause_cut_still_fits_after_adding_the_period():
+    """按分号截、截处换成句号以后也要念得完（第 7 次真跑有一条截完反而超时长，记成事故）。"""
+    import random
+    rnd = random.Random(1)
+    parts = ["墨菲特零杀三十六个助攻辛苦全是气氛组", "锤石还算老实", "金克丝整局没让人抓到一下这就是本事", "亚索十死零杀全桥上没他这个人"]
+    for _ in range(200):
+        t = "".join(rnd.choice(parts) + rnd.choice(["；", "，"]) for _ in range(rnd.randint(3, 9))) + "散了吧。"
+        try:
+            out = AI.clean(t, "zh")
+        except AI.AIError:
+            continue
+        assert VS.estimate(out, "zh") <= VS.MAX_S, out
+
+
+def test_card_title_is_not_ai_ese_but_filler_still_is():
+    """卡片上真有的称号（Unsung Hero）念出来不算 AI 腔；这局没有这个称号时照拦（reviewer 12-29）。"""
+    t = "Malphite died once and still got Unsung Hero."
+    assert AI.ai_ese(t) and not AI.ai_ese(t, ["Unsung Hero"])
+    assert AI.ai_ese("Truly an unsung hero.", ["Unsung Hero"])            # 别的套话照拦

@@ -26,7 +26,7 @@ def voice(rep, lang: str, text: str, cut: bool = False) -> dict:
     try:
         final = AI.clean(text, lg, VS.MAX_S, profile=AI._profile(rep), cut=cut, card=[x["line"] for x in rows],
                          names=[x["call"] for x in rows] + [x["champ"] for x in rows], stats=AI.stat_players(rows),
-                         game=ai_facts.of(rep, AI._profile(rep)))
+                         game=ai_facts.of(rep, AI._profile(rep)), titles=[x["title"] for x in rows])
         verdict = "ok"
     except AI.AIError as e:
         final, verdict = "", e.detail
