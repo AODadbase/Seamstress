@@ -980,7 +980,7 @@ def test_eval_comments_report_alternates_and_salvage():
     row["result"] = E.judge(row)
     assert row["result"]["salvaged"] is True
     assert row["result"]["per"][rows[1]["id"]] == "bad_json_part"
-    assert row["result"]["alt_used"] >= 1 or row["result"]["per"][rows[0]["id"]] != "ok"
+    assert row["result"]["alt_used"] == 1 and row["result"]["per"][rows[0]["id"]] == "ok"   # 第一句超长，用了第二句
     b = E.player_breakdown([row], after=False)
     assert b["infra"] == 1
     s = E.summarize([row], "fp", "m")

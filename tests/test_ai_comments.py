@@ -1362,8 +1362,9 @@ def test_swap_is_kept_only_if_more_people_pass():
     assert len(good) == 2 and bad == {"p2": "batch_question"}
     d["p3"] = {"zh": "这把真的拉了", "en": "Rough."}
     d["p3b"] = {"zh": "前排扛得稳", "en": "Held."}
-    good, bad, _ = AC.choose(d, _rows(3), _check_len)
-    assert len(good) >= 2 and all(why.startswith("batch_") for why in bad.values())
+    good, bad, meta = AC.choose(d, _rows(3), _check_len)
+    assert good == {"k1": {"zh": "这把打得真漂亮？", "en": "Clean?"}, "k3": {"zh": "前排扛得稳", "en": "Held."}}   # p2b 也是「这局」起句：换了不划算
+    assert bad == {"p2": "batch_question"} and meta["alt_used"] == 1
 
 
 def test_rewrite_merge_replaces_bad_players_and_drops_their_old_second_line():
@@ -1379,3 +1380,12 @@ def test_missing_entry_after_salvage_is_reported_as_broken_json():
     _, bad, _ = AC.choose(d, _rows(2), _check_len)
     assert bad == {"p2": "bad_json_part"}
     assert "JSON" in AC.rewrite_prompt("s", "u", bad, d)[1]
+
+
+def test_rewrite_merge_keeps_broken_json_marker_for_players_still_missing():
+    d = {"p1": {"zh": "前排扛得稳", "en": "Held."}, "_salvaged": True}
+    out = AC.merge_fix(d, {"p2": {"zh": "团战进场太准", "en": "Engage."}}, {"p2": "bad_json_part", "p3": "bad_json_part"})
+    assert out["_salvaged"] is True and out["p2"]["zh"] == "团战进场太准"
+    _, bad, _ = AC.choose(out, _rows(3), _check_len)
+    assert bad == {"p3": "bad_json_part"}
+    assert "_salvaged" not in AC.merge_fix(d, {"p2": {"zh": "团战进场太准", "en": "Engage."}}, {"p2": "bad_json_part"})
