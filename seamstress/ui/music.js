@@ -1347,17 +1347,27 @@ function volMount(p) {
 // round9 PR-3（LANDING-PLAN §1.2「波形数据和模拟共用，只换最后一步怎么画」）：新外观下音浪数据照常用 waveSim 推，
 // 柱数按 #stage 波形盒的宽度定（和经典同一个间距）；画法由各外观的 PR 挂到 STAGE.draw 上，这一版不画（灰盒）。
 // 只在 full + 放歌时推（PM 裁定 7：新外观 lite / off 没有装饰帧）；暂停 / 其他档 = 平静帧 / 定格帧，只在变化时算一次。
-function stageTick(now, a) {
+// 柱数 / 播种 / 静止帧的柱高（暂停 = 平静帧，其余 = 定格频谱）：rAF 的 stageTick 和提交时补的静态帧（stageStill）共用这一段。
+// 12-30 修：原来只有 stageTick 里做这一步，而 stageTick 只在 index.html 的 rAF / 停下补的那一帧里跑——off 档（没有 rAF）、lite 档时钟停住、
+// 补的那一帧又赶在轮询的 MUSIC.onState 之前（S.playing 还是旧值）时，WV.n 一直是 0，提交里的 paint(false) 什么都画不出（画布停在 300 × 150）
+function stagePrep(live) {
   const w = W.STAGE.waveWidth();
-  if (!(w > 0)) return;
+  if (!(w > 0)) return false;
   const n = Math.max(8, Math.min(WAVE_MAX, Math.floor(w / WAVE_PITCH)));
   if (n !== WV.n) { WV.n = n; WV.seed = ''; }
   waveSeed();
-  const live = a && !a.once && waveLive() && lvl() === 'full';
+  if (!live && !WV.settling) for (let i = 0; i < WV.n; i++) WV.h[i] = S.paused ? waveCalm(i) : waveRest(i);
+  return true;
+}
+function stageTick(now, a) {
+  const live = !!(a && !a.once && waveLive() && lvl() === 'full');
+  if (!stagePrep(live)) return;
   if (live) { WV.last = {t: now / 1000, energy: +a.energy || 0, beat: Math.max(0, Math.min(1, ((+a.pulse || .5) - .5) * 2))}; waveSim(WV.last); }
-  else if (!WV.settling) for (let i = 0; i < WV.n; i++) WV.h[i] = S.paused ? waveCalm(i) : waveRest(i);
   W.STAGE.tick(now, live);
 }
+// stage.js 提交 / 尺寸变了时补静态帧之前调：备好这一帧要画的数据（柱数、播种；不画、不排帧）。full + 正在放 = 柱高归 rAF 的 waveSim 管，
+// 这里只备柱数 / 种子、不把活的柱高改回定格（rAF 第一帧来之前补的那一帧画的就是播种时的定格频谱）
+function stageStill() { if (stageOn()) stagePrep(waveLive() && lvl() === 'full'); }
 
 // ---------- PR B2：场景卡光斑的环境漂移（George 12-19：卡片原样，光点要动） ----------
 // 分镜：有人在看卡片（指针在卡片区移动、滚轮、焦点在卡片区里按键）→ 视口里每张未在播、未停用的卡，右上角光斑（.glow）沿一条很慢的李萨如曲线漂移：
@@ -1713,7 +1723,7 @@ W.MUSIC = {onState, onCards, tick, _AMB: AMB, _linkRoute: linkRoute, ambPoke, be
   curPos: (now = performance.now()) => curPos(now), queue: () => ({list: Q.list, cur: Q.busy || Q.cur, loop: Q.loop, label: Q.label, remote: Q.remote}),
   queueNext, waveData: () => ({n: WV.n, h: WV.h}),
   // round9 PR-4：#st-cv 的画法（silk.js 挂到 STAGE.looks.silk.draw）、音量搬家、画法解析（测试用）
-  stageDraw, volMount, stageStyle, _SG: SG, stageLive: () => waveLive() && lvl() === 'full',
+  stageDraw, stageStill, volMount, stageStyle, _SG: SG, stageLive: () => waveLive() && lvl() === 'full',
   // round9 PR-5：「播放列表」「本局」弹层（stage.js popOpen）借用经典的那两份：popNode 交出节点（先按现在的状态画好），popHome 放回主角条原处
   hasGame: () => !!el && S.segs.length > 0 && (S.game || !!S.playing),   // 和 renderSegs 同一个条件（经典没在放时不重画，el.game.hidden 可能是旧值）
   popNode: k => { if (!el) return null; if (k === 'q') { queueRender(); return el.qu.root.hidden ? null : el.qu.root; } if (k === 'g') { renderSegs(); el.game.hidden = !(S.segs.length > 0 && (S.game || !!S.playing)); return el.game.hidden ? null : el.game; } return null; },

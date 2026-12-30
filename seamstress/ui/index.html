@@ -1271,6 +1271,8 @@ html[data-look="silk"] .st-meta{flex:0 1 auto;min-width:0;font-size:var(--fs-lg)
 @container (min-height:740px){html[data-look="silk"] .st-meta{font-size:var(--fs-xl)}}
 /* 丝带波形 + 时间（播放头 = 白色线结 + --stage-hi 光，例外 ③ 作废后不用粉色）。已播放那一层（.st-cvp，silk.js 挂）按播放头同一个 px 裁切：填充和播放头永远对齐 */
 html[data-look="silk"] .st-wave{order:3;align-self:stretch;height:calc(var(--wh) + var(--lbl));margin-top:calc(1.6cqh + 14px);border-radius:var(--r-sm);outline-offset:6px}
+/* 12-30：竖向挤时波形盒原来能被压到比时间标签那一行还矮（720 × 450 只剩 14px < 16px 的标签行），画布高 0、什么都画不出；画布至少留 12px */
+html[data-look="silk"] .st-wave{min-height:calc(var(--lbl) + 12px)}
 html[data-look="silk"] .st-cv{height:calc(100% - var(--lbl))}   /* 画布 = 波形盒减去标签行：1280 竖向挤时盒子被压矮，画布跟着矮，不再盖进时间标签那一行（pr4c 盲比第 1 条） */
 html[data-look="silk"] .st-tl{font-family:var(--mono);font-size:var(--fs-lg);font-weight:var(--fw-medium);color:var(--text-2)}
 @container (min-height:740px){html[data-look="silk"] .st-tl{font-size:var(--fs-xl)}}
@@ -1504,7 +1506,7 @@ html[data-look="silk"] .lg-stp:empty{display:none}
 @container (max-width:839px){
   html[data-look="silk"] .lkr{--padx:24px;--stx:24px;--sth:24px;--pp:44px;--wh:30px;--lbl:16px;--card-h:24px;--row-gap:4px;--col-gap:10px;--grp-gap:12px;--act:24px}
   html[data-look="silk"] :is(.sk-drape,.sk-l1,.sk-l2,.sk-l3){display:none}
-  html[data-look="silk"] .stg{padding:16px var(--stx) 10px}
+  html[data-look="silk"] .stg{padding:clamp(8px,4.4cqh - 6px,16px) var(--stx) clamp(6px,2.2cqh - 1px,10px)}   /* 竖向也挤（720 × 450）：上下内边距先让出来给波形 */
   html[data-look="silk"] .st-eb{margin-bottom:0;font-size:var(--fs-md);gap:10px}
   html[data-look="silk"] .st-eb .st-kk:not(:empty)+.st-ord{margin-inline-start:-10px}
   html[data-look="silk"] .st-grp{height:22px;padding:0 16px;font-size:var(--fs-md)}
