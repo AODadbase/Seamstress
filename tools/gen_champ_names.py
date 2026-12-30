@@ -35,7 +35,7 @@ def build(en: list, zh: list, patch: str) -> dict:
         z = zh_by.get(cid) or {}
         champs[str(cid)] = {"alias": r["alias"], "en": r["name"], "zh": str(z.get("description") or "").strip(),
                             "zh_title": str(z.get("name") or "").strip()}
-    return {"v": 1, "patch": patch, "source": "raw.communitydragon.org champion-summary (default + zh_cn)",
+    return {"v": 1, "patch": patch, "source": "tools/gen_champ_names.py（见脚本说明）",   # seamstress/ 里不许出现 CDN 名（test_assets_license）
             "note": "Regenerate with tools/gen_champ_names.py when new champions ship. Nicknames live in seamstress/ai_champs.py.",
             "champs": champs}
 

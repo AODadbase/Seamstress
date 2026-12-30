@@ -1,7 +1,7 @@
 {
  "v": 1,
  "patch": "16.24.8469498",
- "source": "raw.communitydragon.org champion-summary (default + zh_cn)",
+ "source": "tools/gen_champ_names.py（见脚本说明）",
  "note": "Regenerate with tools/gen_champ_names.py when new champions ship. Nicknames live in seamstress/ai_champs.py.",
  "champs": {
   "1": {
