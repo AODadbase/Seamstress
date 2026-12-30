@@ -67,15 +67,16 @@ function model() {
   else if (!playing && L.ph === 'load') state = Date.now() - L.at >= LOAD_SHOW ? 'load' : 'load0';
   else if (!playing && L.ph === 'err') state = 'error';
   const meta = [];
+  let pl = '';
   if (playing) {
     // 定稿：歌单「大厅」· 120 BPM · 游戏声照常（歌单名是用户起的名字，套上引号才不像夹了一句外文；中文不在「游戏声」和取值之间加空格，PR 171 评审 bug 5 / 11）
-    if (m.type) meta.push(m.type === 'playlist' && m.label ? tr('st_meta_pl', {x: m.label}) : tr('kind_' + m.type));
+    if (m.type) meta.push(pl = m.type === 'playlist' && m.label ? tr('st_meta_pl', {x: m.label}) : tr('kind_' + m.type));
     if (MS.bpm) meta.push(MS.bpm + ' BPM');
     if (sets[scene] && W.MUSIC) meta.push(tr('st_meta_gs', {x: MUSIC.gsLabel(sets[scene].game_volume)}));
     if (MS.remote) meta.unshift(tr('st_remote'));                       // 跟队友放（经典功能对照表 B3）：信息行第一项，换一首改开选歌面板（PR-3）
   }
   return {M, order, groups, playing, scene, state, group: cur.group || '', paused: !!MS.paused, waiting: MS.waiting || '',
-    track: playing ? (MS.track || sceneName(playing)) : '', meta: meta.join(' · '), dur: +MS.dur || 0,
+    track: playing ? (MS.track || sceneName(playing)) : '', meta: meta.join(' · '), pl, metaParts: meta, dur: +MS.dur || 0,
     ord: playing && qi >= 0 && q.list.length > 1 ? {i: qi + 1, n: q.list.length} : null, next: nx, stop: playing ? nextStop(playing, M) : null,
     lcu, remote: !!(playing && MS.remote), qn: playing ? q.list.length : 0, game: !!(W.MUSIC && MUSIC.hasGame && MUSIC.hasGame())};
 }
@@ -117,7 +118,10 @@ function build() {
   eb.append(grp, kk, ord);
   const name = h('div', 'st-name', 'st-name'), fit = h('span', 'st-name st-fit'); fit.setAttribute('aria-hidden', 'true');
   const song = h('div', 'st-song', 'st-song'), title = h('b', 'st-title', 'st-title'), meta = h('span', 'st-meta', 'st-meta');
-  song.append(title, meta);
+  // round9 PR-7：歌名上方的眉标「01 / 03 · 歌单「大厅」」（海报定稿；曲号和歌单归到歌名名下）。只有外观声明 looks[外观].kicker 时出现，
+  // 这时信息行不再重复歌单那一段；别的外观一直 hidden
+  const sk = h('div', 'st-sk', 'st-sk'), ski = h('b', 'st-ski'), skr = h('span', 'st-skr'); sk.append(ski, skr); sk.hidden = true;
+  song.append(sk, title, meta);
   const ctl = h('div', 'st-ctl', 'st-ctl');
   const pp = btn('st-pp', 'st-pp'), sw = btn('st-sw', 'st-sw');
   const nx = h('div', 'st-nx', 'st-nx'), nxk = h('span', 'st-nxk'), nxv = h('b', 'st-nxv'), nxn = h('span', 'st-nxn'), nxd = h('span', 'st-nxd'); nxv.append(nxn, nxd); nx.append(nxk, nxv);   // 歌名 + 「 · 2:51」（< 1200 只留歌名，§3.1）
@@ -184,7 +188,7 @@ function build() {
     const c = e.target.closest('.lg-card'); if (!c || !c.dataset.scene || !W.MANAGE) return;
     e.preventDefault(); MANAGE.open({how: 'card', focus: c.dataset.scene, from: c.querySelector('.lg-name') || c});
   });
-  ST.el = {root, st, eb, grp, kk, ord, name, fit, song, title, meta, msg, mt, mn, me, rt, ctl, pp, sw, ql, gl, pop, poph, popk, popn, nx, nxk, nxv, nxn, nxd, ns, nsk, nsv, nsw, wave, cv, ph, t0, tp, t1, lg, cards: {}};
+  ST.el = {root, st, eb, grp, kk, ord, name, fit, song, sk, ski, skr, title, meta, msg, mt, mn, me, rt, ctl, pp, sw, ql, gl, pop, poph, popk, popn, nx, nxk, nxv, nxn, nxd, ns, nsk, nsv, nsw, wave, cv, ph, t0, tp, t1, lg, cards: {}};
   if (W.MUSIC && MUSIC.volMount) MUSIC.volMount(ctl);                  // 音量：经典的同一个组件（拖、键盘、滚轮、静音、外接播放器两句）
   ST.nameW = name.clientWidth; ST.waveW = wave.clientWidth;
   if (W.ResizeObserver) {
@@ -337,7 +341,18 @@ function commit() {
   // 歌名行
   setH(e.song, !m.playing);
   setT(e.title, m.track); setA(e.title, 'title', m.track || null);
-  setT(e.meta, m.meta); setH(e.meta, !m.meta);
+  // 歌名上方的眉标（外观声明 kicker 时）：第几首 · 歌单；信息行去掉歌单那一段
+  const kick = !!(STAGE.looks[look()] || {}).kicker && m.playing, kOrd = kick && m.ord ? [pad2(m.ord.i), ' / ' + pad2(m.ord.n)] : ['', ''];
+  const kRest = kick ? kOrd[1] + (m.pl ? (kOrd[0] ? ' · ' : '') + m.pl : '') : '';
+  setT(e.ski, kOrd[0]); setT(e.skr, kRest); setH(e.sk, !(kOrd[0] || kRest));
+  setA(e.sk, 'title', kick && (kOrd[0] || kRest) ? kOrd[0] + kRest : null);
+  // 信息行一段一个 <span class="st-mseg">（各段不折行，外观只在「 · 」处换行：日文「ゲーム音」、英文「Game audio」不会从词中间断开）；textContent 同原来的整句
+  const parts = kick ? m.metaParts.filter(x => x !== m.pl) : m.metaParts, pk = parts.join('\u0001');
+  if (e.meta._k !== pk) {
+    e.meta._k = pk;
+    e.meta.replaceChildren(...parts.flatMap((x, i) => { const sp = h('span', 'st-mseg'); sp.textContent = x; return i ? [' · ', sp] : [sp]; }));
+  }
+  setH(e.meta, !parts.length);
   // round9 PR-5：没在放时歌名行的位置换成一句说明（LANDING-PLAN §4）：空 / 没在放 / 没连上客户端 / 读取中（倒数）/ 读不出（role=alert + 重试）
   const L = ST.load;
   setH(e.msg, !quiet);
@@ -459,7 +474,7 @@ const FIT = {key: '', n: 0};
 function fitText() {
   const e = ST.el; if (!e) return;
   const els = [...e.lg.querySelectorAll('.lg-name, .lg-now'), e.nxv, e.nsk, e.nsv, e.nsw];   // round9 PR-5：下一首、下一站三行也先缩字再省略（960 / 720 档、日文）
-  const key = [look(), document.documentElement.lang || '', innerWidth, innerHeight, e.title.textContent, e.meta.textContent,
+  const key = [look(), document.documentElement.lang || '', innerWidth, innerHeight, e.title.textContent, e.meta.textContent, e.sk.textContent,
     ...els.map(x => x.textContent + ':' + (x.closest('.lg-card') || {dataset: {}}).dataset.state + (x.hidden ? '-' : '')), e.st.dataset.state].join('|');
   if (key === FIT.key) return;
   FIT.key = key; FIT.n++;

@@ -11,6 +11,8 @@
 - fitTitle：放不下先缩（最小 72 / 720 档 48），再换两行（行数提交前量好，两行也不压「下一站」），单个长词才省略；
 - 波形 auto = 竖条（pbars），手动选过的画法照常；音量小字「音量」；
 - 换回丝绸 / 经典：色块、剪刀都拿掉，丝绸 / 经典的像素由 test_silk_static / test_stage_skeleton 守。
+- PR-7 评审修复（ui-critic/reviews/landing-pr7-sxs.md）：右栏歌名上方的眉标「01 / 03 · 歌单「…」」回来（1440 对齐定稿）；960 剪刀到场景大字 ≥ NOTES 那条线；
+  舞台的字都在顶栏花边下面；信息行只在「 · 」处折行；720 有下一首、音量滑条、36px 剪线剪刀、带字的状态芯片；正在放那块的硬投影不压邻块（蓝白不再是深灰）。
 每个量法都带一次「故意弄坏」的反例（剪刀挪进歌名、主题换回深蓝、大字盒放宽），证明它量得出来。"""
 import io
 import json
@@ -94,7 +96,7 @@ def test_layout_no_truncation_real_data(env, real, w, h, lang):
             out += [(sc, th, b) for b in S.js(SZ.AUDIT)]
             r = S.js(POSTER_SEGS, _ink_box(S, "#st-name"))
             out += [(sc, th, b) for b in r["bad"]]
-            want = {"eb", "name", "song", "pp", "sw", "vol", "ql", "wave"} | ({"nx"} if w >= 800 and len(SK.SONGS[sc]) > 1 else set())
+            want = {"eb", "name", "song", "pp", "sw", "vol", "ql", "wave"} | ({"nx"} if len(SK.SONGS[sc]) > 1 else set())   # 720 也有下一首（评审修复）
             assert want <= set(r["keys"]), (sc, th, r["keys"])          # 量的那几段真的都在
             lay = S.js(SS.LAYOUT)
             assert lay["cards"] == 15 and not lay["over"], lay
@@ -532,3 +534,206 @@ def test_poster_css_only_under_poster_selector():
     assert re.findall(r"font-weight:\s*(?!var\()[^;}]+", blk) == []
     assert re.findall(r"(?<![\w-])(?:transition|animation)\s*:\s*([^;}]+)", blk) == ["none!important"]   # 只有一处：把 lite 全局补的颜色过渡关掉
     assert json.dumps(sels).count("data-look=\\\"silk\\\"") == 0
+
+
+# ---------------- PR-7 评审修复（ui-critic/reviews/landing-pr7-sxs.md） ----------------
+STILL_1440 = {"kicker_top": 152, "title_top": 180, "left": 988}      # 定稿 round12-final/poster-final 1440：.np .k / h2 的字形墨迹上沿、歌名左缘（页面 px）
+
+
+def test_song_kicker_restored_like_still(env, real):
+    """评审 4/5：定稿歌名上方有一行眉标「01 / 03 · 歌单「大厅」」，曲号归歌名。眉标回到右栏歌名上方（等宽字、第几首亮青），色块眉标只留「正在播放」，
+    信息行不再重复歌单；1440 下眉标 / 歌名字形的上沿对齐定稿（±2px），歌名左缘 ±4px。反例：去掉 looks.poster.kicker，眉标就不出、歌单回到信息行。"""
+    S = SK.Stage(env, look="poster", w=1440, h=900, motion="off", lang="zh")
+    S.polls(2)
+    r = S.js("""() => { const q = s => document.querySelector(s), v = e => !!e && !e.closest('[hidden]') && getComputedStyle(e).display !== 'none';
+      return {sk: q('#st-sk').textContent, ski: q('#st-sk .st-ski').textContent, skv: v(q('#st-sk')), meta: q('#st-meta').textContent,
+              ord: v(q('#st-eb .st-ord')), kk: q('#st-eb .st-kk').textContent, sw: q('#st-sk').scrollWidth, cw: q('#st-sk').clientWidth,
+              c1: getComputedStyle(q('#st-sk .st-ski')).color, c2: getComputedStyle(q('#st-sk')).color, ff: getComputedStyle(q('#st-sk')).fontFamily}; }""")
+    assert r["skv"] and r["sk"] == "01 / 03 · 歌单「Mix lobby」" and r["ski"] == "01", r
+    assert r["meta"] == "120 BPM · 游戏声照常", r                            # 歌单只在眉标里
+    assert not r["ord"] and r["kk"] == "正在播放", r                         # 色块眉标不再带曲号
+    assert r["sw"] <= r["cw"] and r["c1"] != r["c2"] and "monospace" in r["ff"], r
+    sk, tt = _ink_box(S, "#st-sk"), _ink_box(S, "#st-title")
+    assert abs(sk[1] - STILL_1440["kicker_top"]) <= 2 and abs(tt[1] - STILL_1440["title_top"]) <= 2, (sk, tt)
+    assert abs(tt[0] - STILL_1440["left"]) <= 4 and sk[3] < tt[1], (sk, tt)
+    # 第几首的亮色字压在舞台底色上 ≥ 4.5（14px 字），三套主题
+    for th in THEMES:
+        _theme(S, th)
+        fg, bg = S.js("() => [getComputedStyle(document.querySelector('#st-sk .st-ski')).color, getComputedStyle(document.documentElement).getPropertyValue('--stage-bg').trim()]")
+        assert _contrast(_shadow_rgba(fg)[:3], [int(bg.lstrip('#')[i:i + 2], 16) for i in (0, 2, 4)]) >= 4.5, (th, fg, bg)
+    _theme(S, "navy")
+    # 反例：外观不声明 kicker → 眉标藏起来、歌单回到信息行（量法真的看的是 kicker 开关）
+    S.js("() => { STAGE.looks.poster.kicker = false; STAGE.commit(); }")
+    r2 = S.js("() => [document.querySelector('#st-sk').hidden, document.querySelector('#st-meta').textContent]")
+    assert r2[0] and r2[1].startswith("歌单「Mix lobby」"), r2
+    assert S.P.errs == []
+    S.close()
+
+
+@pytest.mark.parametrize("w,h", SIZES)
+@pytest.mark.parametrize("lang", ["zh", "en", "ja"])
+def test_kicker_fits_and_silk_has_none(env, real, w, h, lang):
+    """眉标在 5 个尺寸 × 中 / 英 / 日都一行放下、不省略；丝绸不出眉标（只有海报声明了 kicker）。"""
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
+    S.polls(2)
+    r = S.js("() => { const e = document.querySelector('#st-sk'), rg = document.createRange(); rg.selectNodeContents(e);"
+             " return [e.hidden, e.scrollWidth, e.clientWidth, new Set([...rg.getClientRects()].filter(x => x.width > .5).map(x => Math.round(x.top))).size, e.textContent]; }")
+    assert not r[0] and r[1] <= r[2] + 1 and r[3] == 1 and r[4].startswith("01 / 03"), r
+    S.close()
+    S = SK.Stage(env, look="silk", w=w, h=h, motion="off", lang=lang)
+    S.polls(2)
+    assert S.js("() => document.querySelector('#st-sk').hidden") is True
+    S.close()
+
+
+@pytest.mark.parametrize("ver", ["r35", "r33"])
+@pytest.mark.parametrize("lang", ["zh", "en", "ja"])
+def test_960_scissors_clear_of_scene_name(env, real, ver, lang):
+    """评审 5/5：960 下剪刀离「Lobby」「ロビー」右端只有约 40px。剪刀到场景大字的字形像素 ≥ 1440 那条线（定稿 NOTES：r35 65.5 / r33 69.6px，不按缩放打折），
+    同时到歌名仍 ≥ NOTES × 剪刀缩放（test_scissors_clear_of_titles_every_size 那条）。"""
+    S = _stage_with_shears(env, ver, w=960, h=680, motion="off", lang=lang)
+    _shears_ready(S)
+    S.polls(2)
+    _frame(S)
+    title, name, _ = _clearance(S)
+    s = S.js(SHEARS_INFO)["tr"][3] / POSE_U[ver]
+    assert name >= NOTES_CLEAR[ver], (ver, lang, name)
+    assert title >= NOTES_CLEAR[ver] * s, (ver, lang, title, s)
+    S.close()
+
+
+LACE = """() => { const hd = document.querySelector('header'), a = getComputedStyle(hd, '::after'), b = hd.getBoundingClientRect().bottom;
+  return a.position === 'absolute' && a.content !== 'none' ? b - (parseFloat(a.bottom) || 0) : b; }"""
+STAGE_TEXT = r"""() => { const out = [];
+  const vis = e => !e.closest('[hidden]') && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden';
+  for (const e of document.querySelectorAll('#stage *')) {
+    if (!vis(e) || e.closest('svg')) continue;
+    for (const n of e.childNodes) if (n.nodeType === 3 && n.textContent.trim()) {
+      const rg = document.createRange(); rg.selectNodeContents(n);
+      for (const r of rg.getClientRects()) if (r.width > .5) out.push([e.id || e.className, n.textContent.trim().slice(0, 16), r.top, r.bottom]);
+    } }
+  return out; }"""
+
+
+@pytest.mark.parametrize("w,h", SIZES)
+@pytest.mark.parametrize("lang", ["zh", "en", "ja"])
+def test_stage_text_clear_of_header_lace(env, real, w, h, lang):
+    """评审 5/5（720）：「夜航灯」顶到顶栏花边。舞台里每一段字（字框，不只是盒子）都在顶栏花边（header::after 挂下来的 14px）下沿 + 2px 以下，三套主题。"""
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
+    S.polls(2)
+    lace = S.js(LACE)
+    assert lace > S.js("() => document.querySelector('header').getBoundingClientRect().bottom") + 10        # 花边真的挂下来了
+    for th in THEMES:
+        _theme(S, th)
+        _frame(S)
+        bad = [x for x in S.js(STAGE_TEXT) if x[2] < lace + 2]
+        assert not bad, (th, lace, bad)
+    S.close()
+
+
+@pytest.mark.parametrize("w,h", [(720, 450), (960, 680)])
+@pytest.mark.parametrize("lang", ["en", "ja"])
+def test_meta_breaks_only_between_segments(env, real, w, h, lang):
+    """评审 5/5：说明行在词中间断开（en「Game / audio」、ja「ゲー / ム音」）。信息行每段（BPM、游戏声……）是一个不折行的 .st-mseg，
+    真实数据下一行放下；把这一行硬压窄到要折两行时，也只在「 · 」处断，每段自己仍是一行。反例：段内允许折行（white-space:normal）就量得出断开。"""
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
+    S.polls(2)
+    SEG = """() => [...document.querySelectorAll('#st-meta .st-mseg')].map(e => { const rg = document.createRange(); rg.selectNodeContents(e);
+      return [e.textContent, new Set([...rg.getClientRects()].filter(r => r.width > .5).map(r => Math.round(r.top))).size]; })"""
+    r = S.js(SEG)
+    assert len(r) >= 2 and all(n == 1 for _, n in r), r
+    assert S.js("() => !document.querySelector('#st-meta').classList.contains('st-m2')")       # 真实数据：一行
+    narrow = "() => { const m = document.querySelector('#st-meta'); m.classList.add('st-m2'); m.style.width = '150px'; m.style.maxWidth = '150px'; }"
+    S.js(narrow)
+    r = S.js(SEG)
+    lines = S.js("() => { const rg = document.createRange(); rg.selectNodeContents(document.querySelector('#st-meta')); return new Set([...rg.getClientRects()].filter(r => r.width > .5).map(r => Math.round(r.top))).size; }")
+    assert lines >= 2 and all(n == 1 for _, n in r), (lines, r)
+    S.js("() => document.querySelectorAll('#st-meta .st-mseg').forEach(e => e.style.whiteSpace = 'normal')")
+    assert any(n > 1 for _, n in S.js(SEG))                               # 反例
+    S.close()
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "ja"])
+@pytest.mark.parametrize("ver", ["r35", "r33"])
+def test_720_controls_scissors_and_status(env, real, lang, ver):
+    """评审 720 档 0/5：下一首、音量、剪刀都没了，状态胶囊只剩灯。
+    - 下一首：「下一首 + 歌名」一行在「换一首」下面，不省略；音量：喇叭 + 滑轨（≥ 64px，键盘 slider）+ 百分比，都看得见（不收成悬停弹层）；
+    - 剪刀：36px 剪线剪刀（snip36，冠朝上，θ 在素材写的 [12, 42] 里），身长 36px（顺着斜边转以后外接框 33–42px），离歌名、场景大字、下一站、眉标、播放键、换一首、下一首、音量 ≥ 8px，大剪刀照旧不画；
+    - 顶栏状态芯片带字（data-chips ≠ dot，「大厅」看得见）。"""
+    S = _stage_with_shears(env, ver, w=720, h=450, motion="off", lang=lang)
+    S.polls(2)
+    S.P.p.wait_for_function("() => { const g = document.querySelector('#stage > .ps-snip g[transform]'); return !!g; }")
+    _frame(S)
+    r = S.js("""() => { const q = s => document.querySelector(s), R = e => e.getBoundingClientRect(), v = e => !!e && !e.closest('[hidden]') && getComputedStyle(e).display !== 'none'
+        && getComputedStyle(e).visibility !== 'hidden' && R(e).width > 0;
+      const nx = q('#st-nx'), nv = q('#st-nx .st-nxv'), trk = q('#st-ctl .ms-vtr'), pct = q('#st-ctl .ms-vpct'), sn = q('#stage > .ps-snip'), big = q('#stage > .ps-shears');
+      const g = sn.querySelector(':scope > g').getBoundingClientRect();
+      return {nx: v(nx) && nx.textContent, nxOver: nv.scrollWidth > nv.clientWidth, trk: v(trk) && R(trk).width, role: trk.getAttribute('role'), pct: v(pct) && pct.textContent,
+              snip: getComputedStyle(sn).display, theta: +sn.dataset.theta, ver: sn.dataset.ver, gh: g.height, big: big ? getComputedStyle(big).display : 'none',
+              chips: q('header').dataset.chips, phase: v(q('#phase')) && q('#phase').textContent}; }""")
+    assert r["nx"] and "Glass Harbor" in r["nx"] and not r["nxOver"], r
+    assert r["trk"] >= 64 and r["role"] == "slider" and r["pct"] == "80", r
+    assert r["snip"] != "none" and r["big"] == "none" and r["ver"] == ver and 12 <= r["theta"] <= 42 and 33 <= r["gh"] <= 42, r   # 身长 36（转之前的包围盒），顺斜边转 ~14° 后外接框略高
+    assert r["chips"] in ("full", "short") and r["phase"], r
+    from scipy import ndimage
+    sn = _mask(S, "() => { document.querySelector('.ps-snip').style.visibility = 'hidden'; }", "() => { document.querySelector('.ps-snip').style.visibility = ''; }")
+    assert sn.sum() > 150, sn.sum()
+    d = ndimage.distance_transform_edt(~sn)
+    for sel in ("#st-title", "#st-name", "#st-ns", "#st-sk", "#st-pp", "#st-sw", "#st-nx", "#st-ctl .ms-vol"):
+        m = _mask(S, f"() => {{ document.querySelector('{sel}').style.visibility = 'hidden'; }}", f"() => {{ document.querySelector('{sel}').style.visibility = ''; }}")
+        assert m.sum() > 50 and float(d[m].min()) >= 8, (sel, float(d[m].min()))
+    assert S.P.errs == []
+    S.close()
+
+
+def _contrast(a, b):
+    la, lb = _lum(a), _lum(b)
+    return (max(la, lb) + .05) / (min(la, lb) + .05)
+
+
+NOW_SHADOW_GEO = r"""() => { const c = document.querySelector('#lgroups .lg-card[data-state=playing]'); if (!c) return null;
+  const f = getComputedStyle(c).filter, R = e => e.getBoundingClientRect();
+  if (!f || f === 'none') return {f, hits: []};
+  const m = /drop-shadow\((?:rgba?\([^)]*\)\s*)?(-?[\d.]+)px\s+(-?[\d.]+)px/.exec(f);
+  const dx = +m[1], dy = +m[2], a = R(c), sh = {left: a.left + dx, right: a.right + dx, top: a.top + dy, bottom: a.bottom + dy};
+  const hits = [];
+  for (const o of document.querySelectorAll('#lgroups .lg-card')) if (o !== c) {
+    const b = R(o), gap = Math.max(b.left - sh.right, sh.left - b.right, b.top - sh.bottom, sh.top - b.bottom);
+    if (gap < 2) hits.push([o.dataset.scene, Math.round(gap * 10) / 10]);
+  }
+  return {f, dx, dy, hits}; }"""
+
+
+@pytest.mark.parametrize("w,h", SIZES)
+def test_now_card_shadow_never_overlaps_neighbours(env, real, w, h):
+    """评审 5/5（蓝白，已核对）：选中卡下面一块深灰错位阴影压到下一块。几何：每个尺寸 × 三套主题，正在放那块的硬投影（filter 里的 drop-shadow 错位）
+    移过去以后离任何别的卡 ≥ 2px，或者这一档就不画投影（720）；这条对每一块轮到「正在放」的卡都查（列首、列中、列尾）。
+    颜色：蓝白的 --sh-hard-sm 压在 --stage-bg 上只是一层淡蓝（和底色的亮度比 ≤ 1.6），不再是深灰。反例：960 行距改回 6，就量得出压到下一块。"""
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang="zh")
+    S.polls(2)
+    bad = []
+    for sc in ("lobby", "matchmaking", "champ_select", "dragon", "enemy_wipe", "victory"):
+        if sc != "lobby":
+            SZ._goto(S, sc)
+        for th in THEMES:
+            _theme(S, th)
+            _frame(S)
+            r = S.js(NOW_SHADOW_GEO)
+            assert r is not None, sc
+            if r["hits"]:
+                bad.append((sc, th, r))
+    assert not bad, bad[:6]
+    _theme(S, "blue-white")
+    tok, bg = S.js("() => { const cs = getComputedStyle(document.documentElement); return [cs.getPropertyValue('--sh-hard-sm').trim(), cs.getPropertyValue('--stage-bg').trim()]; }")
+    r, g, b, al = _shadow_rgba(tok)
+    hx = bg.lstrip("#")
+    base = [int(hx[i:i + 2], 16) for i in (0, 2, 4)]
+    comp = [c * al + o * (1 - al) for c, o in zip((r, g, b), base)]
+    assert _contrast(base, comp) <= 1.6, (tok, comp)
+    if w == 960:
+        SZ._goto(S, "lobby")
+        S.js("() => { const s = document.createElement('style'); s.textContent = 'html[data-look=poster] #lkr.lkr{--row-gap:6px}'; document.head.append(s); }")
+        _frame(S)
+        assert S.js(NOW_SHADOW_GEO)["hits"]                                # 反例
+    assert S.P.errs == []
+    S.close()

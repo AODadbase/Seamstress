@@ -222,7 +222,7 @@ html[data-theme="blue-white"]{color-scheme:light;
   --grp-client:#3D5CB8; --grp-rift:#1E7A58; --grp-result:#86600F;
   --now-face-1:#2F6FD0; --now-face-2:#1B4FAE;
   --slab-1:var(--gwen); --slab-2:var(--gwen); --slab-3:var(--gwen-hi);   /* round9 PR-7：海报色块暂定（PR-9 改深色岛），取剪刀定稿蓝白实景的两色，不另起色值 */
-  --sh-hard-sm:8px 8px 0 rgba(3,6,26,.55);  /* round9 PR-7：同 :root（键集合一致；蓝白暂定，PR-9 再定） */
+  --sh-hard-sm:8px 8px 0 rgba(20,68,143,.22);  /* round9 PR-7：蓝白取值（同错位；颜色 = 蓝白 --stage-hi-lo 的 22%）。原来照抄 :root 的深蓝黑 55%，压在浅底上是一块深灰（评审 5/5「后面还露出一张卡」）；PR-9 再定 */
 }
 @font-face{font-family:"Seamstress Chalk";src:url("assets/fonts/wenkai-subset.ttf") format("truetype");font-display:swap}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -1599,7 +1599,7 @@ html[data-look="silk"] .lg-sk .lg-ska{grid-area:1/2/3/3;align-self:center;displa
    #st-ctl / .st-side 在海报里是 display:contents（DOM 和 Tab 顺序不变：眉标 → 暂停 → 换一首 → 播放列表 / 本局 → 音量 → 波形 → 卡片），各自摆位置。
    下半屏 = 每组一行组标签 + 带折角的布块，两行一列往右排（真实数据 15 个场景：3 / 6 / 4 / 2 → 2 + 3 + 2 + 1 列）。
    没有任何过渡 / 动画（剪刀「咔嚓」、换字在 PR-8）；卡片尺寸只和窗口、卡片数有关，和状态无关（§5.1）。 */
-html[data-look="poster"] .lkr{--padx:64px;--npx:68.75cqw;--npw:calc(100cqw - var(--npx) - var(--padx));--pp:12cqh;--rowa:26.7cqh;--rowb:calc(var(--rowa) + var(--pp) + 14px);
+html[data-look="poster"] .lkr{--padx:64px;--npx:calc(68.75cqw + 2px);--npw:calc(100cqw - var(--npx) - var(--padx));--pp:12cqh;--rowa:26.7cqh;--rowb:calc(var(--rowa) + var(--pp) + 14px);
   --namew:41cqw;--ps-ink:var(--bg-deep);--tile-h:10.4cqh;--fd:calc(var(--fold) * .6);--col-gap:12px;--row-gap:12px;--grp-gap:24px;--act:28px;--pbw:36px;--pbg:8px;
   gap:0;padding:0}
 html[data-theme="blue-white"][data-look="poster"] .lkr{--ps-ink:var(--bar-text)}   /* 蓝白暂定（PR-9 改深色岛）：色块是格温蓝，字用骨架上的浅色 */
@@ -1620,7 +1620,8 @@ html[data-look="poster"] .ps-sheen{opacity:.28}
 html[data-look="poster"] .ps-edge{fill:none;stroke:var(--mist);stroke-width:2px;stroke-opacity:.6}
 html[data-look="poster"] .ps-e2{stroke-width:1.5px;stroke-opacity:.45}
 html[data-look="poster"] .ps-shears{position:absolute;left:0;top:0;width:100%;height:100%;z-index:-1;pointer-events:none;overflow:visible}
-@container (max-width:799px){html[data-look="poster"] .ps-shears{display:none}}   /* §3.2：宽 < 800 不画大剪刀 */
+html[data-look="poster"] .ps-snip{position:absolute;left:0;top:0;width:100%;height:100%;z-index:-1;pointer-events:none;overflow:visible;display:none}
+@container (max-width:799px){html[data-look="poster"] .ps-shears{display:none}html[data-look="poster"] .ps-snip{display:block}}   /* §3.2：宽 < 800 不画大剪刀，换成 36px 剪线剪刀（snip36） */
 /* 大剪刀按主题换色（= 定稿 shears-poster.css，只加了 html[data-look="poster"]；只用现有 token，SVG 属性里的色值只是 CSS 没到时的后备） */
 html[data-look="poster"]:not([data-theme]) .shp-k{fill:var(--bg-deep)} html[data-look="poster"]:not([data-theme]) .shp-ks{stroke:var(--bg-deep)}
 html[data-look="poster"]:not([data-theme]) .shp-d{fill:var(--bow)} html[data-look="poster"]:not([data-theme]) .shp-ds{stroke:var(--bow)}
@@ -1654,7 +1655,7 @@ html[data-look="poster"] .st-eb:focus-visible{outline-color:var(--ps-ink)}
 html[data-look="poster"] .st-eb .st-kk::before{content:none}
 html[data-look="poster"] .st-eb .st-ord::before{white-space:pre}
 html[data-look="poster"] .st-eb .st-kk:not(:empty)+.st-ord{margin-inline-start:-14px}
-html[data-look="poster"] .st-eb .st-ord:empty{display:none}
+html[data-look="poster"] .st-eb .st-ord{display:none}   /* 曲号归到右栏歌名上方的眉标（.st-sk，定稿「01 / 03 · 歌单「大厅」」）；读屏名字里照旧有 */
 html[data-look="poster"] .st-ord{font-variant-numeric:tabular-nums}
 html[data-look="poster"] .st-grp{display:inline-flex;align-items:center;height:30px;padding:0 22px 0 12px;font-weight:var(--fw-display);color:var(--stage-hi);background:var(--ps-ink);
   clip-path:polygon(0 0,100% 0,calc(100% - 10px) 100%,0 100%)}
@@ -1677,12 +1678,20 @@ html[data-look="poster"] .st-nsw::before{content:"· ";font-weight:var(--fw-medi
 html[data-look="poster"] .st-nsw{overflow:visible;text-overflow:clip;max-width:100%}   /* 第三段（为什么 / 跳过了谁）不省略：放不下先换到第二行，再缩字（fitText），最后才折行 */
 html[data-look="poster"] .st-nsw.st-wrap{white-space:normal}
 /* 右栏「正在播放」：歌名（--fs-song-poster）→ 信息行 → 播放键 · 换一首 · 下一首 → 音量 · 播放列表 · 本局 */
-html[data-look="poster"] :is(.st-song,.st-msg){position:absolute;left:var(--npx);top:13.3cqh;width:var(--npw);display:flex;flex-direction:column;align-items:flex-start;gap:6px}   /* 歌名字形的左上角离剪刀上指环 ≥ 定稿 NOTES 实测（r33 69.6px），1440 下歌名顶 ≈ y102 */
+html[data-look="poster"] :is(.st-song,.st-msg){position:absolute;left:var(--npx);top:calc(13.3cqh - var(--sk-up,0px));width:var(--npw);display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+/* 右栏 x = 68.75% + 2px（定稿 .np 在 x990；多出的 2px 让英文页 r33 后备的歌名间距也 ≥ 69.6 × 剪刀缩放）。有眉标时整段上移「眉标一行 18 + 间距 8 + 2」：歌名字形的顶 = 定稿（1440 下页面 y180，眉标字形 y153 ≈ 定稿 152）；歌名到剪刀上指环 ≥ 定稿 NOTES（r35 65.5 / r33 69.6px） */
+html[data-look="poster"] .st-song:has(> .st-sk:not([hidden])){--sk-up:28px}
+/* 歌名上方的眉标（定稿 .np .k：等宽字、第几首用亮青）：stage.js 按 looks.poster.kicker 写，信息行里就不再重复歌单 */
+html[data-look="poster"] .st-sk{max-width:100%;font-family:var(--mono);font-size:var(--fs-lg);font-weight:var(--fw-medium);letter-spacing:.08em;color:var(--text-2);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+html[data-look="poster"] .st-ski{font-weight:var(--fw-semibold);color:var(--stage-hi)}
+html[data-look="poster"][data-theme="blue-white"] .st-ski{color:var(--gwen)}   /* 蓝白（暂定）浅底上 --stage-hi 只有 ~4:1，14px 字要 4.5：同组标签用 --gwen */
 html[data-look="poster"] .st-title{max-width:100%;font-family:var(--font-stage);font-size:var(--fs-song-poster);font-weight:var(--fw-display);line-height:calc(var(--fs-song-poster) * 1.08);
   color:var(--text);white-space:nowrap;overflow:visible;overflow-wrap:normal}
 html[data-look="poster"] .st-title.st-clip{overflow:hidden;text-overflow:ellipsis}
 html[data-look="poster"] .st-meta{max-width:100%;font-size:var(--fs-lg);font-weight:var(--fw-medium);color:var(--text-2);white-space:nowrap;overflow:hidden}
 html[data-look="poster"] .st-meta.st-m2{white-space:normal;overflow-wrap:normal}   /* 缩到 12px 还放不下：两行（stage.js fitText） */
+html[data-look="poster"] .st-meta .st-mseg{white-space:nowrap}   /* 折行只在「 · 」处（每段整段不断：ja「ゲーム音：そのまま」、en「Game audio: Normal」） */
 /* 信息行缩到 12px 还放不下（960 / 720 档的英文 / 日文）：折成两行，整段改成底边对齐播放键上方、往上长，不省略、不压播放键 */
 html[data-look="poster"] .st-song:has(.st-m2){top:calc(var(--rowa) - .6cqh - 6px);transform:translateY(-100%)}
 @container (min-height:740px){html[data-look="poster"] .st-meta{font-size:var(--fs-xl)}}
@@ -1843,12 +1852,14 @@ html[data-look="poster"] .lg-sk .lg-ska{display:none}
 /* —— 960 档（< 1200 宽，§3.2：左右留白 32；右栏 x = 64.6%；色块矮一点给波形留出时间标签那一行）。下半屏改三行一列（同丝绸 960：15 个场景两行排不下），
    每块两行字（名字 + 状态）+ 右侧一枚 24px 圆钮；团战四张排 2 × 2 —— */
 @container (max-width:1199px){
-  html[data-look="poster"] .lkr{--padx:32px;--npx:64.6cqw;--rowa:25cqh;--pbw:32px;--pbg:6px;--tile-h:48px;--row-gap:6px;--col-gap:8px;--grp-gap:16px;--act:24px;--fd:calc(var(--fold) * .4)}
+  html[data-look="poster"] .lkr{--padx:32px;--npx:calc(64.6cqw + 10px);--rowa:25cqh;--pbw:32px;--pbg:6px;--tile-h:44px;--row-gap:12px;--col-gap:12px;--grp-gap:16px;--act:24px;--fd:calc(var(--fold) * .4)}
+  /* 行距 / 列距 12（原来 6 / 8）：正在放那块的硬投影错位 8px，比间距大就压到下一块（评审 5/5：蓝白 960 压到「匹配中」顶边）。卡高 48 → 44，三行总高不变 */
   html[data-look="poster"] .ps-slab{height:44cqh}
   html[data-look="poster"] :is(.st-name,.st-fit){font-size:min(var(--fs-stage-poster),13.75cqw)}   /* §3.2：960 档大字 132（= 960 宽的 13.75%），色块矮了，跟高度走会顶到眉标 */
   html[data-look="poster"] .st-ns{top:calc(39cqh + 1lh);font-size:var(--fs-md)}
   html[data-look="poster"] .st-eb{top:4.8cqh}                     /* 大字 132 的中日文字形高出行盒（行高 .92）：眉标往上让一点 */
   html[data-look="poster"] .st-song{top:calc(var(--rowa) - .6cqh - 6px);transform:translateY(-100%)}   /* 右栏矮：歌名行一律底边对齐播放键上方 */
+  html[data-look="poster"] .st-sk{font-size:var(--fs-md);letter-spacing:.02em}   /* 右栏只有 ~290 宽：日文「プレイリスト「…」」一行放得下 */
   html[data-look="poster"] .st-wave{height:6cqh}
   html[data-look="poster"] .st-tl{bottom:calc(100% + 4px)}
   html[data-look="poster"] .st-ph{top:-14px;height:calc(100% + 24px)}
@@ -1870,30 +1881,42 @@ html[data-look="poster"] .lg-sk .lg-ska{display:none}
   html[data-look="poster"] .lg-act{grid-area:1/2/3/3;align-self:center}
   html[data-look="poster"] .lg-card[data-state=empty] .lg-act{grid-area:2/1/3/2;align-self:start;font-size:var(--fs-sm);line-height:var(--fs-xl)}
 }
-/* —— 720 档（< 840 宽，§3.2 紧凑档）：没有大剪刀；色块 60% 宽、大字 72（最小 48，再换两行）；右栏 x = 61.7%：歌名 → 信息行 → 播放键 44 + 换一首 → 音量（喇叭）· 图标钮；
-   下一首进「换一首」的 title；时间标签挪到竖条下面（上面贴着色块）。下半屏每块一行（名字 + 24px 圆钮），三行一列 —— */
+/* —— 720 档（< 840 宽，§3.2 紧凑档）：大剪刀换成一把 36px 剪线剪刀（snip36）骑在色块斜边上；色块 60% 宽、大字 72（最小 48，再换两行）；
+   舞台只有 204 高，顶栏花边挂进来 14px：所有字从舞台 y18 起（花边下面再空 4px）。右栏 x = 61.7%，从上到下 = 眉标 12 → 歌名 22 → 信息行 12（一行）
+   → 播放键 44 + 换一首 / 下一首（只留歌名）→ 音量一行（喇叭 + 滑轨 + 百分比，不收成弹层）· 图标钮 → 竖条波形（时间标签在竖条下面）。
+   下半屏每块一行（名字 + 24px 圆钮），三行一列 —— */
 @container (max-width:839px){
-  html[data-look="poster"] .lkr{--padx:24px;--npx:61.7cqw;--pp:44px;--rowa:72px;--rowb:calc(var(--rowa) + var(--pp) + 4px);--namew:40cqw;--tile-h:24px;--row-gap:4px;--col-gap:6px;--grp-gap:10px;
+  html[data-look="poster"] .lkr{--padx:24px;--npx:61.7cqw;--pp:44px;--rowa:86px;--rowb:calc(var(--rowa) + var(--pp) + 6px);--pbw:24px;--pbg:6px;--namew:40cqw;--tile-h:24px;--row-gap:4px;--col-gap:6px;--grp-gap:10px;
     --fd:8px;--act:20px}
-  html[data-look="poster"] .ps-slab{top:0;height:140px;width:60cqw}
-  html[data-look="poster"] .st-eb{top:12px;min-height:20px;gap:10px;font-size:var(--fs-md)}
+  html[data-look="poster"] .ps-slab{top:0;height:148px;width:60cqw}
+  html[data-look="poster"] .st-eb{top:16px;min-height:20px;gap:10px;font-size:var(--fs-md)}
   html[data-look="poster"] .st-eb .st-kk:not(:empty)+.st-ord{margin-inline-start:-10px}
   html[data-look="poster"] .st-grp{height:20px;padding:0 16px 0 8px}
   html[data-look="poster"] :is(.st-name,.st-fit){font-size:min(var(--fs-stage-poster),10cqw)}   /* §3.2：720 档大字 72（= 720 宽的 10%；不跟高度走，色块是定高 128） */
-  html[data-look="poster"] .st-name:not(.st-fit){top:36px}
-  html[data-look="poster"] .st-ns{top:138px;width:calc(60cqw - var(--padx) - 44px);font-size:var(--fs-sm)}   /* 720 没有剪刀：下一站可以写到色块斜边前（一行放得下就不折） */
+  html[data-look="poster"] .st-name:not(.st-fit){top:46px}   /* 中日文 72px 字形高出行盒（行高 .92）约 5px：离眉标底 ≥ 4px */
+  html[data-look="poster"] .st-ns{top:146px;width:calc(60cqw - var(--padx) - 44px);font-size:var(--fs-sm)}   /* 720 只有一把 36px 小剪刀（在下一站上面那段斜边上）：下一站可以写到色块斜边前（一行放得下就不折） */
   html[data-look="poster"] :is(.st-song,.st-msg){gap:2px}
-  html[data-look="poster"] .st-msg{top:10px}
-  html[data-look="poster"] .st-song{top:calc(var(--rowa) - 4px)}
+  html[data-look="poster"] .st-msg{top:18px}
+  html[data-look="poster"] :is(.st-song,.st-song:has(.st-m2)){top:18px;transform:none}   /* 从花边下面往下排（960 档那条「底边对齐播放键」在这里会顶进花边） */
+  html[data-look="poster"] .st-sk{font-size:var(--fs-sm);letter-spacing:0}
   html[data-look="poster"] .st-title{font-size:var(--fs-3xl);line-height:var(--fs-4xl)}
   html[data-look="poster"] .st-meta{font-size:var(--fs-sm)}
   html[data-look="poster"] .st-msg{font-size:var(--fs-md)}
-  html[data-look="poster"] .st-side{left:calc(var(--npx) + var(--pp) + 10px)}
-  html[data-look="poster"] .st-sw{height:32px;padding:0 12px 0 14px}
-  html[data-look="poster"] .st-nx{display:none}
-  html[data-look="poster"] .st-wave{top:156px;height:24px}
+  html[data-look="poster"] .st-side{left:calc(var(--npx) + var(--pp) + 10px);gap:2px}
+  html[data-look="poster"] .st-sw{height:28px;padding:0 12px 0 14px}
+  html[data-look="poster"] .st-nx{gap:6px;padding-left:2px;font-size:var(--fs-sm)}
+  html[data-look="poster"] .st-nxv{font-size:var(--fs-sm)}
+  /* 音量一行：不收成喇叭弹层（music.js < 1100 的规则），喇叭 + 滑轨 + 百分比都在；放不下「音量」两个字时 fitText 照旧收掉它（.st-vnc） */
+  html[data-look="poster"] .st-ctl .ms-vol{gap:6px}
+  html[data-look="poster"] .st-ctl .ms-mute{width:24px;height:24px}
+  html[data-look="poster"] .st-ctl .ms-vpop{position:static;flex:1 1 auto;width:auto;min-width:0;flex-direction:row;align-items:center;gap:8px;padding:0;
+    background:none;box-shadow:none;border-radius:0;opacity:1;visibility:visible;transform:none}
+  html[data-look="poster"] .st-ctl .ms-vpop::after,html[data-look="poster"] .st-ctl .ms-mute::before{content:none}
+  html[data-look="poster"] .st-ctl .ms-vpop .ms-vtr{flex:1 1 auto;min-width:64px}
+  html[data-look="poster"] .st-ctl .ms-vpct{display:inline;min-width:24px;font-size:var(--fs-sm)}
+  html[data-look="poster"] .st-wave{top:164px;height:18px}
   html[data-look="poster"] .st-tl{bottom:auto;top:calc(100% + 2px);font-size:var(--fs-sm)}
-  html[data-look="poster"] .st-ph{top:-6px;height:calc(100% + 12px)}
+  html[data-look="poster"] .st-ph{top:-4px;height:calc(100% + 8px)}
   html[data-look="poster"] .st-ph::before{top:-4px;width:8px;height:8px;margin-left:-4px;outline-width:2px}
   html[data-look="poster"] .stg[data-state=empty] .st-pp{height:36px;top:calc(var(--rowa) + 4px);padding:0 18px;font-size:var(--fs-lg)}
   html[data-look="poster"] .lgs{padding:2px var(--padx) 10px}
@@ -1912,7 +1935,12 @@ html[data-look="poster"] .lg-sk .lg-ska{display:none}
   html[data-look="poster"] .lg-card[data-state=empty] .lg-act::before{content:"＋";position:static;width:auto;height:auto;margin:0;background:none;clip-path:none;font-size:var(--fs-lg);font-weight:var(--fw-semibold)}
   html[data-look="poster"] .lg-sk .lg-skn{grid-area:1/1/2/2;width:56px;height:10px;margin:0}
   html[data-look="poster"] .lg-sk .lg-sks{display:none}
+  /* 正在放那块不抬（§3.1 同丝绸 720）：行距 4 / 列距 6 比硬投影的 8px 错位小，投影会压到邻块；靠亮青粗描边 + 实心面 + 暂停钮认 */
+  html[data-look="poster"] .lg-card[data-state=playing]{filter:none}
 }
+/* 海报 720 档（窗口 < 840 宽）的顶栏：状态芯片要带字（「大厅」「战报 · 关」，评审：只剩两颗灯看不懂）——品牌字 SEAMSTRESS 先收起，只留头像徽标
+   （fitHeader 逐级收起时，芯片收成灯在品牌字收起之前；这里让出品牌字那 ~160px，芯片就不用收成灯）。只命中海报，经典 / 丝绸不变 */
+@media (max-width:839.98px){html[data-look="poster"] header .brand h1{display:none}}
 /* N-4：旧底色层在 body::before / ::after（z 0）下面，新主题的暗角一开始就压在旧的浅底上（蓝白 → 墨白中下方一块亮斑）。
    过渡开始时把两个伪元素压到 opacity 0，再和底色层一起用 --d-theme 淡入（动效关闭不走这里） */
 body::before,body::after{transition:opacity var(--d-theme) var(--ease-out)}
