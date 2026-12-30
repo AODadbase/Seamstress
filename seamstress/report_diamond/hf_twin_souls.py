@@ -112,8 +112,9 @@ def _track(cv, g: dict, cols: dict, lose: bool, img=None, origin: tuple = (0, 0)
 
 def header(cv, w: float, h: float, tok: dict, lose: bool) -> None:
     """页眉下沿就是绳（build 里和页边那一段一起画：它们是同一根）。这里只把页眉布的下沿收一道暗边，绳压在上面才有厚度。"""
-    L = core.layer(cv, (0, core.H0 - 1.2, w, core.H0 + .2))
-    L.fill(core.rect(core.FW, core.H0 - 1.0, w - core.FW, core.H0), _mix(RS.cloth_colors(TID, lose)["band"], DEEP, .45), .8)
+    H0 = core.h0(cv)
+    L = core.layer(cv, (0, H0 - 1.2, w, H0 + .2))
+    L.fill(core.rect(core.FW, H0 - 1.0, w - core.FW, H0), _mix(RS.cloth_colors(TID, lose)["band"], DEEP, .45), .8)
     L.commit()
 
 
@@ -124,7 +125,7 @@ def _geo(cv, w: float, drop: float = 0.0, note: bool = True) -> dict | None:
         return None
     a, xe, b, by = slot["bar"]
     by += drop
-    lx, ys, R, r2 = ROPE["x"], ROPE["y"], ROPE["turn"], ROPE["turn2"]
+    lx, ys, R, r2 = ROPE["x"], ROPE["y"] - core.H0 + core.h0(cv), ROPE["turn"], ROPE["turn2"]
     xr = w - core.FW - .2
     seam = [(xr, ys), (lx + R, ys)] + core.arc(lx + R, ys + R, R, -90, -180, 14)[1:]
     rows = getattr(cv, "team_rows", None) or []
@@ -239,7 +240,7 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
     W = ROPE["w"]
     _track(cv, g, cols, lose)
     # 没有绳的底：页眉那一条、页边那一条、评分条那一条（和搭档的），动图里每帧从这里切一块重画
-    ys = ROPE["y"]
+    ys = ROPE["y"] - core.H0 + core.h0(cv)
     ybot = (g["mate"] or g)["by"]
     stages = {"seam": core.Stage(cv, (core.FW, ys - W, w - core.FW, ys + ROPE["turn"] + W), h),
               "lane": core.Stage(cv, (g["lx"] - W, ys + ROPE["turn"] - 2, g["lx"] + ROPE["turn2"] + W + 26, ybot + W + 2), h),

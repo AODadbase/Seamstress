@@ -118,6 +118,17 @@ def rep_of(name: str):
     return REPS[name]
 
 
+def lose_tie(rep: str, rows: list) -> list:
+    """拼旗测试用的负局（rift(5, False)）本来本队名次是 1 / 2 / 2 / 4 / 5（并列第 2，测「=2」那一组靠它）。main 的评分 v4
+    （PR 149）改了分数，这一局不再并列：这里把本队第 3 个计分的人的名次写回 2，还原原来的并列（只改名次，分数不动）。"""
+    if rep != "lose":
+        return rows
+    mine = [r for r in rows if r["mine"] and r["scored"]]
+    if len(mine) >= 3 and [r["rank"] for r in mine[:3]] == [1, 2, 3]:
+        mine[2]["rank"] = 2
+    return rows
+
+
 @contextlib.contextmanager
 def switch(on: bool):
     old = RD.ENABLED

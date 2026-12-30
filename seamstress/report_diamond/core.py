@@ -65,6 +65,11 @@ DEEP = RS.DEEP
 _W = charts.S["wide"]
 H0 = RS.HEAD["h"]
 
+
+def h0(cv) -> float:
+    """这张卡的页眉高（u）：cv.head_h，没给 = H0。H0 只是默认值，画的时候一律读这里（见 report_skin.head_h）。"""
+    return RS.head_h(cv)
+
 # 外框（u；都落在导出整像素上：1/3u = 1 px）：外暗线 → 3u 金属倒角带 → 暗槽 → 称号色嵌线
 FRAME = {"dark": 2 / 3, "bevel": 3.0, "groove": 1 / 3, "hair": 1 / 3}
 FW = sum(FRAME.values())                            # 外框总宽

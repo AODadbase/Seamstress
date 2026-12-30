@@ -150,3 +150,15 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if "slow" in item.keywords:
             item.add_marker(skip)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _drop_card_caches():
+    """出卡测试模块级的缓存（test_flag_r11._CACHE 给 r11–r13 共用、test_r13_radar_stack._CACHE）里存着整张画布
+    （6 px/u，一张约 60 MB）：一个模块跑完就清掉，整套测试一个进程跑下来内存不往上堆。"""
+    yield
+    for name in ("test_flag_r11", "test_r13_radar_stack"):
+        mod = sys.modules.get(name)
+        cache = getattr(mod, "_CACHE", None)
+        if isinstance(cache, dict):
+            cache.clear()

@@ -414,3 +414,20 @@ def test_report_fonts_cover_the_new_copy():
     cmap = set(TTFont(font).getBestCmap())
     need = set("".join(o["zh"] + o["en"] for o in raw(TITLES) + raw(TEAM)))
     assert not [c for c in need if ord(c) not in cmap and not c.isspace()]
+
+
+def test_team_lines_carry_a_valid_break_mark():
+    """[refresh r3] 每句都有手工断点（"br"：zh / en 各一处 |），去掉断点和原句一致；断点表里 152 条全在。"""
+    m = raw(TEAM)
+    for o in m:
+        br = o.get("br") or {}
+        assert br.get("zh", "").count("|") == 1 and br["zh"].replace("|", "") == o["zh"], o["id"]
+        assert br.get("en", "").count("|") == 1 and br["en"].replace("|", " ") == o["en"], o["id"]
+        a, b = br["zh"].split("|")
+        assert len(a) >= 2 and len(b) >= 2 and b[:1] not in "，。、；：！？）」』》”’…", o["id"]      # 不留孤字、避头
+    tb = R.team_breaks(TEAM)
+    assert len(tb) == 2 * len(m)
+    for o in m:
+        for lg in ("zh", "en"):
+            i = tb[o[lg]]
+            assert 0 < i < len(o[lg])

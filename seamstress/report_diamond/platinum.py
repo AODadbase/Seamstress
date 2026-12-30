@@ -157,7 +157,7 @@ def _thread_frame(cv, w: float, h: float, tok: dict, lose: bool) -> None:
     """接缝照铂金的做法（accent 2u + 冷银滚边，字标下断开，右端一道打结针）；左页边一条缎带从接缝底下出来，一路缝到
     卡底：偏一侧一道平针，上下两头各一道小的打结针（离主人那一行的打结针不到 RIBBON["near"] 的那一头不画），主人那一行
     一道宽的打结针横着把它钉住。"""
-    H, sw, gap = RS.HEAD["h"], RS.HEAD["seam"], RS.HEAD["gap"]
+    H, sw, gap = RS.head_h(cv), RS.HEAD["seam"], RS.HEAD["gap"]
     a, b = getattr(cv, "mark_span", (0, 0))
     x_r = w - RS.METAL["w"] - 9.0
     for xa, xb in ((0, a - gap), (b + gap, x_r)):
@@ -297,7 +297,7 @@ def _quilt_cap(cv, x0: float, x1: float, y: float, c: dict, up: bool) -> None:
 
 
 def _lamp_frame(cv, w: float, h: float, tok: dict, lose: bool) -> None:
-    H, gap = RS.HEAD["h"], RS.HEAD["gap"]
+    H, gap = RS.head_h(cv), RS.HEAD["gap"]
     a, b = getattr(cv, "mark_span", (0, 0))
     x0, sw = QUILT["x0"], QUILT["w"]
     x1 = x0 + sw
