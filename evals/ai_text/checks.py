@@ -116,7 +116,7 @@ def comments(rep, raw: str) -> dict:
     n_ok = sum(1 for v in per.values() if v == "ok")
     verdict = "ok" if n_ok == len(per) else ("partial" if n_ok else "fallback")
     final = {id_of.get(k, k): got for k, (got, _own) in finals.items()}
-    return {"verdict": verdict, "per": per, "flags": sorted(set(flags)), "final": final, **meta}
+    return {"verdict": verdict, "per": per, "flags": sorted(set(flags)), "final": final, **meta, "salvaged": bool(d.get("_salvaged"))}
 
 
 def voice_allowed(voice_id: str, lang: str) -> bool:

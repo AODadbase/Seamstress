@@ -154,6 +154,7 @@ reviewer 难负例 0/101；直白辱骂中文漏 0/20、英文 1/20。按 PM 第
 - 评测第一次短评请求和线上一样只给 `TIMEOUT_S`（8 秒）总期限，原来给 30 秒，超时比线上少。
 - summary 的 comments 多了：`players`（总人数）、`player_breakdown_first` / `player_breakdown`（重写前 / 后，按人分 infra 超时或坏 JSON、length 超长、other 其余规则）、`ms_buckets`（第一次耗时 ≤4 秒 / 4–6 / 6–8 / 超过 8 / 超时）。
 - 每人两句备选：第一句不合格用第二句；整批查退回的人换上第二句再查一轮；第二句和第一句中文相邻两字重合 ≥ 60%（换个词）就不算备选（记 `alt_same`）。线上 `grade` 和评测 `checks.comments` 共用 `ai_comments.choose`。`MAX_TOKENS` 700 → 900（两句都顶到硬上限、偏多地估约 580）。
+- 第二版（同日真跑后）：嵌套数组 `"p1": [{…}, {…}]` 在温度 1.3 下 12/70 局写坏 JSON（整局退回，占退回的 19 个百分点），改成平铺 `p1` / `p1b`；整份 JSON 坏了逐条捞能读的条目（`_salvage`），写坏的那位单独交给重写。summary 记 `alt_used` / `alt_same` / `salvaged`。
 - 代价：输出约多一倍（每局约 +140 token，约 ¥0.0003），第一次请求可能慢 1–3 秒，要看 `ms_buckets` 有没有把超时推高。
 
 ## 和对局数据矛盾的说法（`seamstress/ai_facts.py`，离线，不用密钥）
