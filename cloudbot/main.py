@@ -859,7 +859,10 @@ class CloudBot:
                 if clip is None:
                     await loop.run_in_executor(self.work_pool, settle, "skip")
                     log.info("对局 %s 不念：没有能听懂的声音（只有 espeak-ng，Azure 没配或这次没念成）", rep.game_id)
-                    self.text_later(rep, guild_id, ch, channel_id, script=script, why="failed" if self.cfg.azure_on else "setup")
+                    if box["emit"]:
+                        # 快速播报那一路（emit=False，后面还有对局详情再念一次）这次 Azure 没念成：不发「没念出来」，交给详情那一路定
+                        # （PM 12-30：别先说没念成、过一会儿又念了）。没配 Azure 的情况在上面 silent 那里就发了，两路一样，认领去重
+                        self.text_later(rep, guild_id, ch, channel_id, script=script, why="failed" if self.cfg.azure_on else "setup")
                     outcome("no_clear_voice", q, path, end_ms)
                     return "no_voice"
             if clip is None:

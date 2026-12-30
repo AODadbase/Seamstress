@@ -606,3 +606,47 @@ def test_no_text_without_a_match_id(monkeypatch, tmp_path):
     rep.game_id = 0
     _run(bot, rep)
     assert sent == [] and bot._claims == []
+
+
+# ---------------------------------------------------------------- PM 12-30：快速播报那一路失败不抢先发文字
+def _two_paths(bot, rep, fast_ok, detail_ok, monkeypatch):
+    """先走快速播报（emit=False），再走对局详情（emit=True）；Azure 每一路成不成由参数定。认领按键只给第一次。"""
+    from seamstress import discord_bot as DB
+    sent = _texting(bot, monkeypatch)
+    seen = set()
+    monkeypatch.setattr(DB, "voice_claim", lambda relay, token, ch_id, mid, **k: not (mid in seen or seen.add(mid)))
+    calls = iter([fast_ok, detail_ok])
+
+    def ai_clip(*a, **k):
+        if next(calls):
+            return _clip("azure")
+        raise AI.AIError("timeout", "tts")
+    monkeypatch.setattr(AI, "ai_clip", ai_clip)
+
+    async def go():
+        a = await bot.speak(rep, TM.G, TM.VC, path="vr", emit=False)
+        b = await bot.speak(rep, TM.G, TM.VC, path="match", emit=True)
+        await asyncio.gather(*list(getattr(bot, "text_tasks", ())))
+        return a, b
+    return asyncio.run(go()), sent
+
+
+def test_fast_path_failure_then_detail_success_posts_no_text(monkeypatch, tmp_path):
+    bot, rep, played, _u, _s = _speak_bot(monkeypatch, tmp_path, **AZ)
+    (a, b), sent = _two_paths(bot, rep, False, True, monkeypatch)
+    assert a == "no_voice" and b == "ok" and len(played) == 1
+    assert sent == []                                                  # 没有「这次没念出来」
+
+
+def test_both_paths_fail_posts_text_once(monkeypatch, tmp_path):
+    bot, rep, played, _u, script = _speak_bot(monkeypatch, tmp_path, **AZ)
+    (a, b), sent = _two_paths(bot, rep, False, False, monkeypatch)
+    assert a == b == "no_voice" and played == []
+    assert len(sent) == 1 and "这次没念出来" in sent[0] and sent[0].endswith(script["text"])
+
+
+def test_fast_path_without_azure_still_posts_text_once(monkeypatch, tmp_path):
+    # 没配 Azure：两路结果一样，快速那一路就发，详情那一路靠认领去重
+    bot, rep, played, _u, _s = _speak_bot(monkeypatch, tmp_path)
+    (a, b), sent = _two_paths(bot, rep, False, False, monkeypatch)
+    assert a == b == "no_voice" and played == [] and len(sent) == 1 and "语音没配好" in sent[0]
