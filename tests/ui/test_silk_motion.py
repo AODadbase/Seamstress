@@ -1134,12 +1134,13 @@ def test_pending_without_reply_returns_to_rest(env):
     S.js(DEFER, "scene_jump")
     b = S.P.p.locator("#st-sw").bounding_box()
     S.P.p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    t0 = S.js("() => MO.now()")                                        # 按下那一刻：等回话的时间轴从这里起
     S.P.p.mouse.down(); S.js("() => __moAdv(96, 16)"); S.P.p.mouse.up()
     D = S.js("() => MO.D")
-    S.js("(ms) => __moAdv(ms, 16)", D["hold"] - 200)
+    S.js("(ms) => __moAdv(ms, 16)", D["hold"] - 200 - 96)
     x = S.js(PEND_P)
     assert x["pend"] and x["sop"] < .7 and x["ring"] > .5, x
-    S.js("(ms) => __moAdv(ms, 16)", 200 + D["exitBar"] // 2)
+    S.js("(ms) => __moAdv(ms, 16)", t0 + D["hold"] + D["exitBar"] // 2 - x["t"])   # 退回那一段（--d-hold 起、长 --d-exit-bar）的正中
     m = S.js(PEND_P)
     assert x["sop"] + .1 < m["sop"] < 1 and 0 < m["ring"] < x["ring"], (x, m)          # 退回是 --d-exit-bar 里慢慢回去的（不是到点一帧跳回）
     S.js("(ms) => __moAdv(ms, 16)", D["exitBar"] - D["exitBar"] // 2 + 32)
