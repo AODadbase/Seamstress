@@ -188,6 +188,10 @@ def test_title_switch_never_doubled(env, motion, kind):
 PROG = """() => { const p = document.querySelector('#card-lobby .prog'), cs = getComputedStyle(p);
   return {op: +cs.opacity, sx: new DOMMatrix(cs.transform).a, tp: cs.transitionProperty, inline: p.style.cssText, h: p.getBoundingClientRect().height,
           active: p.parentElement.classList.contains('active')}; }"""
+# 进度线的淡入 / 淡出是 CSS 过渡，按真实时间走；它从样式重算那一刻才开始。满载 runner 上类名变了以后渲染要晚很久才轮到，
+# 固定等 300 / 400ms 不够（12-30 PR 179 CI：淡出等了 300ms 还剩 0.09；本地 CPU 降速 30 倍必现，剩 0.84）。
+# 改成等进度线上没有在跑的过渡，再断言终值；过渡有多长另由 cs.transitionDuration 断言（和 token 一致），不靠墙钟量。
+PROG_SETTLED = "() => document.querySelector('#card-lobby .prog').getAnimations().length === 0"
 
 
 @pytest.mark.parametrize("motion", ["full", "lite", "off"])
@@ -195,7 +199,7 @@ def test_card_progress_line_transform_only(env, motion):
     st = playing()
     P, _ = open_page(env, motion=motion, state=st)
     P.p.wait_for_function("() => document.querySelector('#card-lobby').classList.contains('active')")
-    P.p.wait_for_timeout(400)
+    P.p.wait_for_function(PROG_SETTLED)
     r = P.js(PROG)
     assert r["active"] and r["op"] > .8 and r["h"] == 2, r
     assert abs(r["sx"] - 40 / 200) < .02, r                             # pos / dur
@@ -205,7 +209,9 @@ def test_card_progress_line_transform_only(env, motion):
     assert max(others) == 0
     st["data"].update(playing="")
     P.p.wait_for_function("() => !document.querySelector('#card-lobby').classList.contains('active')")
-    P.p.wait_for_timeout(300)
+    if motion == "full":                                                # 淡出时长 = --d-exit-bar（不追帧、不拖尾）
+        assert P.js("() => [getComputedStyle(document.querySelector('#card-lobby .prog')).transitionDuration, getComputedStyle(document.documentElement).getPropertyValue('--d-exit-bar').trim()]") == ["0.12s", "120ms"]
+    P.p.wait_for_function(PROG_SETTLED)
     assert P.js(PROG)["op"] == 0
     P.close()
 
