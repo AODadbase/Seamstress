@@ -219,8 +219,9 @@ def both_writers(cv, plan, order, scale: int, kinds=None) -> dict:
 def study(name: str) -> dict:
     """出一张卡（缓存结果，不留画布）：{"png", "info", "enc": [both_writers 的结果，一次编码一项], "keep"}。
     keep（只有快档那一张留着）= (画布, 时间线, 置顶顺序)：给不走整张卡的测试直接调 _gif_encode 用。"""
-    if name in STUDIES:
-        return STUDIES[name]
+    key = (name, charts.RADAR_SPIN)                                # 轮换开关（conftest.spin_on）开着出的卡另记一份
+    if key in STUDIES:
+        return STUDIES[key]
     tid, kw, opt = CARDS[name]
     real, encs, args = charts._gif_encode, [], []
 
@@ -247,7 +248,7 @@ def study(name: str) -> dict:
         encs.append(both_writers(cv, plan, order, 2))
     out = {"png": s["png"], "info": s["info"], "enc": encs, "keep": args[0] if name in FAST else None}
     del s, args
-    STUDIES[name] = out
+    STUDIES[key] = out
     return out
 
 
@@ -326,6 +327,7 @@ def test_frame_boxes_are_the_whole_frame_difference(name):
         assert e["bad"] == [], (name, n, e["scale"], e["bad"][:3])
 
 
+@pytest.mark.usefixtures("spin_on")                    # 只有雷达轮换才有的行为（RADAR_SPIN，见 conftest.spin_on）
 def test_frame_boxes_hold_for_an_order_the_timeline_never_makes():
     """「两帧的差出不了两帧改过的几块」不靠时间线怎么排：近色沿用（_carry）会改写这一帧没贴过的块——字标扫光帧后面直接跟
     雷达过渡帧时，过渡帧的字标框里沿用了扫光帧的色号，再后面的落定帧要把它们换回来，而这两帧谁都没往字标框里贴过东西

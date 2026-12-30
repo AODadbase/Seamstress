@@ -152,6 +152,14 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip)
 
 
+@pytest.fixture
+def spin_on(monkeypatch):
+    """雷达轮换开关打开（charts.RADAR_SPIN = True：置顶第一名 + GIF 逐人轮换，叠放之前的画法）。只给轮换才有的那几条测试用
+    （雷达状态缓存 / 清理定时器 / 每个状态的调色板采样 / 轮换的帧数和时长）；叠放之后线上不走这条路，下一个 PR 连代码一起删。"""
+    from seamstress import charts
+    monkeypatch.setattr(charts, "RADAR_SPIN", True)
+
+
 @pytest.fixture(scope="module", autouse=True)
 def _drop_card_caches():
     """出卡测试模块级的缓存（test_flag_r11._CACHE 给 r11–r13 共用、test_r13_radar_stack._CACHE）里存着整张画布
