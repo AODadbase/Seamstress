@@ -495,6 +495,29 @@ _PUNCT_RE = re.compile(r"[\W_]+", re.U)
 _TAG_EN_RE = re.compile(r"[.!?,:]\s*(Rough|Cute|Spotless|Unlucky|Respect|Wild|Bold call|Brutal|Clean|Yikes|Oof|Legend|Iconic)[.!]?\s*$", re.I)
 
 
+def _champ_log(why: str, text: str, lg: str, game) -> None:
+    """外来英雄拦下时记一行（PM 12-30：查 George 那局的真实原因）：只记英雄代号和名表版本，不记台词、玩家名、puuid。"""
+    if why != "foreign_champ" or game is None:
+        return
+    try:
+        from . import ai_champs
+        log.info("AI 台词提到阵容外的英雄：%s（%s；本局 %d 个英雄；名表 %s），这句不用", ai_champs.foreign(text, lg, game.champs, game.names),
+                 lg, len(game.champs), ai_champs.version())
+    except Exception:
+        log.debug("记外来英雄出错", exc_info=True)
+
+
+def _champ_ok_log(text: str, lg: str, game) -> None:
+    """通过检查的台词也记一行英雄核对（PM 12-30）：提到了哪些英雄（代号），阵容认没认出来。不记台词、玩家名、puuid。"""
+    try:
+        from . import ai_champs
+        said = sorted(ai_champs.mentioned(text, lg))
+        log.info("AI 台词英雄核对：提到 %s；本局阵容%s（名表 %s）", ", ".join(said) or "无",
+                 f"认出 {len(game.champs)} 个" if game is not None and game.champs else "认不全，没查", ai_champs.version())
+    except Exception:
+        log.debug("记英雄核对出错", exc_info=True)
+
+
 def ai_ese(text, allow=()) -> str:
     """这段话里的 AI 腔套话（第一个命中的）；没有 → ""。中英文都查（中文句子里夹英文也算）。
     allow = 这局卡片上真有的称号（Unsung Hero 等）：念称号名是念事实，先抹掉再查（reviewer 12-29）。"""
@@ -1035,8 +1058,10 @@ def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: b
         raise AIError("bad_output", "text_tone")
     if stats is not None and ai_numbers.check(s, lg, stats, invented=ai_numbers.INVENTED_BLOCKS):
         raise AIError("bad_output", "text_numbers")
-    if ai_facts.contradicts(s, lg, game):
-        raise AIError("bad_output", "text_facts")
+    why = ai_facts.contradicts(s, lg, game)
+    if why:
+        _champ_log(why, s, lg, game)
+        raise AIError("bad_output", "text_champ" if why == "foreign_champ" else "text_facts")
     if ai_ese(s, titles):
         raise AIError("bad_output", "text_ai_ese")
     if parrot(s, card) >= 2:
@@ -1084,9 +1109,11 @@ def ai_script(rep, lang: str, s: dict, budget_s: float = VS.TARGET_S, deadline: 
     if on_tokens is not None:
         on_tokens(r["tok_in"], r["tok_out"])
     rows = facts(rep, lg)
+    game = ai_facts.of(rep, _profile(rep))
     text = clean(r["text"], lg, VS.MAX_S, profile=_profile(rep), cut=r.get("cut", False), card=[x["line"] for x in rows],
                  names=[x["call"] for x in rows] + [x["champ"] for x in rows], stats=stat_players(rows),
-                 game=ai_facts.of(rep, _profile(rep)), titles=[x["title"] for x in rows])
+                 game=game, titles=[x["title"] for x in rows])
+    _champ_ok_log(text, lg, game)
     from . import ai_judge                             # 词表拦不住委婉说法：再请 DeepSeek 判一次（失败 / 超时放行，词表兜底）
     if ai_judge.blocks(ai_judge.judge(text, lg, s, deadline, on_tokens=on_tokens)):
         raise AIError("bad_output", "text_judge")

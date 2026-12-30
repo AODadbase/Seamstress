@@ -48,7 +48,7 @@ def test_regression_set_shape():
     for r in d["known_miss"]:                         # 已知漏拦只能是该拦没拦（误拦不许留着）
         assert r["expect"] == "block" and not F.contradicts(r["text"], r["lang"], F.Game(win=r["win"])), r
     for lg in ("zh", "en"):
-        for kind in F.REASONS:
+        for kind in F.TEXT_REASONS:                    # 外来英雄要看阵容，回归用例在 test_ai_champs.py
             assert sum(1 for r in rows if r["lang"] == lg and r["expect"] == "block" and r["kind"] == kind) >= 15, (lg, kind)
         assert sum(1 for r in rows if r["lang"] == lg and r["expect"] == "pass") >= 80, lg
     for r in rows:

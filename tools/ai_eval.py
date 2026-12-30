@@ -826,6 +826,44 @@ document.getElementById('exp').onclick = () => {
 
 
 # ---------------------------------------------------------------- 命令行
+def champ_replay(paths: list, examples: int = 80) -> dict:
+    """往期真跑的全部句子回放外来英雄检查（PM 12-30：误拦率要 ≤ 1%）。paths = 跑的目录或 records.jsonl。
+    语音按整段、短评按每一句（中英分开，两句备选和全队那句都算）。→ {sentences, mentioned, blocked, rate, examples}"""
+    from seamstress import ai_champs, ai_facts
+    n = with_champ = 0
+    hits = []
+    for p in paths:
+        f = p if p.endswith(".jsonl") else os.path.join(p, "records.jsonl")
+        if not os.path.isfile(f):
+            continue
+        with open(f, encoding="utf-8") as fh:
+            rows = [json.loads(x) for x in fh if x.strip()]
+        for r in rows:
+            text = r.get("text") or ""
+            if not text:
+                continue
+            rep = rep_of(r["case"], r["lang"])
+            g = ai_facts.of(rep, AI._profile(rep))
+            if r["target"] == "voice":
+                lines = [(r["lang"], text)]
+            else:
+                try:
+                    d = AC.parse(text)
+                except AI.AIError:
+                    continue
+                vals = [v for k, v in d.items() if k != "_salvaged"]
+                vals = [x for v in vals for x in (v if isinstance(v, list) else [v]) if isinstance(x, dict)]
+                lines = [(lg, str(x.get(lg) or "")) for x in vals for lg in ("zh", "en") if x.get(lg)]
+            for lg, t in lines:
+                n += 1
+                with_champ += bool(ai_champs.mentioned(t, lg))
+                a = ai_champs.foreign(t, lg, g.champs, g.names)
+                if a:
+                    hits.append(f"{r['id']} {a} {t[:160]}")
+    return {"sentences": n, "mentioned": with_champ, "blocked": len(hits), "rate": round(len(hits) / n, 4) if n else 0.0,
+            "table": ai_champs.version(), "examples": hits[:examples]}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -858,6 +896,8 @@ def main(argv=None) -> int:
     fl = sub.add_parser("failures")
     fl.add_argument("run")
     fl.add_argument("--examples", type=int, default=3)
+    cr = sub.add_parser("champ-replay")
+    cr.add_argument("runs", nargs="+")
     jr = sub.add_parser("judge-replay")
     jr.add_argument("--out", default="")
     jr.add_argument("--harm", default="", help="验收用的新盲测集（中英各 25 句）；不给就用 judge_set.json 里的旧 50 句")
@@ -882,6 +922,10 @@ def main(argv=None) -> int:
             print(f"注意：语音的语义判定被跳过 {jr:.1%}，超过 {JUDGE_SKIP_REPORT:.0%}，要报 PM（不算没过线）")
         print(d)
         return 0 if not bad else 2
+    elif a.cmd == "champ-replay":
+        r = champ_replay(a.runs)
+        print(json.dumps({k: v for k, v in r.items() if k != "examples"}, ensure_ascii=False))
+        print("\n".join(r["examples"]))
     elif a.cmd == "compare":
         for k, pa, pb, d in compare(a.a, a.b):
             print(f"{d:+6.1f}  {pa:5.1f} → {pb:5.1f}  {k}")

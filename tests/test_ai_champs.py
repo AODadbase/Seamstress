@@ -1,0 +1,207 @@
+"""AI 台词提到阵容外的英雄（George 12-30：云端语音说了提莫，那局没有提莫）。规则在 seamstress/ai_champs.py。"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import sys
+import types
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+from seamstress import ai_champs as A, ai_comments as AC, ai_facts as F, ai_voice as AV, voice_script as VS  # noqa: E402
+
+OURS = ("Yasuo", "Lee Sin", "Thresh", "Jinx", "Malphite")
+THEIRS = ("Ahri", "Soraka", "Zed", "Lux", "Garen")
+
+
+def rep(ours=OURS, theirs=THEIRS, mode="CLASSIC", names=None):
+    ps = [types.SimpleNamespace(champion=c, champion_id=0, name=(names or {}).get(c, f"P{i}"), team=100 if i < len(ours) else 200)
+          for i, c in enumerate(list(ours) + list(theirs))]
+    return types.SimpleNamespace(players=ps, mode=mode, win=True)
+
+
+def game(**k):
+    return F.of(rep(**k), "")
+
+
+def blocked(text, lang, **k):
+    return F.contradicts(text, lang, game(**k)) == "foreign_champ"
+
+
+# ---------------------------------------------------------------- 名表
+def test_table_is_bundled_with_version_and_zh_names():
+    t = A.table()
+    assert len(t) >= 170 and A.version().count(".") >= 1
+    assert t["Teemo"]["zh"] == "提莫" and t["Teemo"]["zh_title"] == "迅捷斥候" and t["MonkeyKing"]["en"] == "Wukong"
+    assert all(r["zh"] and r["en"] for r in t.values())
+
+
+def test_generator_builds_from_summaries():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+    import gen_champ_names as G
+    en = [{"id": 17, "name": "Teemo", "alias": "Teemo"}, {"id": -1, "name": "None", "alias": "None"},
+          {"id": 60012, "name": "Variant", "alias": "Jade_Alistar"}]
+    zh = [{"id": 17, "name": "迅捷斥候", "description": "提莫", "alias": "Teemo"}]
+    d = G.build(en, zh, "16.24")
+    assert d["patch"] == "16.24" and list(d["champs"]) == ["17"]
+    assert d["champs"]["17"] == {"alias": "Teemo", "en": "Teemo", "zh": "提莫", "zh_title": "迅捷斥候"}
+
+
+def test_resolve_by_any_name_and_zh_name():
+    for s in ("Teemo", "teemo", "提莫", "迅捷斥候"):
+        assert A.resolve(s) == "Teemo", s
+    assert A.resolve("", 17) == "Teemo" and A.resolve("Champ1", 17) == ""      # 有名字就按名字认，认不出不拿 id 猜
+    assert A.zh_name("MonkeyKing") == "孙悟空" and A.zh_name("Lee Sin") == "李青"
+
+
+# ---------------------------------------------------------------- 第 2 步：中文台词给中文英雄名
+def test_zh_prompt_gets_chinese_champion_names_from_english_ids():
+    """云端拿到的是 match-v5 的英文代号：中文台词里给中文名，不让模型自己翻。"""
+    assert VS.champ_spoken("Teemo", "zh", 17) == "提莫"
+    assert VS.champ_spoken("MonkeyKing", "zh", 62) == "孙悟空"
+    assert VS.champ_spoken("迅捷斥候", "zh") == "迅捷斥候" and VS.champ_spoken("盲僧", "zh") == "盲僧"   # 中文客户端的名字原样用
+    assert VS.champ_spoken("提莫", "en") == "Teemo"                                # 没有客户端目录（云端）也念得出英文名
+    assert VS.champ_spoken("Teemo", "en") == "Teemo"
+
+
+# ---------------------------------------------------------------- 中文
+ZH_BLOCK = [
+    "提莫这把种满了蘑菇", "迅捷斥候今天真能苟", "这局的易大师切得太狠", "剑圣进场直接秒人", "对面的猴子一棍子打穿",
+    "拿猴子的那位太猛了", "拿蝎子的那位今天真行", "玩狗头的那位拉满了", "对面的女警架夹子太准", "卡牌的大招传送过来",
+    "孙悟空一棍子敲晕三个", "盖伦之外还有个德莱厄斯", "蛮王开大硬扛", "Teemo 这把真能苟", "风女一个大招全吹飞",
+    "刀妹进场五杀", "诺手这把拉满了", "火男一个大全场着火", "妖姬秒了对面后排", "冰鸟一堵墙封路",
+]
+ZH_PASS = [
+    "亚索这把真能扛", "李青的大招踢得好", "盲僧进场踢人", "瞎子这把真行", "锤石钩子钩得准", "金克丝五杀",
+    "墨菲特一个大招全场起飞", "石头人敲不动", "对面的阿狸太能跑", "劫的大招秒了我们后排", "拉克丝一个光棱全收",
+    "索拉卡奶不过来", "盖伦转圈转晕了", "石头都比你硬", "这局像只猴子上蹿下跳", "蘑菇长满了野区", "下次别送了",
+    "队里的机器人都比你会玩", "宝石一样的操作", "大树底下好乘凉", "老鼠见了都绕路", "狐狸尾巴露出来了",
+    "像个探险家到处逛", "酒桶都喝空了", "这把真的有点东西", "伤害高得离谱", "全场最佳就是你", "人在场上魂在泉水",
+    "一套连招打满", "开团时机太准", "蔚蓝的天空下送了八个", "易如反掌拿下", "劫后余生的一局", "刀锋般的走位",
+    "寒冰一样的手感", "风一样的男子", "小炮仗点得响", "牛头不对马嘴的团", "卡牌打得很臭", "暴走的节奏",
+    "狗头保命，这把真菜", "像上了发条一样", "女警都来了也救不了", "挖掘机技术哪家强", "像个稻草人站着",
+]
+
+
+@pytest.mark.parametrize("t", ZH_BLOCK)
+def test_zh_foreign_champion_is_blocked(t):
+    assert blocked(t, "zh"), t
+
+
+@pytest.mark.parametrize("t", ZH_PASS)
+def test_zh_lineup_and_plain_words_pass(t):
+    assert not blocked(t, "zh"), t
+
+
+# ---------------------------------------------------------------- 英文
+EN_BLOCK = [
+    "Teemo shroomed the whole jungle", "Master Yi cleaned up the fight", "The enemy Wukong cloned through us",
+    "MF ulted the whole team", "Cait trapped everyone", "J4 dropped the cage", "TF ulted top and stole it",
+    "Darius dunked twice", "Brand's ult hit five", "played Karma and won lane", "Kha jumped the carry",
+    "Fiora split the map open", "Blitz hooked our support", "on Twitch he shredded", "Ezreal poked all game",
+    "Kat reset into a penta", "Heimer turrets everywhere", "Riven's combo deleted us",
+]
+EN_PASS = [
+    "Yasuo carried hard", "Lee Sin kicked the carry", "Lee kicked their mid", "Thresh hooked everything", "Jinx got a penta",
+    "Malphite ulted five", "Ahri charmed our jungler", "Zed's ult killed our ADC", "Lux rooted three", "Garen spun to win",
+    "Soraka kept them alive", "That was a jinx on the whole team", "What a brand new way to lose", "Bad karma this game",
+    "He'll twitch every time he sees a gank", "A real graves-diving performance", "Rumble in the jungle again",
+    "Poppy music in the lobby", "Talon-sharp timing", "A vex of a game", "Thresh the grain", "The fizz went flat",
+    "Pure karma for that flash", "Diamond hands, bronze plays", "Total sightseeing tour", "Held the front like a wall",
+    "Assists everywhere", "Never died, never mattered", "Five kills, nine assists", "He was the brand ambassador of feeding",
+    "No one outplayed him", "MVP and it shows", "Shotcalling saved us", "Vision was a dream", "The comeback was real",
+    "Perfect engage timing", "Damage maxed out", "A clean sweep", "Good game everyone", "Pure carry energy",
+]
+
+
+@pytest.mark.parametrize("t", EN_BLOCK)
+def test_en_foreign_champion_is_blocked(t):
+    assert blocked(t, "en"), t
+
+
+@pytest.mark.parametrize("t", EN_PASS)
+def test_en_lineup_and_plain_words_pass(t):
+    assert not blocked(t, "en"), t
+
+
+# ---------------------------------------------------------------- 阵容口径
+def test_enemy_champions_may_be_mentioned():
+    assert not blocked("对面的阿狸太能跑", "zh") and not blocked("Zed's ult killed our ADC", "en")
+
+
+def test_arena_counts_the_whole_lobby():
+    lobby = ("Yasuo", "Lee Sin", "Teemo", "Jinx", "Malphite", "Ahri", "Soraka", "Zed", "Lux", "Garen", "Darius", "Fiora",
+             "Caitlyn", "Ezreal", "Riven", "Brand")
+    g = F.of(rep(ours=lobby[:2], theirs=lobby[2:], mode="CHERRY"), "arena")
+    assert F.contradicts("提莫那组先出局了", "zh", g) == ""
+    assert F.contradicts("孙悟空那组先出局了", "zh", g) == "foreign_champ"
+
+
+def test_aram_counts_both_teams():
+    g = F.of(rep(mode="ARAM"), "aram")
+    assert F.contradicts("对面的拉克丝一直在放光", "zh", g) == "" and F.contradicts("提莫一直在放蘑菇", "zh", g) == "foreign_champ"
+
+
+def test_player_named_like_a_champion_is_not_foreign():
+    assert not blocked("Teemo carried this one", "en", names={"Yasuo": "Teemo"})
+
+
+def test_unknown_lineup_is_not_checked():
+    assert not blocked("提莫这把种满了蘑菇", "zh", ours=("Yasuo", "???", "Thresh", "Jinx", "Malphite"))
+
+
+def test_lineup_names_are_masked_before_looking_for_others():
+    """本局的「李青」先抹掉：不会把它的一部分当成别的英雄；中文台词里夹着英文名也认。"""
+    assert not blocked("李青和Lee Sin说的是同一个人", "zh")
+    assert blocked("Teemo这把真能苟", "zh")
+
+
+# ---------------------------------------------------------------- 接到语音和短评
+def _voice_game():
+    return game()
+
+
+def test_voice_clean_rejects_foreign_champion_with_its_own_code(caplog):
+    with caplog.at_level(logging.INFO, logger="seamstress.ai_voice"):
+        with pytest.raises(AV.AIError) as e:
+            AV.clean("提莫这把种满了蘑菇，亚索也拉满了。", "zh", 20.0, game=_voice_game())
+    assert e.value.detail == "text_champ"
+    msg = "\n".join(r.getMessage() for r in caplog.records)
+    assert "Teemo" in msg and "P0" not in msg and "提莫这把" not in msg                   # 只记代号，不记台词和玩家名
+
+
+def test_voice_clean_keeps_lineup_champions():
+    assert AV.clean("亚索这把真能扛，墨菲特一个大招全场起飞。", "zh", 20.0, game=_voice_game())
+
+
+def test_pass_log_lists_mentioned_champions_only(caplog):
+    with caplog.at_level(logging.INFO, logger="seamstress.ai_voice"):
+        AV._champ_ok_log("亚索这把真能扛", "zh", _voice_game())
+    msg = "\n".join(r.getMessage() for r in caplog.records)
+    assert "Yasuo" in msg and "亚索这把" not in msg and "认出 10 个" in msg
+
+
+def test_comment_check_rejects_foreign_champion_and_rewrite_explains_it():
+    with pytest.raises(AC._Bad, match="champ"):
+        AC.check("提莫这把真能苟", "zh", 18, game=game())
+    _, user = AC.rewrite_prompt("s", "u", {"p1": "champ"})
+    assert "没有的英雄" in user
+
+
+def test_mentioned_lists_aliases():
+    assert A.mentioned("亚索和提莫", "zh") == frozenset({"Yasuo", "Teemo"})
+    assert A.mentioned("nothing here", "en") == frozenset()
+
+
+def test_replay_tool_counts_blocked_sentences(tmp_path):
+    import ai_eval as E
+    rows = [{"id": "a", "case": "blowout_win", "lang": "zh", "target": "voice", "text": "提莫这把真能苟。"},
+            {"id": "b", "case": "blowout_win", "lang": "zh", "target": "comments",
+             "text": json.dumps({"p1": {"zh": "亚索这把真能扛", "en": "Yasuo held it."}, "p1b": {"zh": "孙悟空一棍子", "en": "Wukong."}},
+                                ensure_ascii=False)}]
+    (tmp_path / "records.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows), encoding="utf-8")
+    r = E.champ_replay([str(tmp_path), str(tmp_path / "missing")])
+    assert r["sentences"] == 5 and r["blocked"] == 3 and r["rate"] == 0.6

@@ -154,10 +154,21 @@ def _readable(ch: str, lg: str) -> bool:
     return lg == "zh" and nm.startswith("CJK")
 
 
+_CJK_ANY = re.compile(r"[\u4e00-\u9fff]")
+
+
 def champ_spoken(champion: str, lg: str, cid: int = 0) -> str:
     """英雄名，按这门语言念得出来的形式：中文客户端的英雄名在英文台词里念不出来 → 用英雄目录里的英文代号
     （MonkeyKing → Monkey King）；没有目录 → ""。"""
     c = unicodedata.normalize("NFKC", str(champion or "")).strip()
+    if lg == "zh" and not _CJK_ANY.search(c):          # 中文台词给中文英雄名（George 12-30：云端给的是 match-v5 的英文代号，
+        try:                                           # 模型自己翻成中文，念出了那局没有的提莫）；中文客户端的名字原样用
+            from . import ai_champs
+            zh = ai_champs.zh_name(c, cid)
+            if zh:
+                return zh
+        except Exception:
+            pass
     letters = [ch for ch in c if unicodedata.category(ch)[0] in "LN"]
     if letters and all(_readable(ch, lg) for ch in letters):
         return c
@@ -170,6 +181,13 @@ def champ_spoken(champion: str, lg: str, cid: int = 0) -> str:
         alias = str((row or {}).get("alias") or "")
     except Exception:
         alias = ""
+    if not alias:                                      # 没有客户端目录（云端）：用打包的名表
+        try:
+            from . import ai_champs
+            a2 = ai_champs.resolve(c, cid)
+            alias = (ai_champs.table().get(a2) or {}).get("en", "") if a2 else ""
+        except Exception:
+            alias = ""
     if alias and all(_readable(ch, lg) for ch in alias if unicodedata.category(ch)[0] in "LN"):
         return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", alias)
     return ""
