@@ -650,3 +650,43 @@ def test_fast_path_without_azure_still_posts_text_once(monkeypatch, tmp_path):
     bot, rep, played, _u, _s = _speak_bot(monkeypatch, tmp_path)
     (a, b), sent = _two_paths(bot, rep, False, False, monkeypatch)
     assert a == b == "no_voice" and played == [] and len(sent) == 1 and "语音没配好" in sent[0]
+
+
+def _give_up(bot, game_id):
+    """对局详情一直没来：状态机把这一局放进 gave_up，调度那一轮写日志（在事件循环里）。"""
+    bot.machine.gave_up.append(types.SimpleNamespace(game_id=game_id, platform="NA1", channels={}, queue_id=420, reason="no_data"))
+
+    async def go():
+        bot._log_gave_up()
+        await asyncio.gather(*list(getattr(bot, "text_tasks", ())))
+    asyncio.run(go())
+
+
+def test_fast_path_failure_then_details_never_come_posts_the_text(monkeypatch, tmp_path, caplog):
+    # PM 12-30：快速那一路没念成、文字留给了详情，详情却放弃了 → 补发那条文字，不静默失败
+    bot, rep, played, _u, script = _speak_bot(monkeypatch, tmp_path, **AZ)
+    sent = _texting(bot, monkeypatch)
+    monkeypatch.setattr(AI, "ai_clip", lambda *a, **k: (_ for _ in ()).throw(AI.AIError("timeout", "tts")))
+    caplog.set_level("INFO")
+    assert asyncio.run(bot.speak(rep, TM.G, TM.VC, path="vr", emit=False)) == "no_voice"
+    assert sent == [] and "文字留给对局详情" in caplog.text
+    _give_up(bot, rep.game_id)
+    assert len(sent) == 1 and "这次没念出来" in sent[0] and sent[0].endswith(script["text"])
+    assert bot.held_text == {}
+    _give_up(bot, rep.game_id)                                          # 再放弃一次也不重复发
+    assert len(sent) == 1
+
+
+def test_held_text_is_dropped_once_details_arrive(monkeypatch, tmp_path):
+    # 详情到了就由详情那一路定：之后即使有同一局的放弃记录，也不补发
+    bot, rep, _p, _u, _s = _speak_bot(monkeypatch, tmp_path, **AZ)
+    sent = _texting(bot, monkeypatch)
+    monkeypatch.setattr(AI, "ai_clip", lambda *a, **k: (_ for _ in ()).throw(AI.AIError("timeout", "tts")))
+    asyncio.run(bot.speak(rep, TM.G, TM.VC, path="vr", emit=False))
+    monkeypatch.setattr(adapter, "build_report", lambda *a, **k: (_ for _ in ()).throw(ValueError("x")))
+    monkeypatch.setattr(bot, "_outcome_all", lambda *a, **k: None)
+    ready = types.SimpleNamespace(vr=None, game=types.SimpleNamespace(game_id=rep.game_id), match={}, timeline={}, puuids=[])
+    asyncio.run(bot.deliver(ready))
+    assert bot.held_text == {}
+    _give_up(bot, rep.game_id)
+    assert sent == []

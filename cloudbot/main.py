@@ -186,6 +186,7 @@ class CloudBot:
         self.auth_failed = False
         self.spectator_ok = False                # 同一把密钥最近查进行中对局成功过（区分"密钥坏了"和"只有这一局 403"）
         self.tasks: set = set()                       # 建议 2：后台任务留着引用（asyncio 只弱引用任务，没人引用可能被回收）
+        self.held_text: dict = {}                     # 快速播报没念成、留给对局详情的文字版：{对局 id: [(rep, 服务器, 频道, 频道 id, 稿子, 原因)]}
         # REVIEW-2 R5：从什么时候开始"看不见"（断线 / 某个服务器 unavailable）。重连后才发现离开语音的人，离开时刻按这个算
         self.disconnected_at: float | None = None
         self.unavailable_at: dict = {}
@@ -378,6 +379,10 @@ class CloudBot:
         self.machine.no_listener.clear()
         self.machine.no_material.clear()
         for g in self.machine.gave_up:
+            for rep, gid, ch, cid, script, why in self.held_text.pop(str(g.game_id), ()):
+                # 快速播报没念成、文字留给了详情，详情却一直没来 → 现在补发（PM 12-30：不许静默失败）
+                log.info("对局 %s 对局详情没来，补发快速播报没念成的文字", g.game_id or "?")
+                self.text_later(rep, gid, ch, cid, script=script, why=why)
             voiced = any(self.machine.was_voiced(g.platform, g.game_id, c[0]) for c in g.channels)
             if self.cfg.voice:
                 code = {"unknown": "riot_error", "no_vr": "no_material"}.get(g.reason, "no_data")
@@ -515,6 +520,7 @@ class CloudBot:
         if ready.vr is not None:
             await self.deliver_vr(ready)
             return
+        self.held_text.pop(str(ready.game.game_id), None)   # 对局详情到了：念不念 / 发不发文字都由这一路定
         loop = asyncio.get_running_loop()
         try:
             rep = await loop.run_in_executor(self.work_pool, adapter.build_report, ready.match, ready.timeline, ready.puuids,
@@ -859,10 +865,15 @@ class CloudBot:
                 if clip is None:
                     await loop.run_in_executor(self.work_pool, settle, "skip")
                     log.info("对局 %s 不念：没有能听懂的声音（只有 espeak-ng，Azure 没配或这次没念成）", rep.game_id)
+                    why_t = "failed" if self.cfg.azure_on else "setup"
                     if box["emit"]:
+                        self.text_later(rep, guild_id, ch, channel_id, script=script, why=why_t)
+                    else:
                         # 快速播报那一路（emit=False，后面还有对局详情再念一次）这次 Azure 没念成：不发「没念出来」，交给详情那一路定
-                        # （PM 12-30：别先说没念成、过一会儿又念了）。没配 Azure 的情况在上面 silent 那里就发了，两路一样，认领去重
-                        self.text_later(rep, guild_id, ch, channel_id, script=script, why="failed" if self.cfg.azure_on else "setup")
+                        # （PM 12-30：别先说没念成、过一会儿又念了）。详情一直没来（放弃这一局）→ _log_gave_up 补发这条文字，不静默失败。
+                        # 没配 Azure 的情况在上面 silent 那里就发了，两路一样，认领去重
+                        self.held_text.setdefault(str(rep.game_id), []).append((rep, guild_id, ch, channel_id, script, why_t))
+                        log.info("对局 %s 快速播报没念成，文字留给对局详情那一路", rep.game_id)
                     outcome("no_clear_voice", q, path, end_ms)
                     return "no_voice"
             if clip is None:
