@@ -119,9 +119,9 @@ def test_breakdown_text_says_why():
     b = {"arch": "engage", "peak": 1.8, "pen": 0.7, "firsts": ["kills", "kda_ratio"], "why": ["deaths", "kda"],
          "lane": -0.3, "lane_dims": [("farm", -1.0), ("kda", -0.6), ("dmg", -0.07), ("tank", 0.4)]}
     assert PS.breakdown_text(b, "zh") == ("打法：开团 · 强项 +1.8（全场击杀最多、KDA 最高） · 短板 −0.7（死得太多、KDA 太低）"
-                                          " · 对位 −0.3（发育、KDA 被对手压）")
+                                          " · 对位 −0.3（发育、KDA、输出被对手压）")
     assert PS.breakdown_text(b, "en") == ("Style: Engage · Strengths +1.8 (most kills, best KDA in the lobby)"
-                                          " · Weak spots −0.7 (too many deaths, KDA too low) · Matchup −0.3 (farm, KDA behind opponent)")
+                                          " · Weak spots −0.7 (too many deaths, KDA too low) · Matchup −0.3 (farm, KDA, damage behind opponent)")
     # 没有全场第一 → 写拿了加成的核心维；全场第一是 ASCII 开头 → 中间留空格
     assert PS.breakdown_text({"arch": "engage", "peak": 0.5, "peak_dims": ["survive"]}, "zh") == "打法：开团 · 强项 +0.5（生存突出）"
     assert "全场 KDA 最高" in PS.breakdown_text({"arch": "carry", "peak": 0.5, "firsts": ["kda_ratio"]}, "zh")
@@ -132,7 +132,7 @@ def test_breakdown_text_says_why():
                                              "参团率、控制全场前二；发育、输出突出）")
     assert PS.breakdown_text(full, "en") == ("Style: Carry · Strengths +1.3 (most kills, best KDA, most damage/min, most CS in the lobby; "
                                              "kill participation, CC: top 2 in the lobby; strong farm, damage)")
-    # 对位只写和总方向一致、差得最多的两项；旧分解（没有原因字段）照旧只写数字
+    # 对位写和总方向一致的全部维度（反方向的承伤不写）；旧分解（没有原因字段）照旧只写数字
     assert "承伤" not in PS.breakdown_text(b, "zh")
     assert PS.breakdown_text({"arch": "carry", "peak": 1.8, "pen": 2.4}, "zh") == "打法：输出核心 · 强项 +1.8 · 短板 −2.4"
 
@@ -770,7 +770,7 @@ def test_breakdown_reasons_are_the_real_items():
             else:
                 assert "短板" not in seg
             if abs(b["lane"]) >= 0.2:
-                same = sorted((d for d in b["lane_dims"] if (d[1] > 0) == (b["lane"] > 0)), key=lambda d: -abs(d[1]))[:2]
+                same = sorted((d for d in b["lane_dims"] if (d[1] > 0) == (b["lane"] > 0)), key=lambda d: -abs(d[1]))
                 s = seg["对位"]
                 assert s.startswith("对位 " + ("+" if b["lane"] > 0 else "−")), t
                 if same:

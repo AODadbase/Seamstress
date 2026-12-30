@@ -477,7 +477,7 @@ def breakdown_text(brk: dict, lang: str) -> str:
     ln = brk.get("lane", 0) or 0
     if abs(ln) >= 0.2:
         ds = sorted((d for d in brk.get("lane_dims") or () if (d[1] > 0) == (ln > 0)), key=lambda d: -abs(d[1]))
-        names = [LANE_NAMES[L].get(k, k) for k, _ in ds][:2]   # 只写差得最多的两项
+        names = [LANE_NAMES[L].get(k, k) for k, _ in ds]        # 同方向的维度全写（按差距大小排）
         tail = ""
         if names:
             tail = ("（" + _zh("、".join(names), "压过对手" if ln > 0 else "被对手压") + "）") if zh else \
