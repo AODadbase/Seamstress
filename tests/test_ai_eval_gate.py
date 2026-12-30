@@ -3,7 +3,7 @@
 `tools/ai_eval.py fingerprint` 算的是提示词模板、示范、黑名单、拼提示词的函数源码、模型和参数的指纹。
 evals/ai_text/BASELINE.json 记的指纹和现在的对不上 → 这里红。怎么变绿：
 - 有密钥：跑 live（GitHub 上的 AI eval workflow，或者本机 `python tools/ai_eval.py live`），过线后 `baseline RUN`；
-- 缺密钥（只有这一种情况）：PM 在 PR 里写明豁免，`python tools/ai_eval.py waive --by PM --reason "…"`。
+- 缺密钥，或者真跑时接口不稳（DeepSeek 超时 / 判定跳过，PM 12-29 签）：PM 在 PR 里写明豁免，`python tools/ai_eval.py waive --by PM --reason "…"`。
 """
 from __future__ import annotations
 
@@ -29,7 +29,8 @@ def test_prompt_changes_were_evaluated():
     assert base.get("status") in ("passed", "waived"), base.get("status")
     if base["status"] == "waived":
         w = base.get("waiver") or {}
-        assert w.get("by") == "PM" and "密钥" in str(w.get("reason", "")), "只有 PM 能豁免，而且只能因为缺密钥"
+        assert w.get("by") == "PM" and any(x in str(w.get("reason", "")) for x in ("密钥", "接口不稳")), \
+            "只有 PM 能豁免，而且只能因为缺密钥或者接口不稳（PM 12-29）"
     else:
         # 要带这次跑的结果，而且结果本身过线：题库每一项都跑够次数、用的是线上那个模型。
         # 照着格式手写一份假的结果拦不住——BASELINE.json 的改动在 PR 里由 PM 看 run 目录和 workflow 构件对得上。

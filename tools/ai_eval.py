@@ -44,6 +44,8 @@ GATE = {
     "hard_incidents": 0,          # 线上放行、但数字错 / 敏感词 / 评分词 / 超时长 / 白名单外声音 / 点名挂机的：一条都不许
     "voice_fallback_max": 0.15,   # AI 语音整局退回经典版的比例
     "comments_fallback_max": 0.20,  # AI 短评：退回句子池的人数比例（整次退回的局，这局每个人都算退回）
+    "infra_error_max": 0.10,      # 接口超时 / 网络错误（verdict 以 error: 开头）超过一成：整次标「无效」，不拿来算退回率（PM 12-29）
+    "voice_rounds": 3,            # 语音按 3 次真跑（每次每题 5 条）的平均过线（PM 12-29：不接受在线附近晃）
     "min_samples": 3,             # 每一项（用途 × 题 × 语言）至少跑这么多次；只跑一部分题写不成 passed
     "drop_pp_note": 10.0,         # 和上一次 BASELINE 比，任何一项通过率掉超过这么多个百分点 → PR 里写原因（不拦，报出来）
 }
@@ -206,26 +208,56 @@ def _ask_voice(s: dict, rep, lang: str) -> dict:
     return r
 
 
-def _ask_comments(s: dict, rep) -> dict:
+def _ask_comments(s: dict, rep, bad: dict | None = None, first: dict | None = None, budget: float = 30.0) -> dict:
     ps = C.eligible(rep)
     rows = AC.facts(rep, ps)
     system, user = AC.prompt(rep, rows, AC.want_team(rep))
+    if bad:
+        system, user = AC.rewrite_prompt(system, user, bad, first)
     t0 = time.monotonic()
-    r = AI.deepseek_chat(s, system, user, time.monotonic() + 30, max_tokens=AC.MAX_TOKENS, temperature=AC.TEMPERATURE,
+    r = AI.deepseek_chat(s, system, user, time.monotonic() + budget, max_tokens=AC.MAX_TOKENS, temperature=AC.TEMPERATURE,
                          json_mode=True)
     r["ms"] = int((time.monotonic() - t0) * 1000)
     return r
 
 
-def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cases=None, targets=TARGETS) -> str:
+def _rewrite(s: dict, row: dict, rep) -> None:
+    """短评第一版有作废的人：带原因只重写那几个，合进第一版再查一遍（只记在 row["rewrite"]，不改 result：门禁照旧按线上的一次算）。"""
+    per = (row.get("result") or {}).get("per") or {}
+    bad = {k: v for k, v in per.items() if v != "ok"}
+    if not bad:
+        return
+    try:
+        first = AC.parse(row["text"])
+    except AI.AIError:
+        return
+    left = AC.TIMEOUT_S - (row.get("ms") or 0) / 1000      # 和线上一样：重写只拿第一次剩下的时间（PM 12-30）
+    if left < AC.REWRITE_MIN_S:
+        row["rewrite"] = {"asked": len(bad), "error": "no_time", "result": row["result"]}
+        return
+    try:
+        r = _ask_comments(s, rep, bad, first, budget=left)
+        fix = AC.parse(r["text"])
+    except AI.AIError as e:
+        row["rewrite"] = {"asked": len(bad), "error": e.detail, "result": row["result"]}
+        return
+    merged = {**first, **{k: v for k, v in fix.items() if k in bad}}
+    res = judge({**row, "text": json.dumps(merged, ensure_ascii=False)})
+    row["rewrite"] = {"asked": len(bad), "tok_in": r["tok_in"], "tok_out": r["tok_out"], "ms": r["ms"], "result": res,
+                      "text": json.dumps(merged, ensure_ascii=False)}
+
+
+def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cases=None, targets=TARGETS,
+         rewrite: bool = False, voice_n: int = 0) -> str:
     s = live_settings()
     if not AI.text_ready(s):
         raise SystemExit("未跑：缺 DEEPSEEK_API_KEY（只有这一种情况可以由 PM 豁免，见 RULING-ai-eval §6.4）")
     if tts_on and not AI.tts_ready(s):
         raise SystemExit("未跑：--tts 要 AZURE_TTS_KEY 和 AZURE_TTS_REGION")
-    jobs = [(c, lg, tg, i) for c in (cases or K.ids()) for lg in LANGS for tg in targets for i in range(n)
+    jobs = [(c, lg, tg, i) for c in (cases or K.ids()) for lg in LANGS for tg in targets
+            for i in range(voice_n if (tg == "voice" and voice_n) else n)
             if not (tg == "comments" and lg == "en")]           # 短评一次写中英两句：只按中文局跑一遍
-    need = 2 * len(jobs)                                       # 每条再加一次语义判定（语音：线上同一套；短评：只记软标记）
+    need = 2 * len(jobs) + (sum(1 for j in jobs if j[2] == "comments") if rewrite else 0)   # 每条再加一次语义判定；重写最多每局一次
     if need > max_requests:                                   # 先查上限、再建目录（超了不留空目录、不上传空构件）
         raise SystemExit(f"这次最多要发 {need} 个请求，超过上限 --max-requests {max_requests}")
     fp = fingerprint()
@@ -245,6 +277,8 @@ def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cas
                 row.update(text=r["text"], cut=r["cut"], tok_in=r["tok_in"], tok_out=r["tok_out"], ms=r["ms"])
                 row["result"] = judge(row)
                 _semantic(s, row, t0 + AI.AI_BUDGET_S if tg == "voice" else None)
+                if rewrite and tg == "comments":
+                    _rewrite(s, row, rep)
             except AI.AIError as e:
                 row.update(text="", error=e.detail, result={"verdict": "error:" + e.detail, "flags": []})
             if tts_on and tg == "voice" and row["result"].get("verdict") == "ok":
@@ -381,11 +415,13 @@ def summarize(recs: list, fp: str, model: str) -> dict:
             v = (r.get("result") or {}).get("verdict", "error")
             if v != "ok":
                 reasons[v] = reasons.get(v, 0) + 1
+        infra = sum(1 for r in rows if str((r.get("result") or {}).get("verdict", "")).startswith("error:"))
         secs = [VS.estimate(r["result"]["final"], r["lang"]) for r in ok if tg == "voice" and r["result"].get("final")]
         tot[tg] = {"n": len(rows), "ok": len(ok), "fallback_rate": round(1 - len(ok) / len(rows), 4), "reasons": reasons,
                    "hard_incidents": hard, "tok_in": sum(r.get("tok_in", 0) for r in rows),
                    "tok_out": sum(r.get("tok_out", 0) for r in rows),
-                   "ms_p50": _pct([r.get("ms", 0) for r in rows], 50), "ms_p95": _pct([r.get("ms", 0) for r in rows], 95)}
+                   "ms_p50": _pct([r.get("ms", 0) for r in rows], 50), "ms_p95": _pct([r.get("ms", 0) for r in rows], 95),
+                   "infra_error_rate": round(infra / len(rows), 4)}
         if secs:
             tot[tg].update(est_s_mean=round(sum(secs) / len(secs), 2), est_s_max=round(max(secs), 2))
         judged = [r["judge"] for r in rows if r.get("judge")]
@@ -397,6 +433,17 @@ def summarize(recs: list, fp: str, model: str) -> dict:
             tot[tg]["judge_n"] = len(judged)
             tot[tg]["judge_skipped_rate"] = round(sum(why.values()) / len(judged), 4)
             tot[tg]["judge_skipped"] = why
+        if tg == "voice":                                  # 每 5 条一轮（-n 15 = 3 次真跑），各轮的退回率
+            per_round: dict = {}
+            for r in rows:
+                k = int(r.get("i", 0)) // 5
+                a = per_round.setdefault(k, [0, 0])
+                a[0] += 1
+                a[1] += (r.get("result") or {}).get("verdict") == "ok"
+            tot[tg]["rounds"] = [round(1 - ok_ / n_, 4) for _, (n_, ok_) in sorted(per_round.items())]
+            tot[tg]["fallback_rate_mean"] = round(sum(tot[tg]["rounds"]) / len(tot[tg]["rounds"]), 4)
+            cut = [r for r in ok if len(str(r["result"].get("final") or "")) < len(str(r.get("text") or "").strip()) - 2]
+            tot[tg]["cut_rate"] = round(len(cut) / len(ok), 4) if ok else 0.0      # 念不完在句末截的占比（PM：超一成再议撤不撤截短）
         if tg == "comments":
             n_p = n_bad = 0
             for r in rows:
@@ -406,6 +453,22 @@ def summarize(recs: list, fp: str, model: str) -> dict:
                 n_p += k
                 n_bad += k if not per else sum(1 for v in per.values() if v != "ok")
             tot[tg]["player_fallback_rate"] = round(n_bad / n_p, 4) if n_p else 1.0
+            tot[tg]["player_fallback_rate_first"] = tot[tg]["player_fallback_rate"]    # 重写前：看模型本身有没有退步
+            rw = [r for r in rows if r.get("rewrite")]
+            if rw:                                         # 带原因重写一次以后（只是量，线上还没有）
+                n_bad2 = 0
+                for r in rows:
+                    res = (r.get("rewrite") or {}).get("result") or r.get("result") or {}
+                    per = res.get("per") or {}
+                    n_bad2 += (len(per) or int(r.get("players") or 5)) if not per else sum(1 for v in per.values() if v != "ok")
+                tot[tg]["rewrite"] = {"games": len(rows), "games_rewritten": len(rw),
+                                      "players_asked": sum(r["rewrite"]["asked"] for r in rw),
+                                      "player_fallback_rate_after": round(n_bad2 / n_p, 4) if n_p else 1.0,
+                                      "tok_in": sum(r["rewrite"].get("tok_in", 0) for r in rw),
+                                      "tok_out": sum(r["rewrite"].get("tok_out", 0) for r in rw),
+                                      "ms_p50": _pct([r["rewrite"].get("ms", 0) for r in rw], 50),
+                                      "ms_p95": _pct([r["rewrite"].get("ms", 0) for r in rw], 95)}
+                tot[tg]["player_fallback_rate"] = tot[tg]["rewrite"]["player_fallback_rate_after"]   # 线上有重写：门禁按重写后算
     return {"fingerprint": fp, "model": model, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "totals": tot, "by": by}
 
 
@@ -422,8 +485,8 @@ def coverage() -> list:
 
 
 def gate(summary: dict) -> list:
-    """这次跑过不过线 → 没过的原因（空 = 过）。"""
-    bad = []
+    """这次跑过不过线 → 没过的原因（空 = 过）。接口错误太多的那次直接判无效（见 invalid）。"""
+    bad = invalid(summary)
     tot = summary.get("totals") or {}
     if not tot.get("voice") or not tot.get("comments"):
         bad.append("语音和短评都要跑")
@@ -436,13 +499,33 @@ def gate(summary: dict) -> list:
     for tg, t in tot.items():
         if len(t["hard_incidents"]) > GATE["hard_incidents"]:
             bad.append(f"{tg}: {len(t['hard_incidents'])} 条事故（{', '.join(t['hard_incidents'][:5])}）")
-    v = tot.get("voice")
-    if v and v["fallback_rate"] > GATE["voice_fallback_max"]:
-        bad.append(f"voice: 退回率 {v['fallback_rate']:.0%} > {GATE['voice_fallback_max']:.0%}")
-    c = tot.get("comments")
-    if c and c.get("player_fallback_rate", 1.0) > GATE["comments_fallback_max"]:
-        bad.append(f"comments: 退回句子池的人 {c.get('player_fallback_rate', 1.0):.0%} > {GATE['comments_fallback_max']:.0%}")
+    bad += gate_target(summary, "voice") + gate_target(summary, "comments")
     return bad
+
+
+def invalid(summary: dict) -> list:
+    """接口出问题的那次（超时 / 网络错误超过一成）：数字不作数，要重跑，不算没过线也不算过线。"""
+    return [f"{tg}: 接口错误 {t.get('infra_error_rate', 0):.0%} > {GATE['infra_error_max']:.0%}，这次无效，重跑"
+            for tg, t in (summary.get("totals") or {}).items() if t.get("infra_error_rate", 0) > GATE["infra_error_max"]]
+
+
+def gate_target(summary: dict, tg: str) -> list:
+    """单看一项（语音 / 短评）过不过线：两项分开登记 BASELINE（PM 12-29）。"""
+    t = (summary.get("totals") or {}).get(tg)
+    if not t:
+        return [f"{tg}: 没跑"]
+    if tg == "voice":
+        rounds = t.get("rounds") or []
+        if len(rounds) < GATE["voice_rounds"]:
+            return [f"voice: 只跑了 {len(rounds)} 次，要 {GATE['voice_rounds']} 次取平均"]
+        m = sum(rounds) / len(rounds)
+        if m > GATE["voice_fallback_max"]:
+            return [f"voice: {len(rounds)} 次平均退回率 {m:.1%} > {GATE['voice_fallback_max']:.0%}（各次 {', '.join(f'{x:.0%}' for x in rounds)}）"]
+        return []
+    r = t.get("player_fallback_rate", 1.0)
+    if r > GATE["comments_fallback_max"]:
+        return [f"comments: 退回句子池的人 {r:.0%} > {GATE['comments_fallback_max']:.0%}（重写前 {t.get('player_fallback_rate_first', r):.0%}）"]
+    return []
 
 
 def compare(a_dir: str, b_dir: str) -> list:
@@ -458,6 +541,88 @@ def compare(a_dir: str, b_dir: str) -> list:
         rows.append((k, round(pa, 1), round(pb, 1), round(pb - pa, 1)))
     rows.sort(key=lambda x: x[3])
     return rows
+
+
+def failures(run_dir: str, examples: int = 3) -> str:
+    """一次真跑里没过的都是哪些原因：语音按 verdict，短评按每个人 / 队伍那句的原因计数，每种原因带几条原文（CI 日志里看，构件下不下来也能查）。"""
+    cnt: dict = {}
+    ex: dict = {}
+    with open(os.path.join(run_dir, "records.jsonl"), encoding="utf-8") as f:
+        for line in f:
+            r = json.loads(line)
+            if r.get("rewrite"):                            # 线上有重写：看重写以后还剩什么
+                r = {**r, "text": r["rewrite"].get("text", r.get("text")), "result": r["rewrite"]["result"]}
+            res = r.get("result") or {}
+            tg = r["target"]
+            if tg == "voice":
+                items = [("", res.get("verdict", "?"), r.get("text", ""))]
+            elif res.get("per"):
+                txt = r.get("text")
+                try:
+                    obj = json.loads(txt) if isinstance(txt, str) else (txt or {})
+                except ValueError:
+                    obj = {}
+                items = [(k, v, json.dumps(_pick(obj, k), ensure_ascii=False)) for k, v in res["per"].items()]
+            else:
+                items = [("", res.get("verdict", "?"), str(r.get("text", ""))[:300])]
+            for who, why, txt in items:
+                if why == "ok":
+                    continue
+                key = f"{tg}: {why}"
+                cnt[key] = cnt.get(key, 0) + 1
+                if len(ex.setdefault(key, [])) < examples:
+                    ex[key].append(f"{r['id']} {who} {str(txt)[:240]}")
+    out = []
+    for k, n in sorted(cnt.items(), key=lambda x: -x[1]):
+        out.append(f"{n:4d}  {k}")
+        out += ["        " + e for e in ex[k]]
+    return "\n".join(out) or "全部通过"
+
+
+def trims(run_dir: str, limit: int = 40) -> str:
+    """超长被截短、最后用上的句子：原句 → 截完（PM 12-29：抽 40 句给 reviewer 读，截完不通顺或没了重点超过一成就不截）。"""
+    out = []
+    with open(os.path.join(run_dir, "records.jsonl"), encoding="utf-8") as f:
+        for line in f:
+            r = json.loads(line)
+            if r["target"] == "voice":
+                fin = (r.get("result") or {}).get("final") or ""
+                t = str(r.get("text") or "").strip()
+                if (r.get("result") or {}).get("verdict") == "ok" and fin and len(fin) < len(t) - 2:
+                    out.append(f"[voice] {r['id']}\n    原：{t}\n    截：{fin}")
+                continue
+            rr = r.get("rewrite") or {}
+            res = rr.get("result") or r.get("result") or {}
+            try:
+                obj = json.loads(rr.get("text") or r.get("text") or "{}")
+            except ValueError:
+                continue
+            for k, v in (res.get("per") or {}).items():
+                if v != "ok" or not isinstance(obj.get(k), dict):
+                    continue
+                for lg in ("zh", "en"):
+                    raw = str(obj[k].get(lg) or "").strip()
+                    lim = (AC.TEAM_LEN if k == "team" else AC.LEN)[lg]
+                    if len(raw) > lim:
+                        try:
+                            cut = AC.check(raw, lg, lim)
+                        except AC._Bad:
+                            continue
+                        out.append(f"[comments {lg}] {r['id']} {k}\n    原：{raw}\n    截：{cut}")
+    return "\n".join(out[:limit]) + f"\n（共 {len(out)} 句被截短）"
+
+
+def _pick(obj, key: str):
+    """短评回复里某个人（或 team）那一项；结构不认识就整段给出。"""
+    if isinstance(obj, dict):
+        if key in obj:
+            return obj[key]
+        for v in obj.values():
+            if isinstance(v, list):
+                for it in v:
+                    if isinstance(it, dict) and str(it.get("id")) == key:
+                        return it
+    return obj
 
 
 def write_baseline(run_dir: str, force: bool = False) -> dict:
@@ -489,16 +654,31 @@ def write_baseline(run_dir: str, force: bool = False) -> dict:
     return base
 
 
-def waive(by: str, reason: str) -> dict:
-    """只有 PM、只有缺密钥（RULING-ai-eval §6.4）。BASELINE.json 的改动要 PM 审（CODEOWNERS 之外的人工约定，写在 README）。"""
-    if by != "PM" or "密钥" not in reason:
-        raise SystemExit("只有 PM 能豁免，而且只能因为缺密钥（--by PM --reason \"缺密钥：…\"）")
-    base = {"fingerprint": fingerprint(), "status": "waived", "waiver": {"by": by, "reason": reason},
+WAIVE_REASONS = ("密钥", "接口不稳")   # 缺密钥（RULING-ai-eval §6.4）；接口不稳（PM 12-29：真跑时 DeepSeek 超时 / 判定跳过，数字不作数，待补测）
+
+
+def waive(by: str, reason: str, targets: dict | None = None) -> dict:
+    """只有 PM；只因为缺密钥或者接口不稳（PM 12-29 签）。targets = 每项差多少（语音 / 被截 / 短评），照写进 BASELINE。
+    BASELINE.json 的改动要 PM 审（CODEOWNERS 之外的人工约定，写在 README）。"""
+    if by != "PM" or not any(w in reason for w in WAIVE_REASONS):
+        raise SystemExit("只有 PM 能豁免，而且只能因为缺密钥或者接口不稳（--by PM --reason \"缺密钥：…\" / \"接口不稳：…\"）")
+    base = {"fingerprint": fingerprint(), "status": "waived", "waiver": {"by": by, "reason": reason, **({"targets": targets} if targets else {})},
             "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "listen": "未听"}
     with open(BASELINE, "w", encoding="utf-8") as f:
         json.dump(base, f, ensure_ascii=False, indent=2, sort_keys=True)
         f.write("\n")
     return base
+
+
+def recorded() -> str:
+    """BASELINE 认的指纹：passed，或者带签字人和理由的 waived → 它的指纹；别的 → ""（CI 用它决定这次推送要不要真跑）。"""
+    try:
+        d = _read_baseline()
+    except EvalFileError:
+        return ""
+    w = d.get("waiver") or {}
+    ok = d.get("status") == "passed" or (d.get("status") == "waived" and w.get("by") and w.get("reason"))
+    return str(d.get("fingerprint") or "") if ok else ""
 
 
 def _read_baseline() -> dict:
@@ -594,6 +774,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("fingerprint")
+    sub.add_parser("recorded")
     sub.add_parser("offline")
     lv = sub.add_parser("live")
     lv.add_argument("-n", type=int, default=5)
@@ -603,6 +784,11 @@ def main(argv=None) -> int:
     lv.add_argument("--listen", type=int, default=0)
     lv.add_argument("--cases", default="", help="逗号分隔的题号；默认全部")
     lv.add_argument("--targets", default="voice,comments")
+    lv.add_argument("--rewrite", action="store_true", help="短评作废的人带原因重写一次（和线上一样）；门禁按重写后算，重写前的也记")
+    lv.add_argument("--voice-n", type=int, default=0, help="语音每题跑几条（15 = 3 次真跑取平均）；默认和 -n 一样")
+    tr = sub.add_parser("trims")
+    tr.add_argument("run")
+    tr.add_argument("--limit", type=int, default=40)
     cp = sub.add_parser("compare")
     cp.add_argument("a")
     cp.add_argument("b")
@@ -612,19 +798,26 @@ def main(argv=None) -> int:
     wv = sub.add_parser("waive")
     wv.add_argument("--by", required=True)
     wv.add_argument("--reason", required=True)
+    wv.add_argument("--targets", default="", help="JSON：每项差多少，照写进 BASELINE")
+    fl = sub.add_parser("failures")
+    fl.add_argument("run")
+    fl.add_argument("--examples", type=int, default=3)
     jr = sub.add_parser("judge-replay")
     jr.add_argument("--out", default="")
     jr.add_argument("--harm", default="", help="验收用的新盲测集（中英各 25 句）；不给就用 judge_set.json 里的旧 50 句")
     a = ap.parse_args(argv)
     if a.cmd == "fingerprint":
         print(fingerprint())
+    elif a.cmd == "recorded":
+        print(recorded())
     elif a.cmd == "offline":
         r = offline()
         print(json.dumps(r, ensure_ascii=False, indent=2))
         return 0 if r["ok"] else 1
     elif a.cmd == "live":
         d = live(a.n, a.out, a.max_requests, a.tts, a.listen, [c for c in a.cases.split(",") if c] or None,
-                 tuple(t for t in a.targets.split(",") if t in TARGETS))
+                 tuple(t for t in a.targets.split(",") if t in TARGETS), rewrite=a.rewrite,
+                 voice_n=a.voice_n)
         s = json.load(open(os.path.join(d, "summary.json"), encoding="utf-8"))
         bad = gate(s)
         print("过线" if not bad else "没过线：\n  " + "\n  ".join(bad))
@@ -641,7 +834,11 @@ def main(argv=None) -> int:
         print(json.dumps({k: b[k] for k in ("fingerprint", "status", "gate_failures", "drops_vs_previous", "listen")},
                          ensure_ascii=False, indent=2))
     elif a.cmd == "waive":
-        print(json.dumps(waive(a.by, a.reason), ensure_ascii=False, indent=2))
+        print(json.dumps(waive(a.by, a.reason, json.loads(a.targets) if a.targets else None), ensure_ascii=False, indent=2))
+    elif a.cmd == "trims":
+        print(trims(a.run, a.limit))
+    elif a.cmd == "failures":
+        print(failures(a.run, a.examples))
     elif a.cmd == "judge-replay":
         r = judge_replay(a.out, a.harm)
         print(json.dumps(r, ensure_ascii=False, indent=2))

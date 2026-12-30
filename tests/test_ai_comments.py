@@ -61,15 +61,17 @@ class FakeDS:
 
     def __call__(self, method, url, headers, body, timeout):
         self.calls.append({"url": url, "headers": dict(headers), "body": json.loads(body.decode("utf-8")), "timeout": timeout})
-        if self.delay:
-            time.sleep(self.delay)
+        d = self.delays.pop(0) if getattr(self, "delays", None) else self.delay   # delays：按顺序每次各睡多久
+        if d:
+            time.sleep(d)
         if self.exc is not None:
             raise self.exc
         if self.status != 200:
             return self.status, b'{"error":{"message":"nope"}}'
         if self.raw is not None:
             return 200, self.raw
-        content = self.reply if isinstance(self.reply, str) else json.dumps(self.reply, ensure_ascii=False)
+        reply = self.queue.pop(0) if getattr(self, "queue", None) else self.reply      # queue：按顺序回（重写那次用）
+        content = reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False)
         return 200, json.dumps({"choices": [{"message": {"content": content}, "finish_reason": "stop"}],
                                 "usage": {"prompt_tokens": 800, "completion_tokens": 300}}).encode("utf-8")
 
@@ -968,3 +970,126 @@ def test_contradicting_team_line_keeps_pool_team_line(ds, usage):
     ds.reply = r
     AC.apply(rep, gen(), usage)
     assert rep.team_comment["zh"] == "全队集体梦游了"
+
+
+def test_prompt_length_targets_follow_hard_limits():
+    """提示词里写的长度从硬上限推出来（约三分之二），上限改了提示词跟着变；英文另给单词数（PM 12-29）。"""
+    from seamstress import ai_comments as A
+    for lg in ("zh", "en"):
+        assert A.PROMPT_LEN[lg] == round(A.LEN[lg] * 2 / 3) < A.LEN[lg]
+        assert A.TEAM_PROMPT_LEN[lg] == round(A.TEAM_LEN[lg] * 2 / 3) < A.TEAM_LEN[lg]
+    assert A.PROMPT_WORDS_EN * 5 <= A.PROMPT_LEN["en"] + 2
+
+
+def test_score_words_only_mean_scoring():
+    """评分口径的词照拦；「标准主炮」「scoreboard」不是评分意思，放行（第一次真跑误拦）。"""
+    from seamstress import voice_script as VS
+    for t in ("评分很高", "标准分", "基准线以上", "百分之八十", "great score", "rated 9", "his rating", "kill weight is high",
+              "weights for KDA", "scored 82", "thirty points of help", "points for that", "nobody scored", "he got 9 points"):
+        assert VS.has_score_words(t), t
+    for t in ("五杀五死，标准主炮数据", "AWOL on every scoreboard", "the scoreboards are public", "your scorecard says passenger",
+              "Jinx, solidly dead weight.", "assists carrying way more weight than his record", "he never pulled his weight",
+              "at some point the plane flies itself", "Hung on way past the point it mattered", "a worse scoreline"):
+        assert not VS.has_score_words(t), t
+
+
+def test_overlong_line_is_rejected_not_cut():
+    """超长不截（reviewer 12-29：截掉的多半是笑点），整句作废、交给重写。"""
+    from seamstress import ai_comments as A
+    for t in ("Six kills, fourteen assists. Untouchable and dusty.", "Malphite top board. Can't win without him"):
+        with pytest.raises(A._Bad, match="length"):
+            A.check(t, "en", 36)
+
+
+def test_rewrite_asks_once_only_for_bad_players_and_uses_the_fix(ds, usage):
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    first = good_reply(rep)
+    first["p2"] = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+    ds.queue = [first, {"p2": {"zh": "锤石这把真能扛", "en": "Thresh held it."}, "p1": {"zh": "不该改的", "en": "nope"}}]
+    assert AC.apply(rep, gen(), usage) == "ok"
+    assert len(ds.calls) == 2                                                      # 最多重写一次
+    u1, u2 = ds.calls[0]["body"]["messages"][1]["content"], ds.user()
+    assert u2.startswith(u1)                                                       # 只在原来的输入后面加原因
+    extra = u2[len(u1):]
+    assert "p2" in extra and "太长" in extra and "p1" not in extra and "p3" not in extra
+    assert "上一版中文 23 个字、英文 9 个字符" in extra
+    assert not any(p.name and p.name.split("#")[0] in extra for p in ps)          # 不带新的玩家信息
+    assert rep.comments["zh"][ps[1].key] == "锤石这把真能扛"
+    assert rep.comments["zh"][ps[0].key] == first["p1"]["zh"]                    # 合格的那几位不被重写结果覆盖
+    assert usage.day()["reports"] == 1                                             # 重写不另占当天的局数
+
+
+def test_rewrite_failure_falls_back_to_pool_for_bad_players(ds, usage):
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    first = good_reply(rep)
+    first["p2"] = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+    ds.queue = [first, "not json at all"]
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert len(ds.calls) == 2
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]
+    assert rep.comments["zh"][ps[0].key] == first["p1"]["zh"]
+
+
+def test_rewrite_still_bad_stays_pool_and_no_third_call(ds, usage):
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    first = good_reply(rep)
+    first["p2"] = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+    ds.queue = [first, {"p2": first["p2"]}, {"p2": {"zh": "不该有第三次", "en": "no"}}]
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert len(ds.calls) == 2
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]
+
+
+def test_no_rewrite_when_everything_passes(ds, usage):
+    rep = rift(3, win=True)
+    ds.reply = good_reply(rep)
+    assert AC.apply(rep, gen(), usage) == "ok" and len(ds.calls) == 1
+
+
+def _first_with_one_bad(rep):
+    first = good_reply(rep)
+    first["p2"] = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+    return first
+
+
+def test_no_rewrite_when_first_call_used_up_the_budget(ds, usage):
+    """第一次就快到点了 → 不发第二次，作废的那位用池，合格的照用（PM 12-30：两次共用一个期限）。"""
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    first = _first_with_one_bad(rep)
+    ds.queue = [first, {"p2": {"zh": "不该有第二次", "en": "no"}}]
+    ds.delays = [0.5]
+    assert AC.apply(rep, gen(), usage, timeout=AC.REWRITE_MIN_S + 0.3) == "partial"
+    assert len(ds.calls) == 1
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]
+    assert rep.comments["zh"][ps[0].key] == first["p1"]["zh"]
+
+
+def test_rewrite_only_gets_what_is_left_and_total_stays_under_the_limit(ds, usage):
+    """重写只拿第一次剩下的时间：重写卡住时，两次加起来也不超过 timeout（加线程收尾的一点余量）。"""
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    first = _first_with_one_bad(rep)
+    ds.queue = [first, {"p2": {"zh": "锤石这把真能扛", "en": "Thresh held it."}}]
+    ds.delays = [1.0, 10.0]                                                        # 重写那次卡住
+    limit = 3.5
+    t0 = time.monotonic()
+    assert AC.apply(rep, gen(), usage, timeout=limit) == "partial"
+    took = time.monotonic() - t0
+    assert len(ds.calls) == 2
+    assert took < limit + 0.8, took                                                # 原来是 1 + 3.5 + 0.3 ≈ 4.8 秒以上
+    assert rep.comments["zh"][ps[0].key] == first["p1"]["zh"]                    # 重写超时：第一版合格的照用
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]              # 作废的那位用池
+    assert usage.day()["reports"] == 1
+
+
+def test_default_budget_is_shared_not_doubled():
+    """文件头承诺的「战报最多晚 TIMEOUT_S 秒」：重写的门槛比总期限小得多，留得出重写的余地。"""
+    assert 0 < AC.REWRITE_MIN_S < AC.TIMEOUT_S / 2
