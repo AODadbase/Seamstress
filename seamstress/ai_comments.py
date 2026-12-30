@@ -90,9 +90,9 @@ SYSTEM = (
     "{mode_rule}{contrast}"
     "语气参考（学这个味道，别照抄）：\n{examples}\n"
     "{team_rule}"
-    "每人写两句备选（各自中英一对），更想用的放前面；第二句换个角度（换起句、换包袱），别是第一句换个词，两句都守上面所有规则。\n"
-    "只输出一个 JSON 对象，不要代码块、不要任何解释，键就是给出的编号："
-    "{{\"p1\": [{{\"zh\": \"…\", \"en\": \"…\"}}, {{\"zh\": \"…\", \"en\": \"…\"}}], \"p2\": …}}{team_key}"
+    "每人写两句备选（各自中英一对）：键 p1 是更想用的那句，p1b 是第二句；第二句换个角度（换起句、换包袱），别是第一句换个词，两句都守上面所有规则。\n"
+    "只输出一个 JSON 对象，不要代码块、不要任何解释，键就是给出的编号（后面加 b 是第二句），值里只用双引号："
+    "{{\"p1\": {{\"zh\": \"…\", \"en\": \"…\"}}, \"p1b\": {{\"zh\": \"…\", \"en\": \"…\"}}, \"p2\": …}}{team_key}"
 )
 TEAM_RULE = ("另外这局输了而且全队都打得差：再写一句冲着全队的吐槽（键 \"team\"，同样中英各一句；"
              "中文不超过 {zh} 个字，英文最多 {en_words} 个单词、不超过 {en} 个字符；规则同上，毒舌那一档）。\n")
@@ -214,8 +214,27 @@ def rewrite_prompt(system: str, user: str, bad: dict, first: dict | None = None)
 
 
 # ---------------------------------------------------------------- 输出检查
+_ENTRY_RE = re.compile(r'"(p\d+b?|team)"\s*:\s*(\{[^{}]*\})')
+
+
+def _salvage(s: str):
+    """整份 JSON 坏了：逐个捞 "p1": {...} 这样的条目，能读的留下（一个人写坏不连累整局）。一条都捞不到 → None。"""
+    out = {}
+    for k, body in _ENTRY_RE.findall(s):
+        try:
+            v = json.loads(body)
+        except ValueError:
+            continue
+        if isinstance(v, dict) and k not in out:
+            out[k] = v
+    if out:
+        out["_salvaged"] = True                        # 评测记数用；不是任何人的编号，挑句时不会被读到
+    return out or None
+
+
 def parse(text) -> dict:
-    """模型的回复 → dict。宽松：代码块、前后多了几句话都行（取第一个 { 到最后一个 }）；JSON 模式偶尔回空 → 坏 JSON。"""
+    """模型的回复 → dict。宽松：代码块、前后多了几句话都行（取第一个 { 到最后一个 }）；整份坏了逐条捞（`_salvage`）；
+    JSON 模式偶尔回空 → 坏 JSON。"""
     s = str(text or "").strip()
     m = _FENCE_RE.match(s)
     if m:
@@ -227,7 +246,7 @@ def parse(text) -> dict:
         try:
             d = json.loads(s[a:b + 1]) if 0 <= a < b else None
         except ValueError:
-            d = None
+            d = _salvage(s)
         if d is None:
             raise AI.AIError("bad_output", "comments_bad_json") from None
     if not isinstance(d, dict):
@@ -366,7 +385,7 @@ def similar(a, b) -> bool:
 
 
 def candidates(obj) -> tuple:
-    """一个人的回复 → (备选列表, 被当成换词丢掉的个数)。老格式（单个 {zh, en}）也认；最多 CANDIDATES 句。"""
+    """一个人的备选（列表，或单个 {zh, en}）→ (备选列表, 被当成换词丢掉的个数)；最多 CANDIDATES 句。"""
     if not isinstance(obj, list):
         return [obj], 0
     out, same = [], 0
@@ -378,6 +397,15 @@ def candidates(obj) -> tuple:
     return (out or [None]), same
 
 
+def _of(d: dict, rid: str):
+    """回复里这个人的备选：平铺的 p1 / p1b（12-30 第二版：嵌套数组在温度 1.3 下 12/70 局写坏 JSON），也认 [第一句, 第二句]。"""
+    v = d.get(rid)
+    if isinstance(v, list):
+        return v
+    alt = d.get(rid + "b")
+    return [v, alt] if alt is not None else [v]
+
+
 def choose(d: dict, rows: list, check_row) -> tuple:
     """每人按顺序挑第一句合格的备选，再整批查（`batch`）；整批退回的人还有没用过的合格备选就换上、再查一遍。
     check_row(row, 备选) → {zh, en} 或抛 _Bad。→ (合格的 {key: {zh, en}}, 作废的 {编号: 原因}, 记数 {alt_used, alt_same})。
@@ -387,7 +415,7 @@ def choose(d: dict, rows: list, check_row) -> tuple:
     bad: dict = {}
     meta = {"alt_used": 0, "alt_same": 0}
     for row in rows:
-        cands, same = candidates(d.get(row["id"]))
+        cands, same = candidates(_of(d, row["id"]))
         meta["alt_same"] += same
         passed, why0 = [], None
         for i, c in enumerate(cands):

@@ -1268,8 +1268,9 @@ def test_batch_reject_swaps_in_the_second_candidate_once():
 def test_apply_uses_second_candidate_without_a_rewrite(ds, usage):
     rep = rift(3, win=True)
     ps = C.eligible(rep)
-    reply = {k: [v, {"zh": "换个角度再损一句", "en": "Another angle."}] for k, v in good_reply(rep).items()}
-    reply["p2"] = [LONG, {"zh": "锤石这把真能扛", "en": "Thresh held it."}]
+    reply = dict(good_reply(rep))
+    reply.update({k + "b": {"zh": "换个角度再损一句" + k, "en": "Another angle."} for k in list(reply)})
+    reply["p2"], reply["p2b"] = LONG, {"zh": "锤石这把真能扛", "en": "Thresh held it."}
     ds.queue = [reply, {"p2": {"zh": "不该重写", "en": "no"}}]
     assert AC.apply(rep, gen(), usage) == "ok"
     assert len(ds.calls) == 1                                                      # 第二句救回来了，不重写
@@ -1279,7 +1280,7 @@ def test_apply_uses_second_candidate_without_a_rewrite(ds, usage):
 def test_prompt_asks_for_two_different_candidates():
     rep = rift(3, win=True)
     system, _ = AC.prompt(rep, AC.facts(rep, C.eligible(rep)), False)
-    assert "两句备选" in system and "换个词" in system and '[{"zh"' in system
+    assert "两句备选" in system and "换个词" in system and '"p1b"' in system and "[" not in system.split("只输出")[1]
 
 
 def test_rewrite_prompt_reports_first_candidate_length():
@@ -1292,7 +1293,7 @@ def test_max_tokens_covers_two_candidates_at_hard_limits():
     英文 3 个字符 1 个 token、JSON 符号各 1 个），也要留两成余量；不够会截断成坏 JSON。"""
     zh, en = "字" * AC.LEN["zh"], "a" * AC.LEN["en"]
     one = {"zh": zh, "en": en}
-    reply = {f"p{i}": [one, one] for i in range(1, 6)}
+    reply = {f"p{i}{b}": one for i in range(1, 6) for b in ("", "b")}
     reply["team"] = {"zh": "字" * AC.TEAM_LEN["zh"], "en": "a" * AC.TEAM_LEN["en"]}
     text = json.dumps(reply, ensure_ascii=False)
     cjk = sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
@@ -1300,3 +1301,34 @@ def test_max_tokens_covers_two_candidates_at_hard_limits():
     punct = len(text) - cjk - ascii_letters
     est = cjk + ascii_letters / 3 + punct
     assert est < AC.MAX_TOKENS * 0.8, est
+
+
+def test_flat_second_candidate_key_is_read():
+    """平铺格式：p2b 是 p2 的第二句（嵌套数组在温度 1.3 下 12/70 局写坏 JSON，12-30 真跑）。"""
+    d = {"p1": {"zh": ZH[0], "en": EN[0]}, "p2": LONG, "p2b": {"zh": ZH[1], "en": EN[1]}}
+    good, bad, meta = AC.choose(d, _rows(2), _check_len)
+    assert bad == {} and good["k2"]["zh"] == ZH[1] and meta["alt_used"] == 1
+
+
+def test_broken_json_salvages_readable_entries():
+    """整份 JSON 写坏：能读的条目照用，写坏的那位单独作废（交给重写），不再整局退回句子池。"""
+    raw = ('{"p1": {"zh": "前排扛得稳稳当当", "en": "Held the front."}, '
+           '"p2": {"zh": "控了' + "','en':'Contro'" + '}, '
+           '"p3": {"zh": "团战进场时机太准了", "en": "Perfect engage."}, "p4": {"zh": "没写完')
+    d = AC.parse(raw)
+    assert d["p1"]["zh"] == "前排扛得稳稳当当" and d["p3"]["en"] == "Perfect engage."
+    assert "p2" not in d and "p4" not in d and d["_salvaged"] is True
+    good, bad, _ = AC.choose(d, _rows(3), _check_len)
+    assert set(good) == {"k1", "k3"} and bad == {"p2": "shape"}
+    with pytest.raises(AV.AIError):
+        AC.parse('{"p1": "没有一条能读的"')
+
+
+def test_apply_recovers_from_half_broken_json(ds, usage):
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    g = good_reply(rep)
+    raw = json.dumps({k: v for k, v in g.items() if k != "p2"}, ensure_ascii=False)[:-1] + ', "p2": {"zh": "坏'
+    ds.queue = [raw, {"p2": {"zh": "锤石这把真能扛", "en": "Thresh held it."}}]
+    assert AC.apply(rep, gen(), usage) == "ok"
+    assert len(ds.calls) == 2 and rep.comments["zh"][ps[1].key] == "锤石这把真能扛"

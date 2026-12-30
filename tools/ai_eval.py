@@ -507,6 +507,9 @@ def summarize(recs: list, fp: str, model: str) -> dict:
             tot[tg]["player_breakdown_first"] = player_breakdown(rows, after=False)
             tot[tg]["player_breakdown"] = player_breakdown(rows, after=True)
             tot[tg]["ms_buckets"] = ms_buckets(rows)
+            tot[tg]["alt_used"] = sum(int((r.get("result") or {}).get("alt_used") or 0) for r in rows)   # 第一版里用了第二句备选的人
+            tot[tg]["alt_same"] = sum(int((r.get("result") or {}).get("alt_same") or 0) for r in rows)   # 第二句是换词、被丢掉的
+            tot[tg]["salvaged"] = sum(1 for r in rows if (r.get("result") or {}).get("salvaged"))      # 整份 JSON 坏了、逐条捞回来的局
             rw = [r for r in rows if r.get("rewrite")]
             if rw:                                         # 带原因重写一次以后（只是量，线上还没有）
                 n_bad2 = 0
