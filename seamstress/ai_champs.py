@@ -3,7 +3,7 @@
 George 12-30：云端 AI 语音说到了提莫，那局根本没有提莫。台词里出现**这局双方阵容以外**的英雄 → 这句不要
 （语音退回经典版，短评交给重写）。对面阵容里的英雄可以提；斗魂按整个大厅（所有小队）算。
 
-名表 `champ_names.json`（英文代号 / 英文名 / 中文名 / 中文称号）由 `tools/gen_champ_names.py` 从 communitydragon 生成、打包进仓库，
+名表 `champ_names.json`（英文代号 / 英文名 / 中文名 / 中文称号）由 `tools/gen_champ_names.py` 生成（数据来源写在脚本里）、打包进仓库，
 运行时不联网；新英雄上线时重生成。外号是人工核过的，写在这里。
 
 误拦比漏拦更要小心（PM 12-30）：
@@ -187,7 +187,7 @@ def _pat(nm: str, lang: str, weak: bool):
         if not weak:
             return re.compile(e)
         # 「玩 / 对面的 + 弱名字」后面得是句读或明显的动作；不然弱名字得在句首 / 句读后、紧跟「的大招 / 开大……」
-        return re.compile(_ZH_PRE + e + "(?:" + _ZH_POST + "|" + _ZH_AFTER + ")|(?:^|(?<=[，。！？!?,.、…~～\s]))" + e + _ZH_POST)
+        return re.compile(_ZH_PRE + e + "(?:" + _ZH_POST + "|" + _ZH_AFTER + r")|(?:^|(?<=[，。！？!?,.、…~～\s]))" + e + _ZH_POST)
     e = r"\b" + e + r"\b"                               # 英文：区分大小写、整词（「a jinx」不算 Jinx）
     return re.compile(_EN_PRE + e + "|" + e + _EN_POST) if weak else re.compile(e)
 

@@ -254,9 +254,10 @@ def test_chinese_champion_names_in_english_scripts(monkeypatch):
     from seamstress import ach_hidden, champs
     p = types.SimpleNamespace(name="凯尔希的狗", champion="孙悟空", champion_id=62)
     monkeypatch.setitem(ach_hidden._CFG, "champs", None)
-    assert VS.who(p, "en") == "a teammate"
+    # 12-30：没有客户端目录（云端）时用打包的英雄名表（seamstress/champ_names.json），念官方英文名，不再退成 a teammate
+    assert VS.who(p, "en") == "Wukong"
     assert VS.who(p, "zh") == "凯尔希的狗的孙悟空"
-    assert VS.who(types.SimpleNamespace(name="AOD", champion="孙悟空", champion_id=62), "en") == "AOD"
+    assert VS.who(types.SimpleNamespace(name="AOD", champion="孙悟空", champion_id=62), "en") == "AOD on Wukong"
     cat = champs.Catalog([{"id": 62, "alias": "MonkeyKing", "name": "孙悟空", "roles": ["fighter"]}], "cache", 0)
     monkeypatch.setitem(ach_hidden._CFG, "champs", cat)
     assert VS.who(p, "en") == "Monkey King"
