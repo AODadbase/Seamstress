@@ -26,13 +26,13 @@ _PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "champ_names.js
 NICK_ZH: dict = {
     "Teemo": (("提莫队长",), ("蘑菇",)), "LeeSin": ((), ("瞎子",)), "Malphite": (("石头人",), ("石头",)),
     "MonkeyKing": (("悟空",), ("猴子",)), "MasterYi": (("剑圣", "易大师"), ()), "Fiora": (("剑姬",), ()), "Aatrox": (("剑魔",), ()),
-    "Irelia": (("刀妹",), ()), "Tryndamere": (("蛮王",), ()), "JarvanIV": ((), ("皇子",)), "Garen": (("德玛",), ()),
+    "Irelia": (("刀妹",), ()), "Tryndamere": (("蛮王",), ()), "JarvanIV": ((), ("皇子",)), "Garen": ((), ("德玛",)),
     "Darius": (("诺手",), ()), "Tristana": ((), ("小炮",)), "Alistar": ((), ("牛头",)), "Janna": (("风女",), ()),
     "Sona": (("琴女",), ()), "Fiddlesticks": ((), ("稻草人",)), "Cassiopeia": (("蛇女",), ()), "Talon": (("男刀",), ()),
     "Akali": (("女刀",), ()), "Fizz": (("小鱼人",), ()), "Yasuo": (("快乐风男",), ()), "Rengar": (("狮子狗",), ()),
     "Nidalee": (("豹女",), ()), "Diana": ((), ("皎月",)), "Orianna": ((), ("发条",)), "Ziggs": ((), ("炸弹人",)),
     "MissFortune": (("女枪",), ()), "Leona": (("日女",), ()), "Azir": ((), ("沙皇",)), "Katarina": ((), ("卡特",)),
-    "Leblanc": (("妖姬",), ()), "Anivia": (("冰鸟",), ()), "Veigar": (("小法",), ()), "Brand": (("火男",), ()),
+    "Leblanc": (("妖姬",), ()), "Anivia": (("冰鸟",), ()), "Veigar": ((), ("小法",)), "Brand": (("火男",), ()),
     "Sejuani": (("猪妹",), ()), "Shyvana": (("龙女",), ()), "Caitlyn": ((), ("女警",)), "TwistedFate": ((), ("卡牌",)),
     "Ashe": ((), ("寒冰",)), "Jax": ((), ("武器",)), "Twitch": ((), ("老鼠",)), "Nasus": ((), ("狗头",)),
     "Renekton": ((), ("鳄鱼",)), "Blitzcrank": ((), ("机器人",)), "Ahri": ((), ("狐狸",)), "Khazix": ((), ("螳螂",)),
@@ -62,6 +62,9 @@ WEAK_TITLES_ZH = frozenset(("狂战士", "探险家", "炼金术士", "天启者
                             "痛苦之拥", "瘟疫之源", "远古恐惧", "黑暗之女", "诡术妖姬", "复仇焰魂", "生化魔人", "爆破鬼才", "虚空之女",
                             "迷失之牙", "铁血狼母", "不羁之悦", "含羞蓓蕾", "灵罗娃娃", "炼金男爵", "愁云使者", "镕铁少女", "疾风剑豪",
                             "无极剑圣", "荣耀行刑官", "惩戒之箭", "探险家", "龙血武姬", "圣枪游侠", "奥术先驱", "大发明家"))
+WEAK_TITLES_ZH = WEAK_TITLES_ZH | {"祖安狂人", "机械公敌"}
+# 普通名词里正好含英雄名：先抹掉再找（「兰博基尼」里的兰博、「德玛西亚！」里的德玛）
+_PLAIN_ZH = re.compile(r"兰博基尼|凯尔特|扎克伯格|德玛西亚(?!之力|之翼|皇子)")
 # 中文台词里念这个名字（名表里的中文名是单字、念出来不像人话的）
 ZH_SPOKEN = {"MasterYi": "易大师"}
 # 像普通英文词的英雄名：只在明显指英雄的搭配里才算
@@ -73,8 +76,9 @@ WEAK_EN = frozenset(("Jinx", "Brand", "Karma", "Twitch", "Bard", "Fizz", "Vex", 
 
 # 明显指英雄的搭配（弱名字只在这里算）
 # reviewer 12-30：「你这个瞎子」「开发条件」「拿武器」「瞎子大概」「容易被秒了」都不算；弱名字后面接着别的汉字（「石头脑袋」「宝石不值钱」）也不算
-_ZH_PRE = r"(?:玩|选|锁|ban\s?|BAN\s?|对面(?:的|那个)?|敌方(?:的)?|我们(?:的|那个)?|我方(?:的)?)"
-_ZH_AFTER = (r"(?=[，。！？!?,.、…~～\s]|$|的(?:那位|人|大招|技能|一套)|又|这把|这局|一直|直接|进场|开团|上来|一棍|一[个套]|把|都|也|就|还|在|被)")
+# 复审：「对面那个瞎子都看不见」「我们那个船长又在乱指挥」是骂人的常用句式 → 不要「那个」，弱名字后面只认句读或技能 / 动作
+_ZH_PRE = r"(?:玩|选|锁|ban\s?|BAN\s?|对面的?|敌方的?|我们的|我方的)"
+_ZH_AFTER = r"(?=[，。！？!?,.、…~～\s]|$|的(?:那位|大招|技能|一套))"
 _ZH_POST = r"(?:的?(?:大招|技能|[QWER]技能|一套连招|连招|被动)|(?:这把|这局)?(?:开大|放大|闪现进场|进场开团|开团))"
 _CJK = r"[\u4e00-\u9fff]"
 _EN_PRE = r"(?:\bon|\bas|\bplayed|\bplaying|\bpicked|\blocked\s+in|\bthe\s+enemy|\btheir|\bour|\benemy)\s+"
@@ -196,17 +200,19 @@ def foreign(text: str, lang: str, allowed: frozenset, names: frozenset = frozens
         return ""
     lg = "zh" if lang == "zh" else "en"
     s = _norm(text)
+    if lg == "zh":
+        s = _PLAIN_ZH.sub(lambda m: " " * len(m.group(0)), s)
     for a in allowed:                                   # 先抹掉本局英雄的名字
         st, wk = _names(a, lg)
         for nm in sorted(st + wk, key=len, reverse=True):
             s = s.replace(nm, " " * len(nm)) if lg == "zh" else re.sub(r"\b" + re.escape(nm) + r"\b", " " * len(nm), s)
-    low_names = " ".join(names)
+    low_names = tuple(names)
     for a in t:
         if a in allowed:
             continue
         st, wk = _names(a, lg)
         for nm, weak in [(x, False) for x in st] + [(x, True) for x in wk]:
-            if not nm or nm.lower() in low_names:
+            if not nm or any(nm.lower() in n for n in low_names):
                 continue
             if nm in s and _pat(nm, lg, weak).search(s):
                 return a
