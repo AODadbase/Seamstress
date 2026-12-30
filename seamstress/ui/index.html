@@ -1397,16 +1397,17 @@ html[data-look="silk"] .lg-card[data-state=empty]:has(.lg-act:focus-visible){out
 /* 正在放的那张：实心垂旗（--now-face 渐变 + 顶边一根亮杆 + 下沿燕尾），两根组色吊线挂在组缎带上；比格子往上抬、往下垂进行间距，不压下一行。
    硬投影 = 同形的一块深色错开 6px（clip-path 上不挂阴影，§2.3）。两行：▮▮▮ 名字 / 歌名 · 还剩 m:ss */
 html[data-look="silk"] .lg-card[data-state=playing]{grid-template-columns:minmax(0,1fr) auto;padding:0 12px;color:var(--text)}
-html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before,html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::after{content:"";position:absolute;left:0;right:0;top:-8px;
+html[data-look="silk"] .lg-card[data-state=playing]::before,html[data-look="silk"] .lg-card[data-state=playing]::after{content:"";position:absolute;left:0;right:0;top:-8px;
   bottom:calc(var(--row-gap) * -.5 - 2px);clip-path:var(--pen);z-index:-1;pointer-events:none}
-html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before{transform:translate(6px,6px);background:color-mix(in srgb,var(--bg-deep) 60%,transparent)}
-html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::after{background:linear-gradient(180deg,var(--lace) 0 4px,var(--now-face-1) 4px,var(--now-face-2) 60%)}
-/* round9 PR-6：换场景时垂旗交接（LANDING-PLAN §5.2「旧那格的抬起阴影淡出、新那格的淡入」）——预先画好的两层伪元素只改透明度（--sx-hi 由 silk_fx.js 的时间轴写，
-   平时不写 = 1，和静态逐像素相同）；旧那格挂 .sx-was 只在交接的 --d-base 里存在 */
-html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before,html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::after{opacity:var(--sx-hi,1);transition:none!important}
+html[data-look="silk"] .lg-card[data-state=playing]::before{transform:translate(6px,6px);background:color-mix(in srgb,var(--bg-deep) 60%,transparent)}
+html[data-look="silk"] .lg-card[data-state=playing]::after{background:linear-gradient(180deg,var(--lace) 0 4px,var(--now-face-1) 4px,var(--now-face-2) 60%)}
+/* round9 PR-6：换场景时新旗从 .6 提亮（pr6b：屏上任何一帧只有一面旗——旧旗在提交那一帧随 data-state 消失，不再交叉淡化）。预先画好的两层伪元素只改透明度
+   （--sx-hi 由 silk_fx.js 的时间轴写，平时不写 = 1，和静态逐像素相同） */
+html[data-look="silk"] .lg-card[data-state=playing]::before,html[data-look="silk"] .lg-card[data-state=playing]::after{opacity:var(--sx-hi,1);transition:none!important}
 /* round9 PR-6：节拍（LANDING-PLAN §5.2 / 功能表 A11）——播放头线结的光跟 --beat（index.html 那一个 rAF 写在 .st-ph 上，BPM > 150 每两拍一次），亮度变化 ≤ 15%；
    只在 full + 正在放；lite / off / 暂停不写 --beat、这条也不命中（= 静态）。丝带的振幅跟 --energy：同一份 waveSim（MUSIC.tick 的 energy）推的柱高 */
-html[data-look="silk"][data-motion=full] .stg[data-state=play] .st-ph::before{opacity:calc(.85 + .15 * var(--beat,0))}
+html[data-look="silk"][data-motion=full] .stg[data-state=play] .st-ph::before{opacity:calc(.85 + .15 * var(--beat,0));scale:calc(var(--sx-k,1) * (1 + .04 * var(--beat,0)))}
+/* pr6b：光晕在重拍上同时放大 ≤ 4%（SKILL §3.6 上限），刚缝好的那段丝带亮一下（music.js ribbon 的 BEAT_A ≤ .15）——评审「节拍几乎看不见」 */
 /* round9 PR-6：开始放歌 / 继续的「起线 / 打结」（MOTION-DESIGN §3 A2 / A2b）——线结和光一起 .6（继续 .75）→ 1 弹到位：silk_fx.js 的时间轴只在这 --d-fast 里写 --sx-k，
    走完就拿掉（= 1，和静态逐像素相同）。用独立的 scale 属性，不碰 progress 每帧写在 .st-ph 上的 translate */
 html[data-look="silk"] .st-ph::before,html[data-look="silk"] .st-ph::after{scale:var(--sx-k,1)}
@@ -1416,6 +1417,13 @@ html[data-look="silk"] .sx-nd .nb{fill:var(--silver);stroke:var(--silver-lo);str
 html[data-look="silk"] .sx-nd .ne{fill:var(--bg-deep)}
 html[data-look="silk"] .sx-nd .nt{fill:var(--mist)}
 /* 按下舞台 / 卡片按钮的「扎一针」（MOTION-DESIGN A13 / B2，功能表 C3）：落点一个针眼凹点，--d-fast 内从 .4 放到 1.3 同时淡出，走完就删 */
+/* pr6b：按在卡片上 = 旗顶边被针挑住的一道平针（--mist 虚线 8 / 4，silk_fx.js 只写 transform scaleX / opacity，走完就删）；大字下面缝的那一道同一画法；
+   回到配乐页时沿组缎带走的那根针（.sx-ndl，挂在下半屏里、按组缎带的高度摆）；缎带跟着针缝出来 = 伪元素的 scale（--sx-rb，平时不写 = none） */
+html[data-look="silk"] .sx-pin{position:absolute;left:4px;right:4px;top:-8px;height:2px;pointer-events:none;z-index:2;background:repeating-linear-gradient(90deg,var(--mist) 0 8px,transparent 8px 12px)}
+html[data-look="silk"] .sx-th{position:absolute;height:2px;pointer-events:none;transform-origin:0 50%;background:repeating-linear-gradient(90deg,var(--mist) 0 8px,transparent 8px 12px)}
+html[data-look="silk"] .lgs{position:relative}
+html[data-look="silk"] .sx-nd.sx-ndl{z-index:3}
+html[data-look="silk"] .lg-grp::before{scale:var(--sx-rb,none);transform-origin:0 50%}
 html[data-look="silk"] .sx-eye{position:fixed;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:var(--r-pill);background:var(--mist);pointer-events:none;z-index:96;opacity:0}
 html[data-look="silk"] .lg-card[data-state=playing] .lg-st{display:none}
 html[data-look="silk"] .lg-card[data-state=playing] .lg-name{grid-area:1/1/2/3;display:flex;align-items:center;gap:8px;color:var(--text)}
@@ -1583,8 +1591,8 @@ html[data-look="silk"] .lg-stp:empty{display:none}
   html[data-look="silk"] .lg-card[data-state=empty] .lg-act{position:static;grid-area:1/2/2/3;background:none;font-size:0;line-height:var(--card-h)}
   html[data-look="silk"] .lg-card[data-state=empty] .lg-act::before{content:"＋";position:static;width:auto;height:auto;margin:0;background:none;clip-path:none;font-size:var(--fs-lg);font-weight:var(--fw-semibold)}
   html[data-look="silk"] .lg-card[data-state=playing]{padding:0 8px;grid-template-columns:minmax(max-content,1fr)}
-  html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before,html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::after{top:-2px;bottom:-2px;clip-path:none;border-radius:var(--r-sm)}
-  html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before{transform:translate(3px,3px)}
+  html[data-look="silk"] .lg-card[data-state=playing]::before,html[data-look="silk"] .lg-card[data-state=playing]::after{top:-2px;bottom:-2px;clip-path:none;border-radius:var(--r-sm)}
+  html[data-look="silk"] .lg-card[data-state=playing]::before{transform:translate(3px,3px)}
   html[data-look="silk"] .lg-card[data-state=playing] :is(.lg-now,.lg-rem){display:none}
   html[data-look="silk"] .lg-card[data-state=playing] .lg-name{grid-area:1/1/2/2;font-weight:var(--fw-semibold)}
 }

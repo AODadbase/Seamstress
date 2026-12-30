@@ -84,7 +84,7 @@ function model() {
 // ---------- 结构（只建一次；卡片按场景表重建） ----------
 // nameW / waveW：大字盒和波形盒的宽，ResizeObserver 记下（提交时不读布局）；tw：三个时间标签的宽，只在文字长度变了时量
 const ST = {el: null, built: '', lastScene: '', k: NaN, liveAt: -1e9, fit: {key: '', r: null}, tw: {key: '', w: 0, w0: 0, w1: 0}, hid: [], commits: 0, last: null,
-  nameW: 0, waveW: 0, waveH: 0, ms: 0, fitMs: 0, popKey: '', load: {ph: 'ok', at: 0, seq: 0, t: 0, n: 0, ever: false}, pop: '', hold: null, chip: '', skipKey: ''};
+  nameW: 0, waveW: 0, waveH: 0, ms: 0, fitMs: 0, popKey: '', load: {ph: 'ok', at: 0, seq: 0, t: 0, n: 0, ever: false}, pop: '', hold: null, chip: '', skipKey: '', wid: null};
 // round9 PR-5：场景表读取（index.html loadMoments 报告）。还没读到过任何一次时：前 400ms 什么都不说（大多数时候已经回来了），
 // 之后歌名行写「正在读歌单… 最多再等 N 秒」，N 从 6 每秒减 1（round7 BUG 2：倒数要真的在走）；等满 6 秒还没回来 = 读不出（可以重试）。
 // 已经读到过（换语言、设场景后的重读）不再出读取中：屏上的旧数据照样能用；重读失败才出「读不出」+ 重试。计时只用 setTimeout，结束就停（不是装饰循环）
@@ -324,6 +324,8 @@ function commit(released) {
     if (h) { ST.hold = {at: performance.now()}; holdChip(); return null; }
   }
   ST.last = m;
+  // pr6b（评审硬问题 3）：波形按这一次提交的歌播种（music.js waveSeed 读 STAGE.waveId）——压暗欠着提交时还是旧歌的波形，和大字同一帧换
+  if (W.MUSIC && MUSIC.waveId) { const wid = MUSIC.waveId(); if (wid !== ST.wid) { ST.wid = wid; if (MUSIC.waveReseed) MUSIC.waveReseed(); } }
   buildCards(m);
   const name = m.state === 'empty' ? tr('st_empty') : sceneName(m.scene);
   // 空状态那句「还没有配乐」不是场景名、是一句话（日文「まだ曲がありません」9 个字）：最小可以缩到 0.45×，不省略
@@ -676,7 +678,7 @@ function onLook(v) {
     for (const k in STAGE.looks) if (STAGE.looks[k].unmount) try { STAGE.looks[k].unmount(ST.el); } catch (err) { console.error(err); }
     if (W.MUSIC && MUSIC.volMount) MUSIC.volMount(null);              // 音量组件还给经典主角条
     if (W.MUSIC && MUSIC._WV) MUSIC._WV.w = 0;                       // 音浪柱数还给经典：waveFit 下次按经典画布的宽度重设、重新播种
-    ST.el.root.remove(); ST.el = null; ST.skipKey = ''; ST.built = ''; ST.last = null; ST.hold = null; ST.fit.key = ''; ST.tw.key = '';
+    ST.el.root.remove(); ST.el = null; ST.skipKey = ''; ST.wid = null; ST.built = ''; ST.last = null; ST.hold = null; ST.fit.key = ''; ST.tw.key = '';
     for (const n of ST.hid.splice(0)) n.hidden = false;
     if (main && W.MUSIC) MUSIC.onCards();
   }
@@ -708,6 +710,7 @@ const STAGE = W.STAGE = {
   repaint: () => { if (STAGE.on()) paint(false); },                    // 动效改了音浪门控（MO.G）：补画一帧（逐帧画面在跑时由 rAF 画，这里不插帧）
   reprogress: () => { if (STAGE.on()) progress(performance.now()); },  // 动效改了显示位置：补摆一次播放头 / 已播放 / 时间标签
   holding: () => !!ST.hold,
+  waveId: () => (ST.el && ST.wid != null ? ST.wid : null),               // pr6b：波形播种用的「已提交的那首」（music.js waveSeed）
   draw: null,
   looks: {},                                                           // round9 PR-4：各外观的 {draw, mount, unmount}（silk.js 挂 silk）
   _ST: ST,
