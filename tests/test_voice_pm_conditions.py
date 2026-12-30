@@ -686,7 +686,7 @@ def test_held_text_is_taken_by_readable_details(monkeypatch, tmp_path):
     real = adapter.build_report
     monkeypatch.setattr(adapter, "build_report", lambda *a, **k: types.SimpleNamespace(**{**rep.__dict__, "mode": "PRACTICETOOL"}))
     monkeypatch.setattr(bot, "_outcome_all", lambda *a, **k: None)
-    ready = types.SimpleNamespace(vr=None, game=types.SimpleNamespace(game_id=rep.game_id), match={}, timeline={}, puuids=[])
+    ready = types.SimpleNamespace(vr=None, game=types.SimpleNamespace(game_id=rep.game_id), match={}, timeline={}, puuids=[], channels={})
     asyncio.run(bot.deliver(ready))
     assert bot.held_text == {} and bot.details_pending == set() and real
     _give_up(bot, rep.game_id)
@@ -719,7 +719,7 @@ def test_held_text_waits_while_details_are_running_and_survives_unreadable_detai
     monkeypatch.setattr(AI, "ai_clip", lambda *a, **k: (_ for _ in ()).throw(AI.AIError("timeout", "tts")))
     asyncio.run(bot.speak(rep, TM.G, TM.VC, path="vr", emit=False))
     monkeypatch.setattr(bot, "_outcome_all", lambda *a, **k: None)
-    ready = types.SimpleNamespace(vr=None, game=types.SimpleNamespace(game_id=rep.game_id), match={}, timeline={}, puuids=[])
+    ready = types.SimpleNamespace(vr=None, game=types.SimpleNamespace(game_id=rep.game_id), match={}, timeline={}, puuids=[], channels={})
 
     async def tick_log():
         bot._log_gave_up()
