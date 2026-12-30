@@ -2662,7 +2662,8 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
         rows = charts.rank_rows_from_report(rep, "all" if arena else "mine", lang, fame=rep.fame)
         info: dict = {}
         # 名人堂分层战报：整卡皮肤跟"我"装备的称号，每行胶囊跟那名玩家自己的称号（rep.fame 只有我和开黑队友）
-        skin = report_skin.skin_for(rows) or False              # 没装备称号 → False：不落到模块级 charts.SKIN
+        # 战报 UI 翻新：外面再套 r13 拼旗（report_skin.card_skin；总开关 report_skin.FLAG_CARD / 环境变量 SEAMSTRESS_REPORT_FLAG）
+        skin = report_skin.card_skin(rows) or False             # 开关关着、没装备称号 → False：不落到模块级 charts.SKIN
         png = charts.render_card(rows, head, lang, curve, layout, info, comments=say, motion="gif", skin=skin,
                                  dims=True, me_mark=False)
         gif = info.pop("motion", None)

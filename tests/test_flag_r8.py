@@ -40,7 +40,7 @@ def _card(rep, lang, roast="", palette="r8", mark="game"):
     try:
         info: dict = {}
         with TD.switch(False):
-            charts.render_card(rows, head, lang, curve, "wide", info, comments=True, skin=RF.FlagSkin(None, palette, "A", mark),
+            charts.render_card(rows, head, lang, curve, "wide", info, comments=True, skin=RF.FlagSkin(None, palette, "A", mark, ""),
                                **H.DIMS)
     finally:
         charts._framed = framed

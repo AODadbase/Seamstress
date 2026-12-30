@@ -101,7 +101,7 @@ def test_token_contrast():
 
 # ================================================================ 逐字节不变
 @pytest.mark.parametrize("which", ["win", "lose", "arena"])
-def test_no_title_is_byte_identical(reps, which):
+def test_no_title_is_byte_identical(reps, which, monkeypatch):
     """没人装备称号（rep.fame 空）/ 只有路人的 pid / 不认识的称号：整卡和旧调用（不传 fame、不传 skin）逐字节相同；动图也一样。"""
     rep = reps[which]
     scope = "all" if rep.mode == "CHERRY" else "mine"
@@ -121,7 +121,9 @@ def test_no_title_is_byte_identical(reps, which):
         old = charts.render_card(rows, head, "zh", curve, "wide", {}, skin=RS.skin_for(rows))        # 本机小窗的调用
         assert old == charts.render_card(charts.rank_rows_from_report(rep, scope, "zh"), head, "zh", curve, "wide", {})
     rep.fame = {}
-    assert P.card_bundle(rep, "zh", {})["card"] == base
+    monkeypatch.setenv(RS.FLAG_ENV, "0")                 # 战报 UI 翻新的总开关关着 = 原来的默认卡（开着是 r13 拼旗：test_report_prod_flag）
+    old_card = charts.render_card(charts.rank_rows_from_report(rep, scope, "zh"), head, "zh", curve, "wide", {}, motion="gif", **kw)
+    assert P.card_bundle(rep, "zh", {})["card"] == old_card   # 总开关也把雷达回到轮换（= main），所以基线在同一个开关下重画
 
 
 def test_tall_layout_has_no_skin(reps):

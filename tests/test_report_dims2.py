@@ -182,6 +182,9 @@ def test_local_mini_keeps_me_has_dims_and_no_result_word(reps, monkeypatch):
     calls = []
     m0 = C._result_mark
     monkeypatch.setattr(C, "_result_mark", lambda *a, **k: calls.append(1) or m0(*a, **k))
+    from seamstress import report_flag as RF                         # 战报 UI 翻新：Discord 整卡是 r13 拼旗，字标是它自己画的
+    f0 = RF._mark_game
+    monkeypatch.setattr(RF, "_mark_game", lambda *a, **k: calls.append(2) or f0(*a, **k))
     rp = O.build_report(reps["win"], "zh", True, "ink")
     assert rp["card"] and not calls                                 # 小窗排名整卡不画「胜利」字标
     assert "我" in got and "KDA" in got                              # 保留「我」，带维度条

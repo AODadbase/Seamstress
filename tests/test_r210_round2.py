@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 import ws3_games as G  # noqa: E402
-from seamstress import charts, commentary as C, discord_bot as D, postgame as P, score8 as S  # noqa: E402
+from seamstress import charts, commentary as C, discord_bot as D, postgame as P, report_skin as RS, score8 as S  # noqa: E402
 from tests import r210_sim as SIM  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -299,7 +299,7 @@ def test_bot_posts_bare_card_then_edits_once_without_mentions(tmp_path, monkeypa
     pg = _pg(tmp_path, dict(BOT))
     assert pg.send(rep, auto=True) == (True, "")
     first = posts[0][1]
-    assert posts[0][0].endswith("/discord/post") and first["card"]["comment_rows"] == 0 and first["card"]["h"] == 614   # 2.3 维度条：每行 +4 条
+    assert posts[0][0].endswith("/discord/post") and first["card"]["comment_rows"] == 0 and first["card"]["h"] == (708 if RS.flag_on() else 614)   # 2.3 维度条：每行 +4 条；战报 UI 翻新：r13 拼旗刊头 + 第 1 名布片，708
     assert first["comments"]["status"] == "pending" and all(pl["comment"] == "" for pl in first["players"])
     assert rep.report_msg["id"] == MID and rep.report_msg["rev"] == "base"
     slow.gate.set()
