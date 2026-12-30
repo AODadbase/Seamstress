@@ -1329,7 +1329,8 @@ def test_rope_runs_into_the_bar_in_one_piece():
     g, k = cv.rope, im.width / cv.w
     face = tuple(cv.hero["face"])
     x0, y0 = 6.0, cv.hero_slot["y"] + 10.0                  # 垫板里面：不含外框、垫板的边和页眉
-    crop = im.crop((round(x0 * k), round(y0 * k), round(240 * k), round((g["by"] + 6) * k)))
+    x1 = max(240.0, g["xe"] + 6)                          # 评分条绳头按分数走（v4 分数高的人绳头过 240）：裁到绳头外面
+    crop = im.crop((round(x0 * k), round(y0 * k), round(x1 * k), round((g["by"] + 6) * k)))
     mask = Image.eval(ImageChops.difference(crop, Image.new("RGB", crop.size, face)).convert("L"), lambda v: 255 if v > 30 else 0)
     mask = mask.filter(ImageFilter.MaxFilter(5))            # 一节节之间的深色勾线（1/3u）算绳；≥ 2/3u 的空当才算断
     lane = (round((g["lx"] - x0) * k), round((cv.hero_slot["y"] + 30 - y0) * k))
