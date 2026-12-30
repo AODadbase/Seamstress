@@ -247,6 +247,54 @@ def _rewrite(s: dict, row: dict, rep) -> None:
                       "text": json.dumps(merged, ensure_ascii=False)}
 
 
+PLAYER_KINDS = ("infra", "length", "other")
+
+
+def player_breakdown(rows: list, after: bool = True) -> dict:
+    """短评退回按人分三类（PM 12-30）：infra = 整局没拿到能用的（超时 / 接口错 / JSON 坏）；length = 超长；other = 其余规则。
+    after=True 用重写后的结果（有重写的话）。→ {类: 人数, 类_rate: 占总人数的比例}"""
+    out = dict.fromkeys(PLAYER_KINDS, 0)
+    n_p = 0
+    for r in rows:
+        res = ((r.get("rewrite") or {}).get("result") if after else None) or r.get("result") or {}
+        per = res.get("per") or {}
+        k = len(per) or int(r.get("players") or 5)
+        n_p += k
+        if not per:
+            v = str(res.get("verdict", ""))
+            out["infra" if v.startswith("error:") or "bad_json" in v else "other"] += k
+            continue
+        for why in per.values():
+            if why != "ok":
+                out["length" if why == "length" else "other"] += 1
+    for kind in PLAYER_KINDS:
+        out[kind + "_rate"] = round(out[kind] / n_p, 4) if n_p else 0.0
+    return out
+
+
+MS_BUCKETS = ((4000, "le_4s"), (6000, "4_6s"), (8000, "6_8s"))
+
+
+def ms_buckets(rows: list) -> dict:
+    """第一次请求的耗时分桶（超时的记 timeout）：看放宽期限 / 对冲能救多少（PM 12-30）。"""
+    out = {name: 0 for _, name in MS_BUCKETS}
+    out.update(over_8s=0, timeout=0)
+    for r in rows:
+        if "timeout" in str(r.get("error") or ""):
+            out["timeout"] += 1
+            continue
+        ms = r.get("ms")
+        if ms is None:
+            continue
+        for lim, name in MS_BUCKETS:
+            if ms <= lim:
+                out[name] += 1
+                break
+        else:
+            out["over_8s"] += 1
+    return out
+
+
 def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cases=None, targets=TARGETS,
          rewrite: bool = False, voice_n: int = 0) -> str:
     s = live_settings()
@@ -273,14 +321,15 @@ def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cas
                    "players": len(C.eligible(rep)) if tg == "comments" else 0}
             t0 = time.monotonic()                              # 线上的判定只能用整次 AI 语音剩下的时间：照这个算
             try:
-                r = _ask_voice(s, rep, lg) if tg == "voice" else _ask_comments(s, rep)
+                r = _ask_voice(s, rep, lg) if tg == "voice" else _ask_comments(s, rep, budget=AC.TIMEOUT_S)   # 短评和线上一样 8 秒总期限（PM 12-30）
                 row.update(text=r["text"], cut=r["cut"], tok_in=r["tok_in"], tok_out=r["tok_out"], ms=r["ms"])
                 row["result"] = judge(row)
                 _semantic(s, row, t0 + AI.AI_BUDGET_S if tg == "voice" else None)
                 if rewrite and tg == "comments":
                     _rewrite(s, row, rep)
             except AI.AIError as e:
-                row.update(text="", error=e.detail, result={"verdict": "error:" + e.detail, "flags": []})
+                row.update(text="", error=e.detail, result={"verdict": "error:" + e.detail, "flags": []},
+                           ms=int((time.monotonic() - t0) * 1000))
             if tts_on and tg == "voice" and row["result"].get("verdict") == "ok":
                 row["tts"] = _tts(s, row, out_dir)
             recs.append(row)
@@ -454,6 +503,10 @@ def summarize(recs: list, fp: str, model: str) -> dict:
                 n_bad += k if not per else sum(1 for v in per.values() if v != "ok")
             tot[tg]["player_fallback_rate"] = round(n_bad / n_p, 4) if n_p else 1.0
             tot[tg]["player_fallback_rate_first"] = tot[tg]["player_fallback_rate"]    # 重写前：看模型本身有没有退步
+            tot[tg]["players"] = n_p                       # 总人数（PM 12-30：按人算的比例不再靠估）
+            tot[tg]["player_breakdown_first"] = player_breakdown(rows, after=False)
+            tot[tg]["player_breakdown"] = player_breakdown(rows, after=True)
+            tot[tg]["ms_buckets"] = ms_buckets(rows)
             rw = [r for r in rows if r.get("rewrite")]
             if rw:                                         # 带原因重写一次以后（只是量，线上还没有）
                 n_bad2 = 0

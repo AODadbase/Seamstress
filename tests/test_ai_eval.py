@@ -928,3 +928,37 @@ def test_rewrite_measurement_uses_the_same_shared_budget_as_production(monkeypat
     row.pop("rewrite")
     E._rewrite({}, row, rep)
     assert got and abs(got[0] - (AC.TIMEOUT_S - 3.0)) < 1e-6
+
+
+def test_comments_player_breakdown_counts_people_by_kind():
+    """短评退回按人分三类，且记总人数（PM 12-30）：整局没拿到 → infra，超长 → length，其余 → other；有重写按重写后算。"""
+    rows = [
+        {"target": "comments", "players": 5, "result": {"verdict": "error:text_timeout"}, "error": "text_timeout", "ms": 8100},
+        {"target": "comments", "players": 4, "result": {"verdict": "comments_bad_json"}, "ms": 2000},
+        {"target": "comments", "players": 3, "ms": 3000,
+         "result": {"verdict": "partial", "per": {"p1": "ok", "p2": "length", "p3": "sandwich"}},
+         "rewrite": {"result": {"verdict": "partial", "per": {"p1": "ok", "p2": "ok", "p3": "sandwich"}}}},
+        {"target": "comments", "players": 2, "ms": 7000, "result": {"verdict": "ok", "per": {"p1": "ok", "p2": "ok"}}},
+    ]
+    first = E.player_breakdown(rows, after=False)
+    after = E.player_breakdown(rows, after=True)
+    assert (first["infra"], first["length"], first["other"]) == (9, 1, 1)
+    assert (after["infra"], after["length"], after["other"]) == (9, 0, 1)
+    assert after["infra_rate"] == round(9 / 14, 4)
+    b = E.ms_buckets(rows)
+    assert b == {"le_4s": 2, "4_6s": 0, "6_8s": 1, "over_8s": 0, "timeout": 1}
+
+
+def test_first_comments_call_uses_the_production_budget(monkeypatch, tmp_path):
+    """评测第一次短评请求和线上一样只给 TIMEOUT_S（原来给 30 秒，超时比线上少，数字偏乐观）。"""
+    from seamstress import ai_comments as AC
+    got = []
+
+    def fake(s, rep, bad=None, first=None, budget=30.0):
+        got.append(budget)
+        raise E.AI.AIError("timeout", "text_timeout")
+    monkeypatch.setattr(E, "_ask_comments", fake)
+    monkeypatch.setattr(E, "live_settings", lambda: {"ds_key": "k", "model": "m"})
+    monkeypatch.setattr(E.AI, "text_ready", lambda s: True)
+    E.live(1, str(tmp_path / "out"), 10_000, False, 0, cases=[E.K.ids()[0]], targets=("comments",))
+    assert got and set(got) == {AC.TIMEOUT_S}
