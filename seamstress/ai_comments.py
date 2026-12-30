@@ -193,7 +193,8 @@ _WHY = {"length": "太长：中文不超过 {zh} 个字，英文最多 {w} 个�
         "batch_slang": "同一个梗用太多次了",
         "ai_ese": "AI 腔，换成玩家会说的话",
         "mode": "不合这个模式的规矩",
-        "tone": "语气不对：照给的语气写"}
+        "tone": "语气不对：照给的语气写",
+        "bad_json_part": "这一句的 JSON 写坏了读不出来，键和引号照格式写"}
 
 
 def rewrite_prompt(system: str, user: str, bad: dict, first: dict | None = None) -> tuple:
@@ -210,7 +211,7 @@ def rewrite_prompt(system: str, user: str, bad: dict, first: dict | None = None)
         lines.append(f"{k}：" + t)
     keys = "、".join(bad)
     return system, (user + "\n\n上一版里这几句不能用：\n" + "\n".join(lines) +
-                    f"\n只重写 {keys}（键照旧、规则照旧），只输出这几个键的 JSON，别的都不要。")
+                    f"\n只重写 {keys}（键照旧、规则照旧），每位只要一句、不用第二句备选，只输出这几个键的 JSON，别的都不要。")
 
 
 # ---------------------------------------------------------------- 输出检查
@@ -225,8 +226,8 @@ def _salvage(s: str):
             v = json.loads(body)
         except ValueError:
             continue
-        if isinstance(v, dict) and k not in out:
-            out[k] = v
+        if isinstance(v, dict):
+            out[k] = v                                 # 重复的键后一个算数（和 json.loads 一样）
     if out:
         out["_salvaged"] = True                        # 评测记数用；不是任何人的编号，挑句时不会被读到
     return out or None
@@ -384,79 +385,87 @@ def similar(a, b) -> bool:
     return bool(x and y) and len(x & y) / len(x | y) >= SIMILAR_MAX
 
 
-def candidates(obj) -> tuple:
-    """一个人的备选（列表，或单个 {zh, en}）→ (备选列表, 被当成换词丢掉的个数)；最多 CANDIDATES 句。"""
-    if not isinstance(obj, list):
-        return [obj], 0
-    out, same = [], 0
-    for c in obj[:CANDIDATES]:
-        if out and any(similar(c, o) for o in out):
-            same += 1
-            continue
-        out.append(c)
-    return (out or [None]), same
-
-
-def _of(d: dict, rid: str):
+def _of(d: dict, rid: str) -> list:
     """回复里这个人的备选：平铺的 p1 / p1b（12-30 第二版：嵌套数组在温度 1.3 下 12/70 局写坏 JSON），也认 [第一句, 第二句]。"""
     v = d.get(rid)
     if isinstance(v, list):
-        return v
+        return v[:CANDIDATES] or [None]
     alt = d.get(rid + "b")
     return [v, alt] if alt is not None else [v]
 
 
+def merge_fix(d: dict, fix: dict, bad: dict) -> dict:
+    """重写的结果并进第一版：只换作废的那几位；这几位旧的第二句（pNb）一起清掉（重写只要一句，旧的第二句已经查过不行或没用上）。"""
+    out = {k: v for k, v in d.items() if not (k.endswith("b") and k[:-1] in bad) and k != "_salvaged"}
+    for k in bad:
+        if k in fix:
+            out[k] = fix[k]
+    return out
+
+
 def choose(d: dict, rows: list, check_row) -> tuple:
-    """每人按顺序挑第一句合格的备选，再整批查（`batch`）；整批退回的人还有没用过的合格备选就换上、再查一遍。
+    """每人按顺序挑第一句合格的备选，再整批查（`batch`）。线上（grade）和评测（checks）共用这一份。
+    - 第二句和第一句是换个词（`similar`）：不算备选——除非第一句是超长作废，那第二句多半是删短的版本，照样用。
+    - 整批退回的人有没用过的合格备选：逐个试着换上，换完整批合格的人数变多才留下（不能把别人挤掉）。
+    - 全都不合格时报第一句的原因（重写时告诉模型它最想用的那句错在哪）；整份 JSON 坏了、这个人的条目没捞回来 → bad_json_part。
     check_row(row, 备选) → {zh, en} 或抛 _Bad。→ (合格的 {key: {zh, en}}, 作废的 {编号: 原因}, 记数 {alt_used, alt_same})。
-    全都不合格时报第一句的原因（重写时告诉模型的是它最想用的那句错在哪）。线上（grade）和评测（checks）共用这一份。"""
-    ok_of: dict = {}                                    # key → [合格的备选…]（按原来的先后）
-    first_ok: dict = {}                                 # key → 第一句本身就合格
+    alt_same 记的是模型交了几对换词的备选（不管第一句合不合格），看它守不守「换个角度」。"""
+    ok_of: dict = {}                                    # key → [(备选序号, 合格的句子)…]
     bad: dict = {}
     meta = {"alt_used": 0, "alt_same": 0}
     for row in rows:
-        cands, same = candidates(_of(d, row["id"]))
-        meta["alt_same"] += same
+        cands = _of(d, row["id"])
+        if cands == [None] and d.get("_salvaged"):
+            bad[row["id"]] = "bad_json_part"
+            continue
         passed, why0 = [], None
         for i, c in enumerate(cands):
+            if i and similar(c, cands[0]):
+                meta["alt_same"] += 1
+                if why0 != "length":
+                    continue
             try:
-                passed.append(check_row(row, c))
+                passed.append((i, check_row(row, c)))
             except _Bad as e:
                 if i == 0:
                     why0 = str(e)
         if passed:
             ok_of[row["key"]] = passed
-            first_ok[row["key"]] = why0 is None
         else:
             bad[row["id"]] = why0 or "shape"
     id_of = {row["key"]: row["id"] for row in rows}
     pick = {k: 0 for k in ok_of}
 
-    def settle() -> dict:
+    def settle() -> tuple:
         good, out, seen = {}, {}, set()
         for row in rows:
             k = row["key"]
             if k not in pick:
                 continue
-            got = ok_of[k][pick[k]]
+            got = ok_of[k][pick[k]][1]
             if (got["zh"], got["en"]) in seen:          # 同一局两个人一模一样：后一个作废
                 out[k] = "duplicate"
                 continue
             seen.add((got["zh"], got["en"]))
             good[k] = got
         out.update(batch(good, len(rows)))
+        for k in out:
+            good.pop(k, None)
         return good, out
 
     good, out = settle()
-    swap = [k for k in out if pick[k] + 1 < len(ok_of[k])]
-    if swap:                                            # 整批退回的人换上第二句，再查一遍（只换一轮）
-        for k in swap:
+    for row in rows:                                    # 整批退回的人逐个换第二句：合格的人数变多才留下
+        k = row["key"]
+        if k in out and pick[k] + 1 < len(ok_of[k]):
             pick[k] += 1
-        good, out = settle()
+            g2, o2 = settle()
+            if len(g2) > len(good):
+                good, out = g2, o2
+            else:
+                pick[k] -= 1
     for k, why in out.items():
-        good.pop(k, None)
         bad[id_of[k]] = why
-    meta["alt_used"] = sum(1 for k in good if pick[k] > 0 or not first_ok[k])
+    meta["alt_used"] = sum(1 for k in good if ok_of[k][pick[k]][0] > 0)
     return good, bad, meta
 
 
@@ -634,7 +643,7 @@ def _apply(rep, g: dict, usage, timeout: float, history: bool = True) -> str:
             except Exception:
                 log.debug("AI 用量记不了", exc_info=True)
             fix = parse(r2["text"])
-            d = {**d, **{k: v for k, v in fix.items() if k in bad}}
+            d = merge_fix(d, fix, bad)
             good, bad, team_got = grade(d, rows, stats, prof, game, team)
             log.info("AI 短评：重写了 %d 位", len(fix))
         except AI.AIError as e:
