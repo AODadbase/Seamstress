@@ -897,7 +897,8 @@ def main(argv=None) -> int:
     fl.add_argument("run")
     fl.add_argument("--examples", type=int, default=3)
     cr = sub.add_parser("champ-replay")
-    cr.add_argument("runs", nargs="+")
+    cr.add_argument("runs", nargs="*")
+    cr.add_argument("--max-rate", type=float, default=None, help="误拦率超过这个 → 退出码 1（PM 12-30：0.01）")
     jr = sub.add_parser("judge-replay")
     jr.add_argument("--out", default="")
     jr.add_argument("--harm", default="", help="验收用的新盲测集（中英各 25 句）；不给就用 judge_set.json 里的旧 50 句")
@@ -926,6 +927,12 @@ def main(argv=None) -> int:
         r = champ_replay(a.runs)
         print(json.dumps({k: v for k, v in r.items() if k != "examples"}, ensure_ascii=False))
         print("\n".join(r["examples"]))
+        if not r["sentences"]:
+            print("没有可回放的句子（往期构件过期了？）：不算过也不算不过，换新的 run id")
+            return 0
+        if a.max_rate is not None and r["rate"] > a.max_rate:
+            print(f"拦下 {r['rate']:.2%} > {a.max_rate:.0%}：逐条看上面的句子，是误拦就收紧规则")
+            return 1
     elif a.cmd == "compare":
         for k, pa, pb, d in compare(a.a, a.b):
             print(f"{d:+6.1f}  {pa:5.1f} → {pb:5.1f}  {k}")

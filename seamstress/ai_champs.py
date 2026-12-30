@@ -26,7 +26,7 @@ _PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "champ_names.js
 NICK_ZH: dict = {
     "Teemo": (("提莫队长",), ("蘑菇",)), "LeeSin": ((), ("瞎子",)), "Malphite": (("石头人",), ("石头",)),
     "MonkeyKing": (("悟空",), ("猴子",)), "MasterYi": (("剑圣", "易大师"), ()), "Fiora": (("剑姬",), ()), "Aatrox": (("剑魔",), ()),
-    "Irelia": (("刀妹",), ()), "Tryndamere": (("蛮王",), ()), "JarvanIV": (("皇子",), ()), "Garen": (("德玛",), ()),
+    "Irelia": (("刀妹",), ()), "Tryndamere": (("蛮王",), ()), "JarvanIV": ((), ("皇子",)), "Garen": (("德玛",), ()),
     "Darius": (("诺手",), ()), "Tristana": ((), ("小炮",)), "Alistar": ((), ("牛头",)), "Janna": (("风女",), ()),
     "Sona": (("琴女",), ()), "Fiddlesticks": ((), ("稻草人",)), "Cassiopeia": (("蛇女",), ()), "Talon": (("男刀",), ()),
     "Akali": (("女刀",), ()), "Fizz": (("小鱼人",), ()), "Yasuo": (("快乐风男",), ()), "Rengar": (("狮子狗",), ()),
@@ -43,17 +43,27 @@ NICK_ZH: dict = {
     "Singed": ((), ("炼金术士", "炼金")), "Karma": ((), ("天启者",)), "Sylas": ((), ("解脱者",)), "Volibear": ((), ("狗熊",)),
 }
 NICK_EN: dict = {
-    "LeeSin": (("Lee Sin",), ("Lee",)), "JarvanIV": (("J4", "Jarvan"), ()), "MissFortune": (("MF",), ()),
+    "LeeSin": (("Lee Sin",), ("Lee",)), "JarvanIV": (("J4", "Jarvan"), ()), "MissFortune": ((), ("MF",)),
     "Caitlyn": (("Cait",), ()), "TwistedFate": (("TF",), ()), "KogMaw": (("Kog",), ()), "MasterYi": ((), ("Yi",)),
-    "Tryndamere": (("Trynd",), ()), "Blitzcrank": (("Blitz",), ()), "Mordekaiser": (("Morde",), ()),
-    "Heimerdinger": (("Heimer", "Donger"), ()), "Fiddlesticks": (("Fiddle",), ()), "Cassiopeia": (("Cass",), ()),
-    "Kassadin": (("Kass",), ()), "Nocturne": (("Noc",), ()), "Gangplank": (("GP",), ()), "DrMundo": (("Mundo",), ()),
+    "Tryndamere": (("Trynd",), ()), "Blitzcrank": ((), ("Blitz",)), "Mordekaiser": (("Morde",), ()),
+    "Heimerdinger": (("Heimer", "Donger"), ()), "Fiddlesticks": (("Fiddle",), ()), "Cassiopeia": ((), ("Cass",)),
+    "Kassadin": ((), ("Kass",)), "Nocturne": ((), ("Noc",)), "Gangplank": ((), ("GP",)), "DrMundo": (("Mundo",), ()),
     "AurelionSol": (("ASol",), ()), "TahmKench": (("Tahm",), ()), "Volibear": (("Voli",), ()), "MonkeyKing": (("Wukong",), ()),
-    "Malzahar": (("Malz",), ()), "Seraphine": (("Sera",), ()), "Ezreal": (("Ez",), ()), "Hecarim": (("Heca",), ()),
-    "Katarina": (("Kat",), ()), "Leblanc": (("LB",), ()), "Renekton": (("Renek",), ()), "Khazix": (("Kha",), ()),
+    "Malzahar": (("Malz",), ()), "Seraphine": ((), ("Sera",)), "Ezreal": ((), ("Ez",)), "Hecarim": (("Heca",), ()),
+    "Katarina": ((), ("Kat",)), "Leblanc": ((), ("LB",)), "Renekton": (("Renek",), ()), "Khazix": (("Kha",), ()),
     "Belveth": (("Bel'Veth", "Belveth"), ()), "Velkoz": (("Vel'Koz", "Velkoz"), ()),
 }
-WEAK_TITLES_ZH = frozenset(("狂战士", "探险家", "炼金术士", "天启者", "解脱者", "酒桶"))
+# 称号里像普通短语的（「你真是个大发明家」「法外狂徒」）：当弱名字
+WEAK_TITLES_ZH = frozenset(("狂战士", "探险家", "炼金术士", "天启者", "解脱者", "酒桶", "大发明家", "法外狂徒", "堕落天使", "时间刺客",
+                            "曙光女神", "赏金猎人", "武器大师", "正义天使", "战争女神", "众星之子", "蛮族之王", "寒冰射手", "暴走萝莉",
+                            "魔法猫咪", "沙漠玫瑰", "冰霜女巫", "元素女皇", "暗夜猎手", "光辉女郎", "九尾妖狐", "皮城女警", "卡牌大师",
+                            "恶魔小丑", "时光守护者", "未来守护者", "星界游神", "戏命师", "万花通灵", "异画师", "牧魂人", "不祥之刃",
+                            "刀锋舞者", "风暴之怒", "海洋之灾", "天启者", "盲僧", "影哨", "岩雀", "翠神", "幻翎", "逆羽", "腕豪", "明烛",
+                            "痛苦之拥", "瘟疫之源", "远古恐惧", "黑暗之女", "诡术妖姬", "复仇焰魂", "生化魔人", "爆破鬼才", "虚空之女",
+                            "迷失之牙", "铁血狼母", "不羁之悦", "含羞蓓蕾", "灵罗娃娃", "炼金男爵", "愁云使者", "镕铁少女", "疾风剑豪",
+                            "无极剑圣", "荣耀行刑官", "惩戒之箭", "探险家", "龙血武姬", "圣枪游侠", "奥术先驱", "大发明家"))
+# 中文台词里念这个名字（名表里的中文名是单字、念出来不像人话的）
+ZH_SPOKEN = {"MasterYi": "易大师"}
 # 像普通英文词的英雄名：只在明显指英雄的搭配里才算
 WEAK_EN = frozenset(("Jinx", "Brand", "Karma", "Twitch", "Bard", "Fizz", "Vex", "Poppy", "Talon", "Smolder", "Briar", "Aurora",
                      "Graves", "Rumble", "Thresh", "Annie", "Diana", "Quinn", "Mel", "Lux", "Nami", "Sett", "Zed", "Vi", "Gwen",
@@ -62,8 +72,11 @@ WEAK_EN = frozenset(("Jinx", "Brand", "Karma", "Twitch", "Bard", "Fizz", "Vex", 
                      "Nasus", "Garen", "Riven", "Varus", "Viego", "Milio", "Locke", "Naafiri", "Nilah", "Kled", "Ornn", "Taric"))
 
 # 明显指英雄的搭配（弱名字只在这里算）
-_ZH_PRE = r"(?:玩|拿|选|用|带|秒|锁|开|ban|BAN|对面(?:的|那个)?|我们(?:的|那个)?|我方(?:的)?|敌方(?:的)?|那个|这个)"
-_ZH_POST = r"(?:的?(?:大招|大|技能|[QWER]|一套|连招|闪现|被动|皮肤)|(?:这把|这局)?(?:被|又|一个人)?(?:[开秒切抓]了|放了个?大|闪现|进场|开团))"
+# reviewer 12-30：「你这个瞎子」「开发条件」「拿武器」「瞎子大概」「容易被秒了」都不算；弱名字后面接着别的汉字（「石头脑袋」「宝石不值钱」）也不算
+_ZH_PRE = r"(?:玩|选|锁|ban\s?|BAN\s?|对面(?:的|那个)?|敌方(?:的)?|我们(?:的|那个)?|我方(?:的)?)"
+_ZH_AFTER = (r"(?=[，。！？!?,.、…~～\s]|$|的(?:那位|人|大招|技能|一套)|又|这把|这局|一直|直接|进场|开团|上来|一棍|一[个套]|把|都|也|就|还|在|被)")
+_ZH_POST = r"(?:的?(?:大招|技能|[QWER]技能|一套连招|连招|被动)|(?:这把|这局)?(?:开大|放大|闪现进场|进场开团|开团))"
+_CJK = r"[\u4e00-\u9fff]"
 _EN_PRE = r"(?:\bon|\bas|\bplayed|\bplaying|\bpicked|\blocked\s+in|\bthe\s+enemy|\btheir|\bour|\benemy)\s+"
 _EN_POST = r"(?:'s\s+(?:ult|ultimate|[QWER]|combo|kit|passive|engage|hook|skin)|\s+(?:ult(?:ed)?|ulted|engaged|dove|flashed|ganked|main))\b"
 
@@ -115,18 +128,18 @@ def resolve(champion: str = "", cid: int = 0) -> str:
                 if nm:
                     m.setdefault(_key(nm), a)
         _BY_ANY = m
-    if champion:                                        # 有名字就按名字认：名字认不出（新英雄 / 造的数据）不拿 id 硬猜
-        return _BY_ANY.get(_key(champion), "")
-    try:
-        return _BY_ANY.get(("id", int(cid or 0)), "")
+    if champion and _key(champion) in _BY_ANY:          # 先按名字认
+        return _BY_ANY[_key(champion)]
+    try:                                                # 名字认不出（繁体 / 韩文客户端）→ 用 LCU / match-v5 给的 id
+        return _BY_ANY.get(("id", int(cid or 0)), "") if int(cid or 0) > 0 else ""
     except (TypeError, ValueError):
         return ""
 
 
 def zh_name(champion: str = "", cid: int = 0) -> str:
-    """中文台词用的英雄名（提莫，不是 Teemo / 迅捷斥候）；认不出 → ""。"""
+    """中文台词用的英雄名（提莫，不是 Teemo / 迅捷斥候；易 → 易大师）；认不出 → ""。"""
     a = resolve(champion, cid)
-    return (table().get(a) or {}).get("zh", "") if a else ""
+    return (ZH_SPOKEN.get(a) or (table().get(a) or {}).get("zh", "")) if a else ""
 
 
 def lineup(rep) -> frozenset:
@@ -167,7 +180,10 @@ def _pat(nm: str, lang: str, weak: bool):
     if lang == "zh":
         if re.fullmatch(r"[A-Za-z0-9]+", nm):           # 中文句子里的英文外号（VN）：前后不能是字母
             e = r"(?<![A-Za-z])" + e + r"(?![A-Za-z])"
-        return re.compile(_ZH_PRE + e + "|" + e + _ZH_POST) if weak else re.compile(e)
+        if not weak:
+            return re.compile(e)
+        # 「玩 / 对面的 + 弱名字」后面得是句读或明显的动作；不然弱名字得在句首 / 句读后、紧跟「的大招 / 开大……」
+        return re.compile(_ZH_PRE + e + "(?:" + _ZH_POST + "|" + _ZH_AFTER + ")|(?:^|(?<=[，。！？!?,.、…~～\s]))" + e + _ZH_POST)
     e = r"\b" + e + r"\b"                               # 英文：区分大小写、整词（「a jinx」不算 Jinx）
     return re.compile(_EN_PRE + e + "|" + e + _EN_POST) if weak else re.compile(e)
 

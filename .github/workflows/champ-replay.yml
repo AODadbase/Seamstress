@@ -1,7 +1,7 @@
 name: Champ replay
 
 # 外来英雄检查（seamstress/ai_champs.py）改了 → 把往期 AI eval 真跑的全部句子回放一遍，日志里打出误拦率和拦下的句子
-# （PM 12-30：误拦 ≤ 1%）。句子都是题库里造的对局（tests/r210_sim.py 的名字），不含真实玩家；不花 DeepSeek 的钱。
+# （PM 12-30：误拦 ≤ 1%；拦下的超过 1% 这一步就红，逐条看是不是误拦）。构件只留 30 天：全过期了只提示不红。句子都是题库里造的对局（tests/r210_sim.py 的名字），不含真实玩家；不花 DeepSeek 的钱。
 on:
   pull_request:
     branches: [main]
@@ -49,4 +49,4 @@ jobs:
           PYTHONUTF8: "1"
         run: |
           dirs=$(find "$RUNNER_TEMP/runs" -name records.jsonl -printf '%h\n' | sort -u)
-          python tools/ai_eval.py champ-replay $dirs
+          python tools/ai_eval.py champ-replay --max-rate 0.01 $dirs
