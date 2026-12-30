@@ -226,6 +226,27 @@ def test_lineup_title_containing_another_nickname_is_not_foreign():
     assert blocked("德玛的大招砍死了后排", "zh", **k)
 
 
+def test_lineup_names_are_masked_before_looking_for_foreign_ones(monkeypatch):
+    """只有「先抹掉本局英雄的名字」这一步能挡住：本局小鱼人的「小鱼人」里含（假设的）别人强外号「鱼人」。"""
+    monkeypatch.setitem(A.NICK_ZH, "Nami", (("鱼人",), ()))
+    k = dict(ours=("Fizz", "Quinn", "Thresh", "Jinx", "Malphite"), theirs=("Ahri", "Soraka", "Zed", "Lux", "Darius"))
+    assert not blocked("小鱼人这波秀了", "zh", **k)
+    assert blocked("鱼人这波秀了", "zh", **k)
+
+
+def test_reviewer_r3_plain_words_and_slang_are_not_foreign():
+    """复审 3：普通名词 / 人名里含英雄名，英文 TF 当脏话缩写。"""
+    k = dict(ours=("Yasuo", "Quinn", "Thresh", "Jinx", "Malphite"), theirs=("Ahri", "Soraka", "Zed", "Lux", "Darius"))
+    for t in ("他今天像小龙女一样仙", "像洛克王国里一样", "跟洛克人似的", "洛克菲勒都没你有钱", "维克托雨果说过", "梅尔吉布森", "格温·史蒂芬妮"):
+        assert not blocked(t, "zh", **k), t
+    for t in ("TF was that play?", "TF just happened"):
+        assert not blocked(t, "en", **k), t
+    assert blocked("played TF and got gold card", "en", **k) or blocked("TF's ult saved us", "en", **k)
+    assert blocked("稻草人的大招开得好", "zh", **k)
+    assert blocked("Fiddle came out of the bush", "en", **k)
+    assert "Garen" not in A.mentioned("德玛西亚！", "zh")
+
+
 def test_master_yi_is_spoken_as_yi_dashi():
     assert VS.champ_spoken("MasterYi", "zh", 11) == "易大师"
 
