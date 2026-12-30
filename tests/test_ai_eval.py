@@ -848,7 +848,7 @@ def test_rewrite_only_reasks_bad_players_and_does_not_touch_gate(monkeypatch):
     assert row["result"]["per"][rows[1]["id"]] == "length"
     asked = {}
 
-    def fake(s, rep_, bad=None, first=None):
+    def fake(s, rep_, bad=None, first=None, budget=30.0):
         asked.update(bad or {})
         return {"text": _j.dumps({rows[1]["id"]: {"zh": "锤石这把真能扛", "en": "Thresh held it."}}), "tok_in": 10, "tok_out": 2, "ms": 5}
     monkeypatch.setattr(E, "_ask_comments", fake)
@@ -903,3 +903,28 @@ def test_recorded_fingerprint_skips_live_only_for_signed_baselines(tmp_path, mon
                     ({"fingerprint": "abc", "status": "forced"}, "")):
         p.write_text(json.dumps(d), encoding="utf-8")
         assert E.recorded() == want, d
+
+
+def test_rewrite_measurement_uses_the_same_shared_budget_as_production(monkeypatch):
+    """量重写时和线上一样共用 TIMEOUT_S（PM 12-30）：第一次用剩不到 REWRITE_MIN_S 就不重写、记 no_time；否则只给剩下的时间。"""
+    import json as _j
+    from seamstress import ai_comments as AC
+    rep = E.rep_of("blowout_win", "zh")
+    rows = AC.facts(rep, E.C.eligible(rep))
+    first = {r["id"]: {"zh": "好", "en": "ok"} for r in rows}
+    first[rows[1]["id"]] = {"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}
+    got = []
+
+    def fake(s, rep_, bad=None, first=None, budget=30.0):
+        got.append(budget)
+        return {"text": _j.dumps({rows[1]["id"]: {"zh": "锤石这把真能扛", "en": "x"}}), "tok_in": 1, "tok_out": 1, "ms": 5}
+    monkeypatch.setattr(E, "_ask_comments", fake)
+    row = {"id": "x", "case": "blowout_win", "lang": "zh", "target": "comments", "text": _j.dumps(first, ensure_ascii=False),
+           "ms": int((AC.TIMEOUT_S - AC.REWRITE_MIN_S + 0.5) * 1000)}
+    row["result"] = E.judge(row)
+    E._rewrite({}, row, rep)
+    assert got == [] and row["rewrite"]["error"] == "no_time" and row["rewrite"]["result"] == row["result"]
+    row = {**row, "ms": 3000}
+    row.pop("rewrite")
+    E._rewrite({}, row, rep)
+    assert got and abs(got[0] - (AC.TIMEOUT_S - 3.0)) < 1e-6
