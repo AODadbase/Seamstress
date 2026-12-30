@@ -1326,10 +1326,13 @@ function ribbon(c, g, d, Wd, H, cy, L, bt) {
   }
   // pr6b 节拍（A11，评审「节拍几乎看不见」）：线结前面那段还没缝的线（播放头往后 BEAT_TAIL px，按丝带的形状）在重拍上亮一下——一层已缝亮色，
   // 透明度 ≤ BEAT_A × --beat，往远处渐隐（亮度变化 ≤ 15%，SKILL §3.6）。bt 只在 full + 正在放的逐帧画面里给（stageDraw 的 o.live）；lite / off / 暂停 = 0，这一层不画
+  // pr6d（评审 landing-pr6c-motion「beat 太弱」5/5）：亮度上限不动（≤ BEAT_A = 15%），把亮的那段拉长、做实——线结后面 BEAT_BACK 起亮，
+  // 线结前 BEAT_HOLD 那一段整段满亮（原来从线结起就开始渐隐，实际只有前 30px 左右看得出），再往前渐隐到 BEAT_TAIL（140 → 300）
   if (bt > 0 && L >= 0 && L < Wd) {
-    const tl = BEAT_TAIL * d, x1 = Math.min(Wd, L + tl), hb = c.createLinearGradient(L, 0, L + tl, 0);
-    hb.addColorStop(0, C.hiPale); hb.addColorStop(1, C.hiPale.replace('rgb(', 'rgba(').replace(')', ',0)'));
-    c.save(); c.beginPath(); c.rect(L, 0, x1 - L, H); c.clip(); trace(c); c.globalAlpha = BEAT_A * Math.min(1, bt); c.fillStyle = hb; c.fill(); c.restore(); c.globalAlpha = 1;
+    const tl = BEAT_TAIL * d, tb = BEAT_BACK * d, x0 = Math.max(0, L - tb), x1 = Math.min(Wd, L + tl), hb = c.createLinearGradient(L - tb, 0, L + tl, 0);
+    const z = C.hiPale.replace('rgb(', 'rgba(').replace(')', ',0)'), u = tb / (tb + tl);
+    hb.addColorStop(0, z); hb.addColorStop(u, C.hiPale); hb.addColorStop(u + (1 - u) * BEAT_HOLD, C.hiPale); hb.addColorStop(1, z);
+    c.save(); c.beginPath(); c.rect(x0, 0, x1 - x0, H); c.clip(); trace(c); c.globalAlpha = BEAT_A * Math.min(1, bt); c.fillStyle = hb; c.fill(); c.restore(); c.globalAlpha = 1;
   }
   if (!g) return;
   const gr = g.createLinearGradient(0, 0, Math.max(1, Math.min(Wd, L)), 0); gr.addColorStop(0, C.hiLo); gr.addColorStop(1, C.hiPale);
@@ -1360,7 +1363,7 @@ function posterBars(c, d, Wd, H, cy, nx, ind) {
   c.globalAlpha = .24; c.fillStyle = C.un; c.fill(todo); c.globalAlpha = 1;
 }
 // pr6b：旧丝带淡影的透明度（压暗到它、针没走到的地方停在它）；节拍亮一下的那段长度和最大透明度（SKILL §3.6：亮度变化 ≤ 15%）
-const GHOST_A = .6, BEAT_TAIL = 140, BEAT_A = .15;
+const GHOST_A = .6, BEAT_TAIL = 300, BEAT_BACK = 24, BEAT_HOLD = .35, BEAT_A = .15;   // pr6d：140 → 300，加线结后 24px 起亮、前 35% 满亮
 // 动效拍旧丝带的淡影用：最后画出来的那一帧的点高（px）。没画过 / 不是丝带 = null
 function ribbonSnap() { return RB.v && RB.drawn ? Float32Array.from(RB.v) : null; }
 function stageDraw(d, o) {
