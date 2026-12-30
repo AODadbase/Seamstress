@@ -114,6 +114,37 @@ def test_breakdown_text():
     assert PS.breakdown_text({}, "zh") == "" and PS.breakdown_text(None, "en") == ""
 
 
+def test_breakdown_text_says_why():
+    """George 2026-12-30：详情里写清楚为什么加分、为什么扣分。"""
+    b = {"arch": "engage", "peak": 1.8, "pen": 0.7, "firsts": ["kills", "kda_ratio"], "why": ["deaths", "kda"],
+         "lane": -0.3, "lane_dims": [("farm", -1.0), ("kda", -0.6), ("dmg", -0.07), ("tank", 0.4)]}
+    assert PS.breakdown_text(b, "zh") == ("打法：开团 · 强项 +1.8（全场击杀最多、KDA 最高） · 短板 −0.7（死得太多、KDA 太低）"
+                                          " · 对位 −0.3（发育、KDA被对手压）")
+    assert PS.breakdown_text(b, "en") == ("Style: Engage · Strengths +1.8 (most kills, best KDA in the lobby)"
+                                          " · Weak spots −0.7 (too many deaths, KDA too low) · Matchup −0.3 (farm, KDA behind opponent)")
+    # 没有全场第一 → 写拿了加成的核心维；全场第一是 ASCII 开头 → 中间留空格
+    assert PS.breakdown_text({"arch": "engage", "peak": 0.5, "peak_dims": ["survive"]}, "zh") == "打法：开团 · 强项 +0.5（生存突出）"
+    assert "全场 KDA 最高" in PS.breakdown_text({"arch": "carry", "peak": 0.5, "firsts": ["kda_ratio"]}, "zh")
+    # 对位只写和总方向一致、差得最多的两项；旧分解（没有原因字段）照旧只写数字
+    assert "承伤" not in PS.breakdown_text(b, "zh")
+    assert PS.breakdown_text({"arch": "carry", "peak": 1.8, "pen": 2.4}, "zh") == "打法：输出核心 · 强项 +1.8 · 短板 −2.4"
+
+
+def test_breakdown_reasons_match_real_games():
+    """真实模拟局：每个出现的加分 / 扣分都有原因（强项有第一或核心维，短板有死亡 / KDA）。"""
+    import hof_identity as H
+    from seamstress import postgame as P
+    seen = 0
+    for seed, win in ((3, True), (5, False), (7, True)):
+        for p in P.squad(H.rift(seed, win)):
+            t = PS.breakdown_text(p.brk, "zh")
+            for tag in ("强项 +", "短板 −"):
+                if tag in t:
+                    seen += 1
+                    assert t.split(tag, 1)[1].split(" · ")[0].endswith("）"), t
+    assert seen >= 8
+
+
 def test_kda_shows_totals_but_scores_per_10():
     name, text = S.sub_text("kills", 2.3, "zh", {"k": 7, "d": 3, "a": 12})
     assert (name, text) == ("击杀", "7")

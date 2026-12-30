@@ -292,13 +292,14 @@ def index(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, dict]:
     if "tank" in unc:
         unc["tank"] *= gate
     # 强项加成取所有打法里最强的那组（不按混合占比摊）：多做一件事改变了打法占比，也不会让强项加成变少
-    peak, best, firsts = 0.0, 0.0, []
+    peak, best, firsts, pdims = 0.0, 0.0, [], []
     for a in ARCH:
-        top = sorted((unc[k] for k in ARCH[a][0] if k in unc), reverse=True)[:2]
-        pk = PEAK_K * max(0.0, (sum(top) / len(top) if top else 0.0) - PEAK_AT)
+        top = sorted(((unc[k], k) for k in ARCH[a][0] if k in unc), reverse=True)[:2]
+        pk = PEAK_K * max(0.0, (sum(v for v, _ in top) / len(top) if top else 0.0) - PEAK_AT)
         b, f = lobby_best(S, res, i, a, gate)
         if pk + b > peak + best:
             peak, best, firsts = pk, b, f
+            pdims = [k for v, k in top if v > PEAK_AT] if pk > 0 else []
     pen, why = fatal(S, gv, res, i, pv, baselines)
     eff = {**d, **({"tank": d["tank"] * gate} if "tank" in d else {})}
 
@@ -311,7 +312,7 @@ def index(S, gv, res: dict, i: int, pv, baselines) -> tuple[float, dict]:
         shown = cand if strong(cand) else None
     weak = shown is None
     return t + peak + best - pen, {"arch": "none" if weak else shown, "w_arch": arch, "mix": p, "peak": peak, "best": best,
-                                   "firsts": firsts, "pen": pen, "why": why}
+                                   "firsts": firsts, "peak_dims": pdims, "pen": pen, "why": why}
 
 
 def calibrate(role: str, x: float) -> float:
@@ -395,23 +396,66 @@ def apply(S, gv, res: dict, baselines) -> tuple[list, list]:
         down = final(pv.role, x + b["pen"], win, edge) - y
         lane = y - final(pv.role, x, win, 0.0)
         brks.append({"arch": b["arch"], "peak": round(max(0.0, up) * k, 1), "pen": round(max(0.0, down) * k, 1),
-                     "lane": round(lane * k, 1), "lane_dims": ldims, "firsts": b["firsts"], "why": b["why"]})
+                     "lane": round(lane * k, 1), "lane_dims": ldims, "firsts": b["firsts"],
+                     "peak_dims": b.get("peak_dims", []), "why": b["why"]})
     return tots, brks
 
 
+# 分解里「为什么」的说法（George 2026-12-30：详情里写清楚为什么加分、为什么扣分）
+FIRST_NAMES = {
+    "zh": {"kills": "击杀最多", "kda_ratio": "KDA 最高", "dmg_pm": "分均伤害最高", "dmg_share": "伤害占比最高",
+           "gold_pm": "分均经济最高", "cs_pm": "补刀最多", "tank_pm": "分均承伤最高", "taken_pm": "承伤最多",
+           "cc_pm": "控制最多", "kp": "参团率最高", "assists": "助攻最多", "heal_shield": "治疗护盾最多",
+           "vis_pm": "视野得分最高", "wards_pm": "插眼最多", "alive": "存活时间最长"},
+    "en": {"kills": "most kills", "kda_ratio": "best KDA", "dmg_pm": "most damage/min", "dmg_share": "top damage share",
+           "gold_pm": "most gold/min", "cs_pm": "most CS", "tank_pm": "most tanked/min", "taken_pm": "most damage taken",
+           "cc_pm": "most CC", "kp": "top kill participation", "assists": "most assists", "heal_shield": "most heals & shields",
+           "vis_pm": "best vision score", "wards_pm": "most wards", "alive": "longest alive"},
+}
+WHY_NAMES = {"zh": {"deaths": "死得太多", "kda": "KDA 太低"}, "en": {"deaths": "too many deaths", "kda": "KDA too low"}}
+DIM_NAMES = {"zh": {"farm": "发育", "kda": "KDA", "dmg": "输出", "tank": "承伤", "cc": "控制", "support": "团队贡献",
+                    "map": "视野", "survive": "生存"},
+             "en": {"farm": "farm", "kda": "KDA", "dmg": "damage", "tank": "damage taken", "cc": "CC", "support": "teamplay",
+                    "map": "vision", "survive": "survival"}}
+LANE_NAMES = DIM_NAMES
+
+
+def _why(items, zh: bool) -> str:
+    items = [x for x in items if x]
+    return ("（" + "、".join(items) + "）" if zh else " (" + ", ".join(items) + ")") if items else ""
+
+
 def breakdown_text(brk: dict, lang: str) -> str:
-    """「打法：输出核心 · 强项 +1.8 · 短板 −2.4」。没有分解 → ""。"""
+    """「打法：输出核心 · 强项 +1.8（全场分均伤害最高）· 短板 −2.4（死得太多）· 对位 +0.4（KDA、发育压过对手）」。
+    括号里是原因：强项 = 全场第一的小项；短板 = 死太多 / KDA 太低；对位 = 和对手差得明显的维度。没有分解 → ""。"""
     if not brk or not brk.get("arch"):
         return ""
     zh = lang == "zh"
-    parts = [("打法：" if zh else "Style: ") + ARCH_NAMES["zh" if zh else "en"].get(brk["arch"], brk["arch"])]
+    L = "zh" if zh else "en"
+    parts = [("打法：" if zh else "Style: ") + ARCH_NAMES[L].get(brk["arch"], brk["arch"])]
     if brk.get("peak", 0) >= 0.3:                     # 太小的加分像噪音，不写
-        parts.append(("强项 +" if zh else "Strengths +") + f"{brk['peak']:.1f}")
+        fs = [x for x in (FIRST_NAMES[L].get(m) for m in brk.get("firsts") or ()) if x]
+        if fs:                                        # 有全场第一就写第一；没有就写拿了加成的核心维
+            if zh:
+                fs[0] = "全场" + (" " if fs[0][:1].isascii() else "") + fs[0]
+            else:
+                fs[-1] += " in the lobby"
+        else:
+            ds = [DIM_NAMES[L][k] for k in brk.get("peak_dims") or () if k in DIM_NAMES[L]]
+            fs = ["、".join(ds) + "突出"] if zh and ds else ([" & ".join(ds) + " stood out"] if ds else [])
+        parts.append(("强项 +" if zh else "Strengths +") + f"{brk['peak']:.1f}" + _why(fs, zh))
     if brk.get("pen", 0) >= 0.1:
-        parts.append(("短板 −" if zh else "Weak spots −") + f"{brk['pen']:.1f}")
+        parts.append(("短板 −" if zh else "Weak spots −") + f"{brk['pen']:.1f}"
+                     + _why([WHY_NAMES[L].get(w) for w in brk.get("why") or ()], zh))
     ln = brk.get("lane", 0) or 0
     if abs(ln) >= 0.2:
-        parts.append(("对位 " if zh else "Matchup ") + ("+" if ln > 0 else "−") + f"{abs(ln):.1f}")
+        ds = sorted((d for d in brk.get("lane_dims") or () if (d[1] > 0) == (ln > 0)), key=lambda d: -abs(d[1]))
+        names = [LANE_NAMES[L].get(k, k) for k, _ in ds][:2]   # 只写差得最多的两项
+        tail = ""
+        if names:
+            tail = ("（" + "、".join(names) + ("压过对手）" if ln > 0 else "被对手压）")) if zh else \
+                   (" (" + ", ".join(names) + (" ahead of opponent)" if ln > 0 else " behind opponent)"))
+        parts.append(("对位 " if zh else "Matchup ") + ("+" if ln > 0 else "−") + f"{abs(ln):.1f}" + tail)
     return " · ".join(parts)
 
 

@@ -261,7 +261,7 @@ def six_block(game: dict) -> dict:
             # R210（sv 3）：总分 / 总分名次 / 分路、读不到的维度、数据来源、全队评分曲线
             "sv": sv, "total": [p.get("tot") for p in ps], "trank": [int(r or 0) for r in trank], "grank": [int(r or 0) for r in grank],
             "dims": dims, "trend": trend, "color": color,
-            # 评分 v4（scv 4，只有峡谷）：每人一行「打法：输出核心 · 强项 +1.8 · 短板 −2.4」；旧记录 / 其他模式 → ""
+            # 评分 v4（scv 4，只有峡谷）：每人一行「打法：输出核心 · 强项 +1.8（全场分均伤害最高）· 短板 −2.4（死得太多）」；旧记录 / 其他模式 → ""
             "brk": {lg: [_brk_text(p.get("brk"), lg) for p in ps] for lg in ("zh", "en")},
             "role": [p.get("role") or "" for p in ps], "na": list(s8.get("na") or []),
             "s8": {"src": dict(s8.get("src") or {}), "lane_end": s8.get("lane_end"), "fights": int(s8.get("fights") or 0),
