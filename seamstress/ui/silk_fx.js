@@ -1,19 +1,19 @@
 // round9 PR-6：配乐屏「丝绸」外观的动效（LANDING-PLAN §5.2 / §7 PR-6；MOTION-DESIGN §2、§5.1、§5.3、§5.8、§5.10；功能表 A11 / A16 / C3 / C10）。
-//   0. 等回话（pr6d）：会换数据的按下（试听钮 / 换一首 / 播放键）在 pointerdown 那一帧起，把要换掉的字匀速压到还读得出的一档（换场景 / 换歌 .4，起线 .25，继续 .55）、旧旗先抽走一截、
-//      旧丝带暗到淡影；按下留下的压痕 / 平针 / 平针圈松手后不撤、收紧着等。数据一到（轮询处理的那一个任务里）同一帧整份提交——不再欠着提交。
-//   1. 换场景（§5.1）：数据到的那一帧整份提交（旗、波形、字一起换）→ 字从等回话那一档（系统换 = .55）提亮（--d-fast，PM 裁定 ②：落定 ≤ 200ms）；
+//   0. 等回话（pr6d；pr6e 收窄）：会换数据的按下（试听钮 / 换一首 / 播放键）在 pointerdown 那一帧起，只在被点的那张卡 / 那个按钮上等：按下留下的压痕 / 平针 / 平针圈
+//      松手后不撤、收紧着等；舞台上的字、丝带、旧旗都不动（pr6e：不再整台压暗）。数据一到（轮询处理的那一个任务里）同一帧整份提交——不再欠着提交。
+//   1. 换场景（§5.1）：数据到的那一帧整份提交（旗、波形、字一起换）→ 字从 .55 提亮（--d-fast，PM 裁定 ②：落定 ≤ 200ms）；
 //      针从波形左端起，--d-base（≤ 300ms）--ease-sew 领着新丝带长出来、经过的地方把旧丝带的淡影收掉（MO.G.ghost），再淡出（--d-exit-bar）；
-//      大字下面一道平针 scaleX 缝过去（--d-fast）再淡出（--d-fold）；旧旗（挂 .sx-was）被缝新旗的同一根针往右抽完、新旗往右放出来、同一帧抬起 8px（--d-pop --ease-pop）——
-//      任何一帧最多一面旗 > .5；两侧幕布最里那条褶线 translateX 收一下再放（8px，--d-cloth --ease-in-out，只动 transform）。
+//      大字下面一道平针 scaleX 缝过去（--d-fast）再淡出（--d-fold）；旧旗在提交那一帧整面收掉（pr6e：提交前一点不动），新旗跟着针往右缝出来、同一帧抬起 8px（--d-pop --ease-pop）——
+//      任何一帧最多一面旗看得见；两侧幕布最里那条褶线 translateX 收一下再放（8px，--d-cloth --ease-in-out，只动 transform）。
 //   2. 同场景换歌：数据到的那一帧换字 → 上移 6px 提亮（--d-fast）；波形同 1 由针缝出来；已播放的那段和标题同一次提交直接写成新歌的位置（pr6c）。
 //   3. 节拍（A11）：播放头线结的光跟 --beat（透明度 .85 → 1 + 放大 ≤ 4%，CSS 读，index.html 那一个 rAF 写在 .st-ph 上）+ 线结前那段丝带亮一下
 //      （music.js BEAT_A ≤ .15；pr6d：线结后 24px 起、前 300px，前 35% 满亮）；丝带振幅跟 --energy。
 //   4. 按下（A13 / B2，功能表 C3 试听）：舞台按钮 = 当帧沉 1px、缩到 .92 / .95 + 平针圈；卡片（名字或试听钮）= 当帧下沉 3px、.98 + 压痕 + 旗顶平针（.sx-pin）；
 //      落点针眼凹点 .4 → 1.3 淡出（--d-fast）；松手 --d-fast 回位（会换数据的按下：标记留给 0. 等回话，数据到了交给新状态）。
 //   5. 回到配乐页（C10，§5.8 的旗子那一段）：硬切 + 一根针沿组缎带走过下半屏（--d-slow --ease-sew），缎带跟着缝出来，针走过的卡片被挂上（下落 12px + 淡入）。
-//   6. 开始放歌 / 继续（§3 A2 打结、A2b 起线）：pr6d 起线 = 针把平线缝成丝带（--d-base），新出现的字 / 时间标签 / 旗里的字 / 播放键字形从 .25 起 --ease-sew 提亮，
-//      新旗跟着针缝上，线结弹到位（--sx-k）；打结 = 线结 .75 → 1 + 眉标从等回话那一档提亮。任何一块一帧的可见度变化 ≤ .35。
-// 档位只问 MO.level()：full = 全部；lite = 只有透明度（等回话压暗 → 换字 → 提亮 ≤ --d-lite，旧旗前一半退完、新旗 .25 → 1，按下透明度轻闪），没有针、淡影、平针、幕布、位移，波形在提交那一帧直接换，
+//   6. 开始放歌 / 继续（§3 A2 打结、A2b 起线）：起线 = 针把平线缝成丝带（--d-base），新旗跟着针缝上，线结弹到位（--sx-k）；pr6e：新出现的字 / 字形 / 旗在提交帧直接全亮（不淡入）。
+//      打结 = 线结 .75 → 1 + 眉标从 .55 提亮；乐观提交之后后端回话（一样的状态）那一帧什么都不动（pr6e：不回闪）。
+// 档位只问 MO.level()：full = 全部；lite = 只有透明度（换字 → 提亮 ≤ --d-lite，旧旗提交那一帧没了、新旗 .5 → 1，按下透明度轻闪；起线提交帧直接是终态），没有针、淡影、平针、幕布、位移，波形在提交那一帧直接换，
 // 卡片进场跟着页面先退完再进（和经典同一规则以外只多了「不叠影」）；off = 全部瞬时（不压暗、不排时间轴，提交照旧立刻写）。
 // 全部挂在共享时钟上（MO.TL：冻结时钟 __moManual / __moAdv 能逐帧推；首帧在事件里同步写出）；只写 transform / opacity（丝带门控 MO.G 由已有的那一个 rAF 读）。
 // 走完全部清回静态（行内样式清空、节点删掉、门控复位）：最后一帧和静态逐像素一致。
@@ -90,10 +90,9 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   }
 
   // ---------- 旗的交接（pr6c，评审 landing-pr6b-motion 必修 4：scene / press / play 的高亮都是一帧硬跳过去） ----------
-  // 旧旗拆线：压暗那 --d-instant 里，旗面（两层伪元素）从左往右被线抽走——scale X 1 → 0、原点在右沿（--sx-fs / --sx-fo），提交那一帧正好收完、随 data-state 一起没了；
+  // 旧旗：pr6e（评审 landing-pr6d-motion 必修 2）起提交前一点都不动，提交那一帧随 data-state 整面没了（不再先抽一截、提交后再接着抽：那就是双高亮）；
   // 新旗缝上：提交那一帧起，一根针（换场景那根，同一形状）沿旗顶的亮杆从左往右走 --d-fast，旗面跟着针 scale X 0 → 1 放出来（原点在左沿），针走到右沿前淡掉；
-  // 透明度照旧 .6 → 1。一帧里最多一面旗在画（旧旗收完才提交、新旗从提交那一帧才放），和波形的针同一个方向。lite 没有 scale / 针：旧旗透明度 1 → .6，新旗 .6 → 1。
-  const flagOut = (c, k) => { if (!c) return; c.style.setProperty('--sx-fo', '100% 50%'); c.style.setProperty('--sx-fs', `${Math.max(0, 1 - k).toFixed(4)} 1`); };
+  // 透明度 .6 → 1（起线：1）。一帧里最多一面旗在画，和波形的针同一个方向。lite 没有 scale / 针：新旗透明度 .5 → 1。
   const flagClear = c => { if (c) { c.style.removeProperty('--sx-fs'); c.style.removeProperty('--sx-fo'); } };
   // 新旗：建针（挂在卡上，沿旗顶走）并把旗面收到 0（提交那一帧画出来的就是起点）；返回每帧调的 fn(k)
   function flagIn(c, nodes) {
@@ -108,62 +107,38 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     };
   }
 
-  // ---------- 0. 等回话（pr6d，评审 landing-pr6c-motion 必修 1 / 2 / 3） ----------
-  // pr6c 的毛病：数据 150ms 就回来了，提交却欠着、等压暗（--d-instant）走完到 233ms 才换——旧标题在数据到了以后又多淡了约 83ms（5/5）；
-  // 松手（100ms）后压痕就撤了、手上是空的（4/5）；起线在提交那一帧整块弹出（4 票「不行」）。
-  // 现在：会换数据的按下（卡片的试听钮 = 换场景 / 起线，「换一首」= 换歌，播放键 = 起线 / 打结）在 pointerdown 那一帧就开始「等回话」——
-  //   要换掉的字 --d-instant 压到还读得出的那一档（PEND_A，不到 .3），旧旗先被线抽走一截（scale 1 → .7，lite 透明度 1 → .8），旧丝带暗到淡影；
-  //   按下留下的压痕 / 旗顶平针 / 平针圈松手后不撤，收紧着留到数据回来（unpress）；
-  //   数据一到（轮询带回、处理的那一个任务里）同一帧整份提交（不再欠着：STAGE.fx.hold 永远返回 false），字从等回话时的那一档接着提亮，
-  //   压痕 / 平针交给新旗（换场景：旗顶那道平针被缝新旗的针吃进去），旧旗从抽到的那一截接着抽完。
-  //   --d-hold 内没回话（后端没换 / 出错）：--d-exit-bar 退回原样，压痕 / 平针淡掉。系统自己换（没有按下）：数据到的那一帧直接提交，新字从 SYS_A 起提亮。
-  // 屏上永远只有一套数据：等回话期间什么都还没提交（旧的一套照旧在、只是压暗），提交是同一帧整份换。
-  const PEND_A = {scene: .4, song: .4, play: .25, resume: .55}, SYS_A = .55, IN_A = .25;
+  // ---------- 0. 等回话（pr6d 起；pr6e 按评审 landing-pr6d-motion 收窄） ----------
+  // 会换数据的按下（卡片的试听钮 = 换场景 / 起线，「换一首」= 换歌，播放键 = 起线 / 打结）在 pointerdown 那一帧起「等回话」：
+  //   按下留下的压痕 / 旗顶平针 / 平针圈松手后不撤，收紧着留到数据回来（unpress），数据一到（轮询处理的那一个任务里）同一帧整份提交，标记 --d-fast 交给新状态（handoff）。
+  // pr6e（评审 pr6d 必修 3：33–133ms 整个大标题压到 40–50%，3/5 读成网页 loading）：等回话只在被点的那张卡 / 那个按钮上（压痕、平针、平针圈），
+  //   舞台上的字、播放键字形、丝带、旧旗一律不动——数据到之前屏上就是原样的旧一套。
+  // pr6e（必修 2：33ms 起旧高亮就往右缩、和自己的字脱开）：旧旗在提交以前一点都不动（不压、不抽），提交那一帧整面收掉，新旗在那之后缝上（见 1.）。
+  //   --d-hold 内没回话（后端没换 / 出错）：标记 --d-exit-bar 淡掉。lite 的按下没有标记，所以 lite 不等回话。
+  // 屏上永远只有一套数据：等回话期间什么都还没提交，提交是同一帧整份换。
+  const SYS_A = .55;
   let PEND = null, PRE = null;
   const hi = (c, v) => { if (c) c.style.setProperty('--sx-hi', v.toFixed(3)); };
-  const pendTx = kind => { const e = ST.el; return kind === 'scene' ? [e.name, e.song, e.eb] : kind === 'song' ? [e.song] : kind === 'play' ? [e.msg, e.eb] : [e.eb]; };
   const markNodes = M => [M.pin, M.pat, M.ring].filter(Boolean);
-  function clearPend(P) {
-    P.tx.forEach(n => op(n, '')); if (P.pp) P.pp.style.removeProperty('--sx-pi');
-    if (P.oldC) { flagClear(P.oldC); P.oldC.style.removeProperty('--sx-hi'); }
-    if (P.wv) { MO.G.dim = 1; STAGE.repaint(); }
-    markNodes(P.marks).forEach(n => n.remove());
-  }
   function pend(kind, marks) {
-    const L = lvl(); if (L === 'off' || !shown()) return null;
+    if (lvl() !== 'full' || !shown()) return null;
     dropPend(); MO.TL.finish('scene'); MO.TL.finish('song'); MO.TL.finish('play');
-    const e = ST.el, full = L === 'full', d = D(), G = MO.G, m = ST.last;
-    const oldC = kind === 'scene' && m && m.playing ? (e.cards[m.playing] || {}).c || null : null;
-    const tx = pendTx(kind).filter(Boolean), lo = PEND_A[kind], wv = full && (kind === 'scene' || kind === 'song');
-    const pp = kind === 'play' || kind === 'resume' ? e.pp : null;     // 起线 / 打结：播放键里的字形（▶）也跟着压，提交时换成 ❚❚ 从同一档接着亮
-    const P = PEND = {kind, a: 1, s: 1, h: 1, oldC, tx, pp, marks: marks || {}, taken: false, wv};
-    let k1 = 0;
-    const put = k => {                                                   // k：0 = 原样，1 = 等回话的最深处
-      P.a = 1 - (1 - lo) * k; tx.forEach(n => op(n, P.a)); if (pp) pp.style.setProperty('--sx-pi', P.a.toFixed(3));
-      if (oldC) { if (full) { P.s = 1 - .3 * k; flagOut(oldC, .3 * k); } else { P.h = 1 - .2 * k; hi(oldC, P.h); } }
-      if (wv) { G.dim = 1 - (1 - GA()) * k; STAGE.repaint(); }
-    };
+    const d = D(), P = PEND = {kind, marks: marks || {}, taken: false};
     FX.n.pend++;
     MO.TL('pend', [
-      {t: 0, d: d.instant, e: E.lin, fn: k => { if (!P.taken) { k1 = k; put(k); } }},   // 匀速：按下的反馈已经由压痕 / 平针圈当帧给了，这里不要第一帧就走掉一半（整块一跳）
-      {t: d.hold, d: d.exitBar, e: E.out, fn: k => {                    // --d-hold 没回话：退回原样
+      {t: 0, d: 0, fn: () => {}},
+      {t: d.hold, d: d.exitBar, e: E.out, fn: k => {                    // --d-hold 没回话：标记淡掉
         if (P.taken) return;
-        put(k1 * (1 - k));
         const M = P.marks; op(M.pin, 1 - k); op(M.pat, .7 * (1 - k)); op(M.ring, .9 * (1 - k));
       }},
-    ], {onEnd: () => { if (PEND === P) PEND = null; if (!P.taken) clearPend(P); }});
+    ], {onEnd: () => { if (PEND === P) PEND = null; if (!P.taken) markNodes(P.marks).forEach(n => n.remove()); }});
     return P;
   }
   function dropPend() { if (PEND) MO.TL.finish('pend'); }
-  // 数据到了（提交的那个任务里）：把等回话收下来。返回它（字压到的那一档 a、旧旗抽到的 s / h、按下留下的标记）；没有 = null
+  // 数据到了（提交的那个任务里）：把等回话收下来（按下留下的标记）；没有 = null
   function takePend() { const P = PEND; if (!P) return null; P.taken = true; PEND = null; MO.TL.finish('pend'); return P; }
-  // 交接：等回话里压暗了、但这次动效不接着写的字回到静态；旧旗不是这次要抽的那面就放回去；标记 --d-fast 交给新状态
-  //   （压痕淡掉、平针圈往按钮里收着淡掉；旗顶平针：sewPin = 由缝新旗的针吃进去，否则淡掉）
-  function handoff(P, segs, nodes, tx, keepFlag, sewPin) {
+  // 交接：标记 --d-fast 交给新状态（压痕淡掉、平针圈往按钮里收着淡掉；旗顶平针：sewPin = 由缝新旗的针吃进去，否则淡掉）
+  function handoff(P, segs, nodes, sewPin) {
     if (!P) return;
-    P.tx.forEach(n => { if (!tx.includes(n)) op(n, ''); });
-    if (P.pp && !tx.includes(P.pp)) P.pp.style.removeProperty('--sx-pi');
-    if (P.oldC && !keepFlag) { flagClear(P.oldC); P.oldC.style.removeProperty('--sx-hi'); }
     const M = P.marks; nodes.push(...markNodes(M));
     if (M.ring) M.ring.style.transformOrigin = '50% 50%';
     segs.push({t: 0, d: D().fast, e: E.out, fn: k => {
@@ -173,14 +148,12 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     }});
   }
 
-  // 卡片里的字（不含动效自己挂的 .sx-* 节点）：新旗缝上时跟着从 IN_A 提亮（评审 pr6c 次要：「还剩 3:20」先于高亮条出现、飘在条外面）
-  const cardText = c => (c ? [...c.children].filter(n => !String(n.getAttribute('class') || '').split(' ').some(x => x.startsWith('sx-'))) : []);
-
   // ---------- 1. 换场景 ----------
   // pr6b：屏上任何一帧只有一面「正在放」的旗；旧丝带不塌成平线（淡影 .6，针从左端缝出新丝带、经过的地方把淡影收掉，--d-base ≤ 300ms）；大字下面缝一道平针。
-  // pr6d：数据到的那一帧就提交（不再压暗 80ms 再换）。旧卡在交接里挂 .sx-was（照旧画旗面）：旧旗从等回话时抽到的那一截（系统换 = 整面）
-  //   跟着缝新旗的同一根针、同一个 --d-fast 往右抽完，新旗往右放出来——旧 s0 ×（1 − k）、新 k，两面不会同时 > .5，一帧旗面最多变 ≈ .3；
-  //   lite：旧旗透明度在前一半 --d-lite 里退完、新旗 .3 → 1（同样不会两面同时 > .5）。字从等回话那一档（系统换 = SYS_A）提亮
+  // pr6d：数据到的那一帧就提交（不再压暗 80ms 再换）。
+  // pr6e（评审 landing-pr6d-motion 必修 2：press 150–200ms 大厅卡右侧还残留一块蓝、小龙卡已经高亮；scene 0–33ms 新旧同在）：
+  //   旧旗在提交那一帧随 data-state 整面收掉（不再挂 .sx-was 接着抽），新旗从那一帧起跟着针缝上（scale X 0 → 1，透明度 .6 → 1）——任何一帧最多一面旗看得见；
+  //   lite：旧旗同样在提交那一帧没了，新旗 .5 → 1（--d-lite，只有透明度）。字从 SYS_A 提亮（按下不再先压暗，和系统换同一档）
   function sceneFx(p, m) {
     const e = ST.el, full = lvl() === 'full', d = D();
     MO.TL.finish('song'); MO.TL.finish('entry'); MO.TL.finish('play');
@@ -190,23 +163,22 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     const P = takePend();
     const oldC = (e.cards[p.playing] || {}).c || null;
     let newC = (e.cards[m.playing] || {}).c || null; if (newC === oldC) newC = null;
-    const same = !!(P && oldC && P.oldC === oldC);
-    const a0 = P ? P.a : SYS_A, s0 = same ? P.s : 1, h0 = same ? P.h : 1;
+    const a0 = SYS_A, h0 = full ? .6 : .5;
     const pin = P && P.marks.pin, sewPin = !!(full && pin && newC && newC.contains(pin));
-    handoff(P, segs, nodes, tx, same, sewPin);
+    handoff(P, segs, nodes, sewPin);
     tx.forEach(n => op(n, a0));
-    if (oldC) { oldC.classList.add('sx-was'); if (full) { oldC.style.removeProperty('--sx-hi'); flagOut(oldC, 1 - s0); } else hi(oldC, h0); }
+    if (oldC) { oldC.style.removeProperty('--sx-hi'); flagClear(oldC); }
     let sewIn = () => {}, th = null;
+    hi(newC, h0);
     if (full) {
       if (newC) MO.TL.finish('release');                                // 按下的那张回位直接到终态，抬起 / 缝旗只有这一个写者
-      hi(newC, .6); sewIn = flagIn(newC, nodes);
+      sewIn = flagIn(newC, nodes);
       if (sewPin) pin.style.transformOrigin = '100% 50%';
       th = titleThread(nodes);
-    } else hi(newC, IN_A);
+    }
     segs.push({t: 0, d: full ? d.fast : d.lite, e: full ? E.out : E.lin, fn: k => {
       tx.forEach(n => op(n, a0 + (1 - a0) * k));
-      if (full) { hi(newC, .6 + .4 * k); flagOut(oldC, 1 - s0 * (1 - k)); }
-      else { hi(newC, IN_A + (1 - IN_A) * k); hi(oldC, h0 * Math.max(0, 1 - 2 * k)); }
+      hi(newC, h0 + (1 - h0) * k);
     }});
     let folds = [];
     if (full) {
@@ -223,7 +195,6 @@ if (ON && W.STAGE && W.MO && MO.TL) {
       tx.forEach(n => op(n, ''));
       folds.forEach(f => f.removeAttribute('transform'));
       for (const c of [oldC, newC]) if (c) { c.style.removeProperty('--sx-hi'); flagClear(c); }
-      if (oldC) oldC.classList.remove('sx-was');
       tf(newC, '');
       if (full) gClear();
     }});
@@ -231,13 +202,13 @@ if (ON && W.STAGE && W.MO && MO.TL) {
 
   // ---------- 2. 同场景换歌 ----------
   // pr6b：歌名行换字 → 上移 6px 提亮（--d-fast）；波形由针缝出来（淡影 + --d-base）。pr6c：已播放的那段和标题同一次提交直接写成新歌的位置（不倒走）。
-  // pr6d：数据到的那一帧就提交（按「换一首」时歌名行在 pointerdown 起已经压到 PEND_A，从那一档接着提亮；系统换歌从 SYS_A）
+  // pr6d：数据到的那一帧就提交。pr6e：按「换一首」不再先把歌名行 / 丝带压暗（等回话只在按钮上），新歌名和系统换歌一样从 SYS_A 提亮
   function songFx() {
     const e = ST.el, full = lvl() === 'full', d = D(), t = e.song;
     MO.TL.finish('scene'); MO.TL.finish('entry'); MO.TL.finish('play');
     FX.n.song++;
-    const P = takePend(), a0 = P ? P.a : SYS_A, nodes = [], segs = [];
-    handoff(P, segs, nodes, [t], false, false);
+    const P = takePend(), a0 = SYS_A, nodes = [], segs = [];
+    handoff(P, segs, nodes, false);
     op(t, a0);
     if (full) {
       segs.push({t: 0, d: d.fast, e: E.out, fn: k => { op(t, a0 + (1 - a0) * k); tf(t, k >= 1 ? '' : `translateY(${(6 * (1 - k)).toFixed(2)}px)`); }});
@@ -258,31 +229,29 @@ if (ON && W.STAGE && W.MO && MO.TL) {
 
   // ---------- 6. 开始放歌（没在放 → 放）/ 继续（暂停 → 放）：起线 / 打结（MOTION-DESIGN §3 A2、A2b，§5.3） ----------
   // 起线（A2b）：没在放时波形是一根平的线；放起来 = 一根针从左端起，把平线缝成丝带（和换场景同一根针、同一个 --d-base ≤ 300ms，针后的丝带鼓起来、前面还是平线）。
-  // pr6d（评审 landing-pr6c-motion 必修 2：167ms 副标题、波形、状态、卡片高亮同一帧整块弹出，4 票「不行」）：改成连续的交接——
-  //   按下播放键（或没在放时点卡片试听）那一帧起等回话：那句「到了这个场景会自动开始…」和眉标压到 .3（--d-instant）；
-  //   数据到的那一帧：眉标、新出现的歌名行、时间标签、「下一首」从 .3 起（不从 0 跳到满），--d-fast 提亮，歌名行上移 6px；
-  //   丝带不再整条一起鼓起来，由针从左往右缝出来；线结 .6 → 1 弹到位；新旗跟着针缝上（同换场景）；按下留下的平针圈往按钮里收着淡掉。
-  // 打结（A2，继续）：线结 .75 → 1 弹回 + 眉标从等回话那一档（.55）提亮。
-  // lite：只有透明度（--d-lite 匀速），没有针 / scale / 位移 / 门控；off：瞬时（不排时间轴）。
+  // pr6e（评审 landing-pr6d-motion 必修 3：150–200ms 图标、副标题、卡片高亮半透明再淡入，4/5 要提交帧直接全亮）：
+  //   数据到的那一帧，新出现的字（眉标、歌名行、时间标签、下一首、旗里的字）、播放键字形、旗的透明度都直接是 1（不再从 .25 淡入）；
+  //   动的只有：丝带由针从左往右缝出来、新旗跟着针缝上（scale，透明度 1）、线结 .6 → 1 弹到位、歌名行上移 6px。lite = 提交那一帧直接是终态（没有可做的透明度过渡）。
+  // 打结（A2，继续）：线结 .75 → 1 弹回 + 眉标从 SYS_A 提亮（lite 只有眉标透明度）。继续是乐观的（松手那一刻就提交）：
+  //   pr6e（必修 1：resume 回闪「开、关、开」）：后端回话（和乐观状态一样）那一帧什么都不动——这里只在状态真的变了时才被调；
+  //   index.html 的 PAUSE_HOLD 改成等到 resume / pause 的回话才开始计时，回话前的旧轮询不会把乐观的「在放」撤回去。
+  // off：瞬时（不排时间轴）。
   function playFx(start, m, p) {
     const e = ST.el, full = lvl() === 'full', d = D(), G = MO.G;
     MO.TL.finish('scene'); MO.TL.finish('song'); MO.TL.finish('entry');
-    FX.n.play++;
     const P = takePend();
     const newC = start ? (e.cards[m.playing] || {}).c || null : null;
-    // 新出现的字：眉标、歌名行、时间标签、「下一首」、「正在放」那张卡里的字（卡片换成两行：名字 / 歌名 · 还剩），都从 IN_A 起
-    const tx = (start ? [e.eb, e.song, e.t0, e.tp, e.t1, e.nx, e.ql, e.gl, ...cardText(newC)].concat(p.scene !== m.scene ? [e.name] : []) : [e.eb]).filter(Boolean);
-    const a0 = start ? IN_A : P ? P.a : IN_A;
+    if (start && !full) { if (P) markNodes(P.marks).forEach(n => n.remove()); return; }
+    FX.n.play++;
+    const tx = start ? [] : [e.eb].filter(Boolean), a0 = SYS_A;
     const k0 = start ? .6 : .75, nodes = [], segs = [];
-    handoff(P, segs, nodes, tx, false, false);
-    const pi0 = P && P.pp ? P.a : IN_A;
-    tx.forEach(n => op(n, a0)); e.pp.style.setProperty('--sx-pi', pi0.toFixed(3));
+    handoff(P, segs, nodes, false);
+    tx.forEach(n => op(n, a0));
     const sewIn = full && newC ? flagIn(newC, nodes) : () => {};
-    const h0 = full ? .6 : IN_A;
-    segs.push({t: 0, d: full ? d.fast : d.lite, e: full ? E.sew : E.lin, fn: k => { tx.forEach(n => op(n, a0 + (1 - a0) * k)); if (newC) hi(newC, h0 + (1 - h0) * k); e.pp.style.setProperty('--sx-pi', (pi0 + (1 - pi0) * k).toFixed(3)); }});   // --ease-sew：慢起（--ease-out 的第一帧就走了约 45%，读成一帧弹出来）
+    if (tx.length) segs.push({t: 0, d: full ? d.fast : d.lite, e: full ? E.out : E.lin, fn: k => tx.forEach(n => op(n, a0 + (1 - a0) * k))});
     if (full) {
       segs.push({t: 0, d: d.fast, e: E.pop, fn: k => e.ph.style.setProperty('--sx-k', (k0 + (1 - k0) * k).toFixed(3))},
-        {t: 0, d: d.fast, e: E.out, fn: k => sewIn(k)});
+        {t: 0, d: d.fast, e: E.sew, fn: k => sewIn(k)});                 // 旗透明度是 1（不淡入），scale 慢起（--ease-out 的第一帧就缝出近一半，读成一帧弹出）
       if (start) {
         G.ghost = null; G.dim = 1; G.base = 0; G.front = 0; STAGE.repaint();
         segs.push({t: 0, d: d.fast, e: E.out, fn: k => tf(e.song, k >= 1 ? '' : `translateY(${(6 * (1 - k)).toFixed(2)}px)`)});
@@ -291,8 +260,8 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     }
     MO.TL('play', segs, {nodes, onEnd: () => {
       tx.forEach(n => op(n, '')); tf(e.song, '');
-      e.ph.style.removeProperty('--sx-k'); e.pp.style.removeProperty('--sx-pi');
-      if (newC) { newC.style.removeProperty('--sx-hi'); flagClear(newC); }
+      e.ph.style.removeProperty('--sx-k');
+      if (newC) flagClear(newC);
       if (full && start) gClear();
     }});
   }
@@ -333,7 +302,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     FX.n.press++;
     const card = b.closest('.lg-card'), tg = card || b, kind = pendKind(b);
     if (down && down.tg !== tg) unpress();
-    if (L === 'lite') { MO.TL('press', [{t: 0, d: d.instant, fn: k => op(tg, 1 - .25 * Math.sin(Math.PI * k))}], {onEnd: () => op(tg, '')}); down = null; if (kind) pend(kind); return; }
+    if (L === 'lite') { MO.TL('press', [{t: 0, d: d.instant, fn: k => op(tg, 1 - .25 * Math.sin(Math.PI * k))}], {onEnd: () => op(tg, '')}); down = null; return; }
     const r = tg.getBoundingClientRect(), cx = ev.clientX, cy = ev.clientY;
     if (!card) tg.style.transformOrigin = `${(cx - r.left).toFixed(1)}px ${(cy - r.top).toFixed(1)}px`;
     let pin = null, pat = null, ring = null;
