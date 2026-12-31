@@ -1430,6 +1430,11 @@ html[data-look="silk"] .sx-ring{position:fixed;box-sizing:border-box;border:2px 
 /* 新旗沿旗顶的亮杆缝上来的那根针（挂在卡上） */
 html[data-look="silk"] .sx-nd.sx-ndf{top:-6px;z-index:3}
 html[data-look="silk"] .sx-th{position:absolute;height:2px;pointer-events:none;transform-origin:0 50%;background:repeating-linear-gradient(90deg,var(--mist) 0 8px,transparent 8px 12px)}
+/* pr6g 换字的淡影（silk_fx.js 7.）：标题区那一块（眉标 / 大字 / 歌名行 / 说明）的克隆，摆在提交前的位置，--d-snip 内褪掉、节点删掉；不占位、不能点、不进读屏 */
+html[data-look="silk"] .sx-gh{position:absolute;margin:0;box-sizing:border-box;pointer-events:none}
+/* pr6g 继续等回话超过 300ms（silk_fx.js 8.）：被按的播放键上那圈平针（.sx-ring.sx-wr）上一根针一直沿着圈缝；.sx-wt 是钉在键心上的转轴（只写 rotate / 透明度） */
+html[data-look="silk"] .sx-wt{position:fixed;width:0;height:0;pointer-events:none;z-index:97;opacity:0}
+html[data-look="silk"] .sx-wt .sx-nd{top:0}
 html[data-look="silk"] .lgs{position:relative}
 html[data-look="silk"] .sx-nd.sx-ndl{z-index:3}
 html[data-look="silk"] .lg-grp::before{scale:var(--sx-rb,none);transform-origin:0 50%}
@@ -2604,17 +2609,22 @@ function pauseHold(want) {
 // round9 pr6f（丝绸评审 landing-pr6e-motion 第 4 条：play 等回话才翻、resume 松手就乐观翻）：丝绸外观里继续也等 resume 的回话——回话到了才把 PAUSED 放开、
 // 音浪接着跳、舞台提交（字形和状态同一帧换，和开始放歌同一条规则，见 silk_fx.js FX.replyFirst）。等着时再按不再发第二次；请求失败 = 照旧暂停着。
 // 回话前的轮询报的是后端真实状态（还在暂停 = 屏上也是暂停，不回闪）；后端已经继续了的轮询先到，就按轮询提交（回话到了不再重复）。经典 / 海报照旧乐观
+// pr6g（PM 12-31 A）：回话 300ms 还没到，被按的播放键上出等待态（silk_fx.js SILKFX.waitReply：沿着平针圈缝的针，舞台不压暗）；
+// 请求失败（或等满 PAUSE_HOLD_CAP_MS）：等待态收掉、照旧暂停着，出一条错误提示
 let RESUMING = null;
 function resumeOnReply() {
   if (RESUMING) return;
   const r = RESUMING = {scene: playing};
+  const fail = () => { if (RESUMING !== r) return; RESUMING = null; toast(t('st_resume_fail'), true); };
+  const w = window.SILKFX && SILKFX.waitReply ? SILKFX.waitReply(PAUSE_HOLD_CAP_MS, fail) : null;
   api('resume').then(() => {
+    if (w) w.end(true);
     if (RESUMING !== r) return; RESUMING = null;
     if (!PAUSED || playing !== r.scene) return;                 // 轮询已经先报了「在放」/ 换了场景：照轮询的
     PAUSED = false; PAUSE_HOLD = {want: false, until: performance.now() + PAUSE_HOLD_MS, cap: performance.now() + PAUSE_HOLD_CAP_MS, scene: playing};
     if (window.MUSIC && MUSIC.resumeNow) MUSIC.resumeNow();
     flowKick();
-  }, () => { if (RESUMING === r) RESUMING = null; });
+  }, () => { if (w) w.end(false); fail(); });
 }
 function stopMusic(ev) {
   if (PAUSED && window.SILKFX && SILKFX.replyFirst && SILKFX.replyFirst()) return resumeOnReply();
