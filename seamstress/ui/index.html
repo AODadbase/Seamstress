@@ -1733,6 +1733,17 @@ html[data-look="poster"] .st-ctl .ms-vcap{font-size:var(--fs-md);color:var(--tex
 html[data-look="poster"] .st-ctl .ms-vpop .ms-vtr{min-width:96px}
 html[data-look="poster"] .st-ctl .ms-vln{background:color-mix(in srgb,var(--gwen-hi) 28%,transparent)}
 html[data-look="poster"] .st-ctl .ms-vfl{background:var(--stage-hi)}
+html[data-theme="blue-white"][data-look="poster"] .st-ctl .ms-vfl{background:var(--gwen-hi)}   /* PR-7c 评审：蓝白浅底上 --stage-hi 只有 2.6:1（非文字要 3），用更深的格温蓝（≥ 4:1） */
+html[data-look="poster"] .st-ctl .ms-vol.muted :is(.ms-vfl,.ms-vth){background:var(--faint)}   /* 静音照经典的样子变灰（上面两条特异度比 music.js 的 .ms-vol.muted 高，原来盖掉了） */
+/* 海报 < 1100（960 档、720 档）：音量不收成悬停弹层（music.js 同一条 1100 断点），喇叭 + 滑轨 + 百分比常显一行（PR-7c 评审：960 只剩喇叭，像 bug）；
+   music.js popMode 按 .ms-vpop 是不是绝对定位判断有没有弹层，这里没有就不收、不踢焦点。720 档的尺寸在 839 那段里再收 */
+@media (max-width:1099.98px){
+  html[data-look="poster"] .st-ctl .ms-vpop{position:static;flex:1 1 auto;width:auto;min-width:0;flex-direction:row;align-items:center;gap:10px;padding:0;
+    background:none;box-shadow:none;border-radius:0;opacity:1;visibility:visible;transform:none}
+  html[data-look="poster"] .st-ctl .ms-vpop::after,html[data-look="poster"] .st-ctl .ms-mute::before{content:none}
+  html[data-look="poster"] .st-ctl .ms-vpop .ms-vtr{flex:1 1 auto}
+  html[data-look="poster"] .st-ctl .ms-vpct{display:inline}
+}
 html[data-look="poster"] .st-ctl .ms-vth{transform:none}
 html[data-look="poster"] .st-ctl .ms-vpct{font-size:var(--fs-lg);color:var(--text)}
 html[data-look="poster"] .st-ctl.st-vnc .ms-vcap{display:none}
@@ -1905,14 +1916,12 @@ html[data-look="poster"] .lg-sk .lg-ska{display:none}
   html[data-look="poster"] .st-sw{height:28px;padding:0 12px 0 14px}
   html[data-look="poster"] .st-nx{gap:6px;padding-left:2px;font-size:var(--fs-sm)}
   html[data-look="poster"] .st-nxv{font-size:var(--fs-sm)}
-  /* 音量一行：不收成喇叭弹层（music.js < 1100 的规则），喇叭 + 滑轨 + 百分比都在；放不下「音量」两个字时 fitText 照旧收掉它（.st-vnc） */
+  /* 音量一行（< 1100 常显那段在上面）：720 再收小一点；放不下「音量」两个字时 fitText 照旧收掉它（.st-vnc） */
   html[data-look="poster"] .st-ctl .ms-vol{gap:6px}
   html[data-look="poster"] .st-ctl .ms-mute{width:24px;height:24px}
-  html[data-look="poster"] .st-ctl .ms-vpop{position:static;flex:1 1 auto;width:auto;min-width:0;flex-direction:row;align-items:center;gap:8px;padding:0;
-    background:none;box-shadow:none;border-radius:0;opacity:1;visibility:visible;transform:none}
-  html[data-look="poster"] .st-ctl .ms-vpop::after,html[data-look="poster"] .st-ctl .ms-mute::before{content:none}
-  html[data-look="poster"] .st-ctl .ms-vpop .ms-vtr{flex:1 1 auto;min-width:64px}
-  html[data-look="poster"] .st-ctl .ms-vpct{display:inline;min-width:24px;font-size:var(--fs-sm)}
+  html[data-look="poster"] .st-ctl .ms-vpop{gap:8px}
+  html[data-look="poster"] .st-ctl .ms-vpop .ms-vtr{min-width:64px}
+  html[data-look="poster"] .st-ctl .ms-vpct{min-width:24px;font-size:var(--fs-sm)}
   html[data-look="poster"] .st-wave{top:164px;height:18px}
   html[data-look="poster"] .st-tl{bottom:auto;top:calc(100% + 2px);font-size:var(--fs-sm)}
   html[data-look="poster"] .st-ph{top:-4px;height:calc(100% + 8px)}
