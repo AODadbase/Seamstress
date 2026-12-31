@@ -1112,11 +1112,6 @@ def _ident_regions(cv, scale: float) -> list:
     return out
 
 
-_IDK_LAB: dict = {}         # _ident_keep：颜色 → Lab
-_IDK_DE: dict = {}          # _ident_keep：(颜色, 预期色) → ΔE2000（结果和每次现算逐位相同，只是快）
-_IDK_MAX = 300_000
-
-
 def _ident_keep(rgb, cv, scale: float, have=(), sel: float = 8.0, per: int = 3, min_px: int = 8) -> list:
     """[战报动效 · v6e 调色板补丁] 身份元素实际画出来的颜色各留一格：队员色条（身份色）、图例色签（_mix(身份色, .7 + .3e, 底)）、
     雷达线（_mix(身份色, rest_mix + (1 − rest_mix)e, 底)，e = 0 / 1 两种都算）。在静态帧的身份区域里，取离每个预期色
@@ -1135,21 +1130,14 @@ def _ident_keep(rgb, cv, scale: float, have=(), sel: float = 8.0, per: int = 3, 
             col = _rgb(S[r.get("color") or "p1"])
             for e in (0.0, 1.0):
                 exp += [_mix(col, .7 + .3 * e, cv.face), _mix(col, R["rest_mix"] + (1 - R["rest_mix"]) * e, cv.face)]
-    if len(_IDK_DE) > _IDK_MAX:                                          # 进程级缓存（同一套身份色、同样的抗锯齿色，卡与卡之间大量重复）
-        _IDK_DE.clear()
-        _IDK_LAB.clear()
-
+    # 不留进程级缓存（PR 189 第二轮审查：没有上限的模块级 dict、别的线程 clear 时读到一半会 KeyError）。量过：16 张卡
+    # 跨卡缓存能省掉 47 % 的 ΔE2000，每张卡只快约 70 ms（_ident_keep 0.17 → 0.24 s，整卡出图约 4–5 s），不值得一把锁。
+    # 一次调用里 (颜色, 预期色) 本来就不重复（预期色去过重），Lab 按颜色算一次。
     def lab8(c):
-        c = c[:3]
-        if c not in _IDK_LAB:
-            _IDK_LAB[c] = lab(tuple(_lin(v / 255) for v in c))
-        return _IDK_LAB[c]
+        return lab(tuple(_lin(v / 255) for v in c[:3]))
 
     def de(c, e_, le):
-        k = (c, e_)
-        if k not in _IDK_DE:
-            _IDK_DE[k] = de2000(labs[c], le)
-        return _IDK_DE[k]
+        return de2000(labs[c], le)
     cnt: dict = {}
     for box in regs:
         for n, col in rgb.crop(box).getcolors(1 << 20) or []:
@@ -1515,7 +1503,11 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES, plain=None):
         mo = report_motion.prepare(cv)
         if mo is not None:
             try:
-                return report_motion.gif(cv, mo, budget)
+                data, info = report_motion.gif(cv, mo, budget)
+                if data is not None:
+                    return data, info
+                # 两档都超预算：不直接只发静态 PNG，照 PR 1 出动图（下面；它自己也按预算掉档，放不下才是静态 PNG）
+                log.info("战报动效两档都超预算（%s B）：这张卡照原来的扫光出动图", (info or {}).get("bytes"))
             except Exception:                                  # 出帧 / 编码出错：不丢动图，这张卡照 PR 1 出（下面）
                 log.warning("战报动效出图出错：这张卡照原来的扫光出动图", exc_info=True)
     order = []

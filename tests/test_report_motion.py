@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import io
+import math
 import os
 import struct
 import sys
@@ -550,6 +551,8 @@ def test_lose_reference_cards_match_the_spec(lang, worst):
     got_s, lum_got = GOT_LOSE[lang, worst]
     if not PINNED:
         assert abs(mo.smax - smax) <= 0.015 and mo.n >= 12 and mo.sq in M.LOSE["squash"] and 0 <= mo.land <= 12, (mo.smax, mo.sq, mo.land, mo.n)
+        if lang == "zh":                                                   # 中文两张离障碍余量大（13–16 px），压扁 / 下沉 / 灰块各平台都是规格值
+            assert (mo.sq, mo.land, mo.n) == (sq, land, n), (mo.sq, mo.land, mo.n)
         hb = round(cv.flag["v1"][3] * 3)
         y0 = _head_lum(frames[0], hb)
         assert max(_head_lum(f, hb) / y0 - 1 for f in frames) < 0.15
@@ -754,39 +757,209 @@ def test_slam_stroke_is_not_thinner_than_static(lang, worst):
 _LONG_EN = "Nobody came to the fight, nobody pushed the tower, and twelve thousand gold behind is a team effort."
 
 
-@pytest.mark.parametrize("lang,worst,roast", [("zh", False, None), ("en", True, None), ("en", True, _LONG_EN)],
-                         ids=["base-zh", "worst-en", "worst-en-long"])
-def test_coarse_prefilter_never_rejects_what_fits(lang, worst, roast):
-    """粗一档（÷ 3）拒掉的 ⇒ 导出 px 也放不下：支点网格每隔几点 × 抬手 s / 压扁表 / 下沉，r = need 和 need + 3 都量。
-    （PR 189 审查：胶囊在粗一档按「有墨就算」取，贴着胶囊的字永远「撞上」，英文最坏卡所有支点在 s = 1.001 就被拒、smax 1.0。）"""
+_N11 = "团战没人来，推塔没人去，经济落后一万二，这把真的是集体送的。"
+_INV = [("zh", False, None), ("en", True, None), ("en", True, _LONG_EN), ("zh", True, _N11), ("en", True, "Every objective. No line, no wait.")]
+_INV_SLOW = [("zh", True, None), ("en", True, "Not one objective. Not a taste."), ("en", True, "Your lead became their highlight reel."),
+             ("zh", True, "这把不是对面赢的，是你们送的。" * 3), ("zh", True, "WWWWWWWWWWWWWWWWWWWWWWWW"), ("en", True, "W" * 60),
+             ("en", True, "jjjjjjj ggggggg yyyyyy qqqqq pppp"), ("zh", True, "ÅÉÎ ąę 測試 テスト 테스트"), ("en", False, _LONG_EN),
+             ("zh", False, "龙和先锋，对面全收，不用排队。")]
+
+
+def _coarse_sound(lang, worst, roast, dense):
+    """粗一档（÷ 3）拒掉的 ⇒ 导出 px 也放不下：支点网格（dense：隔一个取一个，否则斜着五个取一个：每一列、每一行都有）× 抬手 s（dense：梯子的每一档、
+    抬手两帧、中间值）/ 压扁表 × 下沉 / 整句下沉，r = need、need + 3（dense 再加 need + 12）。→ 粗拒次数。"""
     if roast is None:
         cv, *_ = _got("lose", lang, worst)
     else:
         cv, *_ = MC.card("lose", lang, worst, roast=roast, cache=False)
     mo = cv.motion_obj
-    pts = [P for (fx, fy), P in mo.grid() if round(fx * 20) % 4 == 0 and round(fy * 10) % 3 == 0]
-    shapes = [(s, s, 0) for s in (1.001, 1.02, 1.05, 1.1, 1.15)] + [(a, b, d) for a, b in M.LOSE["squash"] for d in (0, 12)] + \
-        [(1.0, 1.0, 6), (1.0, 1.0, 12)]
+    if mo is None:                                                         # 太弱（照 PR 1）的卡：关掉下限再解一遍
+        import unittest.mock as um
+        with um.patch.dict(M.LOSE, {"floor": None}):
+            cv, *_ = MC.card("lose", lang, worst, roast=roast, cache=False)
+        mo = cv.motion_obj
+    pts = [P for i, ((fx, fy), P) in enumerate(mo.grid()) if (i % 2 == 0 if dense else (round(fx * 20) + 2 * round(fy * 10)) % 5 == 0)]
+    lift = sorted({1.001, 1.02, 1.05, 1.1, 1.15} | (set(M.LADDER) | {1 + (a - 1) * e for a in (1.1, 1.15) for e in M.LOSE["ease"]}
+                                                    | {1.0 + k / 200 for k in range(1, 30, 4)} if dense else set()))
+    shapes = [(v, v, 0) for v in lift] + [(a, b, d) for a, b in M.LOSE["squash"] for d in ((0, 6, 12) if dense else (0, 12))] + \
+        [(1.0, 1.0, d) for d in ((3, 6, 9, 12) if dense else (6, 12))]
     rejected = 0
-    for r in (mo.need, mo.need + 3):
+    for r in ((mo.need, mo.need + 3, mo.need + 12) if dense else (mo.need, mo.need + 3)):
         for P in pts:
             for sx, sy, d in shapes:
                 if not mo.fits(sx, sy, P, d, r=r, coarse=True):
                     rejected += 1
                     assert not mo.fits(sx, sy, P, d, r=r), (r, P, sx, sy, d)
+    return mo, rejected
+
+
+@pytest.mark.parametrize("lang,worst,roast", _INV, ids=["base-zh", "worst-en", "worst-en-long", "worst-zh-n11", "worst-en-objective"])
+def test_coarse_prefilter_never_rejects_what_fits(lang, worst, roast):
+    """粗一档只会放过、不会错杀（solve_lift / drop 的剪枝靠它）。PR 189 第一轮审查：胶囊在粗一档按「有墨就算」取，英文最坏卡
+    所有支点在 s = 1.001 就被拒；第二轮：胶囊往里只收 1 格不够（胶囊卡 147 / 138 841 次错杀，「团战没人来…」带胶囊 300 次），
+    现在收 KEEP_IN = 2 格。"""
+    mo, rejected = _coarse_sound(lang, worst, roast, dense=False)
     assert rejected > 0 if mo.keep else True
+
+
+@pytest.mark.parametrize("roast", ["五个人合力浪输一把优势局。", "集体刮痧，对面通体舒畅。"])
+def test_coarse_prefilter_short_line_every_pivot(roast):
+    """短的一行中文（没有胶囊）：全部 231 个支点 × 抬手顶点 / 第二帧附近的 s × 两种 r。障碍那一侧少算的半径（COARSE_R = 2 格）
+    少一格就会错杀（压测 60 张卡 6 次，都在 r = need + 3、s 1.12–1.15）：粗一档拒掉的导出 px 也一定放不下。"""
+    cv, *_ = MC.card("lose", "zh", False, roast=roast, cache=False)
+    mo = cv.motion_obj
+    rejected = 0
+    for _f, P in mo.grid():
+        for v in (1.1, 1.12, 1.125, 1.15):
+            for r in (mo.need, mo.need + 3):
+                if not mo.fits(v, v, P, r=r, coarse=True):
+                    rejected += 1
+                    assert not mo.fits(v, v, P, r=r), (r, P, v)
+    assert rejected > 0
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("lang,worst,roast", _INV + _INV_SLOW)
+def test_coarse_prefilter_never_rejects_what_fits_dense(lang, worst, roast):
+    """同上，全部支点 × 密的 s / 下沉 / 余量（慢档，Linux 的 hof-identity job 跑）：胶囊卡、对抗文本、两种 r 都 0 次错杀。"""
+    mo, rejected = _coarse_sound(lang, worst, roast, dense=True)
+    assert rejected > 0
+
+
+def _brute_lift(mo):
+    """fine-only：231 个支点每个都按导出 px 解（r0 = need + pad，都抬不起来再按 need），取最大的 s。"""
+    for r0 in (mo.need + M.LOSE["pad"], mo.need):
+        mo.r0, mo._last = r0, None
+        b = max(mo.lift(P, M.LOSE["s_cap"], False) for _f, P in mo.grid())
+        if b > 1.0 + 1e-3:
+            return b, r0
+    return 1.0, mo.need
+
+
+def _brute_drop(mo):
+    pts = sorted(mo.grid(), key=lambda t: (-t[0][1], abs(t[0][0] - .5)))
+    return next(((sq, P) for sq in M.LOSE["squash"] for _f, P in pts if mo.fits(sq[0], sq[1], P, mo.land)), ((1.0, 1.0), None))
+
+
+_BRUTE = [("zh", False, "龙和先锋，对面全收，不用排队。"), ("en", True, "Not one objective. Not a taste."), ("zh", True, _N11)]
+_BRUTE_SLOW = [("zh", False, None), ("zh", True, None), ("en", True, None), ("en", True, "Over so fast the loading screen felt longer."),
+               ("en", True, "Every objective. No line, no wait."), ("zh", False, "进场挨打，出场挨骂，中间在复活。"),
+               ("zh", True, "这把不是对面赢的，是你们送的。" * 3), ("en", True, "W" * 60), ("en", False, _LONG_EN)]
+
+
+def _solver_vs_brute(lang, worst, roast):
+    import unittest.mock as um
+    with um.patch.dict(M.LOSE, {"floor": None}):                          # 太弱的卡也解完（压扁 / 下沉照样比）
+        cv, *_ = MC.card("lose", lang, worst, roast=roast, cache=False) if roast is not None else _got("lose", lang, worst)
+    mo = cv.motion_obj
+    got = (mo.smax_geo, mo.r0, mo.sq, mo.sq_pivot, mo.land)
+    b, r0 = _brute_lift(mo)
+    assert (got[0], got[1]) == (b, r0), (got, b, r0)
+    mo.r0 = got[1]
+    sq, P = _brute_drop(mo)
+    assert sq == got[2] and (P is None or P == got[3]), (got, sq, P)
+    return mo
+
+
+@pytest.mark.parametrize("lang,worst,roast", _BRUTE, ids=["pool-zh-longhe", "pool-en-objective", "worst-zh-n11"])
+def test_solver_matches_fine_only_brute_force(lang, worst, roast):
+    """分支定界解出来的抬手 s、压扁形状 / 支点，和 231 个支点全按导出 px 穷举（审查的 fine-only 暴力）逐位相同。
+    前两张是 PR 189 第二轮审查找到的、原来只验前 18 个候选而错过 1.10 / 1.13 的真句子池卡。"""
+    mo = _solver_vs_brute(lang, worst, roast)
+    if roast in ("龙和先锋，对面全收，不用排队。", "Not one objective. Not a taste."):
+        assert mo.smax_geo >= 1.10 and not mo.weak(), (mo.smax_geo, mo.weak())
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("lang,worst,roast", _BRUTE_SLOW)
+def test_solver_matches_fine_only_brute_force_more(lang, worst, roast):
+    _solver_vs_brute(lang, worst, roast)
+
+
+def _solver_stub(grid, fine, coarse_extra=lambda P, s: False, rmax=lambda P, s: 8):
+    """solve_lift 用的假 Slam：fine(P, s) = 导出 px 放不放得下；粗一档 = 导出 px ∨ coarse_extra（只会多放过，同真粗一档）；
+    余量：r ≤ r0 + rmax(P, s) 放得下（粗一档多 2）。"""
+    from types import SimpleNamespace
+    o = SimpleNamespace(r0=9)
+    o.grid = lambda: iter(grid)
+
+    def fits(sx, sy, P, dy=0, r=None, coarse=False):
+        s, r = round(sx, 6), (o.r0 if r is None else r)
+        if coarse:
+            return (fine(P, s) or coarse_extra(P, s)) and r <= o.r0 + rmax(P, s) + 2
+        return fine(P, s) and r <= o.r0 + rmax(P, s)
+    o.fits = fits
+    o.lift = lambda P, hi, coarse, n=8, bound=False: M.Slam.lift(o, P, hi, coarse, n, bound)
+    o.room = lambda s, P, coarse=False: M.Slam.room(o, s, P, coarse)
+    return o
+
+
+def _exhaustive(o):
+    """fine-only 穷举：每个支点按导出 px 解 s 和余量，同 solve_lift 的键取最大。"""
+    best = None
+    for i, (f, P) in enumerate(o.grid()):
+        s = M.Slam.lift(o, P, M.LOSE["s_cap"], False)
+        if s <= 1.001:
+            continue
+        k = (s, M.Slam.room(o, s, P), -abs(f[0] - .5) - abs(f[1] - .5), -i)
+        best = max(best, (k, P)) if best else (k, P)
+    return best
 
 
 def test_solve_lift_keeps_pivots_that_fail_just_above_1():
     """支点 B 在 s = 1.001 放不下、1.03 … 1.12 放得下（贴着胶囊的字：一放大就离开胶囊）；支点 A 只能到 1.02。解出来要选 B。"""
-    from types import SimpleNamespace
     okA = lambda s: s <= 1.02                                              # noqa: E731
     okB = lambda s: s <= 1.0 + 1e-9 or 1.03 <= s <= 1.12                   # noqa: E731
-    o = SimpleNamespace(r0=9, grid=lambda: iter([((0.0, 0.0), (0.0, 0.0)), ((1.0, 0.0), (1.0, 0.0))]),
-                        fits=lambda sx, sy, P, dy=0, r=None, coarse=False: (okB if P[0] else okA)(round(sx, 6)))
-    o.lift = lambda P, hi, coarse, n=8: M.Slam.lift(o, P, hi, coarse, n)
-    (s, _room, _c), P = M.Slam.solve_lift(o)
+    o = _solver_stub([((0.0, 0.0), (0.0, 0.0)), ((1.0, 0.0), (1.0, 0.0))], lambda P, s: (okB if P[0] else okA)(s))
+    (s, _room, _c, _i), P = M.Slam.solve_lift(o)
     assert P == (1.0, 0.0) and 1.115 <= s <= 1.12, (P, s)
+
+
+def test_solve_lift_finds_the_best_pivot_however_low_coarse_ranks_it():
+    """分支定界（PR 189 第二轮审查：只验粗一档前 12 + 6 名，真句子池里最好的支点排在第 62 名，8 张卡因此退回 PR 1）。
+    粗一档对 80 个支点都乐观（说 1.15 放得下），导出 px 只有网格最后一个支点能到 1.12，其余 ≤ 1.03：照样选中它；
+    随机的非单调放得下 / 粗一档乐观 / 余量：结果和 fine-only 穷举逐位相同；粗一档的上界分得开时不用把支点都验一遍。"""
+    import random
+    grid = [((i / 9, j / 7), (float(i), float(j))) for i in range(10) for j in range(8)]
+    last = grid[-1][1]
+    o = _solver_stub(grid, lambda P, s: s <= (1.12 if P == last else 1.03), coarse_extra=lambda P, s: True)
+    best = M.Slam.solve_lift(o)
+    assert best[1] == last and 1.115 <= best[0][0] <= 1.12 and best == _exhaustive(o), best
+    rng = random.Random(189)
+    for t in range(60):
+        cuts = {P: sorted(rng.uniform(1.0, 1.16) for _ in range(rng.randint(0, 5))) for _f, P in grid}
+        opt = {P: rng.random() < (0.2, 0.6, 1.0)[t % 3] for _f, P in grid}
+        rm = {P: rng.randint(-1, 20) for _f, P in grid}
+        fine = lambda P, s: s <= 1.0 + 1e-9 or sum(s >= x for x in cuts[P]) % 2 == 1   # noqa: E731
+        o = _solver_stub(grid, fine, coarse_extra=lambda P, s: opt[P] and int(s * 997) % 3 == 0, rmax=lambda P, s: rm[P])
+        assert M.Slam.solve_lift(o) == _exhaustive(o), t
+    # 上界得是粗一档最后那个区间的上沿，不是下沿：A、B 粗一档的区间一样（1.1016 … 1.1031），B 居中先验出 1.102；A 导出 px 能到
+    # 1.103（> 1.102），按下沿 1.1016 就被剪掉了
+    A, B = (0.0, 0.0), (5.0, 5.0)
+    o = _solver_stub([((0.0, 0.0), A), ((0.5, 0.5), B)], lambda P, s: s <= (1.1031 if P == A else 1.1028))
+    best = M.Slam.solve_lift(o)
+    assert best[1] == A and best[0][0] == 1.103 and best == _exhaustive(o), best
+    # 剪枝真的在剪：每个支点导出 px 能到的 s 各不相同、粗一档的上界也分得开 → 验第一个就够
+    o = _solver_stub(grid, lambda P, s: s <= 1.0 + (P[0] * 8 + P[1]) / 600)
+    best = M.Slam.solve_lift(o)
+    assert best == _exhaustive(o) and o.fine_n <= 3, o.fine_n
+
+
+def test_lum_cap_returns_a_geometry_checked_scale():
+    """刊头亮度封顶把 s 压下来以后，再按 lift 的同一条路重解：亮度压到的 s 放不下（不单调）时退到放得下的那一档，
+    返回的 s 几何量过、亮度也 ≤ lum（PR 189 第二轮审查：原来二分完直接用，几何没再量）。"""
+    from types import SimpleNamespace
+    lim = M.LOSE["lum"]
+    for hole in [(1.09, 1.125), (1.0, 1.2), (1.05, 1.11), (1.0, 1.03)]:
+        ok = lambda s, h=hole: s <= 1.0 + 1e-9 or not (h[0] < s < h[1])       # noqa: E731
+        o = SimpleNamespace(pivot=(0, 0), r0=9, lum_dy=lambda sx, P: (sx - 1) * 1.2)   # 1.2 × (s − 1) ≤ 0.14 ⇔ s ≤ 1.1167
+        o.fits = lambda sx, sy, P, dy=0, r=None, coarse=False, ok=ok: ok(round(sx, 6))
+        o.lift = lambda P, hi, coarse, n=8, bound=False, o=o: M.Slam.lift(o, P, hi, coarse, n, bound)
+        s = M.Slam.lum_cap(o, 1.15)
+        assert s == 1.0 or (ok(s) and all(ok(1 + e * (s - 1)) for e in M.LOSE["ease"]) and o.lum_dy(s, None) <= lim), (hole, s)
+        assert s <= 1.117, s
+    o.fits = lambda sx, sy, P, dy=0, r=None, coarse=False: True
+    assert M.Slam.lum_cap(o, 1.15) == math.floor(1000 * (1 + lim / 1.2)) / 1000 or abs(M.Slam.lum_cap(o, 1.15) - (1 + lim / 1.2)) < 2e-3
 
 
 def test_lift_search_is_robust_to_non_monotone_fits():
@@ -817,13 +990,13 @@ def test_lift_search_is_robust_to_non_monotone_fits():
 _R = "这把不是对面赢的，是你们送的。"
 _DEGRADED = [("zh", True, "别怪队友，队友也在怪你，大家都一样，下把再说吧。", dict(n=17, land=12)),
              ("en", False, "Before blaming, look at yourself.", dict(n=18, land=3)),
-             ("en", True, "Not one objective. Not a taste.", dict(smax=1.0, land=0, sq=(1.04, 1.0))),
+             ("zh", True, "W" * 24, dict(land=0, n=18)),
              ("zh", False, _R * 2, dict(n=10, land=12))]
 
 
-@pytest.mark.parametrize("lang,worst,roast,want", _DEGRADED, ids=["n17", "land3", "smax1", "n10"])
+@pytest.mark.parametrize("lang,worst,roast,want", _DEGRADED, ids=["n17", "land3", "land0", "n10"])
 def test_degraded_cards_keep_the_geometry(lang, worst, roast, want, monkeypatch):
-    """解几何退让过的卡（灰块 < 18、下沉 < 12、抬不起来）：先关掉退化下限，量帧——每帧改到的像素离障碍 ≥ 9 px、只在横幅里、
+    """解几何退让过的卡（灰块 < 18、下沉 < 12 / 0）：先关掉退化下限，量帧——每帧改到的像素离障碍 ≥ 9 px、只在横幅里、
     尾帧 = 第 0 帧，时长 = 时间表（和前一帧相同的帧并掉）。"""
     monkeypatch.setitem(M.LOSE, "floor", None)
     cv, info, png = MC.card("lose", lang, worst, roast=roast, cache=False)
@@ -867,10 +1040,11 @@ def test_weak_slam_floor_literals():
     assert weak(sq=(1.0, 1.0), land=3) is None and weak(sq=(1.04, 1.0), land=0) is None
 
 
-@pytest.mark.parametrize("lang,worst,roast", [("zh", False, _R * 2), ("en", True, "Not one objective. Not a taste."),
-                                              ("zh", False, "龙和先锋，对面全收，不用排队。")], ids=["n10", "smax1", "pool-1.027"])
+@pytest.mark.parametrize("lang,worst,roast", [("zh", False, _R * 2), ("zh", False, _N11), ("en", False, _LONG_EN)],
+                         ids=["n10", "n11-zh", "n11-en"])
 def test_weak_slams_fall_back_to_the_pr1_gif(lang, worst, roast, caplog):
-    """块印太弱（灰块 10 px / 抬不起来 / 真句子池里抬到 1.027 的那句）：不做动效，照 PR 1 出动图（扫光 + 停留、一直循环），记日志。"""
+    """块印太弱（灰块 < 12 px：字多、灰块面积大，刊头亮度先到 14 %）：不做动效，照 PR 1 出动图（扫光 + 停留、一直循环），记日志。
+    真句子池（中英 × 有没有胶囊 304 张）现在一张都不退：这几张是对抗文本（整句重复、超长句）。"""
     import logging
     caplog.set_level(logging.INFO, logger="seamstress.report_motion")
     cv, info, png = MC.card("lose", lang, worst, roast=roast, cache=False)
@@ -879,6 +1053,49 @@ def test_weak_slams_fall_back_to_the_pr1_gif(lang, worst, roast, caplog):
     assert info["motion"] and "motion" not in g and g["loop_ms"] == C.MARK["lead_ms"] + C.MARK["frames"] * C.MARK["frame_ms"] + C.MARK["hold_ms"]
     assert _gif_blocks(info["motion"])[2] == 0
     assert any("块印太弱" in r.getMessage() for r in caplog.records)
+
+
+# PR 189 第二轮审查：这几张真句子池的卡原来解成 1.027 / 1.0 退回 PR 1，fine-only 穷举能到 1.10 / 1.13（钉住 Linux 实测）
+_WAS_WEAK = [("zh", False, "龙和先锋，对面全收，不用排队。", 1.101), ("en", True, "Not one objective. Not a taste.", 1.131)]
+
+
+@pytest.mark.parametrize("lang,worst,roast,s", _WAS_WEAK, ids=["pool-zh-longhe", "pool-en-objective"])
+def test_formerly_weak_pool_cards_get_the_full_slam(lang, worst, roast, s):
+    """原来「太弱」的真句子池卡：现在整套块印（抬手 ≥ 1.10、18 px 灰块、压扁），尾帧 = 第 0 帧，循环 3 次。"""
+    cv, info, png = MC.card("lose", lang, worst, roast=roast, cache=False)
+    mo = cv.motion_obj
+    assert mo is not None and not mo.weak() and mo.n == 18 and mo.sq != (1.0, 1.0), (mo and (mo.smax, mo.n, mo.sq, mo.land))
+    assert mo.smax == s if PINNED else abs(mo.smax - s) <= 0.015, mo.smax
+    assert info["gif"].get("motion") == "lose" and _gif_blocks(info["motion"])[2] == M.LOOPS
+    frames, durs = MC.gif_frames(info["motion"])
+    assert ImageChops.difference(frames[0], frames[-1]).getbbox() is None and sum(durs) == M.LOOP_MS
+
+
+# ---------------------------------------------------------------- 两档都超预算：照 PR 1 出动图（PR 1 也放不下才只发 PNG）
+@pytest.mark.parametrize("rep", ["win", "lose"])
+def test_both_motion_tiers_over_budget_fall_back_to_the_pr1_gif(rep, monkeypatch, caplog):
+    """动效第 0 档、lean 都超预算（这里把 DROP 压到 0 强制）：不直接只发静态 PNG，照 PR 1 出动图（扫光 + 停留、一直循环），
+    PNG 不变，记日志；PR 1 的动图也超（编码出来的都塞成 2 MB）→ 只发静态 PNG。"""
+    import logging
+    caplog.set_level(logging.INFO, logger="seamstress.charts")
+    cv0, info0, png0 = MC.card(rep, "zh")
+    monkeypatch.setattr(M, "DROP", 0.0)
+    tried = []
+    real = C._gif_encode
+
+    def enc(cv, *a, **k):
+        tried.append(getattr(cv, "motion_fx", None) is not None)
+        return real(cv, *a, **k)
+    monkeypatch.setattr(C, "_gif_encode", enc)
+    cv, info, png = MC.card(rep, "zh", cache=False)
+    assert png == png0 and cv.motion_obj is not None and tried[:2] == [True, True] and not any(tried[2:])
+    g = info["gif"]
+    assert info["motion"] and "motion" not in g and g["loop_ms"] == C.MARK["lead_ms"] + C.MARK["frames"] * C.MARK["frame_ms"] + C.MARK["hold_ms"]
+    assert _gif_blocks(info["motion"])[2] == 0 and len(info["motion"]) <= C.MAX_BYTES
+    assert any("两档都超预算" in r.getMessage() for r in caplog.records)
+    monkeypatch.setattr(C, "_gif_encode", lambda cv, *a, **k: b"GIF89a" + b"\0" * (2 << 20))
+    cv, info, png = MC.card(rep, "zh", cache=False)
+    assert png == png0 and info["motion"] is None
 
 
 # ---------------------------------------------------------------- 出图 / 编码出错：照 PR 1 出动图

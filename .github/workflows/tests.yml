@@ -223,12 +223,14 @@ jobs:
           git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha || 'main' }}"
           git worktree add --detach "$RUNNER_TEMP/hof-main" FETCH_HEAD
           python tests/tools/hof_identity_fuzz.py freeze --repo "$RUNNER_TEMP/hof-main" --n 200 --seed0 900000 --out "$RUNNER_TEMP/hof_fuzz_main.json"
+      # 战报动效（tests/test_report_motion.py）的钉住值是在这套 Linux 出图上量的（PINNED 分支：smax、压扁 / 下沉 / 灰块、刊头亮度逐位）；
+      # Windows / macOS 只查规格的范围。所以在这里真跑钉住的那一半，连同标了 slow 的密扫（粗一档不错杀、解几何 = fine-only 穷举）。
       - name: Switch off = package absent + slow report-skin tests
         env:
           PYTHONUTF8: "1"
           SEAMSTRESS_REQUIRE_IDENTITY: "1"
           SEAMSTRESS_HOF_BRUTE_N: ${{ inputs.full_brute && '200' || '100' }}
-        run: python -m pytest -q tests/test_report_diamond.py tests/test_report_skin.py tests/test_gif_lean.py tests/test_hof_hardening.py tests/test_diamond_off_inert.py tests/test_report_prod_flag.py --runslow
+        run: python -m pytest -q tests/test_report_diamond.py tests/test_report_skin.py tests/test_gif_lean.py tests/test_hof_hardening.py tests/test_diamond_off_inert.py tests/test_report_prod_flag.py tests/test_report_motion.py --runslow
       - name: Byte identity with main (report only, not blocking)
         if: always()
         continue-on-error: true
