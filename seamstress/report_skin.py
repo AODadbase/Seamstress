@@ -118,7 +118,7 @@ def skin_for(rows: list) -> "Skin | None":
 
 # ---------------------------------------------------------------- 线上整卡 = r13 拼旗（战报 UI 翻新，George 12-30 定稿）
 # 真实发出去的卡（postgame.card_bundle → Discord / 云端机器人；称号详情页的试穿预览同一条路）都从 card_skin 拿皮肤：
-# FlagSkin(skin_for(rows), *FLAG_ARGS)，原来的名人堂皮肤（铂金及以上第一名）当 inner 套在拼旗里。拼旗只接 Discord 横版
+# FlagSkin(skin_for(rows))，原来的名人堂皮肤（铂金及以上第一名）当 inner 套在拼旗里。拼旗只接 Discord 横版
 # 维度条卡；竖版 / 斗魂 / 本机小窗 / 出错 / 超高由 report_flag.card 退回 inner（= 原来的卡）。
 # 运维开关（环境变量，出卡时现读；整个进程生效，给运维回滚用，不是按请求的开关）：
 # - SEAMSTRESS_REPORT_FLAG=0 / off / false / no = 整卡回滚：card_skin 就是 skin_for，雷达也回到轮换（charts.radar_spin），
@@ -127,7 +127,6 @@ def skin_for(rows: list) -> "Skin | None":
 # 代码里的常量：FLAG_CARD = False 只关拼旗（雷达看 charts.RADAR_SPIN），给测试和本地对照用。
 FLAG_CARD = True
 FLAG_ENV = charts.REPORT_FLAG_ENV               # "SEAMSTRESS_REPORT_FLAG"
-FLAG_ARGS = ("r8", "A", "game", "r13")
 
 
 def flag_on() -> bool:
@@ -139,7 +138,7 @@ def flag_on() -> bool:
 
 def card_skin(rows: list):
     """线上整卡用的皮肤（传给 charts.render_card(..., skin=card_skin(rows) or False)）。开关关着 → skin_for(rows)（原来的卡）；
-    开着 → FlagSkin(skin_for(rows), "r8", "A", "game", "r13")。拼旗模块导不进来（没装 Pillow）→ 原来的皮肤。"""
+    开着 → FlagSkin(skin_for(rows))（r13，report_flag 只有这一种画法）。拼旗模块导不进来（没装 Pillow）→ 原来的皮肤。"""
     inner = skin_for(rows)
     if not flag_on():
         return inner
@@ -147,7 +146,7 @@ def card_skin(rows: list):
         from . import report_flag
     except ImportError:
         return inner
-    return report_flag.FlagSkin(inner, *FLAG_ARGS)
+    return report_flag.FlagSkin(inner)
 
 
 _FAMILY_WARNED: set = set()                      # 已经记过缺失的族字体文件

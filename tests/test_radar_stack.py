@@ -723,7 +723,7 @@ def test_non_finite_card_equals_the_na_card(bad, monkeypatch):
     for mark in ("bad", "na"):
         monkeypatch.setattr(C, "rank_rows_from_report", patched(mark))
         texts.clear()
-        png, info, rows = H.render(H.rift(3, True), [None] * 5, skin=RF.FlagSkin(None, "r8", "A", "game", "r13"))
+        png, info, rows = H.render(H.rift(3, True), [None] * 5, skin=RF.FlagSkin(None))
         assert png and not any(s in ("nan", "inf", "NaN") or "nan" in str(s) or "inf" in str(s) for s in texts), texts
         seen.append((png, texts.count("–")))
     assert seen[0] == seen[1] and seen[0][1] >= 2

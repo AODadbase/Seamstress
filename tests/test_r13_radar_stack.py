@@ -27,7 +27,7 @@ _CACHE_MAX = 4                                                  # 一张画布 6
 
 
 def _card(skin, rep, lang, spin=False, motion="", spy=None):
-    """真实管线出一张卡：skin = "default"（默认卡）/ "r13" / "r11"（FlagSkin(…, skin)）。返回 (cv, info, png)。"""
+    """真实管线出一张卡：skin = "default"（默认卡）/ "r13"（FlagSkin）。返回 (cv, info, png)。"""
     key = (skin, rep, lang, spin, motion)
     if spy is None and key in _CACHE:
         _CACHE[key] = _CACHE.pop(key)                               # 最近用过的排到最后
@@ -47,7 +47,7 @@ def _card(skin, rep, lang, spin=False, motion="", spy=None):
     C.RADAR_SPIN = spin
     try:
         info: dict = {}
-        sk = RF.FlagSkin(None, "r8", "A", "game", skin) if skin in ("r13", "r11") else None
+        sk = RF.FlagSkin(None) if skin == "r13" else None
         with TD.switch(False):
             png = C.render_card(rows, head, lang, curve, "wide", info, comments=True, motion=motion, skin=sk, **H.DIMS)
     finally:
@@ -105,8 +105,16 @@ def test_legend_rank_matches_the_card(skin, want, lang, monkeypatch):
     assert seen == want
 
 
+def _mark_lift(cv):
+    """字标比自然位置（墨迹垂直中心 = 横幅半高 + 1u）上移了多少 u。"""
+    _l, t_, _r, b_ = cv.mark["ink"]
+    natural = max(0, round((cv.flag["H"] / 2 + 1.0) * cv.k - (t_ + b_) / 2))
+    return (natural - cv.mark["pos"][1]) / cv.k
+
+
 def test_r13_approved_values_are_pinned():
-    """定稿值写死（改常数测试跟着变红）：金框色 #F7C54A、框宽 3u；胜局中文字标上移 6.33u，英文不动；负局没有框。"""
+    """定稿值写死（改常数测试跟着变红）：金框色 #F7C54A、框宽 3u；胜局中文字标上移 6.33u，英文不动；负局没有框、字标不动、
+    衬布 = r9a 暗藏青 #1E2545（右 3u、下 4u 错位）。"""
     assert RF.R13["frame_win"] == (0xF7, 0xC5, 0x4A) and RF.R12["frame"] == 3.0
     for lang, lift in (("zh", 6.33), ("en", 0.0)):
         cv, _, _ = _card("r13", "win", lang)
@@ -114,13 +122,14 @@ def test_r13_approved_values_are_pinned():
         assert cv.flag["frame"] == (x0 - 3.0, y0 - 3.0, x1 + 3.0, y1 + 3.0)
         px = cv.img.getpixel((round((x0 - 1.5) * cv.k), round(((y0 + y1) / 2) * cv.k)))[:3]
         assert max(abs(a - b) for a, b in zip(px, (0xF7, 0xC5, 0x4A))) <= 4, px
-        base, _, _ = _card("r11", "win", lang)
-        assert (base.mark["pos"][1] - cv.mark["pos"][1]) / cv.k == pytest.approx(lift, abs=.34), lang     # 1 px = 1/3u
+        assert _mark_lift(cv) == pytest.approx(lift, abs=.34), lang                 # 1 px = 1/3u
     for lang in ("zh", "en"):
         cv, _, _ = _card("r13", "lose", lang)
-        base, _, _ = _card("r11", "lose", lang)
-        assert "frame" not in cv.flag and cv.flag["lining"] == base.flag["lining"] != (0xF7, 0xC5, 0x4A)   # 负局没有金框，衬布照 r11
-        assert cv.mark["pos"] == base.mark["pos"]
+        assert "frame" not in cv.flag and cv.flag["lining"] == RF.R9A["lining_lose"] == (0x1E, 0x25, 0x45)   # 负局没有金框
+        assert _mark_lift(cv) == 0
+        x0, y0, x1, y1 = cv.flag["hero"]
+        px = cv.img.getpixel((round((x1 + 1.5) * cv.k), round(((y0 + y1) / 2) * cv.k)))[:3]
+        assert px == (0x1E, 0x25, 0x45), px
 
 
 def test_r13_win_header_has_no_dark_band():
