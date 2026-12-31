@@ -1112,6 +1112,11 @@ def _ident_regions(cv, scale: float) -> list:
     return out
 
 
+_IDK_LAB: dict = {}         # _ident_keep：颜色 → Lab
+_IDK_DE: dict = {}          # _ident_keep：(颜色, 预期色) → ΔE2000（结果和每次现算逐位相同，只是快）
+_IDK_MAX = 300_000
+
+
 def _ident_keep(rgb, cv, scale: float, have=(), sel: float = 8.0, per: int = 3, min_px: int = 8) -> list:
     """[战报动效 · v6e 调色板补丁] 身份元素实际画出来的颜色各留一格：队员色条（身份色）、图例色签（_mix(身份色, .7 + .3e, 底)）、
     雷达线（_mix(身份色, rest_mix + (1 − rest_mix)e, 底)，e = 0 / 1 两种都算）。在静态帧的身份区域里，取离每个预期色
@@ -1130,7 +1135,21 @@ def _ident_keep(rgb, cv, scale: float, have=(), sel: float = 8.0, per: int = 3, 
             col = _rgb(S[r.get("color") or "p1"])
             for e in (0.0, 1.0):
                 exp += [_mix(col, .7 + .3 * e, cv.face), _mix(col, R["rest_mix"] + (1 - R["rest_mix"]) * e, cv.face)]
-    lab8 = lambda c: lab(tuple(_lin(v / 255) for v in c[:3]))          # noqa: E731
+    if len(_IDK_DE) > _IDK_MAX:                                          # 进程级缓存（同一套身份色、同样的抗锯齿色，卡与卡之间大量重复）
+        _IDK_DE.clear()
+        _IDK_LAB.clear()
+
+    def lab8(c):
+        c = c[:3]
+        if c not in _IDK_LAB:
+            _IDK_LAB[c] = lab(tuple(_lin(v / 255) for v in c))
+        return _IDK_LAB[c]
+
+    def de(c, e_, le):
+        k = (c, e_)
+        if k not in _IDK_DE:
+            _IDK_DE[k] = de2000(labs[c], le)
+        return _IDK_DE[k]
     cnt: dict = {}
     for box in regs:
         for n, col in rgb.crop(box).getcolors(1 << 20) or []:
@@ -1144,7 +1163,7 @@ def _ident_keep(rgb, cv, scale: float, have=(), sel: float = 8.0, per: int = 3, 
         le = lab8(e_)
         # ΔE2000 ≥ |ΔL| / S_L，S_L ≤ 1.75（L 在 0…100）：L 差超过 sel × 1.75 的颜色不可能 ≤ sel，不用算（结果不变，只是快）
         lo, hi = bisect.bisect_left(Ls, le[0] - sel * 1.75), bisect.bisect_right(Ls, le[0] + sel * 1.75)
-        near = sorted((c for c in byL[lo:hi] if de2000(labs[c], le) <= sel), key=lambda c: (-cnt[c], c))
+        near = sorted((c for c in byL[lo:hi] if de(c, e_, le) <= sel), key=lambda c: (-cnt[c], c))
         tot = sum(cnt[c] for c in near)
         if tot < min_px:
             continue
@@ -1495,7 +1514,10 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES, plain=None):
         from . import report_motion
         mo = report_motion.prepare(cv)
         if mo is not None:
-            return report_motion.gif(cv, mo, budget)
+            try:
+                return report_motion.gif(cv, mo, budget)
+            except Exception:                                  # 出帧 / 编码出错：不丢动图，这张卡照 PR 1 出（下面）
+                log.warning("战报动效出图出错：这张卡照原来的扫光出动图", exc_info=True)
     order = []
     if rd and rd.get("stack"):                                 # 叠放：雷达不动（时间线里没有雷达帧）
         rd = None
