@@ -51,9 +51,10 @@ def repaint(page):
 # 帧探针：和被测的采样器同时起一条独立的 rAF 链（用页面原生的 requestAnimationFrame，不经测试自己包过的计数器），
 # 记下这段时间里浏览器真正出了哪些帧（performance.now()，ms）。frame_shortfall 拿它当「这台机器这段时间该有多少帧」的参照。
 # 用法（页面里）：const probe = __frameProbe(ms); ……  await probe → 时间戳数组
+# 被测的采样器时长不固定（比如「至少 ms，并且一直采到切换落定」）时传 more：到了 ms 以后，more() 为真就接着记，和采样器同进同退
 FRAME_PROBE = r"""() => { if (window.__frameProbe) return; const raf = window.requestAnimationFrame.bind(window);
-  window.__frameProbe = ms => new Promise(res => { const out = [], t0 = performance.now();
-    const f = () => { const t = performance.now() - t0; out.push(t); if (t < ms) raf(f); else res(out); }; raf(f); }); }"""
+  window.__frameProbe = (ms, more) => new Promise(res => { const out = [], t0 = performance.now();
+    const f = () => { const t = performance.now() - t0; out.push(t); if (t < ms || (more && more())) raf(f); else res(out); }; raf(f); }); }"""
 
 
 def frame_shortfall(ts, ref, fraction=.8, cap_ms=None):

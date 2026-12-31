@@ -428,9 +428,14 @@ COMMON = r"""
 window.__eop = (e) => { let o = 1; for (let n = e; n && n.nodeType === 1; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden') return 0; o *= +cs.opacity; } return o; };
 window.__rendered = e => e.isConnected && !e.closest('[hidden]') && e.getClientRects().length > 0;
 """
-# 逐帧采样（真实时钟，每个 rAF）：同一帧里舞台 / 卡片 / 芯片的场景、歌名是不是同一套（新旧并存 = desync），新骨架上有没有任何动画
-SAMPLER = r"""(ms) => { const LITE = ['opacity', 'color', 'background-color', 'border-color', 'outline-color', 'fill', 'stroke'];
-  window.__S = new Promise(res => { const fr = [], t0 = performance.now();
+# 逐帧采样（真实时钟，每个 rAF）：同一帧里舞台 / 卡片 / 芯片的场景、歌名是不是同一套（新旧并存 = desync），新骨架上有没有任何动画。
+# 采多久（12-30，CI-bugs review）：原来固定 700ms，慢的 runner 上切换（等轮询带回新状态 + 换场景的动画）可能拖过 700ms，
+# 后面的帧没采到，「逐帧新旧并存」就白查了（本地 CPU 降速 4× 实测落定最晚 1042ms）。现在：至少 ms，并且一直采到「落定」——
+# 舞台 / 正在放的卡片 / 歌名已是这一段的目标，且页面上没有还在跑的有限动画（和用例后面等动画跑完的条件一样）——之后的那一帧。
+# 落定时刻由一条独立的 rAF 链 g 记下（同一个起点），用例另外断言采样的最后一帧不早于它；15 秒还没落定 → null，用例红。
+SAMPLER = r"""({ms, exp, track}) => { const LITE = ['opacity', 'color', 'background-color', 'border-color', 'outline-color', 'fill', 'stroke'];
+  let settled, sampling = true; const t0 = performance.now();
+  window.__S = new Promise(res => { const fr = [];
   const f = () => { const t = performance.now() - t0, q = s => { const e = document.querySelector(s); return e ? e.textContent : null; };
     const pc = [...document.querySelectorAll('.lg-card[data-state=playing]')];
     fr.push({t: Math.round(t), stage: document.querySelector('#stage').dataset.scene, name: q('#st-name'), grp: q('#st-eb .st-grp'), title: q('#st-title'),
@@ -441,9 +446,15 @@ SAMPLER = r"""(ms) => { const LITE = ['opacity', 'color', 'background-color', 'b
       anims: document.getAnimations().filter(a => { const tg = a.effect && a.effect.target; if (!tg || !tg.closest || !tg.closest('#lkr')) return false;
           const lite = document.documentElement.dataset.motion === 'lite' && a.transitionProperty && LITE.includes(a.transitionProperty) && a.effect.getComputedTiming().duration <= 150;
           return !lite; }).map(a => (a.transitionProperty || a.animationName || 'waapi') + '@' + (a.effect.target.id || a.effect.target.className))});
-    if (t < ms) requestAnimationFrame(f); else res(fr); };
+    if ((t < ms || settled === undefined) && t < 15000) requestAnimationFrame(f); else { sampling = false; res(fr); } };
   requestAnimationFrame(f); });
-  window.__S = Promise.all([window.__S, __frameProbe(ms)]); }"""   # 同时起帧探针（ui_wait.FRAME_PROBE）：这段时间浏览器真正出了多少帧
+  const settle = new Promise(ok => { const g = () => { const t = performance.now() - t0, pc = document.querySelectorAll('.lg-card[data-state=playing]');
+      const st = document.querySelector('#stage').dataset.scene === exp && (document.querySelector('#st-title') || {}).textContent === track
+        && pc.length === 1 && pc[0].dataset.scene === exp
+        && !document.getAnimations().some(a => a.playState === 'running' && isFinite(a.effect.getComputedTiming().endTime));
+      if (st) { settled = t; ok(Math.round(t)); } else if (t > 15000) ok(null); else requestAnimationFrame(g); }; requestAnimationFrame(g); });
+  // 同时起帧探针（ui_wait.FRAME_PROBE）：和采样器同进同退，记下这段时间浏览器真正出了多少帧
+  window.__S = Promise.all([window.__S, __frameProbe(ms, () => sampling), settle]); }"""
 CHECK = r"""(reg) => { const bad = []; let n = 0;
   for (const s of reg) { const els = [...document.querySelectorAll(s)].filter(__rendered);
     for (const [i, e] of els.entries()) { n++; const key = s + '@' + i, t = e.textContent.trim();
@@ -500,11 +511,14 @@ def test_multi_switch_same_page(env, look, w, h):
         if level != st["level"]:
             S.js("(v) => { SET.general.motion_level = v; MO.sync(); }", st["level"])
             level = st["level"]
-        S.js(SAMPLER, 700)
+        if st["kind"] == "next":
+            exp, track = cur, SONGS[cur][(SONGS[cur].index(track) + 1) % len(SONGS[cur])]
+        else:
+            exp = st["b"] or st["a"]
+            track = SONGS[exp][0]
+        S.js(SAMPLER, {"ms": 700, "exp": exp, "track": track})
         if st["kind"] == "next":
             P.p.click("#st-sw")
-            i = SONGS[cur].index(track)
-            exp, track = cur, SONGS[cur][(i + 1) % len(SONGS[cur])]
         else:
             if st["kind"] == "enter":
                 P.p.focus(f"#lg-{st['a']} .lg-act")
@@ -515,9 +529,7 @@ def test_multi_switch_same_page(env, look, w, h):
                 P.p.wait_for_timeout(st["gap"])
                 if S.js("(s) => !document.querySelector('#lg-' + s + ' .lg-act').hidden", st["b"]):
                     P.p.click(f"#lg-{st['b']} .lg-act")
-            exp = st["b"] or st["a"]
-            track = SONGS[exp][0]
-        frames, probe = S.js("window.__S")
+        frames, probe, settled = S.js("window.__S")
         S.wait_scene(exp, track=track)
         n = len(SONGS[exp])                                        # 播放列表（scene_queue）是换场景后才取的：回来时同帧补上「第几首」
         P.p.wait_for_function("(w) => document.querySelector('#st-eb .st-ord').textContent === w",
@@ -561,12 +573,15 @@ def test_multi_switch_same_page(env, look, w, h):
             fail.append(f"逐帧新旧并存 {len(desync)} 帧：{json.dumps(desync[:2], ensure_ascii=False)}")
         if anims:
             fail.append(f"新骨架上有动画 {anims}：{anim_ex}")
-        # 采样器真的逐帧采满了这一段：不是写死的帧数，是同一段时间里帧探针记到的帧数（≈ 700ms / 这台机器的帧间隔）的 80%，
+        # 采样器真的逐帧采满了这一段：不是写死的帧数，是同一段时间里帧探针记到的帧数（≈ 采样时长 / 这台机器的帧间隔）的 80%，
         # 慢的 CI runner 上照样成立；漏帧、提前停、改成低频计时器都不够（见 ui_wait.frame_shortfall）
         short = frame_shortfall([fr["t"] for fr in frames], probe)
         if short:
             fail.append("逐帧采样不够密：" + short)
-        log.append({"step": st["i"], "kind": st["kind"], "level": st["level"], "exp": exp, "frames": len(frames), "surfaces": c["n"], "fail": fail})
+        # 采样窗口盖住了整个切换：最后一帧不早于落定那一帧（目标场景已提交、动画全部跑完；都取整到 ms，同一帧里两个回调差不到 1ms）
+        if settled is None or not frames or frames[-1]["t"] < settled - 1:
+            fail.append("采样窗口没盖住切换：最后一帧 %sms，落定在 %sms" % (frames[-1]["t"] if frames else None, settled))
+        log.append({"step": st["i"], "kind": st["kind"], "level": st["level"], "exp": exp, "frames": len(frames), "settled": settled, "surfaces": c["n"], "fail": fail})
         cur = exp
     bad = [x for x in log if x["fail"]]
     assert not bad, json.dumps(bad[:3], ensure_ascii=False, indent=1)
