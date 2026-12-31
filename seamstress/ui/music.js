@@ -772,6 +772,8 @@ V.cur = () => cur(V.c);
 const SPK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="sp" d="M2.5 6.2h2.6L8.6 3.4v9.2L5.1 9.8H2.5z"/><path class="wv" d="M10.8 6a2.8 2.8 0 0 1 0 4M12.6 4.4a5 5 0 0 1 0 7.2"/><path class="mx" d="M10.6 6.1l3.6 3.8M14.2 6.1l-3.6 3.8"/></svg>';
 const NARROW = matchMedia('(max-width:1099.98px)');      // 和 CSS 的底栏断点同一个值（组排页也是 1099.98）
 const modalUp = () => !!document.querySelector('.modal.on');
+// < 1100 音量才是悬停弹层；海报 < 1100 把轨道常显在一行里（.ms-vpop 不是绝对定位）：那时没有弹层可收，Esc / 移开 / 松手不把焦点踢回喇叭
+const popMode = pop => NARROW.matches && getComputedStyle(pop).position === 'absolute';
 function buildVol() {
   const root = h('div', 'ms-vol'), mute = h('button', 'ms-mute'), pop = h('div', 'ms-vpop'), trk = h('div', 'ms-vtr');
   mute.type = 'button'; mute.innerHTML = SPK;
@@ -798,7 +800,7 @@ function buildVol() {
     if (!V.drag) return;
     V.drag = false; V.rect = null; root.classList.remove('drag'); volCommit();
     // QA M4：鼠标拖完松开时指针已经在弹层外 → 弹层收起（焦点交给喇叭；Tab 出去再回来、或悬停喇叭会再弹出）
-    if (e && e.pointerType === 'mouse' && NARROW.matches) { const t = document.elementFromPoint(e.clientX, e.clientY); if (!t || !root.contains(t)) popClose(); }
+    if (e && e.pointerType === 'mouse' && popMode(pop)) { const t = document.elementFromPoint(e.clientX, e.clientY); if (!t || !root.contains(t)) popClose(); }
   };
   // 收起弹层：焦点若在轨道上（轨道随弹层 visibility:hidden，浏览器会把焦点丢回 <body>）→ 交给喇叭（看得见、同一个控件组）
   const popClose = () => { root.classList.add('vclosed'); if (document.activeElement === trk) mute.focus({preventScroll: true}); };
@@ -843,7 +845,7 @@ function buildVol() {
   root._holdOn = () => H.on;
   root._popClose = () => { holdEnd(false); popClose(); };     // Esc
   root.addEventListener('pointerleave', e => {
-    if (e.pointerType !== 'mouse' || V.drag || !NARROW.matches) return;
+    if (e.pointerType !== 'mouse' || V.drag || !popMode(pop)) return;
     // 离开前弹层一定是开着的（悬停 = 打开），除非被 Esc / 移开收起过（.vclosed）。此刻 :hover 已经失效，不能再读计算样式
     if (!root.classList.contains('vclosed') && el && el.root.classList.contains('on')) {
       H.on = true; H.ax = H.px = e.clientX; H.ay = H.py = e.clientY; root.classList.add('vhold');
@@ -984,7 +986,7 @@ function volPaint() {
 }
 // < 1100 的音量弹层：打开着 = 喇叭被悬停 / 聚焦 / 正在拖，且没被 Esc / 移开收起
 function volPopOpen() {
-  if (!el || !NARROW.matches || !el.root.classList.contains('on')) return false;
+  if (!el || !popMode(el.vol.pop) || !el.root.classList.contains('on')) return false;
   const r = el.vol.root;
   return !r.classList.contains('vclosed') && (r.matches(':hover') || r.matches(':focus-within') || r.classList.contains('drag') || r.classList.contains('vhold'));
 }

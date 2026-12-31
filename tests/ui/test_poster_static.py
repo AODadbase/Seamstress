@@ -15,6 +15,8 @@
   舞台的字都在顶栏花边下面；信息行只在「 · 」处折行；720 有下一首、音量滑条、带字的状态芯片；正在放那块的硬投影不压邻块（蓝白不再是深灰）。
 - PR-7b 评审修复（ui-critic/reviews/landing-pr7b-sxs.md）：蓝白正在放那块不错位（对齐的外发光，四周对称）；720 不画剪刀；720 的布块名字 / 圆钮 / 空心圈 /「＋」
   之间不相碰、组线读得出来；720 顶栏左右安全边距 ≥ 24（光环不被切、最右芯片不贴边）。
+- PR-7c 评审修复（ui-critic/reviews/landing-pr7c-sxs.md）：音量控件（喇叭 / 填充 / 圆点）三套主题 × 5 个尺寸 × 三种语言对身后舞台像素 ≥ 3:1、不透明、
+  不是禁用 / 静音的样子（蓝白填充改 --gwen-hi；静音在海报里也真的变灰）；海报 < 1100（960 / 720）音量滑轨常显一行，键盘 / 读屏 / 鼠标都能用。
 每个量法都带一次「故意弄坏」的反例（剪刀挪进歌名、主题换回深蓝、大字盒放宽），证明它量得出来。"""
 import io
 import json
@@ -382,7 +384,7 @@ ORDER = """() => [...document.querySelectorAll('#lkr button, #lkr [tabindex="0"]
                                                       label: x.getAttribute('aria-label') || x.textContent.trim()}; })"""
 
 
-@pytest.mark.parametrize("w,h", [(1440, 900), (720, 450)])
+@pytest.mark.parametrize("w,h", [(1440, 900), (960, 680), (720, 450)])
 def test_keyboard_and_reader_order(env, real, w, h):
     S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang="zh")
     S.polls(2)
@@ -909,4 +911,110 @@ def test_720_header_safe_margins(env, real, lang):
     r = S.js(HDR_EDGES)
     assert r["aura"] < pad, r                                               # 反例
     assert S.P.errs == []
+    S.close()
+
+
+# ---------------- PR-7c 评审（ui-critic/reviews/landing-pr7c-sxs.md） ----------------
+VOL_BOXES = r"""() => { const q = s => document.querySelector('#st-ctl ' + s), R = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+  const root = q('.ms-vol'), mute = q('.ms-mute'), fl = q('.ms-vfl'), th = q('.ms-vth'), ln = q('.ms-vln');
+  let op = 1; for (let e = root; e && e !== document.documentElement; e = e.parentElement) op *= +getComputedStyle(e).opacity;
+  const f = fl.getBoundingClientRect();
+  return {op, icon: getComputedStyle(mute).color, fill: getComputedStyle(fl).backgroundColor, thumb: getComputedStyle(th).backgroundColor,
+          // 取样框：喇叭 = 按钮盒；填充 / 圆点 = 自己的盒子上下各多 6px（2px 高的线本身不够取样）
+          rIcon: R(mute.querySelector('svg')), rFill: [f.left, f.top - 6, f.width, f.height + 12], rThumb: R(th), lnW: ln.getBoundingClientRect().width,
+          dis: mute.disabled || trkDis(), muted: root.classList.contains('muted') };
+  function trkDis() { return q('.ms-vtr').getAttribute('aria-disabled') === 'true'; } }"""
+
+
+def _vol_contrast(S):
+    """音量控件三样（喇叭 / 填充 / 圆点）各自的颜色（计算样式，合成 alpha）对它身后舞台像素（把整个音量控件藏掉截一张）的最小对比度。"""
+    import numpy as np
+    from PIL import Image
+    b = S.js(VOL_BOXES)
+    S.js("() => { document.querySelector('#st-ctl .ms-vol').style.opacity = '0'; }")   # 不用 visibility：720 的 .ms-vpop 自己写了 visible
+    im = np.asarray(Image.open(io.BytesIO(S.P.p.screenshot())).convert("RGB"), dtype=np.float64)
+    S.js("() => { document.querySelector('#st-ctl .ms-vol').style.opacity = ''; }")
+    out = {}
+    for k in ("icon", "fill", "thumb"):
+        m = re.findall(r"[\d.]+", b[k])
+        fg, a = [float(x) for x in m[:3]], float(m[3]) if len(m) > 3 else 1.0
+        x, y, w, h = b["r" + k.capitalize()]
+        px = im[int(y):int(y + h) + 1, int(x):int(x + w) + 1].reshape(-1, 3)
+        assert len(px), (k, b)
+        worst = 99.0
+        for bg in px[:: max(1, len(px) // 2000)]:
+            worst = min(worst, _contrast([fg[i] * a + bg[i] * (1 - a) for i in range(3)], bg))
+        out[k] = round(worst, 2)
+    return out, b
+
+
+@pytest.mark.parametrize("w,h", SIZES)
+@pytest.mark.parametrize("lang", ["zh", "en", "ja"])
+@pytest.mark.parametrize("theme", THEMES)
+def test_volume_control_contrast_not_disabled(env, real, theme, w, h, lang):
+    """评审 pr7c pair-10（蓝白 1920 ja，5/5）：喇叭几乎透明、填充浅青、圆点发白，像禁用。三套主题 × 5 个尺寸 × 中 / 英 / 日：
+    主题用设置页同一个入口（THEME.apply，动效 full）在运行中换，等音量控件上的颜色过渡都走完再量——
+    喇叭 / 填充 / 圆点对身后舞台像素 ≥ 3:1（WCAG 1.4.11 非文字）；整条不透明（祖先 opacity 乘积 = 1，禁用的播放键是 .4）；
+    没有 disabled / aria-disabled、不是静音；填充色 ≠ 静音时的填充色（--faint，= 这个控件的「不可用」样子）。
+    反例：蓝白下填充换成深蓝主题的 --stage-hi（浅青，pr7c 截图里的那个颜色）、喇叭换成 --faint，就量得出来。"""
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="full", lang=lang)
+    S.polls(2)
+    if theme != "navy":
+        S.js("(t) => THEME.apply(t)", theme)
+    S.P.p.wait_for_function("""() => !document.querySelector('.theme-veil') && document.getAnimations().every(a => {
+        const t = a.effect && a.effect.target; return !(t && t.closest && t.closest('.ms-vol')) || a.playState !== 'running'; })""")
+    _frame(S)
+    c, b = _vol_contrast(S)
+    assert b["lnW"] >= 64, b                                               # 每个尺寸都有滑轨（960 不再只剩喇叭）
+    assert b["op"] == 1 and not b["dis"] and not b["muted"], b
+    for k in ("icon", "fill", "thumb"):
+        assert c[k] >= 3, (theme, w, lang, k, c, b)
+    mf = S.js("""() => { const r = document.querySelector('#st-ctl .ms-vol'), f = r.querySelector('.ms-vfl'); f.style.transition = 'none';   // 静音那一刻的终值（不读过渡起点）
+        r.classList.add('muted'); const v = getComputedStyle(f).backgroundColor; r.classList.remove('muted'); getComputedStyle(f).backgroundColor; f.style.transition = ''; return v; }""")
+    assert mf != b["fill"], (mf, b)
+    if theme == "blue-white" and (w, lang) == (1920, "ja"):               # 反例
+        S.js("""() => { const s = document.createElement('style'); s.id = 'neg';
+            s.textContent = 'html[data-look=poster] #st-ctl .ms-vfl{background:#62D4FF!important} html[data-look=poster] #st-ctl .ms-mute{color:var(--faint)!important}';
+            document.head.append(s); }""")
+        _frame(S)
+        n, _ = _vol_contrast(S)
+        assert n["fill"] < 3 and n["icon"] < 3, n
+        S.js("() => document.querySelector('#neg').remove()")
+    S.close()
+
+
+@pytest.mark.parametrize("w,h", [(960, 680), (1040, 720), (720, 450)])
+@pytest.mark.parametrize("lang", ["zh", "en", "ja"])
+def test_volume_slider_inline_below_1100(env, real, w, h, lang):
+    """评审 pr7c 老问题 1（5/5，前两轮也提过）：960 只剩喇叭、没有滑条（< 1100 时 music.js 把音量收成悬停弹层）。海报 < 1100 一律
+    喇叭 + 滑轨（≥ 96px；720 ≥ 64）+ 百分比一行常显，不靠悬停：
+    - 没悬停 / 没聚焦时滑轨看得见（不是 visibility:hidden / opacity 0），role=slider、有读屏名字和 aria-valuenow / valuetext；
+    - 键盘：喇叭 → Tab → 滑轨；← / End 改值，百分比跟着变；Esc 不把焦点踢回喇叭、滑轨也不收起；
+    - 鼠标：点滑轨右端 → 接近 100；指针移走滑轨还在、焦点不被踢回喇叭；
+    - 不压「播放列表」圆钮 / 别的舞台段（POSTER_SEGS 里和 vol 有关的那几对）。"""
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
+    S.polls(2)
+    _frame(S)
+    G = """() => { const q = s => document.querySelector('#st-ctl ' + s), t = q('.ms-vtr'), p = q('.ms-vpop'), cs = getComputedStyle(p), R = t.getBoundingClientRect();
+      return {w: R.width, x: R.left, y: R.top + R.height / 2, vis: cs.visibility, op: +cs.opacity, role: t.getAttribute('role'), label: t.getAttribute('aria-label'),
+              now: t.getAttribute('aria-valuenow'), txt: t.getAttribute('aria-valuetext'), pct: getComputedStyle(q('.ms-vpct')).display !== 'none' && q('.ms-vpct').textContent,
+              act: document.activeElement === t ? 'trk' : document.activeElement === q('.ms-mute') ? 'mute' : document.activeElement.className}; }"""
+    r = S.js(G)
+    assert r["w"] >= (64 if w < 840 else 96) and r["vis"] == "visible" and r["op"] == 1, r
+    assert r["role"] == "slider" and r["label"] and r["now"] == "80" and r["txt"] == "80%" and r["pct"] == "80", r
+    assert [x for x in S.js(POSTER_SEGS, None)["bad"] if "vol" in x] == []
+    S.js("() => document.querySelector('#st-ctl .ms-mute').focus()")
+    S.P.p.keyboard.press("Tab")
+    assert S.js(G)["act"] == "trk"
+    S.P.p.keyboard.press("ArrowLeft")
+    r = S.js(G)
+    assert r["now"] == "75" and r["pct"] == "75", r
+    S.P.p.keyboard.press("Escape")
+    r = S.js(G)
+    assert r["act"] == "trk" and r["vis"] == "visible" and r["op"] == 1, r
+    S.P.p.mouse.click(r["x"] + r["w"] - 1, r["y"])
+    S.P.p.mouse.move(5, h - 5)
+    _frame(S)
+    r = S.js(G)
+    assert int(r["now"]) >= 95 and r["act"] == "trk" and r["vis"] == "visible" and r["op"] == 1, r
     S.close()
