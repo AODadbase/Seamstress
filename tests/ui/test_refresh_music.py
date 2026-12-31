@@ -290,9 +290,14 @@ def test_strip_show_hide_is_smooth_full(env):
     st["data"]["playing"] = ""
     P = open_page(env, motion="full", state=st)
     P.js("() => { window.__moManual = true; }")
+    # 状态只由测试喂（SKILL「测试喂状态时屏蔽轮询」，同 test_c_motion 的 OWN）：index.html 每 250ms 轮询也调 MUSIC.onState。
+    # 手动时钟只冻住动画，冻不住轮询——收起那一步（playing=""）期间发出的一次轮询，回包在测试已折返（playing="lobby"）之后才到，
+    # 又把主角条收起；新过渡建在 PAUSE 之后，adv(800) 把它推到 0（12-31 PR 183 CI：assert 0 > 0.99）。
+    # 机器忙时 Python 两步之间夹进轮询更常见；fetch 回包延迟 300ms + 收起后等 300ms 真实时间可稳定复现（5/5 红）。
+    P.js("() => { if (!window.__os) { window.__os = MUSIC.onState; MUSIC.onState = () => {}; } }")
     O = "() => +getComputedStyle(document.querySelector('#mstrip .ms-in')).opacity"
     G = "() => document.querySelector('#groups .group').getBoundingClientRect().top"
-    PAUSE = "(d) => { MUSIC.onState(d); document.getAnimations().forEach(a => a.pause()); }"
+    PAUSE = "(d) => { window.__os(d); document.getAnimations().forEach(a => a.pause()); }"
     P.p.wait_for_function("() => document.getAnimations().every(a => a.playState !== 'running')", timeout=3000)   # 卡片自己的入场先落定
     g0 = P.js(G)
     st["data"]["playing"] = "lobby"
