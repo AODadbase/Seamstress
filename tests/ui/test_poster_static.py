@@ -12,7 +12,9 @@
 - 波形 auto = 竖条（pbars），手动选过的画法照常；音量小字「音量」；
 - 换回丝绸 / 经典：色块、剪刀都拿掉，丝绸 / 经典的像素由 test_silk_static / test_stage_skeleton 守。
 - PR-7 评审修复（ui-critic/reviews/landing-pr7-sxs.md）：右栏歌名上方的眉标「01 / 03 · 歌单「…」」回来（1440 对齐定稿）；960 剪刀到场景大字 ≥ NOTES 那条线；
-  舞台的字都在顶栏花边下面；信息行只在「 · 」处折行；720 有下一首、音量滑条、36px 剪线剪刀、带字的状态芯片；正在放那块的硬投影不压邻块（蓝白不再是深灰）。
+  舞台的字都在顶栏花边下面；信息行只在「 · 」处折行；720 有下一首、音量滑条、带字的状态芯片；正在放那块的硬投影不压邻块（蓝白不再是深灰）。
+- PR-7b 评审修复（ui-critic/reviews/landing-pr7b-sxs.md）：蓝白正在放那块不错位（对齐的外发光，四周对称）；720 不画剪刀；720 的布块名字 / 圆钮 / 空心圈 /「＋」
+  之间不相碰、组线读得出来；720 顶栏左右安全边距 ≥ 24（光环不被切、最右芯片不贴边）。
 每个量法都带一次「故意弄坏」的反例（剪刀挪进歌名、主题换回深蓝、大字盒放宽），证明它量得出来。"""
 import io
 import json
@@ -655,33 +657,29 @@ def test_meta_breaks_only_between_segments(env, real, w, h, lang):
 
 @pytest.mark.parametrize("lang", ["zh", "en", "ja"])
 @pytest.mark.parametrize("ver", ["r35", "r33"])
-def test_720_controls_scissors_and_status(env, real, lang, ver):
+def test_720_controls_no_scissors_and_status(env, real, lang, ver):
     """评审 720 档 0/5：下一首、音量、剪刀都没了，状态胶囊只剩灯。
     - 下一首：「下一首 + 歌名」一行在「换一首」下面，不省略；音量：喇叭 + 滑轨（≥ 64px，键盘 slider）+ 百分比，都看得见（不收成悬停弹层）；
-    - 剪刀：36px 剪线剪刀（snip36，冠朝上，θ 在素材写的 [12, 42] 里），身长 36px（顺着斜边转以后外接框 33–42px），离歌名、场景大字、下一站、眉标、播放键、换一首、下一首、音量 ≥ 8px，大剪刀照旧不画；
+    - 剪刀：PR-7b 评审 5/5 —— 36px 剪线剪刀看着像鼠标光标 / 小人，蓝白里浅底配白色几乎看不见；720 舞台只有 204 高，放不下主视觉尺寸的剪刀。
+      所以 720 档不画剪刀（LANDING-PLAN §3.2「去掉幕布和大剪刀」）：两种许可版本都一样——素材读到了、大剪刀那份 svg 不显示、没有剪线剪刀那一份，
+      截图上藏 / 不藏剪刀差出来的像素 = 0；
     - 顶栏状态芯片带字（data-chips ≠ dot，「大厅」看得见）。"""
     S = _stage_with_shears(env, ver, w=720, h=450, motion="off", lang=lang)
     S.polls(2)
-    S.P.p.wait_for_function("() => { const g = document.querySelector('#stage > .ps-snip g[transform]'); return !!g; }")
+    _shears_ready(S)
     _frame(S)
     r = S.js("""() => { const q = s => document.querySelector(s), R = e => e.getBoundingClientRect(), v = e => !!e && !e.closest('[hidden]') && getComputedStyle(e).display !== 'none'
         && getComputedStyle(e).visibility !== 'hidden' && R(e).width > 0;
-      const nx = q('#st-nx'), nv = q('#st-nx .st-nxv'), trk = q('#st-ctl .ms-vtr'), pct = q('#st-ctl .ms-vpct'), sn = q('#stage > .ps-snip'), big = q('#stage > .ps-shears');
-      const g = sn.querySelector(':scope > g').getBoundingClientRect();
+      const nx = q('#st-nx'), nv = q('#st-nx .st-nxv'), trk = q('#st-ctl .ms-vtr'), pct = q('#st-ctl .ms-vpct'), big = q('#stage > .ps-shears');
       return {nx: v(nx) && nx.textContent, nxOver: nv.scrollWidth > nv.clientWidth, trk: v(trk) && R(trk).width, role: trk.getAttribute('role'), pct: v(pct) && pct.textContent,
-              snip: getComputedStyle(sn).display, theta: +sn.dataset.theta, ver: sn.dataset.ver, gh: g.height, big: big ? getComputedStyle(big).display : 'none',
-              chips: q('header').dataset.chips, phase: v(q('#phase')) && q('#phase').textContent}; }""")
+              snip: document.querySelectorAll('#stage svg:not(.ps-slab):not(.ps-shears) [id*="snip"], #stage .ps-snip').length, ver: big && big.dataset.ver,
+              big: big ? getComputedStyle(big).display : 'none', chips: q('header').dataset.chips, phase: v(q('#phase')) && q('#phase').textContent}; }""")
     assert r["nx"] and "Glass Harbor" in r["nx"] and not r["nxOver"], r
     assert r["trk"] >= 64 and r["role"] == "slider" and r["pct"] == "80", r
-    assert r["snip"] != "none" and r["big"] == "none" and r["ver"] == ver and 12 <= r["theta"] <= 42 and 33 <= r["gh"] <= 42, r   # 身长 36（转之前的包围盒），顺斜边转 ~14° 后外接框略高
+    assert r["ver"] == ver and r["big"] == "none" and r["snip"] == 0, r
     assert r["chips"] in ("full", "short") and r["phase"], r
-    from scipy import ndimage
-    sn = _mask(S, "() => { document.querySelector('.ps-snip').style.visibility = 'hidden'; }", "() => { document.querySelector('.ps-snip').style.visibility = ''; }")
-    assert sn.sum() > 150, sn.sum()
-    d = ndimage.distance_transform_edt(~sn)
-    for sel in ("#st-title", "#st-name", "#st-ns", "#st-sk", "#st-pp", "#st-sw", "#st-nx", "#st-ctl .ms-vol"):
-        m = _mask(S, f"() => {{ document.querySelector('{sel}').style.visibility = 'hidden'; }}", f"() => {{ document.querySelector('{sel}').style.visibility = ''; }}")
-        assert m.sum() > 50 and float(d[m].min()) >= 8, (sel, float(d[m].min()))
+    sh = _mask(S, "() => { document.querySelector('.ps-shears').style.visibility = 'hidden'; }", "() => { document.querySelector('.ps-shears').style.visibility = ''; }")
+    assert sh.sum() == 0, sh.sum()
     assert S.P.errs == []
     S.close()
 
@@ -732,8 +730,177 @@ def test_now_card_shadow_never_overlaps_neighbours(env, real, w, h):
     assert _contrast(base, comp) <= 1.6, (tok, comp)
     if w == 960:
         SZ._goto(S, "lobby")
+        _theme(S, "navy")                                                  # 蓝白现在是不错位的发光：反例用还带 8px 错位的深蓝
         S.js("() => { const s = document.createElement('style'); s.textContent = 'html[data-look=poster] #lkr.lkr{--row-gap:6px}'; document.head.append(s); }")
         _frame(S)
         assert S.js(NOW_SHADOW_GEO)["hits"]                                # 反例
+    assert S.P.errs == []
+    S.close()
+
+
+# ---------------- PR-7b 评审修复（ui-critic/reviews/landing-pr7b-sxs.md） ----------------
+def _shot(S):
+    import numpy as np
+    from PIL import Image
+    return np.asarray(Image.open(io.BytesIO(S.P.p.screenshot())).convert("RGB"), dtype=np.float64)
+
+
+NOW_RECT = """() => { const c = document.querySelector('#lgroups .lg-card[data-state=playing]'), b = c.getBoundingClientRect();
+  return {r: [b.left, b.top, b.right, b.bottom], f: getComputedStyle(c).filter}; }"""
+
+
+@pytest.mark.parametrize("w,h", [(960, 680), (1280, 800), (1440, 900), (1920, 1080)])
+def test_blue_white_now_card_glow_is_aligned(env, real, w, h):
+    """评审 5/5（蓝白，已核对）：选中卡右下仍有一块偏出来的色块，像错版。蓝白的 --sh-hard-sm 改成不错位的一圈外发光：
+    - 计算样式：正在放那块的 drop-shadow 错位 0 / 0、有模糊（发光，不是一块硬色块）；
+    - 截图：卡外 1–5px 的一圈，左 ↔ 右、上 ↔ 下两边的平均色差 ≤ 6（对称 = 没有错位）；而且这一圈确实比远处的舞台底色更蓝（发光看得见，不是什么都没画）。
+    反例：把 8px 8px 0 的错位投影塞回去，左右 / 上下就不对称了。"""
+    import numpy as np
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang="en")
+    S.polls(2)
+    _theme(S, "blue-white")
+    _frame(S)
+
+    def bands():
+        r = S.js(NOW_RECT)
+        L, T, Rr, B = [int(round(v)) for v in r["r"]]
+        im = _shot(S)
+        ym, xm = slice(T + (B - T) // 3, B - (B - T) // 3), slice(L + (Rr - L) // 3, Rr - (Rr - L) // 3)
+        m = lambda a: a.reshape(-1, 3).mean(axis=0)
+        return r, {"l": m(im[ym, L - 5:L - 1]), "r": m(im[ym, Rr + 1:Rr + 5]), "t": m(im[T - 5:T - 1, xm]), "b": m(im[B + 1:B + 5, xm]),
+                   "far": m(im[ym, L - 14:L - 10])}
+
+    r, bd = bands()
+    m = re.search(r"drop-shadow\((?:rgba?\([^)]*\)\s*)?(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px", r["f"])
+    assert m and float(m.group(1)) == 0 and float(m.group(2)) == 0 and float(m.group(3)) > 0, r["f"]
+    lr, tb = float(np.abs(bd["l"] - bd["r"]).max()), float(np.abs(bd["t"] - bd["b"]).max())
+    assert lr <= 6 and tb <= 6, (lr, tb, bd)
+    glow = bd["l"] - bd["far"]
+    assert glow[0] <= -3 and glow[2] - glow[0] >= 2, bd                     # 发光看得见：R 降得比 B 多（往蓝走）
+    S.js("() => { const s = document.createElement('style'); s.textContent = 'html[data-theme=blue-white]{--sh-hard-sm:8px 8px 0 rgba(20,68,143,.22)}'; document.head.append(s); }")
+    _frame(S)
+    _, bd = bands()
+    assert max(float(np.abs(bd["l"] - bd["r"]).max()), float(np.abs(bd["t"] - bd["b"]).max())) > 6, bd   # 反例
+    assert S.P.errs == []
+    S.close()
+
+
+CARD_720 = r"""() => { const R = e => e.getBoundingClientRect(), vis = e => !!e && getComputedStyle(e).display !== 'none' && R(e).width > 0;
+  const out = {cards: [], lines: []};
+  for (const c of document.querySelectorAll('#lgroups .lg-card')) {
+    const n = c.querySelector('.lg-name'), rg = document.createRange(); rg.selectNodeContents(n); const g = rg.getBoundingClientRect(), b = R(c);
+    const a = c.querySelector('.lg-act'), st = c.querySelector('.lg-st');
+    let slot = null, kind = '';
+    if (c.dataset.state === 'off' && vis(st)) {
+      const cs = getComputedStyle(st, '::before'), s = R(st), w = parseFloat(cs.width), hh = parseFloat(cs.height);
+      // 空心圈 = .lg-st::before：flex 居中在 .lg-st 里
+      slot = [s.left + (s.width - w) / 2, s.top + (s.height - hh) / 2, s.left + (s.width + w) / 2, s.top + (s.height + hh) / 2]; kind = 'ring';
+    } else if (vis(a)) {
+      if (c.dataset.state === 'empty') { const ar = R(a); slot = [ar.left, ar.top, ar.right, ar.bottom]; kind = 'plus'; }
+      else { const ar = R(a); slot = [ar.left, ar.top, ar.right, ar.bottom]; kind = 'act'; }
+    }
+    const bg = getComputedStyle(c, '::after').backgroundImage, fd = parseFloat(getComputedStyle(c).getPropertyValue('--fd'));
+    out.cards.push({sc: c.dataset.scene, st: c.dataset.state, card: [b.left, b.top, b.right, b.bottom], glyph: [g.left, g.top, g.right, g.bottom], slot, kind,
+                    flap: /45deg/.test(bg), fd, trunc: n.scrollWidth > n.clientWidth});
+  }
+  for (const gn of document.querySelectorAll('#lgroups .lg-gn')) out.lines.push([gn.textContent.trim(), parseFloat(getComputedStyle(gn, '::after').width)]);
+  return out; }"""
+
+
+def _flap_hits(c):
+    """翻折角（右上 fd × fd 方块里左下那半个三角）和右边那一格的外接圆是否相交。"""
+    if not c["flap"] or not c["slot"]:
+        return False
+    x0, y0, x1, y1 = c["slot"]
+    cx, cy, rad = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2
+    R, T, fd = c["card"][2], c["card"][1], c["fd"]
+    # 三角 (R-fd, T) (R-fd, T+fd) (R, T+fd)：取三角里离圆心最近的点（逐点采样就够准）
+    best = min(((R - fd + i * fd / 20 - cx) ** 2 + (T + j * fd / 20 - cy) ** 2) ** .5 for i in range(21) for j in range(21) if j >= i)
+    return best < rad
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "ja"])
+def test_720_cards_nothing_touches(env, real, lang):
+    """评审 5/5（720，已核对）：ja「ファーストブラッド」「エルダードラゴン」「ペンタキル」、en「Pentakill」「Enemy wiped」贴着播放钮；「味方全滅」后面的空心圈压在「滅」上；
+    「試合結果」「Game end」后面的组线只剩一个短横。三套主题 × 每一块：
+    - 名字字形右沿到右边那一格（圆钮 / 空心圈 /「＋」）≥ 6px，那一格整个在块里、竖向居中（偏差 ≤ 1px），名字不省略；
+    - 翻折角不压圆钮（720 不画翻过来的那半块；画的话外接圆不许碰到它）；
+    - 每组标签后面的组线 ≥ 16px；全部块不出下半屏的左右安全边距（24px）；组宽只按内容排（不分剩余宽度）时这两条也成立。
+    反例：圆钮和名字之间的间距改回 3px（日 / 英）、「＋」那一格比块高，量得出来。"""
+    S = SK.Stage(env, look="poster", w=720, h=450, motion="off", lang=lang)
+    S.polls(2)
+    bad = []
+    for th in THEMES:
+        _theme(S, th)
+        _frame(S)
+        r = S.js(CARD_720)
+        for c in r["cards"]:
+            if c["trunc"]:
+                bad.append((th, c["sc"], "trunc"))
+            if not c["slot"]:
+                bad.append((th, c["sc"], "no slot"))
+                continue
+            x0, y0, x1, y1 = c["slot"]
+            L, T, Rr, B = c["card"]
+            if x0 - c["glyph"][2] < 6:
+                bad.append((th, c["sc"], c["kind"], "gap", round(x0 - c["glyph"][2], 1)))
+            if not (L <= x0 and x1 <= Rr and T <= y0 and y1 <= B) or abs((y0 + y1) / 2 - (T + B) / 2) > 1:
+                bad.append((th, c["sc"], c["kind"], "slot", [round(v, 1) for v in c["slot"]], [round(v, 1) for v in c["card"]]))
+            if _flap_hits(c):
+                bad.append((th, c["sc"], "flap"))
+            if L < 24 - .5 or Rr > 720 - 24 + .5:
+                bad.append((th, c["sc"], "edge", L, Rr))
+        for name, wpx in r["lines"]:
+            if wpx < 16:
+                bad.append((th, name, "line", wpx))
+    assert not bad, bad[:8]
+    # 组宽只按内容（不分多出来的宽度）：组线照样 ≥ 16px、最后一组照样在右边安全边距里 —— 组线的下限和这一档的宽度账本身就成立，不靠剩余空间
+    S.js("() => { const s = document.createElement('style'); s.id = 'mc'; s.textContent = 'html[data-look=poster] #lgroups .lg-grp{flex-grow:0!important}'; document.head.append(s); }")
+    _frame(S)
+    r = S.js(CARD_720)
+    assert all(wpx >= 16 for _, wpx in r["lines"]), r["lines"]
+    assert max(c["card"][2] for c in r["cards"]) <= 720 - 24 + .5, max(c["card"][2] for c in r["cards"])
+    S.js("() => document.getElementById('mc').remove()")
+    if lang != "zh":                                                        # 中文名字短，列宽有富余，间距改小也不贴
+        S.js("() => { const s = document.createElement('style'); s.textContent = 'html[data-look=poster] #lgroups .lg-card{column-gap:3px!important}'; document.head.append(s); }")
+        _frame(S)
+        r = S.js(CARD_720)
+        assert any(c["slot"] and c["slot"][0] - c["glyph"][2] < 6 for c in r["cards"]), "反例：间距 3px 应该量得出贴着"
+    S.js("() => { const s = document.createElement('style'); s.textContent = 'html[data-look=poster] #lgroups .lg-card[data-state=empty] .lg-act{height:auto!important;line-height:29px!important}'; document.head.append(s); }")
+    _frame(S)
+    r = S.js(CARD_720)
+    assert any(c["kind"] == "plus" and c["slot"][3] > c["card"][3] for c in r["cards"]), "反例：「＋」比块高应该量得出来"
+    assert S.P.errs == []
+    S.close()
+
+
+HDR_EDGES = r"""() => { const R = e => e.getBoundingClientRect(), h = document.querySelector('header');
+  const vis = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none' && R(e).width > 0;
+  const aura = [...document.querySelectorAll('header .aura svg path')].map(e => R(e).left);
+  const items = [...h.querySelectorAll('.brand .logo, .hdr-tabs, #pt-cap, .hdr-sw, .chips .chip, .chips .dcwrap')].filter(vis);
+  return {aura: Math.min(...aura), logo: R(document.querySelector('header .brand .logo')).left, right: Math.max(...items.map(e => R(e).right)),
+          chips: h.dataset.chips, w: document.documentElement.clientWidth,
+          tabs: R(document.querySelector('.hdr-tabs')).left, auraR: Math.max(...[...document.querySelectorAll('header .aura svg path.w')].map(e => R(e).right))}; }"""
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "ja"])
+def test_720_header_safe_margins(env, real, lang):
+    """评审 4/5（720，已核对）：左上头像贴着窗口左边、光圈被切；ja 顶栏「レポート・オフ」离右边只剩 ~7px。三套主题：
+    光环（.aura svg 的各条路径）左沿 ≥ 24px、最右一项（芯片）右沿 ≤ 窗口宽 − 24（= 这一档内容区的留白，同舞台 --padx）；光环不压页签；芯片照旧带字（full / short）。
+    反例：顶栏左右内边距改回 16px，就量得出来。"""
+    S = SK.Stage(env, look="poster", w=720, h=450, motion="off", lang=lang)
+    S.polls(2)
+    pad = S.js("() => parseFloat(getComputedStyle(document.querySelector('#lkr')).getPropertyValue('--padx'))")
+    assert pad == 24, pad
+    for th in THEMES:
+        _theme(S, th)
+        _frame(S)
+        r = S.js(HDR_EDGES)
+        assert r["aura"] >= pad and r["right"] <= r["w"] - pad, (th, r)
+        assert r["auraR"] <= r["tabs"] and r["chips"] in ("full", "short"), (th, r)
+    S.js("() => { const s = document.createElement('style'); s.textContent = 'html[data-look=poster] header{padding-left:16px!important;padding-right:16px!important}'; document.head.append(s); }")
+    _frame(S)
+    r = S.js(HDR_EDGES)
+    assert r["aura"] < pad, r                                               # 反例
     assert S.P.errs == []
     S.close()

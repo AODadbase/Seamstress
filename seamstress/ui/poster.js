@@ -26,7 +26,7 @@ if (W.STAGE) {
   // 960 档剪刀往色块里收的 px（PR-7 评审：原来收 32，剪刀离「Lobby」「ロビー」右端只有 ~40px；改收 22、右栏同时右移 10px，
   // 剪刀到场景大字 ≥ 定稿 NOTES 的 65.5 / 69.6px，到歌名仍 ≥ NOTES × 缩放）
   const NARROW_IN = 22;
-  const P = {sh: null, el: null, key: '', skey: ''};
+  const P = {sh: null, el: null, key: ''};
   const place = () => {
     const el = P.el; if (!el || !el.psh || !P.sh) return;
     const r = el.pslab.getBoundingClientRect(), sr = el.st.getBoundingClientRect(), w = r.width, h = r.height, g = el.psh.firstElementChild;
@@ -37,35 +37,6 @@ if (W.STAGE) {
     const edge = Math.atan2((x0 - x1) * sx, (y1 - y0) * sy) * 180 / Math.PI;
     const tr = `translate(${(r.left - sr.left + ex + dx).toFixed(2)} ${(r.top - sr.top + pose.y * sy).toFixed(2)}) rotate(${(edge - pose.bis * P.sh.posePoster).toFixed(2)}) scale(${(pose.u * k).toFixed(4)})`;
     if (tr !== P.key) { P.key = tr; g.setAttribute('transform', tr); }
-    placeSnip(r, sr);
-  };
-  // 720 档（< 800 宽不画大剪刀）：一把 36px 剪线剪刀（定稿 snip36，冠朝上，θ 夹在素材写的 [12, 42] 里，默认起手 θ30）骑在色块斜边上，
-  // 支点在斜边 SNIP_Y（视框 y）处、往色块里收 SNIP_DX px，整把顺着斜边转；身长（蝴蝶结顶 → 刃尖）= 36px。宽 ≥ 800 时 CSS 不显示
-  const SNIP_Y = 252, SNIP_DX = -18, SNIP_PX = 36;
-  const placeSnip = (r, sr) => {
-    const el = P.el, s = el && el.psn, g = s && s.firstElementChild; if (!g || !P.sh) return;
-    r = r || el.pslab.getBoundingClientRect(); sr = sr || el.st.getBoundingClientRect();
-    const sx = r.width / VB[0], sy = r.height / VB[1]; if (!(sx > 0) || !(sy > 0)) return;
-    const [x0, y0, x1, y1] = EDGE, ex = (x0 + (x1 - x0) * SNIP_Y / y1) * sx, edge = Math.atan2((x0 - x1) * sx, (y1 - y0) * sy) * 180 / Math.PI;
-    // 身长按这一组自己量（素材单位；张到 θ 以后的包围盒高），量不到（还没进文档 / 不显示）就先不摆
-    if (!(P.snipH > 0)) { try { P.snipH = g.firstElementChild.getBBox().height; } catch (err) { P.snipH = 0; } }
-    if (!(P.snipH > 0)) return;
-    const u = SNIP_PX / P.snipH;
-    const tr = `translate(${(r.left - sr.left + ex + SNIP_DX).toFixed(2)} ${(r.top - sr.top + SNIP_Y * sy).toFixed(2)}) rotate(${edge.toFixed(2)}) scale(${u.toFixed(4)})`;
-    if (tr !== P.skey) { P.skey = tr; g.setAttribute('transform', tr); }
-  };
-  const snip = el => {
-    if (!P.sh || !P.sh.snip36 || !el || el.psn) return;
-    const s = document.createElementNS(NS, 'svg');
-    s.setAttribute('class', 'ps-snip'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('focusable', 'false');
-    s.dataset.ver = P.sh.ver;
-    const g = document.importNode(P.sh.snip36, true); g.removeAttribute('id');
-    const [lo, hi] = P.sh.snip36Theta || [12, 42], th = Math.min(hi, Math.max(lo, P.sh.poseSnip36 || 30));
-    s.dataset.theta = th;
-    for (const n of g.querySelectorAll('.rot')) n.setAttribute('transform', `rotate(${(th * +n.dataset.k).toFixed(2)})${n.dataset.post ? ' ' + n.dataset.post : ''}`);
-    const wrap = document.createElementNS(NS, 'g'); wrap.append(g); s.append(wrap);
-    (el.psh || el.pslab).after(s); el.psn = s; P.skey = ''; P.snipH = 0;
-    placeSnip();
   };
   const shears = el => {
     if (!P.sh || !P.sh.poster || !el || el.psh) return;
@@ -78,7 +49,6 @@ if (W.STAGE) {
     const wrap = document.createElementNS(NS, 'g'); wrap.append(g); s.append(wrap);
     el.pslab.after(s); el.psh = s; P.key = '';
     place();
-    snip(el);
   };
   const mount = el => {
     if (!el) return;
@@ -92,13 +62,13 @@ if (W.STAGE) {
       el.st.prepend(s); el.pslab = s;
       if (W.ResizeObserver) { el.pro = new ResizeObserver(place); el.pro.observe(s); }
     }
-    shears(el); snip(el);
+    shears(el);
   };
   const unmount = el => {
     if (!el) return;
     if (el.pro) { el.pro.disconnect(); el.pro = null; }
-    for (const k of ['psh', 'psn', 'pslab']) if (el[k]) { el[k].remove(); el[k] = null; }
-    if (P.el === el) { P.el = null; P.key = ''; P.skey = ''; P.snipH = 0; }
+    for (const k of ['psh', 'pslab']) if (el[k]) { el[k].remove(); el[k] = null; }
+    if (P.el === el) { P.el = null; P.key = ''; }
   };
   STAGE.looks.poster = {mount, unmount, fit: {k: .55, lines: 2, min: () => (((P.el && P.el.st.clientWidth) || W.innerWidth) < 840 ? 48 : 72),
     // 两行大字的高度上限：到「下一站」最多两行的顶上（.st-ns 的 top 是它底边的位置，往上长；fitTitle 在写下一站之前量，按最多两行留）；
@@ -106,7 +76,7 @@ if (W.STAGE) {
     maxH: () => (P.el && P.el.ns ? P.el.ns.offsetTop - P.el.name.offsetTop - 2 * (P.el.nsk.offsetHeight || 20) - 18 : 0)}, nowAct: true, metaMin: 12, kicker: true, place,
     draw: (d, o) => (W.MUSIC && MUSIC.stageDraw ? MUSIC.stageDraw(d, o) : false)};
   // 剪刀素材是异步读的（shears.js 的 fetch）：读到时海报已经挂着就补上；读不到 = 没有剪刀，其余照常
-  if (W.SHEARS) W.SHEARS.then(sh => { P.sh = sh; if (STAGE.on() && LOOK.cur() === 'poster' && P.el) { shears(P.el); snip(P.el); } }, () => {});
+  if (W.SHEARS) W.SHEARS.then(sh => { P.sh = sh; if (STAGE.on() && LOOK.cur() === 'poster' && P.el) shears(P.el); }, () => {});
   if (STAGE.on() && LOOK.cur() === 'poster') { mount(STAGE._ST.el); STAGE.commit(); }   // stage.js 已经按首帧的 data-look 建好骨架：补上色块
 }
 }

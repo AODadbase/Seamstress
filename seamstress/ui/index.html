@@ -222,7 +222,7 @@ html[data-theme="blue-white"]{color-scheme:light;
   --grp-client:#3D5CB8; --grp-rift:#1E7A58; --grp-result:#86600F;
   --now-face-1:#2F6FD0; --now-face-2:#1B4FAE;
   --slab-1:var(--gwen); --slab-2:var(--gwen); --slab-3:var(--gwen-hi);   /* round9 PR-7：海报色块暂定（PR-9 改深色岛），取剪刀定稿蓝白实景的两色，不另起色值 */
-  --sh-hard-sm:8px 8px 0 rgba(20,68,143,.22);  /* round9 PR-7：蓝白取值（同错位；颜色 = 蓝白 --stage-hi-lo 的 22%）。原来照抄 :root 的深蓝黑 55%，压在浅底上是一块深灰（评审 5/5「后面还露出一张卡」）；PR-9 再定 */
+  --sh-hard-sm:0 0 6px rgba(31,111,214,.35);  /* round9 PR-7：蓝白取值 = 不错位的一圈外发光（颜色 = 蓝白 --stage-hi 的 35%）。原来 8px 8px 错位：深蓝黑 55% 是一块深灰、改淡蓝 22% 后右下仍露出一块偏出来的色块，像错版（PR-7b 评审 5/5）；PR-9 再定 */
 }
 @font-face{font-family:"Seamstress Chalk";src:url("assets/fonts/wenkai-subset.ttf") format("truetype");font-display:swap}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -1620,8 +1620,7 @@ html[data-look="poster"] .ps-sheen{opacity:.28}
 html[data-look="poster"] .ps-edge{fill:none;stroke:var(--mist);stroke-width:2px;stroke-opacity:.6}
 html[data-look="poster"] .ps-e2{stroke-width:1.5px;stroke-opacity:.45}
 html[data-look="poster"] .ps-shears{position:absolute;left:0;top:0;width:100%;height:100%;z-index:-1;pointer-events:none;overflow:visible}
-html[data-look="poster"] .ps-snip{position:absolute;left:0;top:0;width:100%;height:100%;z-index:-1;pointer-events:none;overflow:visible;display:none}
-@container (max-width:799px){html[data-look="poster"] .ps-shears{display:none}html[data-look="poster"] .ps-snip{display:block}}   /* §3.2：宽 < 800 不画大剪刀，换成 36px 剪线剪刀（snip36） */
+@container (max-width:799px){html[data-look="poster"] .ps-shears{display:none}}   /* §3.2：宽 < 800 不画剪刀（PR-7b 评审 5/5：36px 剪线剪刀看着像鼠标光标、蓝白里几乎看不见；720 舞台只有 204 高，放不下主视觉尺寸的剪刀） */
 /* 大剪刀按主题换色（= 定稿 shears-poster.css，只加了 html[data-look="poster"]；只用现有 token，SVG 属性里的色值只是 CSS 没到时的后备） */
 html[data-look="poster"]:not([data-theme]) .shp-k{fill:var(--bg-deep)} html[data-look="poster"]:not([data-theme]) .shp-ks{stroke:var(--bg-deep)}
 html[data-look="poster"]:not([data-theme]) .shp-d{fill:var(--bow)} html[data-look="poster"]:not([data-theme]) .shp-ds{stroke:var(--bow)}
@@ -1881,20 +1880,20 @@ html[data-look="poster"] .lg-sk .lg-ska{display:none}
   html[data-look="poster"] .lg-act{grid-area:1/2/3/3;align-self:center}
   html[data-look="poster"] .lg-card[data-state=empty] .lg-act{grid-area:2/1/3/2;align-self:start;font-size:var(--fs-sm);line-height:var(--fs-xl)}
 }
-/* —— 720 档（< 840 宽，§3.2 紧凑档）：大剪刀换成一把 36px 剪线剪刀（snip36）骑在色块斜边上；色块 60% 宽、大字 72（最小 48，再换两行）；
+/* —— 720 档（< 840 宽，§3.2 紧凑档）：不画剪刀（LANDING-PLAN §3.2「去掉幕布和大剪刀」）；色块 60% 宽、大字 72（最小 48，再换两行）；
    舞台只有 204 高，顶栏花边挂进来 14px：所有字从舞台 y18 起（花边下面再空 4px）。右栏 x = 61.7%，从上到下 = 眉标 12 → 歌名 22 → 信息行 12（一行）
    → 播放键 44 + 换一首 / 下一首（只留歌名）→ 音量一行（喇叭 + 滑轨 + 百分比，不收成弹层）· 图标钮 → 竖条波形（时间标签在竖条下面）。
    下半屏每块一行（名字 + 24px 圆钮），三行一列 —— */
 @container (max-width:839px){
-  html[data-look="poster"] .lkr{--padx:24px;--npx:61.7cqw;--pp:44px;--rowa:86px;--rowb:calc(var(--rowa) + var(--pp) + 6px);--pbw:24px;--pbg:6px;--namew:40cqw;--tile-h:24px;--row-gap:4px;--col-gap:6px;--grp-gap:10px;
-    --fd:8px;--act:20px}
+  html[data-look="poster"] .lkr{--padx:24px;--npx:61.7cqw;--pp:44px;--rowa:86px;--rowb:calc(var(--rowa) + var(--pp) + 6px);--pbw:24px;--pbg:6px;--namew:40cqw;--tile-h:24px;--row-gap:4px;--col-gap:4px;--grp-gap:8px;
+    --fd:8px;--act:18px}
   html[data-look="poster"] .ps-slab{top:0;height:148px;width:60cqw}
   html[data-look="poster"] .st-eb{top:16px;min-height:20px;gap:10px;font-size:var(--fs-md)}
   html[data-look="poster"] .st-eb .st-kk:not(:empty)+.st-ord{margin-inline-start:-10px}
   html[data-look="poster"] .st-grp{height:20px;padding:0 16px 0 8px}
   html[data-look="poster"] :is(.st-name,.st-fit){font-size:min(var(--fs-stage-poster),10cqw)}   /* §3.2：720 档大字 72（= 720 宽的 10%；不跟高度走，色块是定高 128） */
   html[data-look="poster"] .st-name:not(.st-fit){top:46px}   /* 中日文 72px 字形高出行盒（行高 .92）约 5px：离眉标底 ≥ 4px */
-  html[data-look="poster"] .st-ns{top:146px;width:calc(60cqw - var(--padx) - 44px);font-size:var(--fs-sm)}   /* 720 只有一把 36px 小剪刀（在下一站上面那段斜边上）：下一站可以写到色块斜边前（一行放得下就不折） */
+  html[data-look="poster"] .st-ns{top:146px;width:calc(60cqw - var(--padx) - 44px);font-size:var(--fs-sm)}   /* 720 没有剪刀：下一站可以写到色块斜边前（一行放得下就不折） */
   html[data-look="poster"] :is(.st-song,.st-msg){gap:2px}
   html[data-look="poster"] .st-msg{top:18px}
   html[data-look="poster"] :is(.st-song,.st-song:has(.st-m2)){top:18px;transform:none}   /* 从花边下面往下排（960 档那条「底边对齐播放键」在这里会顶进花边） */
@@ -1920,27 +1919,38 @@ html[data-look="poster"] .lg-sk .lg-ska{display:none}
   html[data-look="poster"] .st-ph::before{top:-4px;width:8px;height:8px;margin-left:-4px;outline-width:2px}
   html[data-look="poster"] .stg[data-state=empty] .st-pp{height:36px;top:calc(var(--rowa) + 4px);padding:0 18px;font-size:var(--fs-lg)}
   html[data-look="poster"] .lgs{padding:2px var(--padx) 10px}
-  html[data-look="poster"] .lg-gn{height:18px;font-size:var(--fs-sm)}
+  html[data-look="poster"] .lg-gn{height:18px;gap:6px;font-size:var(--fs-sm)}
+  html[data-look="poster"] .lg-gn::after{min-width:18px}   /* PR-7b 评审：「試合結果」「Game end」后面的组线只剩一个短横 —— 组线至少 18px（= 3 × 字后间距），组宽跟着让 */
   html[data-look="poster"]:lang(zh) .lg-gn{letter-spacing:.06em}
   html[data-look="poster"] .lg-cards{grid-template-rows:repeat(3,var(--tile-h));margin-top:4px}
   html[data-look="poster"] .lg-grp:has(> .lg-cards > .lg-card:nth-child(4):last-child) > .lg-cards{grid-template-rows:repeat(2,var(--tile-h))}
-  html[data-look="poster"] .lg-card{grid-template-columns:minmax(max-content,1fr) auto;grid-template-rows:var(--tile-h);align-items:center;column-gap:3px;padding:0 3px 0 7px}
-  html[data-look="poster"] .lg-card::after{background:linear-gradient(45deg,var(--flap) 50%,transparent 50%) right top/var(--fd) var(--fd) no-repeat,var(--face),var(--stage-bg)}
-  html[data-look="poster"] .lg-name{grid-area:1/1/2/2;margin:0;font-size:var(--fs-md);line-height:var(--tile-h);max-width:100%}
-  html[data-look="poster"]:is(:lang(zh),:lang(ja),:lang(ko)) .lg-name{font-size:var(--fs-md);line-height:var(--tile-h)}
+  /* PR-7b 评审 5/5：长名字贴着圆钮、「味方全滅」的空心圈压在字上。名字和右边那一格（圆钮 / 空心圈 / ＋，同一个 --act 宽的格子、竖向居中）之间 ≥ 7px：
+     名字 12px（--fs-sm）、圆钮 18px —— 名字不省略（test_card_names_never_truncate），最长的日文 / 英文一行也放得下 */
+  html[data-look="poster"] .lg-card{grid-template-columns:minmax(max-content,1fr) var(--act);grid-template-rows:var(--tile-h);align-items:center;column-gap:7px;padding:0 2px 0 5px}
+  html[data-look="poster"] .lg-card::after{background:var(--face),var(--stage-bg)}   /* 只留切掉的折角、不画翻过来的那半块：24px 高的块里它会压到 18px 圆钮的右上沿（PR-7b 评审「什么都不要碰在一起」） */
+  html[data-look="poster"] .lg-name{grid-area:1/1/2/2;margin:0;font-size:var(--fs-sm);line-height:var(--tile-h);max-width:100%}
+  html[data-look="poster"]:is(:lang(zh),:lang(ja),:lang(ko)) .lg-name{font-size:var(--fs-sm);line-height:var(--tile-h)}
   html[data-look="poster"] .lg-st{display:none}
   html[data-look="poster"] .lg-act{grid-area:1/2/2/3;align-self:center}
-  html[data-look="poster"] .lg-card[data-state=off] .lg-st{grid-area:1/2/2/3;display:flex;font-size:0}
-  html[data-look="poster"] .lg-card[data-state=empty] .lg-act{grid-area:1/2/2/3;font-size:0;line-height:var(--tile-h)}
+  html[data-look="poster"] .lg-card[data-state=off] .lg-st{grid-area:1/2/2/3;align-self:center;display:flex;justify-content:center;align-items:center;width:var(--act);height:var(--act);font-size:0;line-height:0}
+  html[data-look="poster"] .lg-card[data-state=empty] .lg-act{grid-area:1/2/2/3;justify-self:center;align-self:center;display:flex;align-items:center;justify-content:center;
+    width:var(--act);height:var(--act);font-size:0;line-height:var(--act)}   /* 「＋」占圆钮那一格（同宽、竖向居中），不比块高 */
   html[data-look="poster"] .lg-card[data-state=empty] .lg-act::before{content:"＋";position:static;width:auto;height:auto;margin:0;background:none;clip-path:none;font-size:var(--fs-lg);font-weight:var(--fw-semibold)}
   html[data-look="poster"] .lg-sk .lg-skn{grid-area:1/1/2/2;width:56px;height:10px;margin:0}
   html[data-look="poster"] .lg-sk .lg-sks{display:none}
-  /* 正在放那块不抬（§3.1 同丝绸 720）：行距 4 / 列距 6 比硬投影的 8px 错位小，投影会压到邻块；靠亮青粗描边 + 实心面 + 暂停钮认 */
+  /* 正在放那块不抬（§3.1 同丝绸 720）：行距 / 列距 4 比硬投影的 8px 错位小（蓝白的外发光也一样收掉），投影会压到邻块；靠亮青粗描边 + 实心面 + 暂停钮认 */
   html[data-look="poster"] .lg-card[data-state=playing]{filter:none}
 }
 /* 海报 720 档（窗口 < 840 宽）的顶栏：状态芯片要带字（「大厅」「战报 · 关」，评审：只剩两颗灯看不懂）——品牌字 SEAMSTRESS 先收起，只留头像徽标
    （fitHeader 逐级收起时，芯片收成灯在品牌字收起之前；这里让出品牌字那 ~160px，芯片就不用收成灯）。只命中海报，经典 / 丝绸不变 */
-@media (max-width:839.98px){html[data-look="poster"] header .brand h1{display:none}}
+@media (max-width:839.98px){html[data-look="poster"] header .brand h1{display:none}
+  /* PR-7b 评审 4/5：720 档左上头像的光环贴着窗口左边被切、日文「レポート・オフ」离右边只剩 ~7px。左右安全边距 = 这一档内容区的留白 24px
+     （LANDING-PLAN §3「720 是 24」，同舞台 --padx）：光环（.aura svg 向左伸出头像框 ~16px）外沿 ≥ 24，最右的芯片右沿 ≤ 窗口宽 − 24。
+     让出来的宽度从页签内边距、顶栏间距、光环和页签之间的空里收（品牌字收起后，光环右边那 14px 只需要让开页签的字），芯片照旧带字 */
+  html[data-look="poster"] header{padding-left:42px;padding-right:24px;gap:10px}
+  html[data-look="poster"] header .brand{gap:0}
+  html[data-look="poster"] header .aura{margin-right:8px}
+  html[data-look="poster"] header .hdr-tab{padding:0 8px}}
 /* N-4：旧底色层在 body::before / ::after（z 0）下面，新主题的暗角一开始就压在旧的浅底上（蓝白 → 墨白中下方一块亮斑）。
    过渡开始时把两个伪元素压到 opacity 0，再和底色层一起用 --d-theme 淡入（动效关闭不走这里） */
 body::before,body::after{transition:opacity var(--d-theme) var(--ease-out)}
