@@ -8,8 +8,8 @@
 - 墨白：舞台上（含剪刀、波形画布）没有蓝 / 青——计算样式（test_ink_no_blue 的 PROBE）+ 截图像素两层都查；
 - 色块上的字按色块像素取样算对比度（眉标 / 下一站 ≥ 4.5，场景大字 ≥ 3）；
 - 键盘 / 读屏顺序：眉标 → 暂停 → 换一首 → 播放列表 → 音量 → 波形 → 卡片，和画面上从上到下、从左到右一致；正在放的那块有「暂停 / 继续」（经典功能对照表 C5）；
-- fitTitle：放不下先缩（最小 72 / 720 档 48），再换两行（行数提交前量好，两行也不压「下一站」），单个长词才省略；
-- 波形 auto = 竖条（pbars），手动选过的画法照常；音量小字「音量」；
+- fitTitle：放不下先缩（最小 72 / 720 档 48），再换两行（行数提交前量好，两行也不压「下一站」），单个长词才省略；720 上要缩到 48–72 之间的名字（en / ja）仍是一行；
+- 波形 auto = 竖条（pbars），手动选过的画法照常；放歌时播放头左右 8px 内没有竖条像素（5 个尺寸 × 三套主题）；音量小字「音量」；
 - 换回丝绸 / 经典：色块、剪刀都拿掉，丝绸 / 经典的像素由 test_silk_static / test_stage_skeleton 守。
 - PR-7 评审修复（ui-critic/reviews/landing-pr7-sxs.md）：右栏歌名上方的眉标「01 / 03 · 歌单「…」」回来（1440 对齐定稿）；960 剪刀到场景大字 ≥ NOTES 那条线；
   舞台的字都在顶栏花边下面；信息行只在「 · 」处折行；720 有下一首、音量滑条、带字的状态芯片；正在放那块的硬投影不压邻块（蓝白不再是深灰）。
@@ -436,7 +436,7 @@ def test_now_card_pause_resume(env, real):
 
 
 # ---------------- fitTitle ----------------
-FIT = """([s, name]) => { SCENE_NAMES.en[s] = name; MUSIC._S.playing = s; STAGE.commit();
+FIT = """([s, name]) => { (SCENE_NAMES[document.documentElement.lang] || SCENE_NAMES.en)[s] = name; MUSIC._S.playing = s; STAGE.commit();
   const n = document.querySelector('#st-name'), rg = document.createRange(); rg.selectNodeContents(n);
   const tops = new Set([...rg.getClientRects()].filter(r => r.width > .5).map(r => Math.round(r.top)));
   const nb = n.getBoundingClientRect(), ns = document.querySelector('#st-ns').getBoundingClientRect(), g = rg.getBoundingClientRect();
@@ -474,6 +474,24 @@ def test_fit_title_shrink_then_two_lines(env, real, w, h, minpx):
     S.close()
 
 
+
+# 720 档的单行最小字号是 48（§3.2；≥ 840 宽才是 72）：要缩到 48–72 之间才放得下的名字，在 720 上仍是一行、不省略、不压「下一站」。
+# 上面那条的「Queue Up」在 720 上缩到 72 以上就放下了，量不出 720 的最小字号到底是 48 还是 72（PM 变异：改成 72 也全绿）。
+# 这里两个名字单行要 ≈ 56 / 58px（en「Baron Fight」、ja「バロン撃破」，CI 字体下各留 ≥ 8px 余量）：最小字号要是 72，就会换成两行。
+@pytest.mark.parametrize("lang,name", [("en", "Baron Fight"), ("ja", "バロン撃破")])
+def test_fit_title_720_single_line_below_72(env, real, lang, name):
+    S = SK.Stage(env, look="poster", w=720, h=450, motion="off", lang=lang)
+    S.polls(2)
+    S.js("() => { window.__flowHold = true; }")
+    r = S.js(FIT, ["champ_select", name])
+    assert r["base"] >= 72, r                                                    # 基准字号（72）一行放不下：确实要缩
+    assert 48 <= r["fs"] < 72, r                                                 # 真实字号落在 720 档的 48 和 72 之间
+    assert r["lines"] == 1 and not r["two"] and not r["clip"] and r["title"] == "", r   # 一行、没省略
+    assert r["sw"] <= r["cw"] + 1 and r["gr"] <= r["nbr"] + 1, r                # 字形不出大字盒
+    assert r["gb"] <= r["nsTop"], r                                              # 不压「下一站」
+    S.close()
+
+
 # ---------------- 波形 / 音量 / 换外观 ----------------
 def test_poster_bars_auto_and_manual_styles(env):
     S = SK.Stage(env, look="poster", w=1440, h=900, motion="lite")
@@ -484,6 +502,42 @@ def test_poster_bars_auto_and_manual_styles(env):
     assert on[0] > .05 and .3 < on[1] < .8, on                       # 竖条：有空隙（列覆盖率不到 80%），也不是只画了一点
     S.js("() => { SET.general.wave_style = 'line'; }")
     assert S.js("() => MUSIC.stageStyle('poster')") == "line"          # 手动选过的照常
+    S.close()
+
+
+
+# 播放头两侧各留 8px 空（posterBars：DOM 播放头压在空里）。按 #st-cv 现在的进度（和 DOM 播放头同一个 k）再加三个固定进度，
+# 当场让海报的画法画一帧、同一个任务里读像素（中间不会被别的帧盖掉）：播放头 ±8px（× DPR）以内没有一个竖条像素，
+# 两边紧挨着的地方有竖条（空不是因为整张没画）；DOM 播放头的中心和画布上的空对齐（±1.5px）。
+GAP = r"""(ks) => { const cv = STAGE._ST.el.cv, d = Math.min(2, devicePixelRatio || 1), out = [];
+  const ph = STAGE._ST.el.ph.getBoundingClientRect(), cb = cv.getBoundingClientRect();
+  for (const k of [STAGE._ST.k, ...ks]) {
+    MUSIC.stageDraw(MUSIC.waveData(), {live: true, look: 'poster', k, cv, playing: true});
+    const Wd = cv.width, H = cv.height, px = cv.getContext('2d').getImageData(0, 0, Wd, H).data, nx = Math.round(k * Wd), g = 8 * d;
+    const col = c => { let a = 0; for (let y = 0; y < H; y++) a = Math.max(a, px[(y * Wd + c) * 4 + 3]); return a; };
+    const hit = []; for (let c = Math.max(0, Math.ceil(nx - g + .001)); c < Math.min(Wd, nx + g); c++) if (col(c) > 8) hit.push(c - nx);
+    const near = (a, b) => { for (let c = Math.max(0, a); c < Math.min(Wd, b); c++) if (col(c) > 8) return true; return a >= Wd || b <= 0; };
+    out.push({k, nx, g, Wd, hit, left: near(nx - g - 12 * d, nx - g), right: near(nx + g, nx + g + 12 * d),
+              ph: k === STAGE._ST.k ? (ph.left + ph.width / 2 - cb.left) * d : null});
+  }
+  return {style: MUSIC.stageStyle('poster'), out}; }"""
+
+
+@pytest.mark.parametrize("w,h", SIZES)
+def test_poster_bars_clear_around_playhead(env, real, w, h):
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off")
+    S.polls(2)
+    S.P.p.wait_for_function("() => STAGE._ST.k > 0 && !STAGE._ST.el.ph.hidden")
+    for th in THEMES:
+        _theme(S, th)
+        r = S.js(GAP, [0.05, 0.5, 0.93])
+        assert r["style"] == "pbars", r
+        for o in r["out"]:
+            assert o["hit"] == [], (th, o)                                     # 播放头 ±8px 以内没有竖条像素
+            assert o["left"] and o["right"], (th, o)                           # 空的两边紧挨着就有竖条
+            if o["ph"] is not None:
+                assert abs(o["ph"] - o["nx"]) <= 1.5 * o["g"] / 8, (th, o)     # DOM 播放头就在空的正中
+    assert S.P.errs == []
     S.close()
 
 
