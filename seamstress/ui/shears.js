@@ -7,23 +7,21 @@
 const NAV_SHEARS = 'assets/shears/gwen-scissors-r35.svg';
 
 const NS = 'http://www.w3.org/2000/svg';
-// SHEARS：Promise<{ver, bl, bowtop, vb, lod1, lod0, small, poster, posePoster, snip36, poseSnip36, snip36Theta}>；素材读不到时 reject（转场照常，只是没有剪刀）
+// SHEARS：Promise<{ver, bl, bowtop, vb, lod1, lod0, small, poster, posePoster}>；素材读不到时 reject（转场照常，只是没有剪刀）
 // round9 PR-7：同一个文件里还有海报舞台的大剪刀（#sh35-poster / #sh33-poster，设计 shears-r35-adapt/final）。它不进公共 defs（体积大、只有海报用）：
 // poster = 解析出来的那一组（不在文档里），用的人自己 importNode 一份内联进页面（按主题换色靠 CSS 类 .shp-*，SVG 属性里不写 var()：Safari 16.4）。
 // 它引用的两张遮罩（#…rg-hi / #…rg-sh）在公共 defs 里；组里自己的遮罩 / 渐变（#…castmask、#…bd*）跟着那一份走，页面上同时只能有一份
 window.SHEARS = fetch(NAV_SHEARS).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(txt => {
   const doc = new DOMParser().parseFromString(txt, 'image/svg+xml'), root = doc.documentElement;
-  const pre = root.dataset.ver === 'r33' ? 'sh33-' : 'sh35-', poster = doc.getElementById(pre + 'poster'), snip36 = doc.getElementById(pre + 'snip36');
+  const pre = root.dataset.ver === 'r33' ? 'sh33-' : 'sh35-', poster = doc.getElementById(pre + 'poster');
   if (poster) poster.remove();
-  if (snip36) snip36.remove();          // 36px 剪线（定稿 final：亮暗两片刃，只用冠朝上、θ12–θ42 的帧）：同海报组，不进公共 defs，用的人自己 importNode
   const holder = document.createElementNS(NS, 'svg');
   for (const [k, v] of Object.entries({width: 0, height: 0, 'aria-hidden': 'true', style: 'position:absolute;width:0;height:0;overflow:hidden'})) holder.setAttribute(k, v);
   holder.append(document.importNode(root.querySelector('defs'), true));
   document.body.append(holder);
   return {ver: root.dataset.ver, bl: +root.dataset.bl, bowtop: +root.dataset.bowtop, vb: root.getAttribute('viewBox').split(/[\s,]+/).map(Number),
           lod1: holder.querySelector('#' + pre + 'lod1'), lod0: holder.querySelector('#' + pre + 'lod0'), small: holder.querySelector('#' + pre + 'small'),
-          poster, posePoster: +root.dataset.posePoster || 34,
-          snip36, poseSnip36: +root.dataset.poseSnip36 || 30, snip36Theta: [+root.dataset.snip36ThetaMin || 12, +root.dataset.snip36ThetaMax || 42]};
+          poster, posePoster: +root.dataset.posePoster || 34};
 });
 
 // ---------- 启动画面：圣洁剪从上往下剪开幕布（格温 Q 的节奏：4 短剪，第 4 剪张开时蓄力到 42°，末剪最狠） ----------

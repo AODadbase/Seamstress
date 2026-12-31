@@ -995,10 +995,10 @@
    "source_url": "",
    "author": "Seamstress (hand redraw of Riot Games' design of Gwen's scissors)",
    "license": "LicenseRef-Riot-Fan-Content-Policy",
-   "sha256": "f6b070a8ccc2056b0de92aefd13ccd532422cad1d06cbcb2c28811942fe9c019",
+   "sha256": "1b4c0b670561697b5a7d0f82dfb8dd42b367987e858518f7c96a950361ba33ec",
    "modified": false,
    "c2pa": true,
-   "notes": "Amendment 8d + PM ruling 2026-12-07: faithful vector redraw by eye from reference pictures (no game files extracted, nothing auto-traced); path data = design u0/src/r3.5/gwen35.py output (lod1 / <=100px lod0 / 24px); used by the E.13 screen-switch transition (nav.js). Fallback r3.3 is one switch away (NAV_SHEARS in shears.js). round9 PR-7: same file now also carries the poster-stage group from design shears-r35-adapt/final (George approved 2026-12-30; path data minified: repeated L dropped, coordinates to 0.1 unit = under 0.04px on stage, to fit the asset budget); lod1 / lod0 / small unchanged byte for byte; the 36px snip36 group (same design final, minified the same way) is used by the 720 poster tier since the PR-7 review; the look group comes with PR-8",
+   "notes": "Amendment 8d + PM ruling 2026-12-07: faithful vector redraw by eye from reference pictures (no game files extracted, nothing auto-traced); path data = design u0/src/r3.5/gwen35.py output (lod1 / <=100px lod0 / 24px); used by the E.13 screen-switch transition (nav.js). Fallback r3.3 is one switch away (NAV_SHEARS in shears.js). round9 PR-7: same file now also carries the poster-stage group from design shears-r35-adapt/final (George approved 2026-12-30; path data minified: repeated L dropped, coordinates to 0.1 unit = under 0.04px on stage, to fit the asset budget); lod1 / lod0 / small unchanged byte for byte; the look / snip36 groups come with PR-8",
    "ai_generated": true
   },
   {
@@ -1006,10 +1006,10 @@
    "source_url": "",
    "author": "Seamstress",
    "license": "LicenseRef-Seamstress-Original",
-   "sha256": "14f70ceaaa22f8e364d876944ad85a2ae1eb6f80cb278829273aa628945fc6ad",
+   "sha256": "fb82b238d662b8b80b4846d27d33bef37b849ec2124337125d236f1ddfc690aa",
    "modified": false,
    "c2pa": true,
-   "notes": "original Hallowed shears r3.3 (design u0/src/r3.3/gwen33.py output); kept as the one-switch fallback if the Riot fan-content licence is withdrawn (Amendment 8d PM ruling). round9 PR-7: also carries the poster-stage group and the 36px snip36 group (design shears-r35-adapt/final, path data minified the same way); lod1 / lod0 / small unchanged",
+   "notes": "original Hallowed shears r3.3 (design u0/src/r3.3/gwen33.py output); kept as the one-switch fallback if the Riot fan-content licence is withdrawn (Amendment 8d PM ruling). round9 PR-7: also carries the poster-stage group (design shears-r35-adapt/final, path data minified the same way); lod1 / lod0 / small unchanged",
    "ai_generated": true
   },
   {
