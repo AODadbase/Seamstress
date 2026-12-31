@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import bisect
 import contextlib
 import contextvars
 import functools
@@ -1097,14 +1098,77 @@ def _stack_png_tones(cv, rd) -> list:
     return keep
 
 
-def _gif_palette(sheet, first, extra=()):
+def _ident_regions(cv, scale: float) -> list:
+    """承担身份的区域（导出像素）：每行左边的队员色条那一竖条 + 雷达框（含图例色签、叠图线）。"""
+    out = []
+    rows = getattr(cv, "row_slots", None) or []
+    if rows:
+        x0 = min(r["box"][0] for r in rows)
+        out.append((round((x0 - 2) * scale), round(min(r["box"][1] for r in rows) * scale),
+                    round((x0 + 6) * scale), round(max(r["box"][3] for r in rows) * scale)))
+    rd = getattr(cv, "radar", None)
+    if rd:
+        out.append(tuple(round(v * scale) for v in rd["box"]))
+    return out
+
+
+def _ident_keep(rgb, cv, scale: float, have=(), sel: float = 8.0, per: int = 3, min_px: int = 8) -> list:
+    """[战报动效 · v6e 调色板补丁] 身份元素实际画出来的颜色各留一格：队员色条（身份色）、图例色签（_mix(身份色, .7 + .3e, 底)）、
+    雷达线（_mix(身份色, rest_mix + (1 − rest_mix)e, 底)，e = 0 / 1 两种都算）。在静态帧的身份区域里，取离每个预期色
+    ΔE2000 ≤ sel 的像素里面积最大的 per 种颜色（≥ min_px 像素）和这一组像素的平均色。
+    为什么要：动效帧多、动效颜色（cv.gif_colors）也要留格，中位切分剩下的格数变少，压在面底下 / 抗锯齿的身份色就被并狠了。
+    只给定稿动效的卡用（_gif_encode 里 cv.motion_fx）：别的卡（经典卡、总开关关着）一个字节不变。"""
+    from .palette import lab, _lin, de2000
+    regs = _ident_regions(cv, scale)
+    rd = getattr(cv, "radar", None)
+    exp = []
+    for r in getattr(cv, "row_slots", None) or []:
+        exp.append(_rgb(S[r["row"].get("color") or "p1"]))
+    if rd:
+        R = S["wide"]["dims"]["radar"]
+        for r in rd["rows"][:5]:
+            col = _rgb(S[r.get("color") or "p1"])
+            for e in (0.0, 1.0):
+                exp += [_mix(col, .7 + .3 * e, cv.face), _mix(col, R["rest_mix"] + (1 - R["rest_mix"]) * e, cv.face)]
+    lab8 = lambda c: lab(tuple(_lin(v / 255) for v in c[:3]))          # noqa: E731
+    cnt: dict = {}
+    for box in regs:
+        for n, col in rgb.crop(box).getcolors(1 << 20) or []:
+            cnt[col[:3]] = cnt.get(col[:3], 0) + n
+    labs = {c: lab8(c) for c in cnt}
+    byL = sorted(cnt, key=lambda c: labs[c][0])
+    Ls = [labs[c][0] for c in byL]
+    out = []
+    have = {tuple(c[:3]) for c in have}
+    for e_ in dict.fromkeys(exp):
+        le = lab8(e_)
+        # ΔE2000 ≥ |ΔL| / S_L，S_L ≤ 1.75（L 在 0…100）：L 差超过 sel × 1.75 的颜色不可能 ≤ sel，不用算（结果不变，只是快）
+        lo, hi = bisect.bisect_left(Ls, le[0] - sel * 1.75), bisect.bisect_right(Ls, le[0] + sel * 1.75)
+        near = sorted((c for c in byL[lo:hi] if de2000(labs[c], le) <= sel), key=lambda c: (-cnt[c], c))
+        tot = sum(cnt[c] for c in near)
+        if tot < min_px:
+            continue
+        mean = tuple(round(sum(c[i] * cnt[c] for c in near) / tot) for i in range(3))   # 细线的抗锯齿芯分散在很多相近色上
+        for c in [mean] + [c for c in near[:per] if cnt[c] >= min_px]:
+            if c not in out and c not in have:
+                out.append(c)
+    return out
+
+
+GIF_KEEP_CAP = 200          # 动效卡：留格（语义色 + extra）最多 200 格，给中位切分剩 ≥ 55 格（不封顶时超过 255 直接抛错）
+
+
+def _gif_palette(sheet, first, extra=(), cap: int | None = None):
     """GIF 用的一张固定调色板（所有帧共用，帧间不闪色）：语义色 → 首帧里最常见的平涂色 → 其余交给中位切分，共 255 色（255 号留给透明）。
-    extra：这张卡另外要原样保住的颜色（钻石画布 / 行装饰的称号 accent：细线面积小，不留格会被并成邻近的橙 / 灰）。"""
+    extra：这张卡另外要原样保住的颜色（钻石画布 / 行装饰的称号 accent：细线面积小，不留格会被并成邻近的橙 / 灰）。
+    cap：留格（语义色 + extra）最多几格（动效卡传 GIF_KEEP_CAP；None = 不封顶，别的卡原样）。"""
     from PIL import Image
     cols = _semantic_rgb()
     for c in extra:
         if tuple(c[:3]) not in cols:
             cols.append(tuple(c[:3]))
+    if cap is not None:
+        cols = cols[:cap]
     common = sorted(first.getcolors(first.width * first.height) or [], reverse=True)
     for _, c in common[:48]:
         if c not in cols:
@@ -1427,6 +1491,11 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES, plain=None):
     rd = getattr(cv, "radar", None)
     if out is None or (not mk and not rd):
         return None, None
+    if getattr(cv, "flag", None):                              # r13 拼旗卡：定稿动效（胜 push / 负 c9 块印，report_motion）
+        from . import report_motion
+        mo = report_motion.prepare(cv)
+        if mo is not None:
+            return report_motion.gif(cv, mo, budget)
     order = []
     if rd and rd.get("stack"):                                 # 叠放：雷达不动（时间线里没有雷达帧）
         rd = None
@@ -1563,8 +1632,9 @@ def _palette_sheet(rgb, plan, rd, mk, state, emph_of, skey, swept, sig=None):
     return Image.frombytes("RGB", (w, h), data)
 
 
-def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | None = None) -> bytes | None:
-    """按 plan 出 GIF。kinds（可选）写回实际写出的每一帧换了什么（"head" / "radar" / "mark"），和 _gif_frame_bytes 一一对应。"""
+def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | None = None, loop: int = 0) -> bytes | None:
+    """按 plan 出 GIF。kinds（可选）写回实际写出的每一帧换了什么（"head" / "radar" / "mark"），和 _gif_frame_bytes 一一对应。
+    loop = NETSCAPE 循环次数（0 = 一直循环）。cv.motion_fx（战报动效，report_motion）：时间线里 ("sig", "x", i) 的帧贴它给的几块。"""
     from PIL import Image
     mk, rd = getattr(cv, "mark", None), getattr(cv, "radar", None)
     base = cv.out.convert("RGBA")
@@ -1596,19 +1666,23 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
                 states[key] = _radar_state(cv, e, scale)
         return states[key]
     sg = getattr(cv, "sig", None)
+    fx = getattr(cv, "motion_fx", None)                        # 战报动效（report_motion）：kind "x" 的帧
     sks = sorted({_sig_key(t) for _e, t, _d in plan if _sig_key(t) is not None})
     if not sks:
-        sg = None
+        sg = fx = None
+    live = sg is not None or fx is not None
     sims: dict = {}
 
     def sig_make(key):                                         # 标志性瞬间某一帧改到的几小块：[((x, y) 导出像素, RGB)]
+        if key[0] == "x" and fx is not None:
+            return list(fx.patches(key[1]))
         try:
             return list(sg.patches(key[0], key[1], scale, *key[2:]))
         except Exception as ex:
             raise SigError(f"{sg.tid} {key}") from ex
     if sg and len(sks) > 1 and RADAR_WORKERS > 1:              # 各帧和雷达状态一起放进工作线程画（缩放不占 GIL）
         ctx = contextvars.copy_context()
-        sims.update({key: _radar_pool().submit(ctx.copy().run, sig_make, key) for key in sks})
+        sims.update({key: _radar_pool().submit(ctx.copy().run, sig_make, key) for key in sks if key[0] != "x"})
     if rd:                                                     # 雷达各状态：先查缓存（首发和短评晚到的编辑之间共用），缺的并行画
         want = {}
         for e, _t, _d in plan:
@@ -1651,13 +1725,15 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
         keepc += [c for c in _radar_keep(rd, imgs, scale) if c not in keepc]
         if still is not None:                                  # 叠放：PNG 上的线色也各留一格（见 _stack_png_tones）
             keepc += [c for c in _stack_png_tones(cv, rd) if c not in keepc]
+    if fx is not None:                                         # 战报动效：身份区域实际画出来的颜色各留一格（见 _ident_keep）
+        keepc += [c for c in _ident_keep(rgb, cv, scale, keepc) if c not in keepc]
     sample = rgb
     for box, col in getattr(cv, "gif_flat", None) or ():       # 钻石画布：颜色已经留了格的大块构造，采样时当成平涂（见 report_diamond）
         if sample is rgb:
             sample = rgb.copy()
         sample.paste(tuple(col), tuple(round(v * scale) for v in box))
-    pal = _gif_palette(_palette_sheet(sample, plan, rd, mk, state, emph_of, skey, swept, **({"sig": sig_at} if sg else {})), rgb,
-                       **({"extra": keepc} if keepc else {}))
+    pal = _gif_palette(_palette_sheet(sample, plan, rd, mk, state, emph_of, skey, swept, **({"sig": sig_at} if live else {})), rgb,
+                       **({"extra": keepc} if keepc else {}), **({"cap": GIF_KEEP_CAP} if fx is not None else {}))
     q0 = rgb.quantize(palette=pal, dither=Image.Dither.NONE)
     qs: dict = {}
 
@@ -1691,7 +1767,7 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
             fr.paste(qz(("r",) + tuple(sorted(em.items())), state(em)), rbox)
             touch.append(boxes[0])
         if sk is not None:
-            if sg:                                             # 标志性瞬间：这一帧改到的几小块（落定状态上动的那一截）。
+            if live:                                           # 标志性瞬间：这一帧改到的几小块（落定状态上动的那一截）。
                 moved = []                                     # 这种帧里雷达框 / 字标框和上一帧逐像素相同，不用做沿用
                 for n, (pos, im) in enumerate(sig_at(sk)):
                     fr.paste(qz(("s", sk, n), im), pos)
@@ -1729,11 +1805,11 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
         durs.append(d)
     if lean:
         try:
-            return _gif_pack(frames, durs, bbs)
+            return _gif_pack(frames, durs, bbs, **({"loop": loop} if loop else {}))
         except Exception:
             log.warning("动图的精简写法出错，这张卡按 Pillow 的写法写", exc_info=True)
     buf = io.BytesIO()
-    frames[0].save(buf, "GIF", save_all=True, append_images=frames[1:], duration=durs, loop=0, transparency=255, disposal=1)
+    frames[0].save(buf, "GIF", save_all=True, append_images=frames[1:], duration=durs, loop=loop, transparency=255, disposal=1)
     return buf.getvalue()
 
 
@@ -1774,7 +1850,7 @@ def _gif_image_data(data: bytes) -> bytes:
     return data[i + 10:j + 1]
 
 
-def _gif_pack(frames: list, durs: list, bbs: list) -> bytes:
+def _gif_pack(frames: list, durs: list, bbs: list, loop: int = 0) -> bytes:
     """多帧 GIF 的精简写法（带称号层的卡用）。画面和 Pillow 的 save_all 逐像素相同、每帧时长相同，只有两处不一样：
     1. 每一帧相对上一帧改到的范围由调用方给（bbs：只在贴过东西的几块里找出来的）——Pillow 是整帧相减、整帧找包围盒、
        整帧做透明填充，一张 1650 × 2000 的卡每帧固定 6 ms 左右，一百帧就是半秒；
@@ -1786,7 +1862,7 @@ def _gif_pack(frames: list, durs: list, bbs: list) -> bytes:
         raise ValueError("帧和时长对不上")
     buf = io.BytesIO()
     # interlace=False：单帧存盘默认隔行（多帧不隔行），隔行的 LZW 大 6 %；optimize=False：小块不许重排色号
-    frames[0].save(buf, "GIF", duration=durs[0], loop=0, transparency=255, disposal=1, optimize=False, interlace=False)
+    frames[0].save(buf, "GIF", duration=durs[0], loop=loop, transparency=255, disposal=1, optimize=False, interlace=False)
     head = buf.getvalue()
     if head[-1:] != b";" or not head[10] & 0x80 or head[:6] != b"GIF89a":
         raise ValueError("第 0 帧的结构和预期不同")

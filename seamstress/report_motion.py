@@ -1,0 +1,788 @@
+"""战报卡动效（实现 PR 2）：r13 拼旗卡的 Discord GIF 换成定稿的两种主拍（George 12-30 定稿 v6h，规格
+hof-report-skins/refresh/motion-final-v6/MOTION.md）。只用 PIL。
+
+胜 push：一道 55% 的扫光亮带从左卡框后面进来、扫出右卡框，只画在横幅内框里；「胜利」整组被它推着往右
+（8 / 15 / 22 / 28 / 33 / 36 px，每帧 60 ms），亮带在卡里的时候停在 36，亮带走了才回位：28 / 21 / 14 / 8 / 4 / 1 / 0
+（ease-out，360 ms）。信息条照样画在亮带上面。
+负 c9 块印：全队一句话整句抬到约 1.14、顶点停 200 ms，一帧砸成 1.03 × 0.88 的深压扁（底边支点）+ 下沉 12 px，同一拍字下面
+出现硬边深灰 #60677A 挤出块（沿 (0.5, 1) 挤出 1…18 px 的并集，标点不挤出），停住后 18 → 12 → 6 → 0 分三帧退回字里
+（每帧 70 ms）。字面每帧都是静态白。
+
+两边：第 0 帧和尾帧 = 静态卡；一圈 LOOP_MS，循环 LOOPS 次后停在静态卡上；只改横幅（内框以外、横幅以下每帧都是静态像素）；
+雷达是 PR 1 的静态叠图，这里一个像素不动。
+
+做法：动的东西不在导出图上「抠」，而是照静态卡的画法把横幅那一条重画（report_flag.banner_strip：横幅底 + 扫光亮带 + 字标
+平移 + 标题块），再按 charts 出 PNG 的同一种缩放（LANCZOS 2×）缩到导出尺寸。静止状态重画出来的那一条逐像素就是静态卡
+（画布上后画的织唛 / 外框明线那几个像素从静态图贴回，见 Motion.fixed）；重画对不上静态卡 → 这张卡不做动效（照 PR 1）。
+负局的一句话单独画在一张 L 图上（字层），横幅上不画（底版），每帧把字层缩放 / 下沉后按白色压回底版。
+
+不做动效（照 PR 1 原样）：经典卡 / 总开关关着（SEAMSTRESS_REPORT_FLAG=0 = main 逐字节）、钻石画布（F["dia"]，包括五杀之王
+整卡）、没有全队一句话的负局、结果不是胜 / 负、SEAMSTRESS_REPORT_MOTION=0（只回滚动效）、出错。"""
+from __future__ import annotations
+
+import logging
+import math
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+from . import charts as C
+
+log = logging.getLogger(__name__)
+
+ENABLED = True                     # 代码常量：False = 动效全关（r13 卡照 PR 1 的扫光 + 停留）
+MOTION_ENV = "SEAMSTRESS_REPORT_MOTION"   # 运维开关：0 / off / false / no = 只回滚动效（拼旗卡、叠放雷达照旧）
+LOOP_MS = 7000                     # 一圈（规格 §2.1 / §3.3 的时间表就是按 7 000 ms 排的；盲评「每 7 秒一次共 3 次不烦」5/5）
+LOOPS = 3                          # NETSCAPE 循环次数：放完停在静态卡上
+DROP = 0.92                        # 第 0 档超过预算的 92 % → 第 1 档（lean）；再超 → 只发静态 PNG（规格 §5 降档规则）
+U, SS = C.SCALE, C.SS              # 导出 px / u；画布 px / 导出 px
+CLIP = 9                           # 左卡框（x < 9）、上边框（y < 9：外金边 + 线 + 抗锯齿行）每帧是静态像素
+CLIP_R = 8                         # 右卡框：x ≥ 导出宽 − 8（含抗锯齿列）每帧是静态像素
+TRIM = 6                           # 按列裁着缩放时两侧不用的列数（LANCZOS 2× 的支撑 3 px，多留一倍）
+STRAY_MAX = 0                      # 重画的横幅（静止）在内框里、织唛以外和静态卡差几个像素就不做动效
+FIX_PAD = 5                        # 织唛（画布上后画的）贴回静态时四周多留几 px（同原型 keep 外扩 5）
+
+WIN = {
+    "lead_ms": 450, "step_ms": 60, "band_a": 140,             # 扫光亮带 55 %（140 / 255）；静态那道 20 % 全程不动
+    # 每帧扫光亮带前缘（中线高度，导出 px；None = 已出右卡框）和整组位移（px，按 PUSH_MAX 写，推不满的卡按比例缩）
+    "leads": (100, 330, 570, 810, 1050, 1290, 1530, 1790, None, None, None, None, None, None),
+    "push": (8, 15, 22, 28, 33, 36, 36, 36, 28, 21, 14, 8, 4, 1),
+    "push_max": 36, "meta_gap": 6.0,                          # 推到顶：字墨右沿离信息条至少 6u
+    "lean": {"leads": (150, 560, 980, 1400, 1820, None, None, None, None, None),
+             "push": (10, 20, 30, 37, 40, 31, 22, 14, 8, 3), "push_max": 40},
+    "band_keep": 16, "band_min": 300,                         # 亮带画出来的颜色：最常见的 16 种（≥ 300 px）留格
+}
+PUSH_MAX = WIN["push_max"]
+PUSH_PX = WIN["push"]
+
+LOSE = {
+    "lead_ms": 500, "ease": (0.4, 0.8), "lift_ms": 70, "apex_ms": 200, "slam_ms": 90, "sink_ms": 90, "home_ms": 200,
+    "retract_ms": 70,
+    "lean": {"apex_ms": 160, "home_ms": 160},
+    "s_cap": 1.15, "lum": 0.14,                               # 抬手上限；顶点帧 271 下刊头 ΔY（编码前）≤ 14 %（硬线 15 %）
+    "land": 12,                                               # 砸下 / 下沉往下落最多 12 px
+    "squash": ((1.03, 0.88), (1.02, 0.90), (1.02, 0.92), (1.02, 0.94), (1.02, 0.96), (1.03, 0.98), (1.04, 1.0)),
+    "block": 18, "block_dx": 0.5, "grey": (0x60, 0x67, 0x7A),  # 灰块：沿 (0.5, 1) 挤出 1 … 18 px，#60677A
+    "clear": 9, "pad": 3,                                     # 改到的像素离别的元素 ≥ 9 px；解几何时墨迹再多留 3 px
+    "bold_step": 0.05, "stroke_gain": 0.05,
+    "punct": "，。、．｡,.", "punct_h": 0.31, "punct_low": 0.45,  # 标点不挤出：贴着行底的小块（高、宽 < 0.31 行高，顶边在 45 % 以下）
+    "grid": (21, 11),
+}
+BLOCK_N = LOSE["block"]
+GREY = LOSE["grey"]
+
+
+COARSE = 3                         # 解几何时先在 ÷ 3 的粗一档上筛支点
+
+
+CAND = 12                          # 粗一档筛出来的前几个支点按导出 px 重解
+
+
+def _pool(m):
+    """L 二值图按 COARSE 格「有墨就算」缩小。"""
+    q = COARSE
+    return _bin(m.resize((max(1, -(-m.width // q)), max(1, -(-m.height // q))), Image.BOX))
+
+
+def enabled() -> bool:
+    return bool(ENABLED) and C.env_switch(MOTION_ENV) is not False
+
+
+# ---------------------------------------------------------------- 小工具（L 二值图）
+def _shift(m, dx: int, dy: int):
+    out = Image.new(m.mode, m.size, 0)
+    out.paste(m, (dx, dy))
+    return out
+
+
+def grow(m, r: float):
+    """L 二值图按欧氏距离 < r 膨胀（离 m 的像素中心距离 < r 的像素都点亮）。r ≤ 0 → 原样。
+    「改到的像素离障碍 ≥ r」⇔ 改到的像素 ∧ grow(障碍, r) 为空。按行分解：每一行偏移 dy 是一段横向膨胀，横向膨胀用倍增。"""
+    if r <= 0:
+        return m.copy()
+    r2 = r * r
+    R = math.ceil(r)
+    cache: dict = {}
+
+    def hgrow(w):
+        if w not in cache:
+            n, span, cur = 2 * w + 1, 1, m
+            while span * 2 <= n:
+                cur = ImageChops.lighter(cur, _shift(cur, span, 0))
+                span *= 2
+            if span < n:
+                cur = ImageChops.lighter(cur, _shift(cur, n - span, 0))
+            cache[w] = _shift(cur, -w, 0)
+        return cache[w]
+    out = m.copy()
+    for dy in range(-R, R + 1):
+        if dy * dy >= r2:
+            continue
+        w = 0
+        while (w + 1) ** 2 + dy * dy < r2:
+            w += 1
+        out = ImageChops.lighter(out, _shift(hgrow(w), 0, dy))
+    return out
+
+
+_BIN: dict = {}
+_LUT_NZ = [255 if v else 0 for v in range(256)]
+_LUT_12 = [255 if v > 12 else 0 for v in range(256)]
+_LUT_HARD = [255 if v >= 128 else 0 for v in range(256)]        # 灰块：字形 alpha ≥ 128 算实心（硬边）
+
+
+def _bin(m, t: int = 0):
+    if t not in _BIN:
+        _BIN[t] = [255 if v > t else 0 for v in range(256)]
+    return m.point(_BIN[t])
+
+
+def _hits(a, b) -> bool:
+    """两张同样大的 L 二值图有没有同时点亮的像素。"""
+    return ImageChops.multiply(a, b).getbbox() is not None
+
+
+def _count(m) -> int:
+    return m.histogram()[255]
+
+
+LIN = [((i / 255) / 12.92) if i / 255 <= .04045 else (((i / 255) + .055) / 1.055) ** 2.4 for i in range(256)]
+
+
+def mean_y(im) -> float:
+    """平均相对亮度 Y（线性 sRGB，按直方图算）。"""
+    r, g, b = im.convert("RGB").split()
+    n = im.width * im.height
+    return sum(w * sum(LIN[i] * c for i, c in enumerate(ch.histogram())) for w, ch in ((.2126, r), (.7152, g), (.0722, b))) / n
+
+
+def head_y(full, head_px: int, w: int = 271) -> float:
+    """浏览器式缩放到 271 宽以后刊头（第 1 名卡上沿以上，整宽）的平均 Y。full = 导出尺寸的整帧（至少到 head_px + 40 行）。"""
+    hc = min(full.height, head_px + 40)
+    sm = full.crop((0, 0, full.width, hc)).resize((w, max(1, round(hc * w / full.width))), Image.LANCZOS)
+    return mean_y(sm.crop((0, 0, w, max(1, round(head_px * w / full.width)))))
+
+
+def boxes_of(diff, gap: int = 24) -> list:
+    """改到的像素（L，非 0）→ 几块横条（相邻行隔不到 gap 就并成一块），每块取自己的 x 范围。"""
+    bb = diff.getbbox()
+    if not bb:
+        return []
+    w = diff.width
+    col = diff.crop((0, bb[1], w, bb[3])).resize((1, bb[3] - bb[1]), Image.BOX)
+    spans, y0, last = [], None, None
+    for i, v in enumerate(col.getdata()):
+        y = bb[1] + i
+        if v:
+            if y0 is None:
+                y0 = y
+            elif y - last > gap:
+                spans.append((y0, last + 1))
+                y0 = y
+            last = y
+    if y0 is not None:
+        spans.append((y0, last + 1))
+    out = []
+    for a, b in spans:
+        sb = diff.crop((0, a, w, b)).getbbox()
+        if sb:
+            out.append((sb[0], a, sb[2], b))
+    return out
+
+
+def patches_of(static, frame) -> list:
+    """一帧相对静态卡改到的几块：[((x, y), RGB 小图)]（charts._gif_encode 的标志性瞬间协议）。"""
+    d = ImageChops.difference(static, frame).convert("L").point(_LUT_NZ)
+    return [((x0, y0), frame.crop((x0, y0, x1, y1))) for x0, y0, x1, y1 in boxes_of(d)]
+
+
+# ---------------------------------------------------------------- 共用
+class Motion:
+    """一张 r13 卡的动效。kind = "win" / "lose"。frames(tier) → [(导出尺寸 RGB 帧 | None = 静态, ms)]。"""
+    kind = ""
+
+    def __init__(self, cv):
+        from . import report_flag as RF
+        self.RF = RF
+        self.cv = cv
+        self.F = F = cv.flag
+        self.static = cv.out.convert("RGBA").convert("RGB")       # 同 charts._gif_encode 的 rgb（第 0 帧）
+        self.W, self.H = self.static.size
+        self.v1_b = round(F["v1"][3] * U) if F.get("v1") else round(F["banner"][3] * U)   # 横幅铺到哪（刊头亮度量到这里）
+        # 能改到哪一行：胜 = 横幅铺到的地方（金框外沿上边，字标的厚度和扫光亮带都画到这里）；负 = 横幅原高（下面那 8u 是通栏的托底）
+        self.ban_b = self.v1_b if self.kind == "win" else round(F["banner"][3] * U)
+        self.rows = SS * (self.v1_b + 8)                            # 重画那一条：画布行数（下面多 8 导出 px，缩放的支撑不碰边）
+        self.region = (CLIP, CLIP, self.W - CLIP_R, self.ban_b)
+        rest = self.export(RF.banner_strip(cv, self.rows))
+        # 画布上后画的东西（织唛 / 外框明线的抗锯齿）：重画那一条里没有 → 这几个像素每帧从静态图贴回
+        fixed = ImageChops.difference(rest, self.static.crop((0, 0, self.W, rest.height))).convert("L").point(
+            lambda v: 255 if v else 0)
+        inner = Image.new("L", fixed.size, 0)                     # 外框明线的抗锯齿只在内框边上 3 px 和右上剪口附近
+        inner.paste(255, (CLIP + 3, CLIP + 3, self.W - CLIP_R - 24, self.ban_b))
+        self.stray = _count(ImageChops.multiply(fixed, inner))   # 别处对不上 = 重画不忠实（织唛框里的除外，见下）
+        tag = getattr(cv, "skin_tag", None)
+        if tag:
+            x0, y0, x1, y1 = tag["box"]
+            fixed.paste(255, (round(x0 * U) - FIX_PAD, round(y0 * U) - FIX_PAD, round(x1 * U) + FIX_PAD, round((y1 + 2) * U) + FIX_PAD))
+        self.keep = [] if not tag else [(round(tag["box"][0] * U) - FIX_PAD, round(tag["box"][1] * U) - FIX_PAD,
+                                         round(tag["box"][2] * U) + FIX_PAD, round((tag["box"][3] + 2) * U) + FIX_PAD)]
+        for kb in self.keep:
+            self.stray -= _count(ImageChops.multiply(fixed.crop(kb), inner.crop(kb)))
+        self.fixed = fixed
+        self.fixed_px = _count(fixed.crop(self.region))
+        m = Image.new("L", (self.W, rest.height), 0)              # 能改的地方 = 内框 ∧ 不是后画的
+        m.paste(255, self.region)
+        self.live = ImageChops.subtract(m, fixed)
+        self.gif_colors: list = []
+
+    def export(self, strip, x0: int = 0, x1: int | None = None):
+        """画布那一条（或它的 x0 … x1 画布列，偶数对齐）→ 导出尺寸 RGB（和 charts 出 PNG 同一种缩放）。"""
+        x1 = strip.width if x1 is None else x1
+        sub = strip if (x0, x1) == (0, strip.width) else strip.crop((x0, 0, x1, strip.height))
+        return sub.resize(((x1 - x0) // SS, strip.height // SS), Image.LANCZOS).convert("RGB")
+
+    def put(self, part, x: int = 0):
+        """part（导出尺寸、从第 0 行起、从 x 列起的一块）按 live 贴到静态卡上 → 整帧。part 不是从整幅的边起的那一侧
+        去掉 TRIM 列（缩放的支撑碰到了裁边，那几列和整幅缩放不一样）。"""
+        fr = self.static.copy()
+        a = 0 if x == 0 else TRIM
+        b = part.width if x + part.width >= self.W else part.width - TRIM
+        b = min(b, self.W - x)
+        fr.paste(part.crop((a, 0, b, self.ban_b)), (x + a, 0), self.live.crop((x + a, 0, x + b, self.ban_b)))
+        return fr
+
+    def plan(self, tier: int) -> list:
+        """charts 的时间线：[(None, None | ("sig", "x", i), ms)]，一圈 LOOP_MS；首尾是静态卡。self.seq[tier] 和 i 对应。"""
+        seq = self.tier_seq(tier)
+        out, used = [], 0
+        for i, (fr, d) in enumerate(seq):
+            out.append((None, None if fr is None else ("sig", "x", i), d))
+            used += d
+        out.append((None, None, LOOP_MS - used))
+        return out
+
+    def patches(self, i: int) -> list:
+        return self.parts[self.tier][i]
+
+    def tier_seq(self, tier: int) -> list:
+        """这一档的帧（第 1 档只在第 0 档放不下时才画）。"""
+        if tier not in self.seq:
+            self.seq[tier] = self.frames(tier)
+            self.parts[tier] = [patches_of(self.static, fr) if fr is not None else [] for fr, _d in self.seq[tier]]
+        return self.seq[tier]
+
+    def build(self) -> None:
+        self.seq, self.parts = {}, {}
+        self.tier_seq(0)
+        self.tier = 0
+
+
+# ---------------------------------------------------------------- 胜 push
+class Push(Motion):
+    kind = "win"
+
+    def __init__(self, cv):
+        super().__init__(cv)
+        F, mk = self.F, cv.mark
+        bb = mk["img"].getchannel("A").getbbox()
+        self.ink = tuple(v / SS for v in (mk["pos"][0] + bb[0], mk["pos"][1] + bb[1], mk["pos"][0] + bb[2], mk["pos"][1] + bb[3]))
+        meta_l = F["meta"][0] * U
+        self.gap_r = int(meta_l - WIN["meta_gap"] * U - math.floor(self.ink[2]))
+        self.P = max(0, min(PUSH_MAX, self.gap_r))
+        self.lead0 = (cv.w * .50 + 59) * U                         # 静态亮带前缘（中线高度，导出 px）
+        self.mx = (mk["pos"][0], mk["pos"][0] + mk["img"].width)   # 字标图层的画布列
+        self.build()
+        self.gif_colors = self.band_colors()
+
+    def schedule(self, tier: int) -> list:
+        """[(扫光亮带前缘 | None, 整组 dx px, ms)]（不含首尾的静态卡）。"""
+        t = WIN if tier == 0 else WIN["lean"]
+        k = min(1.0, self.P / t["push_max"])
+        return [(L, int(round(g * k)), WIN["step_ms"]) for L, g in zip(t["leads"], t["push"])]
+
+    def band_poly(self, lead: float, k: float = U) -> list:
+        """扫光亮带（横幅原高那一段）的平行四边形，坐标 × k（U = 导出 px，cv.k = 画布 px）。"""
+        x2 = self.cv.w * .50 + (lead - self.lead0) / U
+        Hb = self.F["banner"][3] * k
+        return [((x2 + 30) * k, 0), ((x2 + 74) * k, 0), ((x2 + 44) * k, Hb), (x2 * k, Hb)]
+
+    def frame(self, lead, dx: int):
+        if lead is None and not dx:
+            return None
+        sweep = None if lead is None else ((lead - self.lead0) / U, WIN["band_a"])
+        cv, k = self.cv, self.cv.k
+        cols = [self.mx[0], self.mx[1] + SS * dx]
+        if lead is not None:
+            xs = [x for x, _y in self.band_poly(lead, k)]
+            cols += [min(xs) - 4 * k, max(xs)]
+        x0 = max(0, (int(min(cols)) - 24) // 2 * 2)
+        x1 = min(cv.img.width, (int(math.ceil(max(cols))) + 25) // 2 * 2)
+        strip = self.RF.banner_strip(cv, self.rows, sweep=sweep, mark_dx=SS * dx)
+        return self.put(self.export(strip, x0, x1), x0 // SS)
+
+    def frames(self, tier: int) -> list:
+        return [(None, WIN["lead_ms"])] + [(self.frame(L, g), d) for L, g, d in self.schedule(tier)]
+
+    def band_colors(self) -> list:
+        """扫光亮带画出来的颜色（横幅底 / 金面 / 描边 / 信息条被亮带提亮后的颜色）：第 0 档每一帧亮带形状里、和静态不同的像素，
+        最常见的 band_keep 种（≥ band_min px）。不留格时共用调色板里挤不进去，亮带被量化成暗一档的金色（原型 G1）。"""
+        cnt: dict = {}
+        for (fr, _d), (L, _g, _d2) in zip(self.seq[0][1:], self.schedule(0)):
+            if fr is None or L is None:
+                continue
+            m = Image.new("L", (self.W, self.ban_b), 0)
+            ImageDraw.Draw(m).polygon(self.band_poly(L), fill=255)
+            d = ImageChops.difference(fr.crop((0, 0, self.W, self.ban_b)), self.static.crop((0, 0, self.W, self.ban_b)))
+            m = ImageChops.multiply(m, d.convert("L").point(_LUT_NZ))
+            bb = m.getbbox()
+            if not bb:
+                continue
+            c = fr.crop(bb).convert("RGBA")
+            c.putalpha(m.crop(bb))
+            for n, col in c.getcolors(1 << 22) or []:
+                if col[3] == 255:
+                    cnt[col[:3]] = cnt.get(col[:3], 0) + n
+        top = sorted(cnt.items(), key=lambda t: (-t[1], t[0]))[:WIN["band_keep"]]
+        return [c for c, n in top if n >= WIN["band_min"]]
+
+
+# ---------------------------------------------------------------- 负 c9 块印
+class Slam(Motion):
+    kind = "lose"
+
+    def __init__(self, cv):
+        super().__init__(cv)
+        F = self.F
+        self.fg = tuple(F["ink"]["text"])
+        self.bg = tuple(F["band"])
+        k = cv.k
+        # 字层：一句话画在 L 图上（画布 px）→ 缩到导出尺寸；底版 = 同一条横幅不画这一句
+        lay = Image.new("L", (cv.img.width, self.rows), 0)
+        plate = self.RF.banner_strip(cv, self.rows, roast_to=ImageDraw.Draw(lay))
+        self.plate = self.static.copy()
+        self.plate.paste(self.export(plate).crop((0, 0, self.W, self.ban_b)), (0, 0), self.live.crop((0, 0, self.W, self.ban_b)))
+        a = lay.resize((self.W, self.rows // SS), Image.LANCZOS)
+        a.paste(0, (0, self.ban_b, self.W, a.height))
+        bb = a.getbbox()
+        if not bb:
+            raise ValueError("一句话的字层是空的")
+        sl = F["slot"]
+        top_u = sl["cys"][0] - .64 * sl["u"]
+        self.box = (max(0, bb[0] - 6), max(0, min(bb[1] - 6, math.floor(top_u * U))), min(self.W, bb[2] + 6),
+                    max(bb[3] + 6, self.ban_b - 4 * U))
+        self.box = (self.box[0], self.box[1], self.box[2], min(self.box[3], self.ban_b))
+        self.A = a.crop(self.box)                                  # 字面 alpha（导出 px，box 坐标）
+        pm, self.punct = self._punct(cv, k)
+        self.Anp = ImageChops.subtract(self.A, pm.crop(self.box))  # 不含标点：只拿来做灰块
+        self.pm = pm.crop(self.box)
+        # 障碍：横幅里除了这一句以外的所有墨迹（字标、织唛「全队」、信息条、卡框线）+ 横幅下沿以下 + 卡右内沿以右 + 第 1 名卡
+        base = self.export(self.RF.banner_strip(cv, self.rows, plain=True)).crop((0, 0, self.W, self.ban_b))
+        other = self.plate.crop((0, 0, self.W, self.ban_b))
+        ink = ImageChops.difference(other, base).convert("L").point(_LUT_12)
+        for kb in self.keep:                                       # 胶囊（织唛）：不当障碍，但看得见的字不许进去
+            ink.paste(0, kb)
+        hy = round(F["hero"][2] * U)
+        obs = Image.new("L", (self.W, self.ban_b + 40), 255)
+        obs.paste(ink, (0, 0))
+        obs.paste(255, (hy, 0, self.W, obs.height))
+        self.obs = obs
+        self.keep_m = Image.new("L", obs.size, 0)
+        for kb in self.keep:
+            self.keep_m.paste(255, kb)
+        self.ink_m = _bin(self.A, 8)
+        vis = self.ink_m.copy()
+        for kb in self.keep:
+            vis.paste(0, (kb[0] - self.box[0], kb[1] - self.box[1], kb[2] - self.box[0], kb[3] - self.box[1]))
+        self.vis_m = vis
+        er = grow(_bin(self.A, 8), 2.5)                                # 这一句（外扩 2 px）离障碍多远：need = min(9, 静止时的余量)
+        erf = Image.new("L", obs.size, 0)
+        erf.paste(er, self.box[:2])
+        self.need = LOSE["clear"]
+        while self.need > 1 and _hits(erf, grow(obs, self.need)):
+            self.need -= 1
+        self.r0 = self.need + LOSE["pad"]
+        self._g: dict = {}
+        self.y0 = head_y(self.static, self.v1_b)
+        self.solve()
+        self.build()
+        self.gif_colors = self.colors()
+
+    # ---------------- 标点
+    def _punct(self, cv, k):
+        """贴着行底的小标点（。，、. ,）：每个字单独画一遍取墨迹框，高、宽都 < punct_h 行高、顶边在这一行 punct_low 高度以下的
+        才算；它的像素（外扩 2 px 再和字层取交）→ L 图（导出 px，整幅坐标）。另返回找到的框（导出 px）。"""
+        sl = self.F["slot"]
+        ty, u = cv.ty, sl["u"]
+        m = Image.new("L", (cv.img.width, self.rows), 0)
+        d = ImageDraw.Draw(m)
+        found = []
+        lh = 1.26 * u                                              # 行框高（u）：cy − .64u … cy + .62u
+        for ln, cy in zip(sl["lines"], sl["cys"]):
+            top = cy - .64 * u
+            for i, ch in enumerate(ln):
+                if ch not in LOSE["punct"]:
+                    continue
+                x = sl["x0"] + ty.width(ln[:i], u, weight=500)
+                one = Image.new("L", (cv.img.width, self.rows), 0)
+                ty.draw(ImageDraw.Draw(one), x, cy, ch, u, 255, weight=500)
+                b = one.getbbox()
+                if not b:
+                    continue
+                h_, w_ = (b[3] - b[1]) / k, (b[2] - b[0]) / k
+                if h_ < LOSE["punct_h"] * lh and w_ < LOSE["punct_h"] * lh and b[1] / k > top + LOSE["punct_low"] * lh:
+                    ty.draw(d, x, cy, ch, u, 255, weight=500)
+                    found.append(tuple(round(v / SS) for v in b))
+        pm = m.resize((self.W, self.rows // SS), Image.LANCZOS)
+        A = Image.new("L", pm.size, 0)
+        A.paste(self.A, self.box[:2])
+        pm = ImageChops.multiply(_bin(pm).filter(ImageFilter.MaxFilter(5)), _bin(A))
+        return pm.crop((0, 0, self.W, self.ban_b)) if pm.height > self.ban_b else pm, found
+
+    # ---------------- 几何
+    def grown(self, r: float):
+        if r not in self._g:
+            self._g[r] = grow(self.obs, r)
+        return self._g[r]
+
+    def placed(self, m, sx, sy, P, dy=0, resample=Image.BILINEAR, box=None):
+        """m（box 坐标的 L 图）以 P 为支点缩放 (sx, sy)、下移 dy → (缩放后的图, 左上角导出 px)。"""
+        b = self.box if box is None else box
+        if abs(sx - 1) > 1e-4 or abs(sy - 1) > 1e-4:
+            m = m.resize((max(1, round(m.width * sx)), max(1, round(m.height * sy))), resample)
+            pos = (round(P[0] + (b[0] - P[0]) * sx), round(P[1] + (b[1] - P[1]) * sy))
+        else:
+            pos = (b[0], b[1])
+        return m, (pos[0], pos[1] + round(dy))
+
+    def coarse_init(self) -> None:
+        """粗一档（÷ Q，按格「有墨就算」）的墨迹 / 障碍 / 胶囊：支点网格先在这一档上筛，选中的再按导出 px 验。"""
+        q = COARSE
+        self.box_c = tuple(v / q for v in self.box)
+        self.ink_c, self.vis_c = _pool(self.ink_m), _pool(self.vis_m)
+        self.obs_c, self.keep_c = _pool(self.obs), _pool(self.keep_m)
+
+    def fits(self, sx, sy, P, dy=0, r=None, coarse=False) -> bool:
+        """墨迹（缩放 / 下沉后）离障碍 ≥ r（默认 need + pad），看得见的墨迹不进胶囊。coarse：在粗一档上量
+        （半径少算两格，抵掉「有墨就算」两边各多出来的那一圈：粗一档只会放过、不会错杀；最后都按导出 px 再验一遍）。"""
+        r = self.r0 if r is None else r
+        if coarse:
+            q = COARSE
+            ink, vis, keep, box = self.ink_c, self.vis_c, self.keep_c, self.box_c
+            key = ("c", r)
+            if key not in self._g:
+                self._g[key] = grow(self.obs_c, max(1.0, r / q - 2))
+            g = self._g[key]
+            P, dy = (P[0] / q, P[1] / q), dy / q
+        else:
+            ink, vis, keep, box = self.ink_m, self.vis_m, self.keep_m, None
+            g = self.grown(r)
+        m, pos = self.placed(ink, sx, sy, P, dy, box=box)
+        m = _bin(m, 127)                                       # 缩放后的二值墨迹：按像素中心取（同原型的逐点变换，不多一圈）
+        x0, y0 = pos
+        if x0 < 0 or y0 < 0 or x0 + m.width > g.width or y0 + m.height > g.height:
+            return False
+        if _hits(m, g.crop((x0, y0, x0 + m.width, y0 + m.height))):
+            return False
+        if self.keep:
+            v, vp = self.placed(vis, sx, sy, P, dy, box=box)
+            v = _bin(v, 127)
+            if _hits(v, keep.crop((vp[0], vp[1], vp[0] + v.width, vp[1] + v.height))):
+                return False
+        return True
+
+    def grid(self):
+        bb = self.ink_m.getbbox()
+        x0, y0, x1, y1 = (bb[0] + self.box[0], bb[1] + self.box[1], bb[2] + self.box[0], bb[3] + self.box[1])
+        nx, ny = LOSE["grid"]
+        for i in range(nx):
+            for j in range(ny):
+                f = (i / (nx - 1), j / (ny - 1))
+                yield f, (x0 + f[0] * (x1 - x0), y0 + f[1] * (y1 - y0))
+
+    def lift(self, P, lo: float, hi: float, coarse: bool, n: int = 8) -> float:
+        """这个支点上最大的 s（lo 已知放得下，二分到 hi；顶点和抬手两帧都要放得下）。"""
+        ease = LOSE["ease"]
+        ok = lambda s: self.fits(s, s, P, coarse=coarse) and all(                       # noqa: E731
+            self.fits(1 + e * (s - 1), 1 + e * (s - 1), P, coarse=coarse) for e in ease)
+        if ok(hi):
+            return hi
+        for _ in range(n):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if ok(mid) else (lo, mid)
+        return math.floor(lo * 1000) / 1000
+
+    def solve(self) -> None:
+        self.coarse_init()
+        best = None
+        for self.r0 in (self.need + LOSE["pad"], self.need):         # 先留 pad 的余量；静止时就贴着 need 的卡只按 need 量
+            best = self.solve_lift()
+            if best is not None:
+                break
+        if best is None:                                           # 哪个支点都放不大：不抬（s = 1，支点取墨迹框中心），照样砸下
+            bb = self.ink_m.getbbox()
+            best = ((1.0, 0, 0), (self.box[0] + (bb[0] + bb[2]) / 2, self.box[1] + (bb[1] + bb[3]) / 2))
+        self.pivot, s = best[1], best[0][0]
+        self.smax_geo = s
+        self.smax = self.lum_cap(s) if s > 1.0 else 1.0
+        self.solve_drop()
+
+    def solve_lift(self):
+        cap = LOSE["s_cap"]
+        # 抬手：支点取墨迹框里 21 × 11 个点，每点二分最大的 s（封顶 cap，中间两帧也要放得下）；先取 s 最大，再取余量最大。
+        # 先在粗一档上筛，选中的支点按导出 px 再二分一次
+        rs = [self.r0 + d for d in (0, 3, 6, 9, 12)]
+        cand = []
+        for f, P in self.grid():
+            if not self.fits(1.0 + 1e-3, 1.0 + 1e-3, P, coarse=True):
+                continue
+            s = self.lift(P, 1.0, cap, True)
+            room = max([r for r in rs if self.fits(s, s, P, r=r, coarse=True)] or [0])
+            cand.append(((s, room, -abs(f[0] - .5) - abs(f[1] - .5)), P))
+        cand.sort(key=lambda t: t[0], reverse=True)
+        top = [c for c in cand if c[0][0] >= cand[0][0][0] - 1e-9] if cand else []
+        if len(top) > CAND:                                        # s 一样大的支点很多：均匀取 CAND 个（含余量最大的那几个）
+            top = top[:CAND // 2] + top[CAND // 2::max(1, (len(top) - CAND // 2) // (CAND - CAND // 2))][:CAND - CAND // 2]
+        best = None
+        base = self.r0
+        for key, P in top + [c for c in cand if c not in top][:CAND // 2]:   # 按导出 px 重解：s，再按 1 px 量余量
+            if best is not None and key[0] < best[0][0]:
+                break
+            if not self.fits(1.0 + 1e-3, 1.0 + 1e-3, P):
+                continue
+            s = self.lift(P, 1.0, key[0], False)
+            if s <= 1.0 + 1e-3 or (best is not None and s < best[0][0]):
+                continue
+            lo, hi = 0, 16                                         # 余量：base + lo 放得下，base + hi 放不下（base 都放不下记 -1）
+            if not self.fits(s, s, P, r=base):
+                lo = hi = -1
+            elif self.fits(s, s, P, r=base + hi):
+                lo = hi
+            while hi - lo > 1:
+                mid = (lo + hi) // 2
+                lo, hi = (mid, hi) if self.fits(s, s, P, r=base + mid) else (lo, mid)
+            k2 = (s, lo, key[2])
+            if best is None or k2 > best[0]:
+                best = (k2, P)
+        return best
+
+    def solve_drop(self) -> None:
+        # 下沉：12, 11, … 0 里第一个放得下的（整句平移）；压扁：按表依次取第一个有支点放得下的（底边优先、再水平居中）
+        bx = (self.box[0], self.box[1])
+        land0 = next(d for d in range(LOSE["land"], -1, -1) if self.fits(1.0, 1.0, bx, d))
+        self.w0 = self.stroke(self.static)
+        # 灰块（George 选的 18 px）优先：带灰块的三帧放不下 → 先少沉一点（12 → 9 → 6 → 3 → 0），都不行再按原来的下沉减薄灰块
+        for land in sorted({land0} | {d for d in (9, 6, 3, 0) if d < land0}, reverse=True):
+            self.drop(land)
+            if self.block_ok(BLOCK_N):
+                self.n = BLOCK_N
+                return
+        self.drop(land0)
+        self.n = BLOCK_N
+        while self.n > 0 and not self.block_ok(self.n):
+            self.n -= 1
+
+    def drop(self, land: int) -> None:
+        """下沉 land px 的砸下 / 下沉两帧：压扁按表依次取第一个有支点放得下的（底边优先、再水平居中），两帧各解加粗。"""
+        self.land = land
+        pts = sorted(self.grid(), key=lambda t: (-t[0][1], abs(t[0][0] - .5)))
+        self.sq, self.sq_pivot = None, None
+        for sq in LOSE["squash"]:
+            cand = [P for f, P in pts if self.fits(sq[0], sq[1], P, land, coarse=True)][:12]
+            hit = next((P for P in cand if self.fits(sq[0], sq[1], P, land)), None)
+            if hit is not None:
+                self.sq, self.sq_pivot = sq, hit
+                break
+        if self.sq is None:
+            self.sq, self.sq_pivot = (1.0, 1.0), self.pivot
+        self.bold_sq = self.solve_bold(dict(sx=self.sq[0], sy=self.sq[1], P=self.sq_pivot, dy=land))
+        self.bold_sink = self.solve_bold(dict(sx=1.0, dy=land))
+
+    def lum_dy(self, **p) -> float:
+        return head_y(self.compose(**p) or self.static, self.v1_b) / self.y0 - 1
+
+    def lum_cap(self, s: float) -> float:
+        """白字整块放大会让刊头变亮：顶点帧 271 下刊头 ΔY 超过 lum 就把 s 往下二分。"""
+        if self.lum_dy(sx=s, P=self.pivot) <= LOSE["lum"]:
+            return s
+        lo, hi = 1.0, s
+        for _ in range(9):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if self.lum_dy(sx=mid, P=self.pivot) <= LOSE["lum"] else (lo, mid)
+        return math.floor(lo * 1000) / 1000
+
+    def stroke(self, im) -> float:
+        """笔画宽（导出 px）= 2 × 面积 / 周长；面积 = 这一句框里离字面色比离底版近的像素（胶囊、别的墨迹不算）。"""
+        b = (max(0, self.box[0] - 40), max(0, self.box[1] - 10), min(self.W, self.box[2] + 40), self.ban_b)
+        g = im.crop(b).getchannel("G")
+        p = self.plate.crop(b).getchannel("G")
+        d = ImageChops.subtract(g, p)
+        t = ImageChops.subtract(Image.new("L", g.size, self.fg[1]), p)
+        from PIL import ImageMath
+        m = ImageMath.lambda_eval(lambda a: (a["d"] * 2 > a["t"]) * 255, d=d, t=t).convert("L")
+        o = self.obs.crop(b)
+        m = ImageChops.subtract(m, o)
+        for kb in self.keep:
+            m.paste(0, (kb[0] - b[0], kb[1] - b[1], kb[2] - b[0], kb[3] - b[1]))
+        edge = ImageChops.subtract(m, m.filter(ImageFilter.MinFilter(3)))
+        return 2 * _count(m) / max(1, _count(edge))
+
+    def solve_bold(self, p: dict) -> float:
+        """笔画宽 ≥ 静止 + stroke_gain 的最小加粗（0 … 1，步 bold_step；压扁 / 缩小让笔画变细时补回来）。"""
+        steps = [round(i * LOSE["bold_step"], 2) for i in range(int(round(1 / LOSE["bold_step"])) + 1)]
+        ok = lambda b: self.stroke(self.compose(**p, bold=b) or self.static) >= self.w0 + LOSE["stroke_gain"]  # noqa: E731
+        if ok(0.0):
+            return 0.0
+        lo, hi = 0, len(steps) - 1
+        if not ok(steps[hi]):
+            return 1.0
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            lo, hi = (lo, mid) if ok(steps[mid]) else (mid, hi)
+        return steps[hi]
+
+    def block_ok(self, n: int) -> bool:
+        """带灰块的三帧（砸下 / 下沉 / 原位）：改到的像素离障碍 ≥ need，看得见的字不进胶囊，刊头 ΔY（编码前）≤ lum。"""
+        g = self.grown(self.need)
+        for p in self.geo(n):
+            fr = self.compose(**p)
+            ch = ImageChops.difference(fr, self.static).convert("L").point(_LUT_NZ).crop((0, 0, self.W, g.height))
+            if _hits(ch, g) or head_y(fr, self.v1_b) / self.y0 - 1 > LOSE["lum"]:
+                return False
+        return True
+
+    def geo(self, n: int) -> list:
+        Q = self.sq_pivot
+        return [dict(sx=self.sq[0], sy=self.sq[1], P=Q, dy=self.land, bold=self.bold_sq, block=n),
+                dict(sx=1.0, dy=self.land, bold=self.bold_sink, block=n),
+                dict(sx=1.0, block=n)]
+
+    # ---------------- 画
+    def compose(self, sx=1.0, sy=None, P=None, dy=0, bold=0.0, block=0):
+        """整句以 P 为支点缩放 (sx, sy)、下移 dy；bold = 分数加粗（0 … 1 px）；block = 灰块挤出深度 px。字面永远是静态白。
+        静止（原大、不动、不加粗、没有灰块）→ None（= 静态卡）。"""
+        sy = sx if sy is None else sy
+        if abs(sx - 1) < 1e-4 and abs(sy - 1) < 1e-4 and not dy and not bold and not block:
+            return None
+        P = self.pivot if P is None else P
+        a, pos = self.placed(self.A, sx, sy, P, dy, Image.LANCZOS)
+        n = int(block)
+        pad = 6 + n + int(math.ceil(n * LOSE["block_dx"]))
+        A = Image.new("L", (a.width + 2 * pad, a.height + 2 * pad), 0)
+        A.paste(a, (pad, pad))
+        pos = (pos[0] - pad, pos[1] - pad)
+        if bold:
+            A = Image.blend(A, A.filter(ImageFilter.MaxFilter(3)), min(1.0, bold))
+        im = self.plate.copy()
+        if n:
+            s, _ = self.placed(self.Anp, sx, sy, P, dy, Image.LANCZOS)
+            S = Image.new("L", A.size, 0)
+            S.paste(s, (pad, pad))
+            if bold:
+                S = Image.blend(S, S.filter(ImageFilter.MaxFilter(3)), min(1.0, bold))
+            im.paste(GREY, pos, self.extrude(S.point(_LUT_HARD), n))
+        im.paste(self.fg, pos, A)
+        out = self.static.copy()
+        out.paste(im.crop((0, 0, self.W, self.ban_b)), (0, 0), self.live.crop((0, 0, self.W, self.ban_b)))
+        return out
+
+    @staticmethod
+    def extrude(hard, n: int):
+        """硬边字形沿 (block_dx, 1) 从 1 挤到 n px 的并集（实心块，和字之间没有缝）。"""
+        ext = Image.new("L", hard.size, 0)
+        for k in range(1, n + 1):
+            ext = ImageChops.lighter(ext, _shift(hard, int(round(k * LOSE["block_dx"])), k))
+        return ext
+
+    def schedule(self, tier: int) -> list:
+        """[(compose 的参数 | None, ms)]（不含尾帧）。"""
+        s, d, P = self.smax, self.smax - 1, self.pivot
+        n = self.n
+        sq, sink, home = self.geo(n)
+        tail = [(dict(sx=1.0, block=int(round(n * 2 / 3))), LOSE["retract_ms"]),
+                (dict(sx=1.0, block=int(round(n / 3))), LOSE["retract_ms"])]
+        if tier:
+            L = LOSE["lean"]
+            seq = [(dict(sx=s, P=P), L["apex_ms"]), (sq, LOSE["slam_ms"]), (sink, LOSE["sink_ms"]), (home, L["home_ms"])] + tail
+        else:
+            e = LOSE["ease"]
+            seq = [(dict(sx=1 + e[0] * d, P=P), LOSE["lift_ms"]), (dict(sx=1 + e[1] * d, P=P), LOSE["lift_ms"]),
+                   (dict(sx=s, P=P), LOSE["apex_ms"]), (sq, LOSE["slam_ms"]), (sink, LOSE["sink_ms"]), (home, LOSE["home_ms"])] + tail
+        return [(None, LOSE["lead_ms"])] + [(p, ms) for p, ms in seq if ms > 0]
+
+    def frames(self, tier: int) -> list:
+        return [(None if p is None else self.compose(**p), ms) for p, ms in self.schedule(tier)]
+
+    def colors(self) -> list:
+        """灰块、白字和底的过渡色留格：灰本身 + 字面色 / 灰和底色 25 / 50 / 75 % + 灰和白 25 / 50 / 75 %。"""
+        out = [GREY]
+        for c in (self.fg, GREY):
+            for k in (0.25, 0.5, 0.75):
+                e = tuple(round(b + (f - b) * k) for f, b in zip(c, self.bg))
+                if e not in out:
+                    out.append(e)
+        for k in (0.25, 0.5, 0.75):
+            e = tuple(round(g + (w - g) * k) for g, w in zip(GREY, self.fg))
+            if e not in out:
+                out.append(e)
+        return out
+
+
+# ---------------------------------------------------------------- 入口
+def applies(cv) -> str | None:
+    """这张卡做哪一种动效："win" / "lose" / None（照 PR 1）。"""
+    F = getattr(cv, "flag", None)
+    mk = getattr(cv, "mark", None)
+    if not enabled() or not F or not mk or getattr(cv, "out", None) is None:
+        return None
+    if not F.get("game") or F.get("tweak") != "r13" or F.get("dia") or "slot_args" not in F or "banner_h" not in F:
+        return None
+    rd = getattr(cv, "radar", None)
+    if rd and not rd.get("stack"):                                 # 雷达轮换开着（SEAMSTRESS_RADAR_SPIN 回滚）：照 PR 1 逐人轮换，不叠动效
+        return None
+    head = getattr(cv, "head", None) or {}
+    if head.get("result") not in ("win", "lose"):
+        return None
+    if mk.get("lose"):
+        return "lose" if (F.get("slot") or {}).get("kind") == "roast" else None
+    return "win"
+
+
+def prepare(cv):
+    """→ Push / Slam | None。重画的那一条静止时对不上静态卡、几何解不出来、出错 → None（照 PR 1，记日志）。"""
+    kind = applies(cv)
+    if kind is None:
+        return None
+    try:
+        mo = (Push if kind == "win" else Slam)(cv)
+    except Exception:
+        log.warning("战报动效准备出错：这张卡照原来的扫光出动图", exc_info=True)
+        return None
+    if mo.stray > STRAY_MAX:
+        log.warning("战报动效：重画的横幅和静态卡对不上（%d px），这张卡照原来的扫光出动图", mo.stray)
+        return None
+    return mo
+
+
+def gif(cv, mo, budget: int):
+    """按定稿时间线出 GIF：第 0 档 → 超过 budget × DROP → 第 1 档（lean）→ 再超 → None（只发静态 PNG）。
+    → (bytes | None, info)。info 同 charts._motion_gif（"plan" = 档，"encodes" = 编码次数），另带 "motion" / "loops"。"""
+    prev = list(getattr(cv, "gif_colors", None) or ())
+    cv.gif_colors = prev + [c for c in mo.gif_colors if c not in prev]
+    cv.motion_fx = mo
+    info = None
+    try:
+        for tier in (0, 1):
+            mo.tier = tier
+            plan = mo.plan(tier)
+            kinds: list = []
+            data = C._gif_encode(cv, plan, [], C.SCALE, kinds, loop=LOOPS)
+            size = len(data) if data else 0
+            info = {"frames": None, "loop_ms": sum(d for _e, _t, d in plan), "scale": C.SCALE, "plan": tier, "bytes": size,
+                    "encodes": tier + 1, "motion": mo.kind, "loops": LOOPS}
+            if data and size <= budget * DROP:
+                info["frames"] = getattr(Image.open(__import__("io").BytesIO(data)), "n_frames", 1)
+                return data, info
+            log.info("战报动效第 %d 档 %d B 超过预算的 %d%%", tier, size, round(DROP * 100))
+        return None, info
+    finally:
+        cv.motion_fx = None
+        cv.gif_colors = prev
