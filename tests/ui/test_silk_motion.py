@@ -1522,3 +1522,61 @@ def test_play_and_resume_flip_on_reply(env, lv, what):
     if what == "resume":                                                              # 继续：回话本身就是提交（不等下一次轮询）
         assert S.js("() => __afterReply") == f, S.js("() => __afterReply")
     S.close()
+
+
+# ---------------- 海报不受丝绸动效影响（PR 182 海报静态合进 main 之后，rebase 加的守门） ----------------
+# 每一帧要看的：丝绸动效在舞台 / 卡片 / 舞台按钮上能留下的一切痕迹（.sx-* 元素、行内透明度 / transform / --sx-hi、压暗欠着的提交、
+# 波形门控 MO.G、节拍元素、动效计数）。海报下这些必须一直是静止值（播放头 #st-ph 的 transform 是进度写的，不在这里查；节拍元素 = 空就不会写 --beat）
+POSTER_FX = """() => { const e = STAGE._ST.el, n = SILKFX.n, G = MO.G;
+  const els = [e.eb, e.grp, e.kk, e.ord, e.name, e.song, e.sk, e.title, e.meta, e.msg, e.pp, e.sw, ...document.querySelectorAll('#lkr .lg-card, #lkr .lg-act')];
+  return {sx: document.querySelectorAll('[class*="sx-"]').length, inl: els.filter(x => x.style.opacity !== '' || x.style.transform !== '' || x.style.getPropertyValue('--sx-hi') !== '').map(x => x.id || x.className),
+    hold: STAGE.holding(), live: ['pend', 'scene', 'song', 'play', 'entry', 'press', 'eye', 'flash', 'release', 'wait', 'waitEnd'].filter(k => MO.TL.live(k)), fx: Object.values(n).reduce((a, b) => a + b, 0), g: [G.base, G.front, !!G.ghost, G.dim == null ? 1 : G.dim, G.swell == null ? 1 : G.swell],
+    beat: STAGE.beatEls().length, enter: NAV.enterMode('music', 'click'), reply: SILKFX.replyFirst(), look: LOOK.cur()}; }"""
+
+
+@pytest.mark.parametrize("lv", ["full", "lite"])
+def test_poster_untouched_by_silk_fx(env, lv):
+    """silk_fx.js 只在丝绸下起作用：海报（PR 182 的静态外观）里换场景（试听钮）、换歌、按下卡片 / 舞台按钮、暂停 / 继续、切页回来，
+    冻结时钟逐帧都没有任何丝绸动效的痕迹，舞台的提交不被压暗欠着，波形门控一直是静止值。"""
+    S = SK.Stage(env, look="poster", motion=lv)
+    S.js(FREEZE)
+    rest = S.js(POSTER_FX)
+    assert rest["look"] == "poster" and rest["g"][0] == 1 and rest["g"][1] in (0, 1), rest
+    want = dict(rest, sx=0, inl=[], hold=False, live=[], fx=0, beat=0, enter="", reply=False)
+    assert rest == want, rest
+    seen = []
+
+    def frames(n=40):
+        for _ in range(n):
+            S.js("() => __moAdv(16, 16)")
+            seen.append(S.js(POSTER_FX))
+
+    def press(sel):
+        b = S.P.p.locator(sel).bounding_box()
+        S.P.p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+        S.P.p.mouse.down()
+        seen.append(S.js(POSTER_FX))                                         # pointerdown 当帧
+        frames(6)
+        S.P.p.mouse.up()
+        frames(20)
+
+    press("#lg-dragon .lg-act")                                              # 试听 = 换场景（后端 test）
+    S.P.p.wait_for_function("() => STAGE._ST.last.playing === 'dragon'")
+    frames()
+    S.cur["song"] = "dragon-1"                                               # 换歌
+    S.P.p.wait_for_function("() => STAGE._ST.last.track === 'Kiln'")
+    frames()
+    press("#st-sw")
+    press("#st-pp")                                                          # 暂停
+    S.P.p.wait_for_function("() => STAGE._ST.last.paused")
+    frames()
+    press("#st-pp")                                                          # 继续
+    S.P.p.wait_for_function("() => !STAGE._ST.last.paused")
+    frames()
+    S.js("() => NAV.go('party', 'key')")
+    frames(30)
+    S.js("() => NAV.go('music', 'key')")
+    frames(40)
+    bad = [f for f in seen if f != want]
+    assert len(seen) > 200 and not bad, bad[:3]
+    S.close()
