@@ -327,7 +327,11 @@ HERO_H = 98          # [r5] 第 1 名布片高（r4 78u，r5 88u）：左边五�
 #   [r13 短评两行，12-31] 88 → 98u：第 1 名短评槽只有 194u，一行放不下的句子（英文池 35%）以前被截掉后半句；现在同宽断两行
 #   （字号不变 13u = 横版最小字），多出来的一行要 10u。每张卡都是 98u（卡高 710 → 720u = 横版上限），一行的卡左列整体居中
 HERO_Y = {"name": 16, "champ": 36, "title": 53, "cm": 69, "bar": 81}   # 88u 时各层的中线（离布片上沿，u）；没有称号 / 短评时下面几层上移
-HERO_Y2 = {"name": 15, "champ": 33.5, "title": 50, "cm": 68, "bar": 92}  # 有称号 + 两行短评：五层 + 一行铺满 98u（两行短评行距 HERO_CM_LH）
+HERO_GROW = 8        # [r13 胶囊间距，12-31] 有称号 + 两行短评：98u 里五层叠不开（胶囊上沿离「Champ · Sup」约 1u、第二行贴着缝线）。
+#   墨迹合计约 84u（名字 / 分数 20 + 英雄行 14 + 胶囊 20 + 两行短评 28 + 缝线 2），六道空各 ≥ 3u 至少要 102u；这一种通栏加高 8u = 106u，
+#   往上长进 v1 横幅铺到通栏上沿的那 8u（横幅里的字不动）：通栏下沿、第 2 名起、卡高都不变（仍 720u，仍 wide）
+HERO_Y2 = {"name": 12.6, "champ": 33.4, "title": 55.0, "cm": 74.8, "bar": 101.4}  # 有称号 + 两行短评（106u）：各层墨迹之间、和上下沿都 ≥ 3u
+HERO_Y2U = {"name": 20.5, "champ": 41.5, "title": 59.5, "cm": 59.5, "bar": 87.5}  # 没有称号 + 两行短评（98u）：同上 ≥ 3u（中文英雄行墨迹高）
 HERO_CM_LH = 14                                                        # 两行短评的行距（u）
 HERO_U = {"rank": 30, "name": 18, "score": 26}                         # [r5] 第 1 名放大（品鉴 r1 必须改 ③：360 宽下名字 ≥ 11px、分数 ≥ 14px）
 HERO_SR = 266.0                                                       # 分数右线
@@ -783,6 +787,7 @@ def _card(rows, head, lang, curve, skin, compact=False):
     F["tweak"] = getattr(skin, "tweak", "") if game else ""     # [r9] r9a / r9b / r9c：相对 r8 只改一处
     H = (R8["H"] if game and not dia else MAST_H) - (DIA_GIVE if dia else 0)     # 钻石卡高紧：横幅不加高
     F["H"] = H
+    F["hero_grow"] = hero_grow(F, hero, lang, cv.ty)            # 有称号 + 两行短评：通栏往上长 6u（横幅里的字不动）
     if dia:                                                    # 钻石层读这张画布的页眉高 / 名牌位置（report_skin.head_h、
         cv.head_h = H                                          # report_diamond.plaque_box），不改全局：线上 4 线程同时出图
         cv.plaque_at = (w["margin"][0], 5.0)                   # 名牌挂在舞台布左上（字标上方），信息条不让位
@@ -865,7 +870,7 @@ def _card(rows, head, lang, curve, skin, compact=False):
         if _tw(F, "r10") or seat:                              # [r10] 第 1 名通栏压进横幅：字标（含描边和厚度）整块留在通栏上方 6u
             bb = lay["img"].split()[3].getbbox()               # [r13] 字标墨迹底边留在金框外沿上边之上 3u
             if bb:
-                floor = (H + HERO_GAP - seat - R13["mark_gap"]) if seat else (H - R10["mark_gap"])
+                floor = (H + HERO_GAP - F["hero_grow"] - seat - R13["mark_gap"]) if seat else (H - R10["mark_gap"])
                 need = (pos[1] + bb[3]) / cv.k - floor
                 room = (pos[1] + bb[1]) / cv.k - R10["mark_top"]
                 up = max(0.0, min(need, room))
@@ -909,7 +914,7 @@ def _card(rows, head, lang, curve, skin, compact=False):
 
     # ---- 第 1 名布片
     y_h = H + (0 if _tw(F, "r10") else HERO_GAP)                  # [r10] 通栏上沿 = 横幅原来的下沿，横幅再往下铺 12u 托住它
-    F["hero"] = (8, y_h, C.WIDE_W - 8, y_h + HERO_H)
+    F["hero"] = (8, y_h - F["hero_grow"], C.WIDE_W - 8, y_h + HERO_H)   # 加高的那一种往上长（下沿不动）
     _hero(cv, hero, rows, d, lang, F, head)
 
     # ---- 第 2–n 名布带（左栏）
@@ -1058,7 +1063,7 @@ def _banner(cv, H, lose, P):
     v1 = _tw(cv.flag, "v1")
     Hb = Hp
     if v1:                                                     # [v1] 横幅往下铺到第 1 名通栏上沿（盖住 8u 旗底缝）；负局没有底部暗档
-        Hp = math.ceil((H + HERO_GAP - _r13_seat(cv.flag)) * k)      # [r13] 胜局有金框：横幅下沿 = 金框外沿上边（两者对接，不重叠）
+        Hp = math.ceil((H + HERO_GAP - cv.flag.get("hero_grow", 0) - _r13_seat(cv.flag)) * k)   # [r13] 胜局有金框：横幅下沿 = 金框外沿上边（两者对接，不重叠）；通栏加高时跟着上沿
         g = Image.new("RGBA", (W_, Hp))
         v1_top = bands[-1][0] * H if lose else H - 2          # 改到的那一段从这里起（负：底部暗档上沿；胜：暗线上沿）
         if lose:
@@ -1086,7 +1091,7 @@ def _banner(cv, H, lose, P):
     if melt:
         cv.flag["melt"] = (H - R11["melt_up"], H + R11["melt_dn"])
     if v1:
-        cv.flag["v1"] = (0, v1_top, cv.w, H + HERO_GAP - _r13_seat(cv.flag))   # 改到的那一段（u）
+        cv.flag["v1"] = (0, v1_top, cv.w, H + HERO_GAP - cv.flag.get("hero_grow", 0) - _r13_seat(cv.flag))   # 改到的那一段（u）
     if u1b:
         return R11["u1b_bands"][1][1]
     if T is R9A:
@@ -1526,13 +1531,35 @@ def hero_cm_lines(ty, s: str, lang: str = "zh", maxw: float = HERO_CM_W, u: floa
     return [best[1], best[2]] if best else got["lines"]
 
 
-def hero_ys(titled: bool, n_cm: int) -> dict:
-    """第 1 名布片左列各层的中线（离布片上沿，u）。n_cm = 短评行数（0 / 1 / 2）。"""
-    if titled and n_cm == 2:
+def hero_grow(F, r: dict, lang: str, ty) -> float:
+    """这张卡的第 1 名通栏要不要加高（HERO_GROW）：有称号 + 短评两行，而且横幅铺到通栏上沿（v1：通栏往上长、只吃横幅）。"""
+    if not (_tw(F, "v1") and not F.get("dia") and r.get("title")):
+        return 0.0
+    cm = str(r.get("comment") or "").strip()
+    nx, sr = hero_x(F)
+    return float(HERO_GROW) if cm and len(hero_cm_lines(ty, cm, lang, sr - nx)) == 2 else 0.0
+
+
+def hero_x(F) -> tuple:
+    """第 1 名通栏左列的名字竖线 nx、分数右线 sr（u）。"""
+    game = F.get("game")
+    nx, sr = 8 + 38, (R8["hero_sr"] if game else HERO_SR)
+    if _tw(F, "r10") or (game and _tw(F, "u3")):              # [r10] 名字竖线和第 2–5 名对齐（同一套行结构，只是放大）
+        nx = C._geo_wide(C.S["wide"]["margin"][0], C.S["wide"]["rank_col"][1], False)["name_x"]
+    return nx, sr
+
+
+def hero_ys(titled: bool, n_cm: int, grown: bool = False) -> dict:
+    """第 1 名布片左列各层的中线（离布片上沿，u）。n_cm = 短评行数（0 / 1 / 2）；grown = 通栏加高了（HERO_GROW，有称号 + 两行）。"""
+    if titled and n_cm == 2 and grown:
         return dict(HERO_Y2)
+    if titled and n_cm == 2:                              # 没加高（不是 v1 的旧变体）：五层挤进 98u（旧排法）
+        return {"name": 15, "champ": 33.5, "title": 50, "cm": 68, "bar": 92}
+    if not titled and n_cm == 2:
+        return dict(HERO_Y2U)
     ys = dict(HERO_Y)
-    if not titled:                                        # 没有称号：短评 / 评分缝线上移一层（两行时第二行落在原短评层）
-        ys["cm"], ys["bar"] = ys["title"], ys["title"] + 12 + HERO_CM_LH * (n_cm == 2)
+    if not titled:                                        # 没有称号：短评 / 评分缝线上移一层
+        ys["cm"], ys["bar"] = ys["title"], ys["title"] + 12
     if not n_cm:
         ys["bar"] = ys["cm"] - 2
     dy = (HERO_H - 88) / 2                                # 88u 那一套在 98u 布片里整体居中（和右边 8 维条同一条中线）
@@ -1593,14 +1620,13 @@ def _hero(cv, r, rows, d, lang, F, head):
     U = HERO_U
     text, text2, muted, first = cv.c("text"), cv.c("text2"), cv.c("muted"), P["first"]
     nwt = C.REPORT_FONTS["name_weight"]
-    rank_cx, nx, sr = x0 + 18, x0 + 38, (R8["hero_sr"] if game else HERO_SR)
-    if _tw(F, "r10") or u3:                                   # [r10] 名字竖线和第 2–5 名对齐（同一套行结构，只是放大）
-        nx = C._geo_wide(C.S["wide"]["margin"][0], C.S["wide"]["rank_col"][1], False)["name_x"]
+    rank_cx = x0 + 18
+    nx, sr = hero_x(F)                                        # [r10] / [u3] 名字竖线和第 2–5 名对齐（同一套行结构，只是放大）
     hdx = R8["hero_dx"] if game else HERO_DX
     title = r.get("title") or ""
     cm = str(r.get("comment") or "").strip()
     cml = hero_cm_lines(cv.ty, cm, lang, sr - nx) if cm else []
-    ys = hero_ys(bool(title), len(cml))
+    ys = hero_ys(bool(title), len(cml), y1 - y0 > HERO_H)
     F["hero_y"] = ys
     F["hero_rank"] = r.get("rank")
     rl = getattr(cv, "rank_label", None)
@@ -1669,7 +1695,7 @@ def _hero(cv, r, rows, d, lang, F, head):
     # 8 维条放大（右半）
     HD = R8["hero_dims"] if game else HERO_DIMS
     hd = dict(d, pitch=HD["pitch"], bw=HD["bw"], w=x1 - (12 if game else 20) - hdx, colgap=HD["colgap"], val_w=HD["val_w"])
-    bars = C._dimbars(cv, r, hd, hdx, y0 + (HERO_H - 4 * HD["pitch"]) / 2 - 1, face, lang)
+    bars = C._dimbars(cv, r, hd, hdx, y0 + (y1 - y0 - 4 * HD["pitch"]) / 2 - 1, face, lang)
     cv.row_slots.append({"row": r, "box": (x0, y0, x1, y1), "info": (y0, y0 + ys["cm"] - 8), "name_end": nx + wn,
                          "dims": bars["box"], "spare": bars["spare"], "first": True, "hero": True})
     cv.cm_rows += 0

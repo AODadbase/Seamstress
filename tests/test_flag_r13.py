@@ -155,7 +155,8 @@ def test_r13_win_diff_only_in_declared_regions(rep, lang, roast):
 
 # ---------------------------------------------------------------- 负局：没有框，= v1 + u2fix
 @pytest.mark.parametrize("rep,lang,roast", LOSE)
-def test_r13_lose_no_frame_keeps_r11_lining(rep, lang, roast):
+def test_r13_lose_no_frame_keeps_r11_lining(rep, lang, roast, monkeypatch):
+    monkeypatch.setattr(RF, "HERO_GROW", 0)          # 拼装关系（= r11 衬布）：通栏加高（只有 v1 才有）另测，见 test_r13_hero_comment
     cv, info, _ = _card(rep, lang, roast, "r13")
     base, binfo, _ = _card(rep, lang, roast)
     F = cv.flag
@@ -173,8 +174,9 @@ def test_r13_lose_no_frame_keeps_r11_lining(rep, lang, roast):
 
 
 @pytest.mark.parametrize("rep,lang,roast", LOSE)
-def test_r13_lose_is_v1_plus_u2fix(rep, lang, roast):
-    """负局 r13 = v1 那一段 + u2fix 那一块 + 其余 r11，逐像素。"""
+def test_r13_lose_is_v1_plus_u2fix(rep, lang, roast, monkeypatch):
+    """负局 r13 = v1 那一段 + u2fix 那一块 + 其余 r11，逐像素（通栏加高关掉：它只在 v1 上有，另测）。"""
+    monkeypatch.setattr(RF, "HERO_GROW", 0)
     from PIL import ImageChops
     cv, _, _ = _card(rep, lang, roast, "r13")
     v1, _, _ = _card(rep, lang, roast, "v1")

@@ -53,7 +53,8 @@ def test_r12_plumbing():
 
 # ---------------------------------------------------------------- v1
 @pytest.mark.parametrize("rep,lang,roast", CASES)
-def test_v1_no_dark_band_under_banner(rep, lang, roast):
+def test_v1_no_dark_band_under_banner(rep, lang, roast, monkeypatch):
+    monkeypatch.setattr(RF, "HERO_GROW", 0)          # 只量 v1 这一项：有称号 + 两行短评的通栏加高另测（test_r13_hero_comment）
     cv, _, _ = _card(rep, lang, roast, "v1")
     base, _, _ = _card(rep, lang, roast)
     F, H = cv.flag, cv.flag["H"]

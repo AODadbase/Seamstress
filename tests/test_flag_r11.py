@@ -28,7 +28,7 @@ _CACHE: dict = {}
 
 
 def _card(rep, lang, roast="", tweak="r11", mut=None, motion=""):
-    key = (rep, lang, roast, tweak, mut, motion)
+    key = (rep, lang, roast, tweak, mut, motion, RF.HERO_GROW)          # 拼装测试会把通栏加高关掉（见 test_flag_r13 / r12）
     if key in _CACHE:
         return _CACHE[key]
     rp = TD.rep_of(rep)
