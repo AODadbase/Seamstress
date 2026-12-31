@@ -268,11 +268,15 @@ def test_per_frame_js_under_3ms_at_1440(env):
     S.js(FRAME_PROBE)
     r = S.js("""() => new Promise(ok => { const t = [], t0 = performance.now(), at = [], probe = __frameProbe(4000); const f = STAGE.tick;
         STAGE.tick = (now, live) => { const a = performance.now(); f(now, live); t.push(performance.now() - a); at.push(a - t0); };
-        setTimeout(async () => { STAGE.tick = f; t.sort((a, b) => a - b); ok({n: t.length, p95: t[Math.floor(t.length * .95)], max: t[t.length - 1], at, probe: await probe}); }, 4000); })""")
+        setTimeout(async () => { STAGE.tick = f; const end = performance.now() - t0; t.sort((a, b) => a - b);
+          ok({n: t.length, p95: t[Math.floor(t.length * .95)], max: t[t.length - 1], at, probe: (await probe).filter(p => p <= end)}); }, 4000); })""")
     # 帧数下限：原来写死 4 秒 > 100 帧（量的是 CI 机器的帧率）；现在跟同一段时间帧探针记到的帧数比，和机器快慢无关。
     # full + 放歌每帧都 tick，但机器跟不上 60 帧时（帧间隔均值 > 22ms，index.html WS2）循环按设计隔帧画一次——所以是 40%，不是 80%
+    # 探针只算到采样结束（setTimeout 到点）那一刻：探针自己要跑到 4000ms 之后的第一帧才停，隔帧画时最后一次 tick 和它能差三帧，
+    # 不截掉会把「按设计隔帧」误判成「提前停了」（CPU 降速 4× 实测 3957 / 4016ms）
     short = frame_shortfall(r.pop("at"), r.pop("probe"), fraction=.4)
-    assert r["n"] >= 20 and not short and r["p95"] <= 3, (short, r)
+    # 12-30（CI-bugs review）：去掉了另一个写死的「n ≥ 20」——那也是量机器的帧数；p95 的样本量由上面跟探针走的下限保证
+    assert not short and r["p95"] <= 3, (short, r)
     S.close()
 
 
