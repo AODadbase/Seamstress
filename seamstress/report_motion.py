@@ -18,14 +18,14 @@ hof-report-skins/refresh/motion-final-v6/MOTION.md）。只用 PIL。
 
 不做动效（照 PR 1 原样）：经典卡 / 总开关关着（SEAMSTRESS_REPORT_FLAG=0 = main 逐字节）、钻石画布（F["dia"]，包括五杀之王
 整卡）、没有全队一句话的负局、结果不是胜 / 负、SEAMSTRESS_REPORT_MOTION=0（只回滚动效）、出错（准备、出帧、编码都算）、
-负局块印解出来太弱（Slam.weak：抬手 < 1.08、灰块 < 12 px，或者既不压扁也不下沉；真句子池中英 × 有没有胶囊 304 张里 8 张）。
+负局块印解出来太弱（Slam.weak：抬手 < 1.08、灰块 < 12 px，或者既不压扁也不下沉；真句子池中英 × 有没有胶囊 304 张里 0 张，
+对抗文本 78 张里 4 张，都是灰块 < 12）、两档都超预算（照 PR 1 的动图也放不下才只发静态 PNG）。
 
 负局几何怎么退让（一句话太长、胶囊压在字上）：抬手 s 按「顶点 + 抬手两帧离障碍 ≥ need + 3、看得见的字不进胶囊」在支点网格上
-解，再按 271 下刊头 ΔY ≤ 14 % 封顶；砸下先保 18 px 灰块、少沉一点（12 → 9 → 6 → 3 → 0），都不行再按原来的下沉减薄灰块。
+解（粗一档给上界的分支定界，结果和全部支点按导出 px 穷举相同），再按 271 下刊头 ΔY ≤ 14 % 封顶（封顶后的 s 照样量过几何）；砸下先保 18 px 灰块、少沉一点（12 → 9 → 6 → 3 → 0），都不行再按原来的下沉减薄灰块。
 灰块变薄常常不是离障碍太近，而是刊头亮度：灰块帧（砸下 / 下沉 / 原位）也要 ≤ 14 %，字多、灰块面积大的卡先碰到这条。"""
 from __future__ import annotations
 
-import itertools
 import logging
 import math
 
@@ -39,7 +39,7 @@ ENABLED = True                     # 代码常量：False = 动效全关（r13 �
 MOTION_ENV = "SEAMSTRESS_REPORT_MOTION"   # 运维开关：0 / off / false / no = 只回滚动效（拼旗卡、叠放雷达照旧）
 LOOP_MS = 7000                     # 一圈（规格 §2.1 / §3.3 的时间表就是按 7 000 ms 排的；盲评「每 7 秒一次共 3 次不烦」5/5）
 LOOPS = 3                          # NETSCAPE 循环次数：放完停在静态卡上
-DROP = 0.92                        # 第 0 档超过预算的 92 % → 第 1 档（lean）；再超 → 只发静态 PNG（规格 §5 降档规则）
+DROP = 0.92                        # 第 0 档超过预算的 92 % → 第 1 档（lean）；再超 → 照 PR 1 出动图（规格 §5 降档规则；见 gif）
 U, SS = C.SCALE, C.SS              # 导出 px / u；画布 px / 导出 px
 CLIP = 9                           # 左卡框（x < 9）、上边框（y < 9：外金边 + 线 + 抗锯齿行）每帧是静态像素
 CLIP_R = 8                         # 右卡框：x ≥ 导出宽 − 8（含抗锯齿列）每帧是静态像素
@@ -73,7 +73,8 @@ LOSE = {
     "punct_h": 0.31, "punct_low": 0.45,                       # 标点不挤出：贴着行底的小连通块（高、宽 < 0.31 行高，顶边在 45 % 以下）
     "grid": (21, 11),
     # 退化下限：解出来的块印太弱（抬不起来、砸不下去、灰块太薄）就不做动效，这张卡照 PR 1 出动图（雷达不动、字标扫光）。
-    # 数是压测真句子池（team_roast.json 中英 × 有 / 没有胶囊）定的，见 Slam.weak
+    # 数是压测真句子池（team_roast.json 中英 × 有 / 没有胶囊）定的，见 Slam.weak。解几何改成分支定界以后真句子池 304 张全部
+    # 过线（抬手最低 1.082，灰块都是 18 px）；下限留着给对抗文本（整句重复、超长句：灰块 11 px）
     "floor": {"smax": 1.08, "n": 12},
 }
 BLOCK_N = LOSE["block"]
@@ -83,10 +84,14 @@ GREY = LOSE["grey"]
 COARSE = 3                         # 解几何时先在 ÷ 3 的粗一档上筛支点
 
 
-CAND = 12                          # 粗一档筛出来的前几个支点按导出 px 重解
 COARSE_R = 2                       # 粗一档量障碍时半径少算几格（「有墨就算」墨迹、障碍各多一圈 + 缩放取整）
 COARSE_N = 4                       # 粗一档的 s 二分几次（1 格 = 3 px，再细没有意义；导出 px 那一遍二分 8 次）
-KEEP_IN = 1                        # 粗一档的胶囊：整格在胶囊里的格再往里收几格
+# 粗一档的胶囊：整格在胶囊里的格再往里收几格。要收的量（粗格）：看得见的墨迹「有墨就算」最多外扩 (Q − 1) / Q 格、再被放大
+# ≤ s_cap 倍（≤ 0.77）+ 粗一档摆位取整 0.5 + 粗一档 BILINEAR 按 127 取的采样 0.5 + 导出 px 那一遍的取整和采样（2 × 0.5 px = 0.33 格）
+# ≈ 2.1 格。收 1 格不够（PR 189 第二轮审查：胶囊卡 138 841 次粗拒里 147 次导出 px 放得下）；收 2 格，四项同时顶满的那 0.1 格
+# 实际不会凑齐：密扫（tests/test_report_motion 的不变量测试、压测脚本 200 张卡、15 万次粗拒，其中胶囊卡 13.8 万次）0 次错杀。粗一档只会放过、不会错杀是
+# solve_lift / drop 能剪枝的前提（剪掉的支点导出 px 也一定不更好）。
+KEEP_IN = 2
 LADDER = (1.15, 1.125, 1.1, 1.075, 1.05, 1.025, 1.01)   # 抬手 s 先按这几档从大往小找第一个放得下的，再往上一档二分（放不放得下对 s 不单调）
 
 
@@ -542,20 +547,21 @@ class Slam(Motion):
         tk = (sx, sy, P, dy, coarse)                           # 同一个变换换几个 r 连着量（余量）：缩放后的墨迹 / 胶囊判定只算一次
         last = self._last
         if last is None or last[0] != tk:
-            m, pos = self.placed(ink, sx, sy, P, dy, box=box)
-            last = self._last = [tk, _bin(m, 127), pos, None]  # 缩放后的二值墨迹：按像素中心取（同原型的逐点变换，不多一圈）
-        m, (x0, y0) = last[1], last[2]
-        if x0 < 0 or y0 < 0 or x0 + m.width > g.width or y0 + m.height > g.height:
-            return False
-        if _hits(m, g.crop((x0, y0, x0 + m.width, y0 + m.height))):
-            return False
-        if self.keep:
-            if last[3] is None:
+            last = self._last = [tk, None, None, None]
+        if self.keep:                                          # 胶囊先量（和 r 无关，一个变换只量一次）：贴着胶囊的卡，粗一档放过、
+            if last[3] is None:                                # 导出 px 拒掉的几乎都是胶囊，先量它省一次缩放
                 v, vp = self.placed(vis, sx, sy, P, dy, box=box)
                 v = _bin(v, 127)
                 last[3] = not _hits(v, keep.crop((vp[0], vp[1], vp[0] + v.width, vp[1] + v.height)))
-            return last[3]
-        return True
+            if not last[3]:
+                return False
+        if last[1] is None:
+            m, pos = self.placed(ink, sx, sy, P, dy, box=box)
+            last[1], last[2] = _bin(m, 127), pos               # 缩放后的二值墨迹：按像素中心取（同原型的逐点变换，不多一圈）
+        m, (x0, y0) = last[1], last[2]
+        if x0 < 0 or y0 < 0 or x0 + m.width > g.width or y0 + m.height > g.height:
+            return False
+        return not _hits(m, g.crop((x0, y0, x0 + m.width, y0 + m.height)))
 
     def grid(self):
         bb = self.ink_m.getbbox()
@@ -566,10 +572,14 @@ class Slam(Motion):
                 f = (i / (nx - 1), j / (ny - 1))
                 yield f, (x0 + f[0] * (x1 - x0), y0 + f[1] * (y1 - y0))
 
-    def lift(self, P, hi: float, coarse: bool, n: int = 8) -> float:
+    def lift(self, P, hi: float, coarse: bool, n: int = 8, bound: bool = False) -> float:
         """这个支点上最大的 s（≤ hi；顶点和抬手两帧都要放得下）。放不放得下对 s 不单调（胶囊、凹进去的障碍：s 大一点反而
         放得下），所以不从 1 往上二分：先按 LADDER 从大往小找第一个放得下的档，再在它和上一档之间二分；返回的 s 一定量过、
-        放得下。哪一档都放不下 → 1.0（这个支点不抬）。"""
+        放得下。哪一档都放不下 → 1.0（这个支点不抬）。
+        bound：返回的不是 s，而是同一个支点、同一个 hi 按导出 px 解出来的 s 的上界（粗一档用：粗一档只会放过、不会错杀 ⇒
+        导出 px 放得下的档粗一档也放得下，所以导出 px 停的档不会比粗一档高；同一档里两边二分的中点一样，直到导出 px 第一次
+        说放不下，此后它的区间整个在粗一档的下界以下；粗一档少分几次，导出 px 的结果也落在粗一档最后那个区间里 ⇒ 上界 =
+        粗一档最后的区间上沿，第一档 hi 就放得下时 = hi，哪一档都放不下时 = 1.0）。"""
         ease = LOSE["ease"]
         ok = lambda s: self.fits(s, s, P, coarse=coarse) and all(                       # noqa: E731
             self.fits(1 + e * (s - 1), 1 + e * (s - 1), P, coarse=coarse) for e in ease)
@@ -586,6 +596,8 @@ class Slam(Motion):
         for _ in range(n):
             mid = (lo + up) / 2
             lo, up = (mid, up) if ok(mid) else (lo, mid)
+        if bound:
+            return up
         s = math.floor(lo * 1000) / 1000
         return s if s >= lo or ok(s) else math.floor(v * 1000) / 1000
 
@@ -609,39 +621,44 @@ class Slam(Motion):
             return
         self.solve_drop()
 
+    def room(self, s, P, coarse: bool = False) -> int:
+        """顶点帧（s，支点 P）的余量：r0 + room 放得下、r0 + room + 1 放不下（0 … 16；r0 都放不下 = −1）。r 越大越难放（单调），
+        按 1 px 二分。coarse：粗一档量（只会放过 ⇒ 粗一档的余量 ≥ 导出 px 的余量，是它的上界）。"""
+        base, lo, hi = self.r0, 0, 16
+        if not self.fits(s, s, P, r=base, coarse=coarse):
+            return -1
+        if self.fits(s, s, P, r=base + hi, coarse=coarse):
+            return hi
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            lo, hi = (mid, hi) if self.fits(s, s, P, r=base + mid, coarse=coarse) else (lo, mid)
+        return lo
+
     def solve_lift(self):
+        """抬手：支点取墨迹框里 21 × 11 个点，每点解最大的 s（封顶 s_cap，抬手两帧也要放得下），取 (s, 余量, 居中, 网格序) 最大的
+        支点。分支定界：先在粗一档上给每个支点算 s 的上界（lift(bound=True)）和这个上界处余量的上界，按上界从大往小逐个按
+        导出 px 解，上界已经比解到的最好还差就停。粗一档只会放过、不会错杀 ⇒ 剪掉的支点导出 px 也不会更好：结果和 231 个支点
+        全按导出 px 解（fine-only 穷举）逐位相同（PR 189 第二轮审查：只验前 12 + 6 个粗一档候选时，真句子池 8 张卡错过了
+        1.10–1.13 的支点，最好的那个排在粗一档第 62 名）。"""
         cap = LOSE["s_cap"]
-        # 抬手：支点取墨迹框里 21 × 11 个点，每点二分最大的 s（封顶 cap，中间两帧也要放得下）；先取 s 最大，再取余量最大。
-        # 先在粗一档上筛，选中的支点按导出 px 再二分一次
-        rs = [self.r0 + d for d in (0, 3, 6, 9, 12)]
         cand = []
-        for f, P in self.grid():
-            s = self.lift(P, cap, True, COARSE_N)
-            if s <= 1.0 + 1e-3:
+        for i, (f, P) in enumerate(self.grid()):
+            ub = self.lift(P, cap, True, COARSE_N, bound=True)
+            if ub <= 1.0 + 1e-3:                                   # 粗一档都抬不起来 ⇒ 导出 px 也抬不起来
                 continue
-            room = next((r for r in reversed(rs) if self.fits(s, s, P, r=r, coarse=True)), 0)   # r 越大越难放：从大往小第一个
-            cand.append(((s, room, -abs(f[0] - .5) - abs(f[1] - .5)), P))
+            # 余量的上界只在 s = ub 处成立；导出 px 的 s < ub 时反正比上界那一档差，不影响按字典序剪枝
+            cand.append(((ub, self.room(ub, P, coarse=True), -abs(f[0] - .5) - abs(f[1] - .5), -i), P))
         cand.sort(key=lambda t: t[0], reverse=True)
-        top = [c for c in cand if c[0][0] >= cand[0][0][0] - 1e-9] if cand else []
-        if len(top) > CAND:                                        # s 一样大的支点很多：均匀取 CAND 个（含余量最大的那几个）
-            top = top[:CAND // 2] + top[CAND // 2::max(1, (len(top) - CAND // 2) // (CAND - CAND // 2))][:CAND - CAND // 2]
         best = None
-        base = self.r0
-        for key, P in top + [c for c in cand if c not in top][:CAND // 2]:   # 按导出 px 重解：s，再按 1 px 量余量
-            if best is not None and key[0] < best[0][0]:
+        self.fine_n = 0                                            # 按导出 px 解了几个支点（压测 / 测试看剪枝）
+        for key, P in cand:
+            if best is not None and key < best[0]:                 # 上界已经不如解到的最好：后面的只会更差
                 break
-            s = self.lift(P, key[0], False)
+            self.fine_n += 1
+            s = self.lift(P, cap, False)
             if s <= 1.0 + 1e-3 or (best is not None and s < best[0][0]):
                 continue
-            lo, hi = 0, 16                                         # 余量：base + lo 放得下，base + hi 放不下（base 都放不下记 -1）
-            if not self.fits(s, s, P, r=base):
-                lo = hi = -1
-            elif self.fits(s, s, P, r=base + hi):
-                lo = hi
-            while hi - lo > 1:
-                mid = (lo + hi) // 2
-                lo, hi = (mid, hi) if self.fits(s, s, P, r=base + mid) else (lo, mid)
-            k2 = (s, lo, key[2])
+            k2 = (s, self.room(s, P), key[2], key[3])
             if best is None or k2 > best[0]:
                 best = (k2, P)
         return best
@@ -664,13 +681,15 @@ class Slam(Motion):
             self.n -= 1
 
     def drop(self, land: int) -> None:
-        """下沉 land px 的砸下 / 下沉两帧：压扁按表依次取第一个有支点放得下的（底边优先、再水平居中），两帧各解加粗。"""
+        """下沉 land px 的砸下 / 下沉两帧：压扁按表依次取第一个有支点放得下的；支点按规格的「底边支点」优先（网格最下一排
+        先，再水平居中，同原型 solve_squash 的 key），这一排都放不下才往上一排找。每个支点先过粗一档（只会放过、不会错杀），
+        过了再按导出 px 验，按顺序第一个放得下的就是：结果和全按导出 px 逐个验逐位相同（PR 189 第二轮审查：原来只验粗一档
+        放过的前 12 个）。两帧各解加粗。"""
         self.land = land
         pts = sorted(self.grid(), key=lambda t: (-t[0][1], abs(t[0][0] - .5)))
         self.sq, self.sq_pivot = None, None
         for sq in LOSE["squash"]:
-            cand = itertools.islice((P for f, P in pts if self.fits(sq[0], sq[1], P, land, coarse=True)), 12)
-            hit = next((P for P in cand if self.fits(sq[0], sq[1], P, land)), None)
+            hit = next((P for f, P in pts if self.fits(sq[0], sq[1], P, land, coarse=True) and self.fits(sq[0], sq[1], P, land)), None)
             if hit is not None:
                 self.sq, self.sq_pivot = sq, hit
                 break
@@ -697,14 +716,24 @@ class Slam(Motion):
         return head_y(self.compose(**p) or self.static, self.v1_b) / self.y0 - 1
 
     def lum_cap(self, s: float) -> float:
-        """白字整块放大会让刊头变亮：顶点帧 271 下刊头 ΔY 超过 lum 就把 s 往下二分。"""
-        if self.lum_dy(sx=s, P=self.pivot) <= LOSE["lum"]:
+        """白字整块放大会让刊头变亮：顶点帧 271 下刊头 ΔY 超过 lum 就把 s 往下二分到亮度的上限，再在这个上限以下按同一条
+        量过的路（lift：顶点 + 抬手两帧都放得下）重解（放不放得下对 s 不单调：亮度压下来的 s 不一定放得下）。返回的 s 一定
+        量过几何、亮度也 ≤ lum；一档都放不下 → 1.0。"""
+        lim = LOSE["lum"]
+        if self.lum_dy(sx=s, P=self.pivot) <= lim:
             return s
-        lo, hi = 1.0, s
-        for _ in range(9):
-            mid = (lo + hi) / 2
-            lo, hi = (mid, hi) if self.lum_dy(sx=mid, P=self.pivot) <= LOSE["lum"] else (lo, mid)
-        return math.floor(lo * 1000) / 1000
+        hi = s
+        while hi > 1.0 + 1e-3:
+            lo, up = 1.0, hi
+            for _ in range(9):
+                mid = (lo + up) / 2
+                lo, up = (mid, up) if self.lum_dy(sx=mid, P=self.pivot) <= lim else (lo, mid)
+            hi = math.floor(lo * 1000) / 1000
+            got = self.lift(self.pivot, hi, False) if hi > 1.0 + 1e-3 else 1.0
+            if got <= 1.0 + 1e-3 or self.lum_dy(sx=got, P=self.pivot) <= lim:
+                return got if got > 1.0 + 1e-3 else 1.0
+            hi = got - 0.001                                       # 亮度对 s 也不一定单调：重解出来的又亮了 → 再往下
+        return 1.0
 
     def stroke(self, im) -> float:
         """笔画宽（导出 px）= 2 × 面积 / 周长；面积 = 这一句框里离字面色比离底版近的像素（胶囊、别的墨迹不算）。"""
@@ -864,7 +893,8 @@ def prepare(cv):
 
 
 def gif(cv, mo, budget: int):
-    """按定稿时间线出 GIF：第 0 档 → 超过 budget × DROP → 第 1 档（lean）→ 再超 → None（只发静态 PNG）。
+    """按定稿时间线出 GIF：第 0 档 → 超过 budget × DROP → 第 1 档（lean）→ 再超 → None（charts 照 PR 1 出动图，PR 1 也放不下
+    才只发静态 PNG；规格 §5 写的是直接发 PNG，PR 189 审查改成先退回 PR 1 那张更小的动图）。
     → (bytes | None, info)。info 同 charts._motion_gif（"plan" = 档，"encodes" = 编码次数），另带 "motion" / "loops"。"""
     prev = list(getattr(cv, "gif_colors", None) or ())
     cv.gif_colors = prev + [c for c in mo.gif_colors if c not in prev]
