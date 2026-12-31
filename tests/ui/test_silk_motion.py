@@ -366,7 +366,8 @@ def test_press_feedback(env, lv, sel):
     # 松手 --d-fast 回位（pr6d：会换数据的按下——试听钮、换一首——压痕 / 平针 / 平针圈留着等回话，见 test_press_pending_holds_until_data；
     # 试听钮的回话按真实时间随时可能到，到了新旗会抬起（卡片 translateY），所以卡片的 transform 放到全部走完以后再查）
     assert {k: end[k] for k in ("op", "eye", "eyeOp")} == {"op": "", "eye": 0, "eyeOp": ""}, end
-    assert end["tf"] == "" or sel == "#lg-dragon .lg-act", end
+    # pr6h（评审 landing-pr6f-motion「press 133ms 断了一帧」）：会换数据的按下（试听钮、换一首）松手后沉着等回话、不回位（见 test_silk_held_press.py），回话到了才交给新状态
+    assert end["tf"] == "" or sel in ("#lg-dragon .lg-act", "#st-sw"), end
     if sel.endswith(".lg-name") or lv != "full":
         assert end["marks"] == 0 and end["pin"] == 0, end
     assert S.js("() => ['press', 'eye', 'release'].some(k => MO.TL.live(k))") is False   # （点试听会换场景：那条时间轴不归这里管）
@@ -407,15 +408,17 @@ def test_cards_hang_in_on_return(env, lv):
     S.js("() => NAV.go('music', 'key')")
     f0 = S.js("() => [...document.querySelectorAll('#lkr .lg-card')].map(c => [c.style.opacity, c.style.transform])")
     if lv == "full":
-        # 第 0 帧就是起始态（不闪终态）：pr6f 起卡片不写透明度，收在缎带上（scaleY 从 0 起；第一列在针前沿后面，第 0 帧已经放下来一点）
-        assert all(o == "" and t.startswith("scaleY(") for o, t in f0), f0
-        assert all(float(t[7:-1]) <= .05 for _, t in f0[3:]), f0
+        # 第 0 帧就是起始态（不闪终态）：pr6h 起卡片整张都在（不写透明度、不写 transform——pr6f 的 scaleY 展开把字压扁、读成逐列出现），
+        # 只有每张卡上沿那道平针（.sx-est）从 0 起跟着前沿缝；后两列的平针还没开始
+        assert all(o == "" and t == "" for o, t in f0), f0
+        est = S.js("() => [...document.querySelectorAll('#lkr .lg-card')].map(c => { const n = c.querySelector('.sx-est'), m = n && /scaleX\\(([-\\d.]+)\\)/.exec(n.style.transform); return m ? +m[1] : -1; })")
+        assert all(v >= 0 for v in est) and all(v <= .05 for v in est[3:]), est
         # 缎带也从 0 起（pr6c：硬切以后针在按键那一帧就起走，第 0 帧最多缝出一点点）
         assert S.js("() => [...document.querySelectorAll('#lkr .lg-grp')].every(g => parseFloat(g.style.getPropertyValue('--sx-rb')) <= .1)")
         seen = []
         for _ in range(40):                                                         # 逐帧：针在走时，针左边的卡已经挂好、右边的还没开始
             S.js("() => __moAdv(16, 16)")
-            mid = S.js("""() => ({sc: [...document.querySelectorAll('#lkr .lg-card')].map(c => { const m = /scaleY\\(([-\\d.]+)\\)/.exec(c.style.transform); return m ? +m[1] : 1; }),
+            mid = S.js("""() => ({sc: [...document.querySelectorAll('#lkr .lg-card')].map(c => { const n = c.querySelector('.sx-est'), m = n && /scaleX\\(([-\\d.]+)\\)/.exec(n.style.transform); return m ? +m[1] : 1; }),
               rb: [...document.querySelectorAll('#lkr .lg-grp')].map(g => g.style.getPropertyValue('--sx-rb')), nd: document.querySelectorAll('.sx-nd').length})""")
             if mid["nd"] == 1 and mid["sc"][0] == 1 and mid["sc"][-1] == 0 and mid["rb"][0] == "" and mid["rb"][-1] != "":
                 seen.append(mid)
@@ -424,7 +427,7 @@ def test_cards_hang_in_on_return(env, lv):
         assert all(o == "" and t == "" for o, t in f0), f0
     S.js("() => __moAdv(1200, 16)")
     end = S.js("() => [...document.querySelectorAll('#lkr .lg-card')].map(c => c.style.opacity + c.style.transform).join('')")
-    assert end == "" and S.js("() => MO.activeCount()") == 0
+    assert end == "" and S.js("() => MO.activeCount()") == 0 and S.js("() => document.querySelectorAll('.sx-est').length") == 0
     assert S.js("SILKFX.n.entry") == (1 if lv == "full" else 0)
     S.close()
 
@@ -1419,7 +1422,13 @@ def test_press_sinks_and_needle_prick_flash(env, lv, what):
     else:
         assert f0["n"] == 0 and f0["tf"] == "", f0
     S.js("() => __moAdv(MO.D.fast + 2, 16)")
-    assert S.js("() => document.querySelectorAll('.sx-flash, .sx-eye').length") == 0
+    # pr6h（评审 landing-pr6f-motion「press 133ms 断了一帧」4/5）：针扎那一下照旧 --d-fast 内走完（针眼删掉、亮闪的时间轴走完）；
+    # 会换数据的按下（试听钮 / 换一首 / 播放键，回话被挡着）亮边收到 .5 留着等回话，不会换数据的（卡片名字）亮边收到 0、删掉
+    held = what != "card-name" and lv != "off"
+    assert S.js("() => document.querySelectorAll('.sx-eye').length") == 0
+    assert S.js("() => document.querySelectorAll('.sx-flash').length") == (1 if held else 0)
+    if held:
+        assert abs(S.js("() => +getComputedStyle(document.querySelector('.sx-flash')).opacity") - .5) < .02
     if lv != "off":
         assert S.js("() => __moLog.filter(l => l.kind === 'flash').slice(-1)[0].end") <= S.js("() => MO.D.fast") + 16      # （冻结时钟按 16ms 一步推：记下的结束时刻落在下一步上）
     S.P.p.mouse.up()
@@ -1429,16 +1438,18 @@ def test_press_sinks_and_needle_prick_flash(env, lv, what):
 ENT1 = """() => { const e = STAGE._ST.el, nd = e.wave.querySelector('.sx-nd'), wr = e.wave.getBoundingClientRect(), m = nd && /translate\\(([-\\d.]+)px/.exec(nd.style.transform);
   const vis = n => { let o = 1; for (let x = n; x && x.nodeType === 1; x = x.parentElement) o *= +getComputedStyle(x).opacity; return +o.toFixed(4); };
   return {t: MO.now(), nds: document.querySelectorAll('.sx-nd').length, nx: m ? wr.left + +m[1] : null, front: MO.G.front, base: MO.G.base,
-    cards: [...e.lg.querySelectorAll('.lg-card')].map(c => { const r = /scaleY\\(([-\\d.]+)\\)/.exec(c.style.transform);
-      return {x: c.getBoundingClientRect().left, s: r ? +r[1] : (c.style.transform ? -1 : 1), op: c.style.opacity}; }),
+    cards: [...e.lg.querySelectorAll('.lg-card')].map(c => { const n = c.querySelector('.sx-est'), r = n && /scaleX\\(([-\\d.]+)\\)/.exec(n.style.transform), b = c.getBoundingClientRect();
+      return {x: b.left, r: b.right, h: b.height, s: r ? +r[1] : (n ? -1 : 1), op: c.style.opacity}; }),
     top: vis(e.name), bottom: vis(e.lg), ctf: [...e.lg.querySelectorAll('.lg-card')].map(c => c.style.transform).join(''), live: MO.TL.live('entry') || NAV.busy()}; }"""
 
 
 @pytest.mark.parametrize("lv", ["full", "lite", "off"])
 def test_entry_is_one_motion_top_and_bottom(env, lv):
     """第 2 条（5/5：上半舞台 0ms 整块硬切、下半卡片区是空的，33ms 起第一列半透明浮现——上下割裂）：回到配乐页是一个动作。
-    full：按键那一帧上下两半一起是起始态（丝带门控在左端 = 波形是平线、卡片收在缎带上）；全程只有一根针，走在波形上；同一个前沿缝丝带、放卡片——
-    每一帧，已经整张放下来的卡都在针的左边附近，还收着的卡都在针的右边附近（±200px）；卡片从不写透明度（擦入，不是淡入）；输入 → 走完 ≤ 400ms。
+    full：按键那一帧上下两半一起是起始态（丝带门控在左端 = 波形是平线、卡片上沿的平针在 0）；全程只有一根针，走在波形上；同一个前沿缝丝带、缝卡片上沿——
+    每一帧，上沿已经缝满的卡都在针的左边附近，还没开始缝的卡都在针的右边附近（±200px）；输入 → 走完 ≤ 400ms。
+    pr6h（评审 landing-pr6f-motion 第 1 条 5/5：0ms 只有第一列、字被纵向压扁，二、三列 133 / 167ms 才出现）：卡片从不写透明度、也不写 transform——
+    每一帧每张卡都是整张（高度 = 落定后的高度），针走过只加线。
     lite：只有透明度，上下两半每一帧的可见度一样（整页一起进），卡片不写 transform、没有针。off：按键那一帧就是终态。"""
     S = frozen(env, lv)
     S.js("() => NAV.go('party', 'key')")
@@ -1454,9 +1465,12 @@ def test_entry_is_one_motion_top_and_bottom(env, lv):
     assert not fr[-1]["live"], fr[-1]
     if lv == "full":
         assert fr[0]["front"] <= .05 and fr[0]["base"] == 0, fr[0]                   # 上半：丝带从平线起（和下半同一帧开始）
-        assert all(c["s"] <= .05 for c in fr[0]["cards"][3:]), fr[0]                   # 下半：后两列还收着
+        assert all(0 <= c["s"] <= .05 for c in fr[0]["cards"][3:]), fr[0]              # 下半：后两列上沿的平针还没开始
         assert all(x["nds"] <= 1 for x in fr), [x["nds"] for x in fr]                   # 只有一根针
         assert all(c["op"] == "" for x in fr for c in x["cards"]), "卡片写了透明度"
+        assert all(x["ctf"] == "" for x in fr), [x["ctf"] for x in fr if x["ctf"]][:2]   # pr6h：卡片不写 transform（不缩放、不压扁字）
+        hs = [c["h"] for c in fr[-1]["cards"]]
+        assert all(abs(c["h"] - h) < .5 for x in fr for c, h in zip(x["cards"], hs)), "有一帧卡片不是整张"
         on = [x for x in fr if x["nx"] is not None and x["nds"] == 1]
         assert len(on) >= 8, len(on)
         for x in on:

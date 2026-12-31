@@ -11,7 +11,9 @@
 //   4. 按下（A13 / B2，功能表 C3 试听）：舞台按钮 = 当帧沉 1px、缩到 .92 / .95 + 平针圈；卡片（名字或试听钮）= 当帧下沉 3px、.98 + 压痕 + 旗顶平针（.sx-pin）；
 //      落点针眼凹点 .4 → 1.3 淡出（--d-fast）；松手 --d-fast 回位（会换数据的按下：标记留给 0. 等回话，数据到了交给新状态）。
 //      pr6f：沉得更深（卡片 4px + .97，播放键 2px + .90，其余 2px + .93）+ 同一帧「针扎」亮闪（亮边 .sx-flash + 亮针眼，--d-fast 内 1 → 0；lite 只有亮边透明度）。
-//   5. 回到配乐页（C10，§5.8 的旗子那一段）：上下两半一起硬切 + 一根针沿波形走一趟（--d-slow --ease-sew，pr6f）：丝带、大字下的平针、组缎带、卡片（从缎带上垂下展开，scaleY，不写透明度）都跟着同一个前沿。
+//   5. 回到配乐页（C10，§5.8 的旗子那一段）：上下两半一起硬切 + 一根针沿波形走一趟（--d-slow --ease-sew，pr6f）：丝带、大字下的平针、组缎带、卡片上沿的平针都跟着同一个前沿；
+//      pr6h：卡片按键那一帧就整张在（不缩放、不写 transform / 透明度），针走过只加线（.sx-est），不再一列一列展开。
+//   4b. pr6h：会换数据的按下，按下态（沉着 + 亮边留在 .5）一直留到提交 / 等待态接手，提交那一帧起 --d-fast 交给新状态（不再松手就回位、亮边 --d-fast 收到 0 → 提交前空一帧）。
 //   6. 开始放歌 / 继续（§3 A2 打结、A2b 起线）：起线 = 针把平线缝成丝带（--d-base），新旗跟着针缝上，线结弹到位（--sx-k）；pr6e：新出现的字 / 字形 / 旗在提交帧直接全亮（不淡入）。
 //      打结 = 线结 .75 → 1。pr6f：丝绸里继续和开始放歌一样等后端回话才翻（FX.replyFirst，index.html stopMusic），字形和状态同一帧换。
 //   7. 标题区换字（pr6g，PM 12-31 B）：换场景 / 换歌 / 开始放 / 继续提交那一帧，旧字留成满亮的淡影、新字 .3 起，--d-snip / --d-fast 交叉；字号变了两层一起匀速变；
@@ -80,7 +82,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   }
   // 提交前：把这一帧的旧丝带拍下来当淡影，门控切到「针从左端起」（提交里那一次补画就已经是淡影 + 还没长出来的新丝带）
   const ghostOn = () => { const G = MO.G; G.ghost = W.MUSIC && MUSIC.ribbonSnap ? MUSIC.ribbonSnap() : null; G.base = 0; G.front = 0; G.dim = 1; };
-  const gClear = () => { const G = MO.G; G.base = 1; G.front = 1; G.dim = 1; G.ghost = null; STAGE.repaint(); };
+  const gClear = () => { const G = MO.G; G.base = 1; G.front = 1; G.dim = 1; G.ghost = null; G.swell = 1; STAGE.repaint(); };
   const GA = () => (W.MUSIC && MUSIC.ghostA) || .6;
   // 大字下面缝一道（pr6b，评审「变暗 → 换字 → 变亮是普通网页」）：提交那一帧，一道 --mist 平针（虚线 6 / 4）从字的左端 scaleX 0 → 1（--d-fast --ease-out，和提亮同长），
   // 然后 --d-fold 淡出。量一次字的文字框（提交后、不在提交里），只写 transform / opacity
@@ -125,9 +127,12 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   // 屏上永远只有一套数据：等回话期间什么都还没提交，提交是同一帧整份换。
   let PEND = null, PRE = null;
   const hi = (c, v) => { if (c) c.style.setProperty('--sx-hi', v.toFixed(3)); };
-  const markNodes = M => [M.pin, M.pat, M.ring].filter(Boolean);
+  const markNodes = M => [M.pin, M.pat, M.ring, M.fl].filter(Boolean);
+  // pr6h（评审 landing-pr6f-motion「press 133ms 断了一帧」4/5）：会换数据的按下，亮边不再 --d-fast 收到 0，而是 1 → FL_HOLD 留着（归等回话管），
+  //   卡片 / 按钮也不在松手时回位（P.hold），一直沉着到提交（或等待态接手），提交那一帧起 --d-fast 交给新状态——按下态和新状态之间没有空帧
+  const FL_HOLD = .5;
   function pend(kind, marks) {
-    if (lvl() !== 'full' || !shown()) return null;
+    if (lvl() === 'off' || !shown()) return null;                  // pr6h：lite 也等（只有亮边透明度留着）
     dropPend(); MO.TL.finish('scene'); MO.TL.finish('song'); MO.TL.finish('play');
     const d = D(), P = PEND = {kind, marks: marks || {}, taken: false};
     FX.n.pend++;
@@ -135,24 +140,30 @@ if (ON && W.STAGE && W.MO && MO.TL) {
       {t: 0, d: 0, fn: () => {}},
       {t: d.hold, d: d.exitBar, e: E.out, fn: k => {                    // --d-hold 没回话：标记淡掉
         if (P.taken) return;
-        const M = P.marks; op(M.pin, 1 - k); op(M.pat, .7 * (1 - k)); op(M.ring, .9 * (1 - k));
+        const M = P.marks; op(M.pin, 1 - k); op(M.pat, .7 * (1 - k)); op(M.ring, .9 * (1 - k)); op(M.fl, FL_HOLD * (1 - k));
+        if (P.hold) P.hold.put(1 - k);                                   // 沉着等的那张 / 那颗跟着回位
       }},
-    ], {onEnd: () => { if (PEND === P) PEND = null; if (!P.taken) markNodes(P.marks).forEach(n => n.remove()); }});
+    ], {onEnd: () => { if (PEND === P) PEND = null; if (!P.taken) { markNodes(P.marks).forEach(n => n.remove()); unhold(P); } }});
     return P;
   }
+  const unhold = P => { const H = P && P.hold; if (H) { P.hold = null; H.put(0); H.tg.style.transformOrigin = ''; } };
   function dropPend() { if (PEND) MO.TL.finish('pend'); }
   // 数据到了（提交的那个任务里）：把等回话收下来（按下留下的标记）；没有 = null
   function takePend() { const P = PEND; if (!P) return null; P.taken = true; PEND = null; MO.TL.finish('pend'); return P; }
   // 交接：标记 --d-fast 交给新状态（压痕淡掉、平针圈往按钮里收着淡掉；旗顶平针：sewPin = 由缝新旗的针吃进去，否则淡掉）
   function handoff(P, segs, nodes, sewPin) {
     if (!P) return;
-    const M = P.marks; nodes.push(...markNodes(M));
+    const M = P.marks, full = lvl() === 'full', H = P.hold, f0 = M.fl ? +(M.fl.style.opacity || 0) : 0; nodes.push(...markNodes(M));
     if (M.ring) M.ring.style.transformOrigin = '50% 50%';
-    segs.push({t: 0, d: D().fast, e: E.out, fn: k => {
+    // pr6h：沉着等的那张 / 那颗（P.hold）从按下的深度 --d-fast 回位——提交那一帧还是按下的样子，之后交给新状态；亮边从留着的 FL_HOLD 淡掉（lite：只有亮边，--d-lite 匀速）
+    segs.push({t: 0, d: full ? D().fast : D().lite, e: full ? E.out : E.lin, fn: k => {
       if (M.pat) op(M.pat, .7 * (1 - k));
-      if (M.ring) { op(M.ring, .9 * (1 - k)); tf(M.ring, `scale(${(.94 - .1 * k).toFixed(4)})`); }
+      if (M.ring) { op(M.ring, .9 * (1 - k)); if (full) tf(M.ring, `scale(${(.94 - .1 * k).toFixed(4)})`); }
       if (M.pin && !sewPin) op(M.pin, 1 - k);
+      if (M.fl) op(M.fl, f0 * (1 - k));
+      if (H) { H.put(1 - k); if (k >= 1) H.tg.style.transformOrigin = ''; }
     }});
+    if (H) P.hold = null;
   }
 
   // ---------- 1. 换场景 ----------
@@ -172,6 +183,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     let newC = (e.cards[m.playing] || {}).c || null; if (newC === oldC) newC = null;
     const h0 = full ? .6 : .5;
     const pin = P && P.marks.pin, sewPin = !!(full && pin && newC && newC.contains(pin));
+    const held = !!(P && P.hold && P.hold.tg === newC);                // pr6h：被按的就是新卡、还沉着：由交接从按下的深度抬回来（不再另起 8px 的抬起，两个写者会跳）
     handoff(P, segs, nodes, sewPin);
     if (oldC) { oldC.style.removeProperty('--sx-hi'); flagClear(oldC); }
     let sewIn = () => {}, th = null;
@@ -188,7 +200,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
       folds = [...e.st.querySelectorAll('.sk-cur .sk-l1')];
       segs.push(
         {t: 0, d: d.cloth, e: E.inOut, fn: k => { const v = (Math.sin(Math.PI * k) * foldAmp(8)).toFixed(2); folds.forEach(f => f.setAttribute('transform', `translate(${v} 0)`)); }},
-        {t: 0, d: d.pop, e: E.pop, fn: k => tf(newC, k >= 1 ? '' : `translateY(${(8 * (1 - k)).toFixed(2)}px)`)},
+        {t: 0, d: d.pop, e: E.pop, fn: k => { if (!held) tf(newC, k >= 1 ? '' : `translateY(${(8 * (1 - k)).toFixed(2)}px)`); }},
         {t: 0, d: d.fast, e: E.out, fn: k => { sewIn(k); if (sewPin) { op(pin, k >= 1 ? 0 : 1); tf(pin, `scaleX(${Math.max(0, 1 - k).toFixed(4)})`); } }},   // 旗顶那道平针被缝新旗的针吃进去
         {t: 0, d: d.fast, e: E.out, fn: k => { if (th) { op(th, .9); tf(th, k >= 1 ? 'scaleX(1)' : `scaleX(${k.toFixed(4)})`); } }},
         {t: d.fast, d: d.fold, e: E.out, fn: k => op(th, .9 * (1 - k))});
@@ -351,7 +363,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     MO.TL.finish('scene'); MO.TL.finish('song'); MO.TL.finish('entry');
     const P = takePend();
     const newC = start ? (e.cards[m.playing] || {}).c || null : null;
-    if (start && !full) { if (P) markNodes(P.marks).forEach(n => n.remove()); return; }
+    if (start && !full) { if (P) { const s0 = [], n0 = []; handoff(P, s0, n0, false); MO.TL('flash', s0, {nodes: n0, lead: 0}); } return; }   // lite 起线提交帧即终态；留着的亮边 --d-lite 淡掉
     FX.n.play++;
     const k0 = start ? .6 : .75, nodes = [], segs = [];
     handoff(P, segs, nodes, false);
@@ -364,11 +376,17 @@ if (ON && W.STAGE && W.MO && MO.TL) {
         G.ghost = null; G.dim = 1; G.base = 0; G.front = 0; STAGE.repaint();
         segs.push({t: 0, d: d.fast, e: E.out, fn: k => tf(e.song, k >= 1 ? '' : `translateY(${(6 * (1 - k)).toFixed(2)}px)`)});
         stitchSegs(segs, nodes, 0, E.lin);                               // 起线的针匀速走：整条丝带都是新长的（没有淡影可收），--ease-sew 中段一帧缝出 1/4 条
+      } else if (W.MUSIC && MUSIC.waveWake) {
+        // pr6h 继续：丝带在提交这一帧就开始鼓起——柱高先推到活的（waveWake），画出来的高度由 swell 从平静帧 --d-fast --ease-out 缓出（提交帧走 ~1/3，3–4 帧到 90%）
+        //   丝带的逐帧画面在 index.html 那一个 rAF 里画，和共享时钟谁先跑不定：补画这一帧用当下的值，再把值推到下一帧的（rAF 先画也不会停一帧）
+        MUSIC.waveWake(); G.swell = 0;
+        segs.push({t: 0, d: d.fast, fn: (_, k) => { G.swell = k >= 1 ? 1 : E.out(k); STAGE.repaint(); if (k < 1) G.swell = E.out(Math.min(1, k + 1000 / 60 / d.fast)); }});
       }
     }
     MO.TL('play', segs, {nodes, onEnd: () => {
       tf(e.song, '');
       e.ph.style.removeProperty('--sx-k');
+      if (G.swell !== 1) { G.swell = 1; STAGE.repaint(); }
       if (newC) flagClear(newC);
       if (full && start) gClear();
     }});
@@ -422,9 +440,10 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     if (down && down.tg !== tg) unpress();
     const r = tg.getBoundingClientRect(), cx = ev.clientX, cy = ev.clientY;
     const fl = flash(tg, card, r);
-    if (L === 'lite') {                                                   // lite：只有透明度——被按的元素轻闪一下 + 亮边 1 → 0（不缩放）
+    if (L === 'lite') {                                                   // lite：只有透明度——被按的元素轻闪一下 + 亮边 1 → 0（不缩放）；会换数据的：亮边 1 → FL_HOLD 留到提交（pr6h）
       MO.TL('press', [{t: 0, d: d.instant, fn: k => op(tg, 1 - .25 * Math.sin(Math.PI * k))}], {onEnd: () => op(tg, '')});
-      MO.TL('flash', [{t: 0, d: d.fast, fn: k => op(fl, 1 - k * k)}], {nodes: [fl], lead: 0});
+      const P = kind ? pend(kind, {fl}) : null;
+      MO.TL('flash', [{t: 0, d: d.fast, fn: k => { if (!(P && P.taken)) op(fl, P ? 1 - (1 - FL_HOLD) * k * k : 1 - k * k); }}], {nodes: P ? [] : [fl], lead: 0});
       down = null; return;
     }
     if (!card) tg.style.transformOrigin = `${(cx - r.left).toFixed(1)}px ${(cy - r.top).toFixed(1)}px`;
@@ -438,7 +457,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     }
     const s0 = card ? S_CARD : b.classList.contains('st-pp') ? S_PP : S_BTN, dy = card ? DY_CARD : DY_BTN;
     const put = k => tf(tg, k <= 0 ? '' : `translateY(${(dy * k).toFixed(2)}px) scale(${(1 - (1 - s0) * k).toFixed(4)})`);
-    const P = kind ? pend(kind, {pin, pat, ring}) : null;
+    const P = kind ? pend(kind, {pin, pat, ring, fl}) : null;
     down = {tg, put, v: 1, pin, pat, ring, card, P};
     put(1); op(pat, .9); op(ring, .9);                                                               // 当帧沉到底、压痕 / 平针圈就在
     MO.TL('press', [{t: 0, d: d.instant, e: E.out, fn: k => { if (pin && !(P && P.taken)) { op(pin, 1); tf(pin, `scaleX(${(.5 + .5 * k).toFixed(4)})`); } }}]);
@@ -446,7 +465,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     const eye = document.createElement('i'); eye.className = 'sx-eye'; eye.setAttribute('aria-hidden', 'true'); eye.style.left = cx + 'px'; eye.style.top = cy + 'px'; document.body.append(eye);
     op(eye, 1); tf(eye, 'scale(.6)'); op(fl, 1);
     MO.TL('eye', [{t: 0, d: d.fast, e: E.out, fn: (k, r) => { tf(eye, `scale(${(.6 + 1 * k).toFixed(3)})`); op(eye, 1 - r * r); }}], {nodes: [eye], lead: 0});
-    MO.TL('flash', [{t: 0, d: d.fast, e: E.out, fn: (k, r) => { op(fl, 1 - r * r); tf(fl, `scale(${(1 + .03 * k).toFixed(4)})`); }}], {nodes: [fl], lead: 0});
+    MO.TL('flash', [{t: 0, d: d.fast, e: E.out, fn: (k, r) => { if (P && P.taken) return; op(fl, P ? 1 - (1 - FL_HOLD) * r * r : 1 - r * r); tf(fl, `scale(${(1 + .03 * k).toFixed(4)})`); }}], {nodes: P ? [] : [fl], lead: 0});
   }
   function unpress() {
     const x = down; down = null; if (!x) return;
@@ -455,11 +474,12 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     const marks = [x.pin, x.pat, x.ring].filter(Boolean);
     if (lvl() !== 'full') { x.put(0); x.tg.style.transformOrigin = ''; if (!wait) marks.forEach(n => n.remove()); return; }
     const v0 = x.v || 1, own = !P;                                          // 不等回话的按下：标记归这一段，松手淡掉
+    if (wait) P.hold = {put: x.put, tg: x.tg};                              // pr6h：还在等回话——沉着不回位，归等回话管（提交 / 等待态接手时交接，没回话 --d-hold 后回位）
     MO.TL('release', [{t: 0, d: D().fast, e: E.out, fn: k => {
-      x.put(v0 * (1 - k));
+      if (!wait) x.put(v0 * (1 - k));
       if (own) { op(x.pin, 1 - k); op(x.pat, .9 * (1 - k)); op(x.ring, .9 * (1 - k)); }
       else if (PEND === P && !P.taken) { op(x.pat, .9 - .2 * k); tf(x.pat, `scale(${(1 - .03 * k).toFixed(4)})`); tf(x.ring, `scale(${(1 - .06 * k).toFixed(4)})`); }   // 收紧着等
-    }}], {lead: 0, nodes: own ? marks : [], onEnd: () => { x.put(0); x.tg.style.transformOrigin = ''; }});
+    }}], {lead: 0, nodes: own ? marks : [], onEnd: () => { if (!wait) { x.put(0); x.tg.style.transformOrigin = ''; } }});
   }
   addEventListener('pointerdown', ev => {
     if (!ST.el || !ST.el.root.contains(ev.target)) return;
@@ -486,9 +506,11 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     const show = () => {
       if (st.done || st.on) return; st.on = true;
       const r = b.getBoundingClientRect();
-      const P = PEND && PEND.kind === 'resume' && PEND.marks.ring ? takePend() : null;          // full：接手按下留下的那圈（不再按 --d-hold 淡掉）
-      let ring = P ? P.marks.ring : null;
-      if (P) markNodes(P.marks).filter(n => n !== ring).forEach(n => n.remove());
+      const P = PEND && PEND.kind === 'resume' ? takePend() : null;          // full：接手按下留下的那圈（不再按 --d-hold 淡掉）
+      let ring = P ? P.marks.ring || null : null;
+      // pr6h：按下留着的亮边、沉着的键交给等待态——--d-fast（lite --d-lite）淡掉 / 回位，不是一帧没了
+      if (P) { const s0 = [], n0 = []; handoff({marks: Object.assign({}, P.marks, {ring: null}), hold: P.hold}, s0, n0, false); P.hold = null; MO.TL('waitEnd', s0, {nodes: n0, lead: 0}); }
+      st.fromP = !!ring;
       if (!ring) { ring = mk('sx-ring', document.body); Object.assign(ring.style, {left: (r.left - 5).toFixed(1) + 'px', top: (r.top - 5).toFixed(1) + 'px', width: (r.width + 10).toFixed(1) + 'px', height: (r.height + 10).toFixed(1) + 'px'}); }
       ring.classList.add('sx-wr'); st.ring = ring; st.nodes.push(ring);
       if (L === 'full') {
@@ -499,7 +521,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
       if (L === 'off') op(ring, .9);
     };
     const segs = [{t: 0, d: 0, fn: () => {}}, {t: WAIT_MS(), d: 0, fn: show}];
-    if (L === 'lite') segs.push({t: WAIT_MS(), d: d.lite, fn: k => op(st.ring, .9 * k)});
+    if (L === 'lite') segs.push({t: WAIT_MS(), d: d.lite, fn: k => { if (!st.fromP) op(st.ring, .9 * k); }});
     if (L === 'full') segs.push({t: WAIT_MS(), d: d.fast, e: E.out, fn: k => { op(st.ring, .9); tf(st.ring, `scale(${(.94 + .06 * k).toFixed(4)})`); }},
       {t: WAIT_MS(), d: Math.max(d.ring, capMs - WAIT_MS()), fn: (k, r) => { const a = (r * Math.max(d.ring, capMs - WAIT_MS()) / d.ring) * 360; tf(st.wt, `rotate(${(a % 360).toFixed(1)}deg)`); }});
     else segs.push({t: WAIT_MS(), d: Math.max(0, capMs - WAIT_MS()), fn: () => {}});
@@ -533,6 +555,10 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   //   同一个前沿把下半的组缎带缝出来、把卡片「放下来」：针走过一张卡的左沿，那张卡从缎带上垂下来展开（scaleY 0 → 1，原点在上沿，走过 HANG px，--ease-out）——
   //   不再用透明度（卡片的透明度一直不写）。下半屏的前沿按同一个进度映射到下半屏的左右范围（和波形的左右只差几十 px，看起来是同一道缝）。
   //   针最后 20% 的路上淡掉，走到头那一帧正好没了；输入 → 走完 = --d-slow（320ms ≤ 400）。lite / off 不进这里（lite = 整页只有透明度一起进，off 瞬时）。
+  // pr6h（评审 landing-pr6f-motion 第 1 条，5/5：0ms 下半只有第一列、字被纵向压扁（scaleY 展开），第二、三列 133 / 167ms 才出现——读成逐列 stagger）：
+  //   卡片不再动：按键那一帧所有卡片整张都在（和上半同一帧硬切进来，不缩放、不写透明度、不写 transform）——字永远是原样的。
+  //   针走过时只加线：每张卡的上沿一道平针（.sx-est，--mist 虚线）跟着同一个前沿从卡的左沿缝到右沿（scaleX 0 → 1），组缎带照旧跟着缝；
+  //   这几道平针最后 30% 的路上一起淡掉（和大字下那道同一个淡法），走完全部拿掉。缝线是连续的一道前沿（列和列首尾相接），不是一列一列出现。
   const HANG = 120;
   function cardsIn(base) {
     if (!FX.on || !silk() || lvl() !== 'full') return;              // lite 跟着页面淡入、off 瞬时（和经典 sceneCardsIn 同一规则）
@@ -541,21 +567,23 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     FX.n.entry++;
     const grps = [...e.lg.querySelectorAll('.lg-grp')], wr = e.wave.getBoundingClientRect(), ww = Math.max(1, ST.waveW || wr.width);
     const gx = grps.map(g => { const r = g.getBoundingClientRect(); return [g, r.left + 12, Math.max(1, r.width - 20)]; });
-    const cx = cards.map(c => c.getBoundingClientRect().left);
-    // 下半屏前沿的范围：最左那段缎带 / 那张卡的左沿 → 最后一张卡挂好和最后一段缎带缝完里更远的那个
-    const L = Math.min(...cx, ...gx.map(([, x0]) => x0)), R = Math.max(...cx.map(x => x + HANG), ...gx.map(([, x0, w]) => x0 + w));
+    const cr = cards.map(c => { const r = c.getBoundingClientRect(); return [r.left, Math.max(1, r.width)]; });
+    // 下半屏前沿的范围：最左那段缎带 / 那张卡的左沿 → 最后一张卡的上沿缝完和最后一段缎带缝完里更远的那个
+    const L = Math.min(...cr.map(([x]) => x), ...gx.map(([, x0]) => x0)), R = Math.max(...cr.map(([x, w]) => x + w), ...gx.map(([, x0, w]) => x0 + w));
     const nodes = [], nd = needle(e.wave); nodes.push(nd);
+    const sts = cards.map(c => { const n = mk('sx-est', c); tf(n, 'scaleX(0)'); nodes.push(n); return n; });
     const th = titleThread(nodes), tr = th ? [parseFloat(th.style.left) + e.st.getBoundingClientRect().left, Math.max(1, parseFloat(th.style.width))] : null;
     const playingNow = !!(ST.last && ST.last.playing);
     const at = k => {
       const bx = L + k * (R - L), nx = wr.left + k * ww;                // 下半屏的前沿 / 针（波形上）在页面里的 x
       gx.forEach(([g, x0, w]) => { const q = Math.max(0, Math.min(1, (bx - x0) / w)); if (q >= 1) g.style.removeProperty('--sx-rb'); else g.style.setProperty('--sx-rb', `${q.toFixed(4)} 1`); });
-      cards.forEach((c, i) => { const q = E.out(Math.max(0, Math.min(1, (bx - cx[i]) / HANG))); tf(c, q >= 1 ? '' : `scaleY(${q.toFixed(4)})`); });
+      const fo = .9 * Math.max(0, Math.min(1, (1 - k) / .3));          // 卡上沿的平针：跟着前沿缝过去，最后 30% 的路上一起淡掉
+      sts.forEach((n, i) => { const q = Math.max(0, Math.min(1, (bx - cr[i][0]) / cr[i][1])); tf(n, `scaleX(${q.toFixed(4)})`); op(n, q > 0 ? fo : 0); });
       if (th) { const q = Math.max(0, Math.min(1, (nx - tr[0]) / tr[1])); tf(th, `scaleX(${q.toFixed(4)})`); op(th, .9 * Math.max(0, Math.min(1, (1 - k) / .3))); }
       if (playingNow) { G.front = k >= 1 ? 1 : Math.min(1, k * (ww + 40) / ww); if (k >= 1) G.base = 1; STAGE.repaint(); }
     };
-    const segs = [{t: 0, d: 0, fn: () => {                             // 第 0 帧就是起始态（不闪终态）：卡片收在缎带上、缎带 0、丝带是平线
-        cards.forEach(c => { c.style.transformOrigin = '50% 0'; tf(c, 'scaleY(0)'); }); gx.forEach(([g]) => g.style.setProperty('--sx-rb', '0 1'));
+    const segs = [{t: 0, d: 0, fn: () => {                             // 第 0 帧就是起始态（不闪终态）：卡片整张都在（pr6h），上沿平针 0、缎带 0、丝带是平线
+        gx.forEach(([g]) => g.style.setProperty('--sx-rb', '0 1'));
         if (playingNow) { G.ghost = null; G.dim = 1; G.base = 0; G.front = 0; STAGE.repaint(); }
       }},
       {t: base, d: d.slow, e: E.sew, fn: (k, r) => {
@@ -564,7 +592,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
         at(k);
       }}];
     MO.TL('entry', segs, {nodes, onEnd: () => {
-      cards.forEach(c => { tf(c, ''); c.style.transformOrigin = ''; }); gx.forEach(([g]) => g.style.removeProperty('--sx-rb'));
+      gx.forEach(([g]) => g.style.removeProperty('--sx-rb'));
       if (playingNow) gClear();
     }});
   }

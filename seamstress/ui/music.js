@@ -1299,9 +1299,14 @@ function ribbonLayer(cv, w, h, on) {
 }
 function ribbon(c, g, d, Wd, H, cy, L, bt) {
   const n = WV.n, m = Math.max(16, Math.round(Wd / d / 4)), tex = ribbonTex(m), v = RB.v, w = RB.w, C = WV.col;
+  // pr6h（评审 landing-pr6f-motion：resume 150–167ms 已是「正在播放」、丝带还是暂停的细线，200ms 才一下鼓满）：门控 MO.G.swell（0–1，平时不写 = 1）——
+  //   画出来的柱高 = 暂停的平静高 + （活的柱高 − 平静高）× swell：继续提交那一帧由动效把 swell 从 0 起 --d-fast 缓出到 1，丝带同一帧开始鼓起
+  const SW = W.MO && MO.G && MO.G.swell < 1 ? Math.max(0, MO.G.swell) : 1;
   for (let j = 0; j < m; j++) {
-    const f = n > 1 ? j / (m - 1) * (n - 1) : 0, i = Math.floor(f), u = f - i, a = WV.h[Math.min(n - 1, i)], b = WV.h[Math.min(n - 1, i + 1)];
-    v[j] = Math.min(1.08, tex[j] * Math.min(1.35, 2 * Math.pow(Math.max(0, Math.min(1, a + (b - a) * u)), .75)));
+    const f = n > 1 ? j / (m - 1) * (n - 1) : 0, i = Math.floor(f), u = f - i, i1 = Math.min(n - 1, i + 1), a = WV.h[Math.min(n - 1, i)], b = WV.h[i1];
+    let hh = a + (b - a) * u;
+    if (SW < 1) { const ca = waveCalm(Math.min(n - 1, i)), cc = ca + (waveCalm(i1) - ca) * u; hh = cc + (hh - cc) * SW; }
+    v[j] = Math.min(1.08, tex[j] * Math.min(1.35, 2 * Math.pow(Math.max(0, Math.min(1, hh)), .75)));
   }
   for (let k = 0; k < 2; k++) { w[0] = v[0]; w[m - 1] = v[m - 1]; for (let j = 1; j < m - 1; j++) w[j] = (v[j - 1] + 2 * v[j] + v[j + 1]) / 4; v.set(w); }
   const span = H * .46, X = j => j / (m - 1) * Wd;
@@ -1365,6 +1370,13 @@ function posterBars(c, d, Wd, H, cy, nx, ind) {
 // pr6b：旧丝带淡影的透明度（压暗到它、针没走到的地方停在它）；节拍亮一下的那段长度和最大透明度（SKILL §3.6：亮度变化 ≤ 15%）
 const GHOST_A = .6, BEAT_TAIL = 300, BEAT_BACK = 24, BEAT_HOLD = .35, BEAT_A = .15;   // pr6d：140 → 300，加线结后 24px 起亮、前 35% 满亮
 // 动效拍旧丝带的淡影用：最后画出来的那一帧的点高（px）。没画过 / 不是丝带 = null
+// pr6h：继续提交那一帧把柱高直接推到「这一刻活的」高度（暂停时柱高停在平静帧，rAF 下一帧才开始推、还要两三帧才追上）——鼓起的快慢只归 MO.G.swell 管
+function waveWake() {
+  if (!WV.n || !WV.h || !waveLive()) return;
+  // 能量用暂停前最后一帧活的（WV.en；resumeNow 垫的 WV.last 能量是 0）；推完 WV.t 作废：下一帧 rAF 从这里接着走（dt = 0，不重推）
+  const t = WV.last ? WV.last.t : performance.now() / 1000;
+  WV.t = t - .05; settleCancel(); waveSim({t, energy: WV.en != null ? WV.en : .5, beat: 0}); WV.t = NaN;
+}
 function ribbonSnap() { return RB.v && RB.drawn ? Float32Array.from(RB.v) : null; }
 function stageDraw(d, o) {
   const cv = o.cv; if (!cv || !WV.n || !WV.h) return false;
@@ -1377,7 +1389,7 @@ function stageDraw(d, o) {
   if (!o.live) {
     let sum = 0; for (let i = 0; i < WV.n; i++) sum += WV.h[i];
     const key = [style, ind ? -1 : Math.floor(k * WV.n * 2), WV.n, sum.toFixed(4), cv.width, cv.height, WV.colTheme, o.look, o.playing, S.playing, S.paused,
-      W.MO && MO.G ? MO.G.base + '/' + MO.G.front + '/' + MO.G.dim + '/' + !!MO.G.ghost : ''].join();      // round9 PR-6：换场景的门控变了也要重画（冻结时钟 / lite 下由动效的时间轴补画）
+      W.MO && MO.G ? MO.G.base + '/' + MO.G.front + '/' + MO.G.dim + '/' + !!MO.G.ghost + '/' + MO.G.swell : ''].join();      // round9 PR-6：换场景的门控变了也要重画（冻结时钟 / lite 下由动效的时间轴补画）
     if (key === SG.key) return false;
     SG.key = key;
   } else SG.key = '';
@@ -1424,7 +1436,7 @@ function stagePrep(live) {
 function stageTick(now, a) {
   const live = !!(a && !a.once && waveLive() && lvl() === 'full');
   if (!stagePrep(live)) return;
-  if (live) { WV.last = {t: now / 1000, energy: +a.energy || 0, beat: Math.max(0, Math.min(1, ((+a.pulse || .5) - .5) * 2))}; waveSim(WV.last); }
+  if (live) { WV.last = {t: now / 1000, energy: +a.energy || 0, beat: Math.max(0, Math.min(1, ((+a.pulse || .5) - .5) * 2))}; WV.en = WV.last.energy; waveSim(WV.last); }
   W.STAGE.tick(now, live);
 }
 // stage.js 提交 / 尺寸变了时补静态帧之前调：备好这一帧要画的数据（柱数、播种；不画、不排帧）。full + 正在放 = 柱高归 rAF 的 waveSim 管，
@@ -1783,7 +1795,7 @@ W.MUSIC = {onState, onCards, tick, _AMB: AMB, _linkRoute: linkRoute, ambPoke, be
   wavePreview, WAVE_STYLES,
   // round9 PR-3：新骨架（stage.js）读的共用数据。curPos = 现在的播放位置（秒，full 档在两次轮询之间插值）；queue = 这个场景的播放列表（只读）
   curPos: (now = performance.now()) => curPos(now), queue: () => ({list: Q.list, cur: Q.busy || Q.cur, loop: Q.loop, label: Q.label, remote: Q.remote}),
-  queueNext, waveData: () => ({n: WV.n, h: WV.h}), ribbonSnap, ghostA: GHOST_A, waveId: () => (S.track || '') + '|' + (S.playing || ''),
+  queueNext, waveData: () => ({n: WV.n, h: WV.h}), ribbonSnap, waveWake, ghostA: GHOST_A, waveId: () => (S.track || '') + '|' + (S.playing || ''),
   waveReseed: () => { if (!WV.n || !WV.u) return; const k = WV.seed; waveSeed(); if (WV.seed !== k && S.paused) for (let i = 0; i < WV.n; i++) WV.h[i] = waveCalm(i); },
   // round9 PR-4：#st-cv 的画法（silk.js 挂到 STAGE.looks.silk.draw）、音量搬家、画法解析（测试用）
   stageDraw, stageStill, volMount, stageStyle, _SG: SG, stageLive: () => waveLive() && lvl() === 'full',
