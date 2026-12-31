@@ -753,34 +753,40 @@ NOW_RECT = """() => { const c = document.querySelector('#lgroups .lg-card[data-s
 def test_blue_white_now_card_glow_is_aligned(env, real, w, h):
     """评审 5/5（蓝白，已核对）：选中卡右下仍有一块偏出来的色块，像错版。蓝白的 --sh-hard-sm 改成不错位的一圈外发光：
     - 计算样式：正在放那块的 drop-shadow 错位 0 / 0、有模糊（发光，不是一块硬色块）；
-    - 截图：卡外 1–5px 的一圈，左 ↔ 右、上 ↔ 下两边的平均色差 ≤ 6（对称 = 没有错位）；而且这一圈确实比远处的舞台底色更蓝（发光看得见，不是什么都没画）。
-    反例：把 8px 8px 0 的错位投影塞回去，左右 / 上下就不对称了。"""
-    import numpy as np
+    - 截图：同一页拍两张（这块的 filter 关掉 / 打开），相减只剩发光本身（舞台底纹的弧线不算进来）；卡外 1–8px 那一圈（四边各取中间三分之一）
+      按 R 通道暗了多少逐像素累加：左 ↔ 右、上 ↔ 下两边的小 / 大 ≥ .6（对称 = 没有错位；按累加量比，卡框落在半像素上时也稳），四边都 ≥ 40（发光看得见）。
+    反例：把 8px 8px 0 的错位投影塞回去，左 / 上那两边几乎是 0，比值量得出来。"""
     S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang="en")
     S.polls(2)
     _theme(S, "blue-white")
     _frame(S)
 
-    def bands():
+    def sides():
         r = S.js(NOW_RECT)
         L, T, Rr, B = [int(round(v)) for v in r["r"]]
-        im = _shot(S)
+        S.js("() => { const s = document.createElement('style'); s.id = 'nof'; s.textContent = '#lgroups .lg-card[data-state=playing]{filter:none!important}'; document.head.append(s); }")
+        _frame(S)
+        bare = _shot(S)[..., 0]
+        S.js("() => document.getElementById('nof').remove()")
+        _frame(S)
+        im = bare - _shot(S)[..., 0]                                       # 只剩发光 / 投影本身（舞台底纹的弧线、组线都减掉了）
         ym, xm = slice(T + (B - T) // 3, B - (B - T) // 3), slice(L + (Rr - L) // 3, Rr - (Rr - L) // 3)
-        m = lambda a: a.reshape(-1, 3).mean(axis=0)
-        return r, {"l": m(im[ym, L - 5:L - 1]), "r": m(im[ym, Rr + 1:Rr + 5]), "t": m(im[T - 5:T - 1, xm]), "b": m(im[B + 1:B + 5, xm]),
-                   "far": m(im[ym, L - 14:L - 10])}
+        acc = lambda a, axis: float(a.mean(axis=axis).clip(min=0).sum())
+        return r, {"l": acc(im[ym, L - 8:L], 0), "r": acc(im[ym, Rr:Rr + 8], 0), "t": acc(im[T - 8:T, xm], 1), "b": acc(im[B:B + 8, xm], 1)}
 
-    r, bd = bands()
+    def ratios(sd):
+        return min(sd["l"], sd["r"]) / max(sd["l"], sd["r"], 1e-6), min(sd["t"], sd["b"]) / max(sd["t"], sd["b"], 1e-6)
+
+    r, sd = sides()
     m = re.search(r"drop-shadow\((?:rgba?\([^)]*\)\s*)?(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px", r["f"])
     assert m and float(m.group(1)) == 0 and float(m.group(2)) == 0 and float(m.group(3)) > 0, r["f"]
-    lr, tb = float(np.abs(bd["l"] - bd["r"]).max()), float(np.abs(bd["t"] - bd["b"]).max())
-    assert lr <= 6 and tb <= 6, (lr, tb, bd)
-    glow = bd["l"] - bd["far"]
-    assert glow[0] <= -3 and glow[2] - glow[0] >= 2, bd                     # 发光看得见：R 降得比 B 多（往蓝走）
+    lr, tb = ratios(sd)
+    assert lr >= .6 and tb >= .6, (lr, tb, sd)
+    assert min(sd.values()) >= 40, sd                                       # 发光看得见
     S.js("() => { const s = document.createElement('style'); s.textContent = 'html[data-theme=blue-white]{--sh-hard-sm:8px 8px 0 rgba(20,68,143,.22)}'; document.head.append(s); }")
     _frame(S)
-    _, bd = bands()
-    assert max(float(np.abs(bd["l"] - bd["r"]).max()), float(np.abs(bd["t"] - bd["b"]).max())) > 6, bd   # 反例
+    _, sd = sides()
+    assert min(ratios(sd)) < .6, sd                                          # 反例
     assert S.P.errs == []
     S.close()
 
