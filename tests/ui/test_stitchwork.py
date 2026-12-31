@@ -70,13 +70,24 @@ def open_sw(pg, kind=None, wait=True):
 
 # ------------------------------------------------------------------ C.8 虚拟网格、首次可交互、节点数、无障碍
 @pytest.mark.parametrize("kind", ["personal", "team", "champion", "titles"])
-def test_first_interactive_under_400ms_and_badge_budget(page, kind):
+def test_first_open_badge_budget(page, kind):
+    pg = page(w=1440, h=900)
+    open_sw(pg, kind)
+    assert pg.js("() => SW.badgeCount()") <= 120
+    assert "undefined" not in pg.text() and "NaN" not in pg.text()
+
+
+# timing（12-31 从上面那条拆出来）：首次可交互 < 400ms 量的是真实耗时（SW.open → 数据回来、首屏格子画完）。
+# 单独跑 55–110ms；本地 4 个忙循环占满 4 核时 114–194ms；PR 186 CI 的并行步骤（-n 4，和另外 3 个 Chromium 抢核）里 team 量到 454.5ms，
+# 本地 main 和这个分支同样条件下量出来一样（单独跑 55–110ms，占满 4 核 114–194ms）——是测量环境被挤占，不是产品变慢。和 test_scroll_thousands_no_long_tasks 一样
+# 只在串行步骤里跑（CI 的 ui-tests job 第二步），门槛 400ms 不放宽
+@pytest.mark.timing
+@pytest.mark.parametrize("kind", ["personal", "team", "champion", "titles"])
+def test_first_interactive_under_400ms(page, kind):
     pg = page(w=1440, h=900)
     open_sw(pg, kind)
     tti = pg.js("() => SW.tti")
     assert tti < 400, tti
-    assert pg.js("() => SW.badgeCount()") <= 120
-    assert "undefined" not in pg.text() and "NaN" not in pg.text()
 
 
 def test_grid_aria_and_row_window(page, hof):
