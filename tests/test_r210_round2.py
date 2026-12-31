@@ -299,7 +299,7 @@ def test_bot_posts_bare_card_then_edits_once_without_mentions(tmp_path, monkeypa
     pg = _pg(tmp_path, dict(BOT))
     assert pg.send(rep, auto=True) == (True, "")
     first = posts[0][1]
-    assert posts[0][0].endswith("/discord/post") and first["card"]["comment_rows"] == 0 and first["card"]["h"] == (708 if RS.flag_on() else 614)   # 2.3 维度条：每行 +4 条；战报 UI 翻新：r13 拼旗刊头 + 第 1 名布片，708
+    assert posts[0][0].endswith("/discord/post") and first["card"]["comment_rows"] == 0 and first["card"]["h"] == (718 if RS.flag_on() else 614)   # 2.3 维度条：每行 +4 条；战报 UI 翻新：r13 拼旗刊头 + 第 1 名布片，708；第 1 名短评两行（通栏 88 → 98u），718
     assert first["comments"]["status"] == "pending" and all(pl["comment"] == "" for pl in first["players"])
     assert rep.report_msg["id"] == MID and rep.report_msg["rev"] == "base"
     slow.gate.set()

@@ -323,8 +323,12 @@ for _n, _p in PALETTES.items():      # 要 charts 一起换色的色板登记成
 MAST_H = 104         # 刊头高：字标 64u（墨迹约 50u）站在舞台布中间；右边「标题块」= 小字一行 + 26u 一到两行，底边和字标同基线
 DIA_GIVE = 8         # 钻石：刊头让出 8u（钻石主角行 + 5 行都在左栏，104u 刊头时卡高 725 > 720）
 HERO_GAP = 8         # 刊头 → 第 1 名布片
-HERO_H = 88          # [r5] 第 1 名布片高（r4 78u）：左边五层（名字 18u + 分数 26u / 英雄 + 全场名次 / 称号 / 短评 / 评分缝线）；右边 8 维 × 19u
-HERO_Y = {"name": 16, "champ": 36, "title": 53, "cm": 69, "bar": 81}   # 布片里各层的中线（离布片上沿，u）；没有称号 / 短评时下面几层上移
+HERO_H = 98          # [r5] 第 1 名布片高（r4 78u，r5 88u）：左边五层（名字 18u + 分数 26u / 英雄 + 全场名次 / 称号 / 短评 / 评分缝线）；右边 8 维 × 19u
+#   [r13 短评两行，12-31] 88 → 98u：第 1 名短评槽只有 194u，一行放不下的句子（英文池 35%）以前被截掉后半句；现在同宽断两行
+#   （字号不变 13u = 横版最小字），多出来的一行要 10u。每张卡都是 98u（卡高 710 → 720u = 横版上限），一行的卡左列整体居中
+HERO_Y = {"name": 16, "champ": 36, "title": 53, "cm": 69, "bar": 81}   # 88u 时各层的中线（离布片上沿，u）；没有称号 / 短评时下面几层上移
+HERO_Y2 = {"name": 15, "champ": 33.5, "title": 50, "cm": 68, "bar": 92}  # 有称号 + 两行短评：五层 + 一行铺满 98u（两行短评行距 HERO_CM_LH）
+HERO_CM_LH = 14                                                        # 两行短评的行距（u）
 HERO_U = {"rank": 30, "name": 18, "score": 26}                         # [r5] 第 1 名放大（品鉴 r1 必须改 ③：360 宽下名字 ≥ 11px、分数 ≥ 14px）
 HERO_SR = 266.0                                                       # 分数右线
 HERO_DX = 292.0                                                       # 8 维条起点：中间 26u 竖插一根针
@@ -1497,6 +1501,44 @@ def _slot(cv, head, lang, x0, xm, x1, by, base_y, F, sizes=SLOT_U):
     F["slot"] = {"kind": "match", "lines": [kick, big], "u": u2, "cys": [cy1, cy2], "x0": x0}
 
 
+HERO_CM_U = 13                                  # 第 1 名短评字号（横版最小字，不再往下缩）
+HERO_CM_W = R8["hero_sr"] - (8 + 38)           # r13 第 1 名短评槽宽 194u = 分数右线 240 − 名字竖线 46（_hero 里 sr − nx）
+
+
+def hero_cm_lines(ty, s: str, lang: str = "zh", maxw: float = HERO_CM_W, u: float = HERO_CM_U) -> list:
+    """第 1 名短评：一行放得下 → 一行；否则同宽断两行（中文避头尾、不留孤字，英文只断在空格，优先断在句中标点后、两行尽量等宽）。
+    整句只有比行还宽的词才在词中断；两行仍放不下（字数上限内不会发生）才在第二行末尾加 …。"""
+    s = " ".join(str(s or "").split())
+    W = lambda t: ty.width(t, u)                          # noqa: E731
+    if W(s) <= maxw:
+        return [s]
+    got = text_fit_lines(ty, s, maxw, lang, sizes=(u,), weight=400)
+    if got["how"] != "cut":
+        return got["lines"]
+    best = None                                           # 没有合规的断点（超长的词）：按字断，两行尽量等宽
+    for i in range(1, len(s)):
+        a, b = s[:i].rstrip(), s[i:].lstrip()
+        if not a or not b or b[:1] in KINSOKU_HEAD:
+            continue
+        wa, wb = W(a), W(b)
+        if max(wa, wb) <= maxw and (best is None or abs(wa - wb) < best[0]):
+            best = (abs(wa - wb), a, b)
+    return [best[1], best[2]] if best else got["lines"]
+
+
+def hero_ys(titled: bool, n_cm: int) -> dict:
+    """第 1 名布片左列各层的中线（离布片上沿，u）。n_cm = 短评行数（0 / 1 / 2）。"""
+    if titled and n_cm == 2:
+        return dict(HERO_Y2)
+    ys = dict(HERO_Y)
+    if not titled:                                        # 没有称号：短评 / 评分缝线上移一层（两行时第二行落在原短评层）
+        ys["cm"], ys["bar"] = ys["title"], ys["title"] + 12 + HERO_CM_LH * (n_cm == 2)
+    if not n_cm:
+        ys["bar"] = ys["cm"] - 2
+    dy = (HERO_H - 88) / 2                                # 88u 那一套在 98u 布片里整体居中（和右边 8 维条同一条中线）
+    return {k: v + dy for k, v in ys.items()}
+
+
 def _hero(cv, r, rows, d, lang, F, head):
     """第 1 名布片：衬布（锯齿剪边）→ 布厚 → 布面，然后写字；折角 / 针在 frame 里（定高之后）。
     [r5] 第 1 名靠「尺寸 + 衬布 + 格温蓝」突出，不用金色（金色只给本队该维最高）：名字 18u、分数 26u、名次 30u（格温蓝）。
@@ -1557,11 +1599,8 @@ def _hero(cv, r, rows, d, lang, F, head):
     hdx = R8["hero_dx"] if game else HERO_DX
     title = r.get("title") or ""
     cm = str(r.get("comment") or "").strip()
-    ys = dict(HERO_Y)
-    if not title:                                             # 没有称号：短评 / 评分缝线上移一层
-        ys["cm"], ys["bar"] = ys["title"], ys["title"] + 12
-    if not cm:
-        ys["bar"] = ys["cm"] - 2
+    cml = hero_cm_lines(cv.ty, cm, lang, sr - nx) if cm else []
+    ys = hero_ys(bool(title), len(cml))
     F["hero_y"] = ys
     F["hero_rank"] = r.get("rank")
     rl = getattr(cv, "rank_label", None)
@@ -1612,7 +1651,14 @@ def _hero(cv, r, rows, d, lang, F, head):
             cv.text(nx, cy_t, ty.fit(title, xs, tw), xs, text2)
         F["hero_title"] = (nx, cy_t)
     if cm:
-        C._comment(cv, nx, y0 + ys["cm"], cm, 13, sr - nx, 17)
+        if len(cml) == 1:
+            C._comment(cv, nx, y0 + ys["cm"], cml[0], HERO_CM_U, sr - nx, 17)
+        else:                                                 # 两行：悬挂引号只挂第一行，第二行同一条左线
+            cv.text(nx - 3, y0 + ys["cm"] + HERO_CM_U * 0.22, "“", 17, cv.c("silver"), weight=500, anchor="r")
+            for i, ln in enumerate(cml):
+                cv.text(nx, y0 + ys["cm"] + i * HERO_CM_LH, ln, HERO_CM_U, cv.c("text2"))
+            cv.cm_rows += 1
+        F["hero_cm"] = cml
     # 评分缝线（回针，长度 = 评分；同第 2–5 名）
     a, b, sy = nx, sr, y0 + ys["bar"]
     track = C._mix(P["glint"], C.S["line_strong_a"], face)
