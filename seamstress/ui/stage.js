@@ -499,7 +499,7 @@ function clipPlayed(e, hx, W0) {
 function refit() { if (!ST.el || !ST.last) return; ST.fit.key = ''; commit(); }
 // 波形画法：测试可以整个换掉 STAGE.draw；否则按外观找 STAGE.looks[外观].draw（丝绸 = silk.js）。live = full + 正在放（每帧真画），
 // 其余（lite / off / 暂停 / 提交时补的一帧）由画法自己按进度、状态、尺寸判断要不要重画（PM 裁定 7：进度每走过半列才画，≤ 2 次 / 秒）
-// 静态帧（提交、尺寸变了、外观挂上）：先让 music.js 按现在的宽度 / 状态备好柱数和静止柱高，再画（12-30：原来只画不备，off 档一直没有数据）
+// 静态帧（提交——外观挂上时 onLook 里那次也是——、只变了高）：先让 music.js 按现在的宽度 / 状态备好柱数和静止柱高，再画（12-30：原来只画不备，off 档一直没有数据）
 function still() { if (W.MUSIC && MUSIC.stageStill) MUSIC.stageStill(); paint(false); }
 function paint(live) {
   // 逐帧画面在跑（full + 放歌，最近 200ms 内有过 live 帧）：轮询 / commit 补的静态帧不插进来，免得和动画帧交替（暂停、降档一来 stageLive 立刻变假，静态帧照补）
@@ -600,7 +600,9 @@ function onLook(v) {
     build(); commit();
     if (STAGE.looks[v] && STAGE.looks[v].mount) try { STAGE.looks[v].mount(ST.el); } catch (err) { console.error(err); }
     for (const k in STAGE.looks) if (k !== v && STAGE.looks[k].unmount) try { STAGE.looks[k].unmount(ST.el); } catch (err) { console.error(err); }
-    progress(performance.now(), 'place'); still();                    // 外观挂上的图层（丝绸的已播放层）按现在的进度裁好、画好
+    // 外观挂上的图层（丝绸的已播放层）按现在的进度裁好、画好。只画、不再备数据：上面的 commit() 已经 still() 过（同样的波形盒宽 / 播放状态 / 档位，
+    // mount / unmount / progress 都不改这些），再备一遍是同一份结果（12-31 变异：改成只画照样全绿，删掉）
+    progress(performance.now(), 'place'); paint(false);
   } else if (ST.el) {
     popOpen('');                                                       // 搬进弹层的播放列表 / 本局先放回经典主角条
     for (const k in STAGE.looks) if (STAGE.looks[k].unmount) try { STAGE.looks[k].unmount(ST.el); } catch (err) { console.error(err); }
