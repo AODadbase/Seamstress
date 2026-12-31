@@ -997,7 +997,8 @@ def _card(rows, head, lang, curve, skin, compact=False):
     if game:                                                   # [r8] 整幅横幅（胜 = 亮金 / 负 = 炭灰），不斜切、不织纹、没有包边 / 毛边
         xb = xt = max(150.0, xk + mw + 14, (RD_plaque_w(cv, inner.tid) + 22) if dia else 0)
         F["stage"] = (xt, xb)
-        band = _banner(cv, H + (R10["over"] if _tw(F, "r10") else 0), lose, P)
+        F["banner_h"] = H + (R10["over"] if _tw(F, "r10") else 0)      # 动效重画横幅那一条要同一个高（report_motion）
+        band = _banner(cv, F["banner_h"], lose, P)
         F["band"] = band
     else:
         xb = max(196.0, xk + mw + 34, (RD_plaque_w(cv, inner.tid) + 22) if dia else 0)                  # 舞台布下沿右端
@@ -1064,6 +1065,7 @@ def _card(rows, head, lang, curve, skin, compact=False):
         cv.face = band
         F["ink"] = _banner_ink(lose, _tw(F, "u1b"))
         F["cap_keep"] = cap_keep(cv, F, xr) if lose else None      # 负局一句话让开织唛（胶囊在信息条中线上，压在一句话那一块里）
+        F["slot_args"] = (left, xm, xr, by, base_y)            # 动效重画横幅那一条时原样再调一次 _slot（report_motion）
         _slot(cv, head, lang, left, xm, xr, by, base_y, F, R8["roast_u"])
         if not lose and _tw(F, "u1b") and (F.get("slot") or {}).get("kind") == "match":   # [u1b] 金细线：比分大字下面一道，到卡右边距
             dy, lw = R11["u1b_under"]
@@ -1216,8 +1218,10 @@ def _lit(cv, x0, y0, x1, face, P, col=None, w=1.0):
     cv.rect(x0, y0, x1, y0 + w, col or mix(face, P["glint"], R10["lit"]))
 
 
-def _banner(cv, H, lose, P):
-    """[r8] 整幅横幅：三段平涂（胜 = 亮金，负 = 炭灰）+（胜）一道斜向亮带 + 下沿 2u 暗线。返回布面色（cv.face 用）。"""
+def _banner(cv, H, lose, P, sweep=None):
+    """[r8] 整幅横幅：三段平涂（胜 = 亮金，负 = 炭灰）+（胜）一道斜向亮带 + 下沿 2u 暗线。返回布面色（cv.face 用）。
+    sweep = (dx u, alpha)：只给动效用（report_motion 重画横幅那一条）：静态亮带画完以后再画一道同形状的扫光亮带，平移 dx u、
+    不透明度 alpha。None（静态卡）= 原样，一个像素不变。"""
     k = cv.k
     W_, Hp = math.ceil(cv.w * k), math.ceil(H * k)
     g = Image.new("RGBA", (W_, Hp))
@@ -1246,6 +1250,14 @@ def _banner(cv, H, lose, P):
             e = 30 * k * (Hp - Hb) / Hb
             ImageDraw.Draw(sh).polygon([((x0 + 44) * k, Hb), (x0 * k, Hb), (x0 * k - e, Hp), ((x0 + 44) * k - e, Hp)], fill=a)
         g.paste(col + (255,), (0, 0), sh)
+        if sweep is not None:                                  # 动效：扫光亮带（同一条斜线，平移 sweep[0] u）
+            x2, a2 = x0 + sweep[0], sweep[1]
+            sh = Image.new("L", (W_, Hp), 0)
+            ImageDraw.Draw(sh).polygon([((x2 + 30) * k, 0), ((x2 + 74) * k, 0), ((x2 + 44) * k, Hb), (x2 * k, Hb)], fill=a2)
+            if Hp > Hb:
+                e = 30 * k * (Hp - Hb) / Hb
+                ImageDraw.Draw(sh).polygon([((x2 + 44) * k, Hb), (x2 * k, Hb), (x2 * k - e, Hp), ((x2 + 44) * k - e, Hp)], fill=a2)
+            g.paste(col + (255,), (0, 0), sh)
     cv.img.paste(g, (0, 0))
     cv.d = ImageDraw.Draw(cv.img)
     if not _tw(cv.flag, "r10") and not melt and not v1:                 # [r10] 横幅下沿没有暗线：交界被第 1 名通栏压住；[u1] 融进卡身；[v1]
@@ -1262,6 +1274,45 @@ def _banner(cv, H, lose, P):
     if T is R9A:
         return R9A["stage_lose"]
     return P["stage_lose" if lose else "stage_win"]
+
+
+def banner_strip(cv, rows_px: int, sweep=None, mark_dx: int = 0, roast_to=None, plain: bool = False):
+    """动效用（report_motion）：照静态卡的画法把横幅那一条（画布第 0 … rows_px 行，整宽）重画一遍，返回 RGBA 画布像素
+    （alpha 取 cv.img 原来的，剪口照旧）。横幅以下的行原样是静态画布。
+    sweep = (dx u, alpha)：多画一道扫光亮带（_banner），并在字标金面上盖同一道亮带（只盖金面，描边 / 厚度不冲淡）。
+    mark_dx：结果字标整组右移多少画布 px（字距不变）。roast_to = 一张 L 图的 ImageDraw：全队一句话画到它上面（255），横幅上不画。
+    plain = True：只画横幅底（不画字标、标题块）。画布上后画的东西（织唛、外框明线）不在这一条里：调用方从静态图贴回。"""
+    import copy
+    F = cv.flag
+    src = cv.img.crop((0, 0, cv.img.width, rows_px))
+    c2 = copy.copy(cv)
+    c2.img = src.copy()
+    c2.d = ImageDraw.Draw(c2.img)
+    c2.flag = F2 = dict(F)
+    _banner(c2, F["banner_h"], F["lose"], F["P"], sweep=sweep)
+    if not plain:
+        mk = getattr(cv, "mark", None)
+        if mk:
+            pos = (mk["pos"][0] + mark_dx, mk["pos"][1])
+            c2.img.alpha_composite(mk["img"], pos)
+            if sweep is not None:                              # 扫光亮带压在字标金面上（同 _banner 的形状，只到横幅原高）
+                k = c2.k
+                Hb = math.ceil(F["banner"][3] * k)
+                x2 = cv.w * .50 + sweep[0]
+                bm = Image.new("L", c2.img.size, 0)
+                ImageDraw.Draw(bm).polygon([((x2 + 30) * k, 0), ((x2 + 74) * k, 0), ((x2 + 44) * k, Hb), (x2 * k, Hb)], fill=255)
+                wa = Image.new("L", c2.img.size, 0)
+                wa.paste(mk["mask"], pos)
+                m = ImageChops.multiply(bm, wa).point(lambda v, a=sweep[1]: v * a // 255)
+                c2.img.paste(R8["win_sheen"][0] + (255,), (0, 0), m)
+                c2.d = ImageDraw.Draw(c2.img)
+        c2.face = F["band"]
+        if roast_to is not None:
+            F2["roast_to"] = roast_to
+        left, xm, xr, by, base_y = F["slot_args"]
+        _slot(c2, cv.head, cv.lang, left, xm, xr, by, base_y, F2, R8["roast_u"])
+    c2.img.putalpha(src.getchannel("A"))
+    return c2.img
 
 
 def _r13_seat(F) -> float:
@@ -1654,8 +1705,12 @@ def _slot(cv, head, lang, x0, xm, x1, by, base_y, F, sizes=SLOT_U):
             top, bottom = ym + 10.0, F["H"] - 9.0
             fit = roast_layout(ty, roast, lang, tx0, x1, top, bottom, sizes, F.get("cap_keep"))
             u, cys = fit["u"], fit["cys"]
+            ink = F.get("roast_to")                            # 动效（report_motion）：这几行画到另一张图层上，横幅上不画
             for ln, cy in zip(fit["lines"], cys):
-                cv.text(tx0, cy, ln, u, text, weight=500)
+                if ink is None:
+                    cv.text(tx0, cy, ln, u, text, weight=500)
+                else:
+                    ty.draw(ink, tx0, cy, ln, u, 255, weight=500)
             cv.roast = True
             F["slot"] = {"kind": "roast", "lines": fit["lines"], "u": u, "cys": cys, "x0": tx0, "fit": fit}
             return

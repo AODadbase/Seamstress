@@ -139,14 +139,19 @@ def test_r13_win_header_has_no_dark_band():
 @pytest.mark.parametrize("skin,rep,lang", [("default", "win", "zh"), ("default", "lose", "en"), ("r13", "win", "zh"), ("r13", "lose", "zh"),
                                            ("r13", "win", "en"), ("r13", "lose", "en")])
 def test_stacked_gif_fits_the_default_tier(skin, rep, lang):
-    """叠放后的 GIF：第 0 档、编码 1 次、≤ 1 MiB 的 92%；一圈 = 前导 + 扫光 + 停留（没有雷达帧）；每一帧的雷达框和第 0 帧一样。"""
+    """叠放后的 GIF：第 0 档、编码 1 次、≤ 1 MiB 的 92%；一圈 = 前导 + 扫光 + 停留（没有雷达帧）；每一帧的雷达框和第 0 帧一样。
+    r13 拼旗卡走定稿动效（report_motion，PR 2）：一圈 7 000 ms、循环 3 次（雷达照样不动）；默认卡照旧。"""
     from PIL import Image, ImageChops, ImageSequence
     cv, info, png = _card(skin, rep, lang, motion="gif")
     g = info["gif"]
     assert info["motion"] and g["plan"] == 0 and g["encodes"] == 1
     assert len(info["motion"]) == g["bytes"] <= .92 * C.MAX_BYTES, g
     sweep = C.MARK["frames"] * C.MARK["frame_ms"]
-    assert g["loop_ms"] == C.MARK["lead_ms"] + sweep + C.MARK["hold_ms"], g
+    if skin == "r13":
+        from seamstress import report_motion as RM
+        assert g["motion"] == rep and g["loop_ms"] == RM.LOOP_MS and g["loops"] == RM.LOOPS, g
+    else:
+        assert g["loop_ms"] == C.MARK["lead_ms"] + sweep + C.MARK["hold_ms"], g
     im = Image.open(io.BytesIO(info["motion"]))
     sc = im.width / cv.w
     box = tuple(round(v * sc) for v in cv.radar["box"])

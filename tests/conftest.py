@@ -157,9 +157,10 @@ def pytest_collection_modifyitems(config, items):
 
 @pytest.fixture(autouse=True)
 def _no_ops_switch_env(monkeypatch):
-    """运维开关（SEAMSTRESS_REPORT_FLAG / SEAMSTRESS_RADAR_SPIN，出卡时现读）不从跑测试的环境里漏进来；要测开关的测试自己 setenv。"""
+    """运维开关（SEAMSTRESS_REPORT_FLAG / SEAMSTRESS_RADAR_SPIN / SEAMSTRESS_REPORT_MOTION，出卡时现读）不从跑测试的环境里漏进来；要测开关的测试自己 setenv。"""
     monkeypatch.delenv("SEAMSTRESS_REPORT_FLAG", raising=False)
     monkeypatch.delenv("SEAMSTRESS_RADAR_SPIN", raising=False)
+    monkeypatch.delenv("SEAMSTRESS_REPORT_MOTION", raising=False)
 
 
 @pytest.fixture
