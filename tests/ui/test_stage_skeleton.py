@@ -251,6 +251,8 @@ def test_keyboard_order_and_every_operation(env):
     S.P.p.keyboard.press("Enter")
     assert S.js("() => [MUSIC._S.paused, document.querySelector('#st-pp').getAttribute('aria-label'), document.querySelector('#st-eb .st-kk').textContent]") == [True, "继续", "暂停中"]
     S.P.p.keyboard.press("Space")
+    # round9 pr6f：丝绸里继续等 resume 的回话才翻（和开始放歌同一条规则，test_silk_motion.py test_play_and_resume_flip_on_reply）
+    S.P.p.wait_for_function("() => !MUSIC._S.paused")
     assert S.js("() => [MUSIC._S.paused, document.querySelector('#st-pp').getAttribute('aria-label')]") == [False, "暂停"]
     wait_until(S.P.p, lambda: {"pause", "resume"} <= {c[0] for c in S.P.calls})
     names = [c[0] for c in S.P.calls]

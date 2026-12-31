@@ -10,9 +10,10 @@
 //      （music.js BEAT_A ≤ .15；pr6d：线结后 24px 起、前 300px，前 35% 满亮）；丝带振幅跟 --energy。
 //   4. 按下（A13 / B2，功能表 C3 试听）：舞台按钮 = 当帧沉 1px、缩到 .92 / .95 + 平针圈；卡片（名字或试听钮）= 当帧下沉 3px、.98 + 压痕 + 旗顶平针（.sx-pin）；
 //      落点针眼凹点 .4 → 1.3 淡出（--d-fast）；松手 --d-fast 回位（会换数据的按下：标记留给 0. 等回话，数据到了交给新状态）。
-//   5. 回到配乐页（C10，§5.8 的旗子那一段）：硬切 + 一根针沿组缎带走过下半屏（--d-slow --ease-sew），缎带跟着缝出来，针走过的卡片被挂上（下落 12px + 淡入）。
+//      pr6f：沉得更深（卡片 4px + .97，播放键 2px + .90，其余 2px + .93）+ 同一帧「针扎」亮闪（亮边 .sx-flash + 亮针眼，--d-fast 内 1 → 0；lite 只有亮边透明度）。
+//   5. 回到配乐页（C10，§5.8 的旗子那一段）：上下两半一起硬切 + 一根针沿波形走一趟（--d-slow --ease-sew，pr6f）：丝带、大字下的平针、组缎带、卡片（从缎带上垂下展开，scaleY，不写透明度）都跟着同一个前沿。
 //   6. 开始放歌 / 继续（§3 A2 打结、A2b 起线）：起线 = 针把平线缝成丝带（--d-base），新旗跟着针缝上，线结弹到位（--sx-k）；pr6e：新出现的字 / 字形 / 旗在提交帧直接全亮（不淡入）。
-//      打结 = 线结 .75 → 1 + 眉标从 .55 提亮；乐观提交之后后端回话（一样的状态）那一帧什么都不动（pr6e：不回闪）。
+//      打结 = 线结 .75 → 1 + 眉标从 .55 提亮。pr6f：丝绸里继续和开始放歌一样等后端回话才翻（FX.replyFirst，index.html stopMusic），字形和状态同一帧换。
 // 档位只问 MO.level()：full = 全部；lite = 只有透明度（换字 → 提亮 ≤ --d-lite，旧旗提交那一帧没了、新旗 .5 → 1，按下透明度轻闪；起线提交帧直接是终态），没有针、淡影、平针、幕布、位移，波形在提交那一帧直接换，
 // 卡片进场跟着页面先退完再进（和经典同一规则以外只多了「不叠影」）；off = 全部瞬时（不压暗、不排时间轴，提交照旧立刻写）。
 // 全部挂在共享时钟上（MO.TL：冻结时钟 __moManual / __moAdv 能逐帧推；首帧在事件里同步写出）；只写 transform / opacity（丝带门控 MO.G 由已有的那一个 rAF 读）。
@@ -37,9 +38,13 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   };
   const tf = (n, v) => { if (n) n.style.transform = v; };
   const shown = () => !document.hidden && (!W.NAV || NAV.page === 'music');
-  const KINDS = ['pend', 'scene', 'song', 'play', 'entry', 'press', 'eye', 'release'];
+  const KINDS = ['pend', 'scene', 'song', 'play', 'entry', 'press', 'eye', 'flash', 'release'];
   const finishAll = () => { for (const k of KINDS) MO.TL.finish(k); };
   const FX = W.SILKFX = {on: true, n: {scene: 0, song: 0, play: 0, press: 0, entry: 0, pend: 0}};   // 测试读：各类动效播了几次；on = false 时一律静态换字（测试 / 总开关对照）
+  // pr6f（评审 landing-pr6e-motion 第 4 条，4/5：resume 松手那一刻乐观翻成「在放」，play 要等后端回话——同一颗键两种时机）：丝绸里两种都按「回话到了才翻」——
+  //   字形（▶ ↔ ❚❚）和状态在后端回话、提交的那一帧一起换。选回话不选 pointerdown：开始放歌放哪首、多长、从哪开始只有后端知道，没法乐观（否则就是假的一套数据），
+  //   能对两种都成立的只有「回话那一帧」；按下那一帧的手感交给按下反馈（下沉 + 针扎亮闪 + 等回话的平针圈）。index.html stopMusic 问这里
+  FX.replyFirst = () => !!(FX.on && silk());
 
   // 幕布最里那条褶线（.sk-l1，左右各一条；右边那条在镜像组里，同一个 translate 就是对称地往里收）。SVG 横向随舞台宽拉伸：8 CSS px 换成视框单位
   let stW = 0;
@@ -223,6 +228,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     if (!FX.on || !silk() || lvl() === 'off' || !shown()) return false;
     if (p.playing && m.playing && p.playing !== m.playing) PRE = 'scene';
     else if (p.playing && m.playing === p.playing && p.track && m.track && p.track !== m.track) PRE = 'song';
+    if (PRE) MO.TL.finish('entry');                                   // 进场的针还在缝丝带：先到终态（它收尾时会把门控复位），再拍淡影
     if (PRE && lvl() === 'full') ghostOn();
     return false;
   };
@@ -296,14 +302,28 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     if (b.classList.contains('st-pp')) return m.state === 'idle' && m.scene ? 'play' : m.state === 'pause' ? 'resume' : '';
     return '';
   }
+  // pr6f（评审 landing-pr6e-motion 第 1 条，5/5「按下只有一圈细虚线，没有下压、缩放或亮闪」）：沉得更深（卡片 4px + .97；播放键 2px + .90、换一首等 2px + .93），
+  //   再加一下「针扎」的亮闪（见 press）。亮边 .sx-flash：卡片 = 挂在卡上（跟着一起沉）、和压痕同一块大小；舞台按钮 = 贴着按钮的胶囊（fixed，按钮的字形是 textContent，不往按钮里塞节点）
+  const S_CARD = .97, DY_CARD = 4, S_PP = .9, S_BTN = .93, DY_BTN = 2;
+  function flash(tg, card, r) {
+    const n = mk('sx-flash', card ? tg : document.body);
+    if (!card) Object.assign(n.style, {left: r.left.toFixed(1) + 'px', top: r.top.toFixed(1) + 'px', width: r.width.toFixed(1) + 'px', height: r.height.toFixed(1) + 'px'});
+    else n.classList.add('sx-flc');
+    return n;
+  }
   const mk = (cls, host) => { const n = document.createElement('i'); n.className = cls; n.setAttribute('aria-hidden', 'true'); n.style.opacity = '0'; host.append(n); return n; };
   function press(b, ev) {
     const L = lvl(), d = D(); if (L === 'off') return;
     FX.n.press++;
     const card = b.closest('.lg-card'), tg = card || b, kind = pendKind(b);
     if (down && down.tg !== tg) unpress();
-    if (L === 'lite') { MO.TL('press', [{t: 0, d: d.instant, fn: k => op(tg, 1 - .25 * Math.sin(Math.PI * k))}], {onEnd: () => op(tg, '')}); down = null; return; }
     const r = tg.getBoundingClientRect(), cx = ev.clientX, cy = ev.clientY;
+    const fl = flash(tg, card, r);
+    if (L === 'lite') {                                                   // lite：只有透明度——被按的元素轻闪一下 + 亮边 1 → 0（不缩放）
+      MO.TL('press', [{t: 0, d: d.instant, fn: k => op(tg, 1 - .25 * Math.sin(Math.PI * k))}], {onEnd: () => op(tg, '')});
+      MO.TL('flash', [{t: 0, d: d.fast, fn: k => op(fl, 1 - k * k)}], {nodes: [fl], lead: 0});
+      down = null; return;
+    }
     if (!card) tg.style.transformOrigin = `${(cx - r.left).toFixed(1)}px ${(cy - r.top).toFixed(1)}px`;
     let pin = null, pat = null, ring = null;
     if (card) {
@@ -313,14 +333,17 @@ if (ON && W.STAGE && W.MO && MO.TL) {
       ring = mk('sx-ring', document.body);
       Object.assign(ring.style, {left: (r.left - 5).toFixed(1) + 'px', top: (r.top - 5).toFixed(1) + 'px', width: (r.width + 10).toFixed(1) + 'px', height: (r.height + 10).toFixed(1) + 'px'});
     }
-    const s0 = card ? .98 : b.classList.contains('st-pp') ? .92 : .95, dy = card ? 3 : 1;
+    const s0 = card ? S_CARD : b.classList.contains('st-pp') ? S_PP : S_BTN, dy = card ? DY_CARD : DY_BTN;
     const put = k => tf(tg, k <= 0 ? '' : `translateY(${(dy * k).toFixed(2)}px) scale(${(1 - (1 - s0) * k).toFixed(4)})`);
     const P = kind ? pend(kind, {pin, pat, ring}) : null;
     down = {tg, put, v: 1, pin, pat, ring, card, P};
     put(1); op(pat, .9); op(ring, .9);                                                               // 当帧沉到底、压痕 / 平针圈就在
     MO.TL('press', [{t: 0, d: d.instant, e: E.out, fn: k => { if (pin && !(P && P.taken)) { op(pin, 1); tf(pin, `scaleX(${(.5 + .5 * k).toFixed(4)})`); } }}]);
-    const eye = document.createElement('i'); eye.className = 'sx-eye'; eye.style.left = cx + 'px'; eye.style.top = cy + 'px'; document.body.append(eye);
-    MO.TL('eye', [{t: 0, d: d.fast, e: E.out, fn: k => { tf(eye, `scale(${(.4 + .9 * k).toFixed(3)})`); op(eye, .9 * (1 - k)); }}], {nodes: [eye]});
+    // pr6f：针扎下去那一下——落点一颗亮针眼（白芯 + 十字线头）.6 → 1.6 放开同时 1 → 0 淡掉（透明度按 1 − t²：前两帧还是亮的，后段快收），被按的元素闪一道亮边（1 → 0、往外放 3%）；都在 --d-fast 内走完
+    const eye = document.createElement('i'); eye.className = 'sx-eye'; eye.setAttribute('aria-hidden', 'true'); eye.style.left = cx + 'px'; eye.style.top = cy + 'px'; document.body.append(eye);
+    op(eye, 1); tf(eye, 'scale(.6)'); op(fl, 1);
+    MO.TL('eye', [{t: 0, d: d.fast, e: E.out, fn: (k, r) => { tf(eye, `scale(${(.6 + 1 * k).toFixed(3)})`); op(eye, 1 - r * r); }}], {nodes: [eye], lead: 0});
+    MO.TL('flash', [{t: 0, d: d.fast, e: E.out, fn: (k, r) => { op(fl, 1 - r * r); tf(fl, `scale(${(1 + .03 * k).toFixed(4)})`); }}], {nodes: [fl], lead: 0});
   }
   function unpress() {
     const x = down; down = null; if (!x) return;
@@ -354,32 +377,46 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   //      lite = 先退后进（旧页 --d-exit-page 退完，新页才开始 --d-lite 淡入）：任何一帧只有一页看得见；
   //   ② 针只走到最后一张卡挂好 / 最后一段缎带缝完的那个 x（不到卡片区右缘外面），走 --d-slow（--ease-sew），最后 20% 的路上淡掉——走到头的那一帧正好没了，不停留；
   //   ③ 不再等 --d-enter-page-delay（硬切以后没有要等的旧页）：输入 → 走完 = --d-slow（320ms）
+  // pr6f（评审 landing-pr6e-motion 第 2 条，5/5「上半舞台 0ms 整块硬切、下半卡片区是空的，33ms 起第一列半透明浮现——上下割裂、有网页味」）：
+  //   上下两半同一帧硬切进来（按键那一帧整页的骨架都在：大字、按钮、列头），然后只有一根针、一趟、从左往右走 --d-slow（--ease-sew）把整页缝上——
+  //   针走在波形那根线上（上半）：丝带跟着针从平线缝出来（和起线同一个门控 MO.G）、大字下面那道平针跟着针缝过去；
+  //   同一个前沿把下半的组缎带缝出来、把卡片「放下来」：针走过一张卡的左沿，那张卡从缎带上垂下来展开（scaleY 0 → 1，原点在上沿，走过 HANG px，--ease-out）——
+  //   不再用透明度（卡片的透明度一直不写）。下半屏的前沿按同一个进度映射到下半屏的左右范围（和波形的左右只差几十 px，看起来是同一道缝）。
+  //   针最后 20% 的路上淡掉，走到头那一帧正好没了；输入 → 走完 = --d-slow（320ms ≤ 400）。lite / off 不进这里（lite = 整页只有透明度一起进，off 瞬时）。
   const HANG = 120;
   function cardsIn(base) {
     if (!FX.on || !silk() || lvl() !== 'full') return;              // lite 跟着页面淡入、off 瞬时（和经典 sceneCardsIn 同一规则）
-    const d = D(), e = ST.el, cards = [...e.lg.querySelectorAll('.lg-card')]; if (!cards.length) return;
-    MO.TL.finish('scene');
+    const d = D(), e = ST.el, G = MO.G, cards = [...e.lg.querySelectorAll('.lg-card')]; if (!cards.length) return;
+    MO.TL.finish('scene'); MO.TL.finish('song'); MO.TL.finish('play');
     FX.n.entry++;
-    const lr = e.lg.getBoundingClientRect(), grps = [...e.lg.querySelectorAll('.lg-grp')];
-    const gx = grps.map(g => { const r = g.getBoundingClientRect(); return [g, r.left - lr.left + 12, Math.max(1, r.width - 20)]; });
-    const cx = cards.map(c => c.getBoundingClientRect().left - lr.left);
-    const top = grps.length ? grps[0].getBoundingClientRect().top + 13 : lr.top;
-    // 针走到的终点：最后一张卡挂好（左沿 + HANG）和最后一段缎带缝完里更远的那个，不超出下半屏
-    const xEnd = Math.min(lr.width, Math.max(...cx.map(x => x + HANG), ...gx.map(([, x0, w]) => x0 + w)));
-    // 针挂在下半屏（.lgs，丝绸里是定位祖先）里，跟着切页的位移一起走；几个矩形都在同一个切页位移里，相减就是布局里的距离
-    const nd = needle(e.lg); nd.classList.add('sx-ndl');
-    nd.style.left = '0px'; nd.style.top = (top - lr.top).toFixed(1) + 'px';
-    const at = x => {
-      gx.forEach(([g, x0, w]) => { const k = Math.max(0, Math.min(1, (x - x0) / w)); if (k >= 1) g.style.removeProperty('--sx-rb'); else g.style.setProperty('--sx-rb', `${k.toFixed(4)} 1`); });
-      cards.forEach((c, i) => { const k = E.out(Math.max(0, Math.min(1, (x - cx[i]) / HANG))); op(c, k >= 1 ? '' : k); tf(c, k >= 1 ? '' : `translateY(${(-12 * (1 - k)).toFixed(2)}px)`); });
+    const grps = [...e.lg.querySelectorAll('.lg-grp')], wr = e.wave.getBoundingClientRect(), ww = Math.max(1, ST.waveW || wr.width);
+    const gx = grps.map(g => { const r = g.getBoundingClientRect(); return [g, r.left + 12, Math.max(1, r.width - 20)]; });
+    const cx = cards.map(c => c.getBoundingClientRect().left);
+    // 下半屏前沿的范围：最左那段缎带 / 那张卡的左沿 → 最后一张卡挂好和最后一段缎带缝完里更远的那个
+    const L = Math.min(...cx, ...gx.map(([, x0]) => x0)), R = Math.max(...cx.map(x => x + HANG), ...gx.map(([, x0, w]) => x0 + w));
+    const nodes = [], nd = needle(e.wave); nodes.push(nd);
+    const th = titleThread(nodes), tr = th ? [parseFloat(th.style.left) + e.st.getBoundingClientRect().left, Math.max(1, parseFloat(th.style.width))] : null;
+    const playingNow = !!(ST.last && ST.last.playing);
+    const at = k => {
+      const bx = L + k * (R - L), nx = wr.left + k * ww;                // 下半屏的前沿 / 针（波形上）在页面里的 x
+      gx.forEach(([g, x0, w]) => { const q = Math.max(0, Math.min(1, (bx - x0) / w)); if (q >= 1) g.style.removeProperty('--sx-rb'); else g.style.setProperty('--sx-rb', `${q.toFixed(4)} 1`); });
+      cards.forEach((c, i) => { const q = E.out(Math.max(0, Math.min(1, (bx - cx[i]) / HANG))); tf(c, q >= 1 ? '' : `scaleY(${q.toFixed(4)})`); });
+      if (th) { const q = Math.max(0, Math.min(1, (nx - tr[0]) / tr[1])); tf(th, `scaleX(${q.toFixed(4)})`); op(th, .9 * Math.max(0, Math.min(1, (1 - k) / .3))); }
+      if (playingNow) { G.front = k >= 1 ? 1 : Math.min(1, k * (ww + 40) / ww); if (k >= 1) G.base = 1; STAGE.repaint(); }
     };
-    const segs = [{t: 0, d: 0, fn: () => { cards.forEach(c => { op(c, 0); tf(c, 'translateY(-12px)'); }); gx.forEach(([g]) => g.style.setProperty('--sx-rb', '0 1')); }},   // 第 0 帧就是起始态（不闪终态）
+    const segs = [{t: 0, d: 0, fn: () => {                             // 第 0 帧就是起始态（不闪终态）：卡片收在缎带上、缎带 0、丝带是平线
+        cards.forEach(c => { c.style.transformOrigin = '50% 0'; tf(c, 'scaleY(0)'); }); gx.forEach(([g]) => g.style.setProperty('--sx-rb', '0 1'));
+        if (playingNow) { G.ghost = null; G.dim = 1; G.base = 0; G.front = 0; STAGE.repaint(); }
+      }},
       {t: base, d: d.slow, e: E.sew, fn: (k, r) => {
-        const x = k * xEnd, bob = -3 * Math.abs(Math.sin(r * Math.PI * 7)), ang = -10 * Math.cos(r * Math.PI * 7);
-        op(nd, k >= 1 ? 0 : Math.min(1, r * 8, (1 - k) / .2)); tf(nd, `translate(${x.toFixed(1)}px,${bob.toFixed(2)}px) rotate(${ang.toFixed(1)}deg)`);
-        at(x);
+        const bob = -3.5 * Math.abs(Math.sin(r * Math.PI * 7)), ang = -12 * Math.cos(r * Math.PI * 7);
+        op(nd, k >= 1 ? 0 : Math.min(1, r * 8, (1 - k) / .2)); tf(nd, `translate(${(k * ww).toFixed(1)}px,${bob.toFixed(2)}px) rotate(${ang.toFixed(1)}deg)`);
+        at(k);
       }}];
-    MO.TL('entry', segs, {nodes: [nd], onEnd: () => { cards.forEach(c => { op(c, ''); tf(c, ''); }); gx.forEach(([g]) => g.style.removeProperty('--sx-rb')); }});
+    MO.TL('entry', segs, {nodes, onEnd: () => {
+      cards.forEach(c => { tf(c, ''); c.style.transformOrigin = ''; }); gx.forEach(([g]) => g.style.removeProperty('--sx-rb'));
+      if (playingNow) gClear();
+    }});
   }
   // 切页怎么进配乐页（nav.js NAV.go 在提交换页之前问一次，结果记在 NAV.lastEnter）：丝绸 + 动效开着 → full 'cut'（硬切）、lite 'seq'（先退完再进）；其余 = ''（NAV 默认的先退后进）
   if (W.NAV) NAV.enterMode = to => (to === 'music' && FX.on && silk() && lvl() !== 'off' ? (lvl() === 'full' ? 'cut' : 'seq') : '');

@@ -346,11 +346,11 @@ def test_press_feedback(env, lv, sel):
     S.P.p.mouse.up()
     S.js("() => __moAdv(200, 16)")
     end = S.js(PRESS, sel)
-    card = sel.startswith("#lg-")                   # pr6c：按在卡片上（名字或试听钮）= 整面布被针压下去 3px + .98；舞台按钮 = 沉 1px + .95（播放键 .92）
+    card = sel.startswith("#lg-")                   # pr6c：按在卡片上（名字或试听钮）= 整面布被针压下去；舞台按钮 = 沉下去 + 缩（pr6f 加深：卡片 4px + .97，按钮 2px + .93，播放键 .90）
     if lv == "full":
         assert f0["tf"] and f0["eye"] == 1 and float(f0["eyeOp"]) > .3, f0
         assert (f0["pin"] > .5) == card and (f0["pat"] > .8) == card and (f0["ring"] > .8) != card, f0   # 平针 + 压痕（卡片）/ 平针圈（按钮）：pointerdown 当帧就在
-        want = [3, .98] if card else [1, .95]
+        want = [4, .97] if card else [2, .93]
         for x in (f0, f1):                                                  # pr6c：pointerdown 当帧就沉到底（不再在 --d-instant 里慢慢沉，首帧只有 40%）
             nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", x["tf"])]
             assert nums == want, (x, want)
@@ -403,15 +403,17 @@ def test_cards_hang_in_on_return(env, lv):
     S.js("() => NAV.go('music', 'key')")
     f0 = S.js("() => [...document.querySelectorAll('#lkr .lg-card')].map(c => [c.style.opacity, c.style.transform])")
     if lv == "full":
-        assert all(o == "0" and t == "translateY(-12px)" for o, t in f0), f0      # 第 0 帧就是起始态（不闪终态）
+        # 第 0 帧就是起始态（不闪终态）：pr6f 起卡片不写透明度，收在缎带上（scaleY 从 0 起；第一列在针前沿后面，第 0 帧已经放下来一点）
+        assert all(o == "" and t.startswith("scaleY(") for o, t in f0), f0
+        assert all(float(t[7:-1]) <= .05 for _, t in f0[3:]), f0
         # 缎带也从 0 起（pr6c：硬切以后针在按键那一帧就起走，第 0 帧最多缝出一点点）
-        assert S.js("() => [...document.querySelectorAll('#lkr .lg-grp')].every(g => parseFloat(g.style.getPropertyValue('--sx-rb')) <= .05)")
+        assert S.js("() => [...document.querySelectorAll('#lkr .lg-grp')].every(g => parseFloat(g.style.getPropertyValue('--sx-rb')) <= .1)")
         seen = []
         for _ in range(40):                                                         # 逐帧：针在走时，针左边的卡已经挂好、右边的还没开始
             S.js("() => __moAdv(16, 16)")
-            mid = S.js("""() => ({op: [...document.querySelectorAll('#lkr .lg-card')].map(c => +(c.style.opacity || 1)),
-              rb: [...document.querySelectorAll('#lkr .lg-grp')].map(g => g.style.getPropertyValue('--sx-rb')), nd: document.querySelectorAll('#lkr .sx-nd').length})""")
-            if mid["nd"] == 1 and mid["op"][0] == 1 and mid["op"][-1] == 0 and mid["rb"][0] == "" and mid["rb"][-1] != "":
+            mid = S.js("""() => ({sc: [...document.querySelectorAll('#lkr .lg-card')].map(c => { const m = /scaleY\\(([-\\d.]+)\\)/.exec(c.style.transform); return m ? +m[1] : 1; }),
+              rb: [...document.querySelectorAll('#lkr .lg-grp')].map(g => g.style.getPropertyValue('--sx-rb')), nd: document.querySelectorAll('.sx-nd').length})""")
+            if mid["nd"] == 1 and mid["sc"][0] == 1 and mid["sc"][-1] == 0 and mid["rb"][0] == "" and mid["rb"][-1] != "":
                 seen.append(mid)
         assert seen, mid
     else:
@@ -943,7 +945,7 @@ def test_stage_button_pointerdown_frame_feedback(env, sel):
     n, mx, _ = diff_px(a, c)
     assert n >= 1400 and mx >= 60, (n, mx)
     nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", f0["tf"])]
-    assert nums == [1, .92 if sel == "#st-pp" else .95] and f0["ring"] > .8, f0
+    assert nums == [2, .9 if sel == "#st-pp" else .93] and f0["ring"] > .8, f0          # pr6f：1px + .92 / .95 → 2px + .90 / .93
     S.P.p.mouse.up()
     drain(S)                                               # 换一首会等回话（平针圈留着），回话来了交给新歌
     assert S.js("() => document.querySelectorAll('.sx-ring, .sx-eye').length") == 0
@@ -952,9 +954,9 @@ def test_stage_button_pointerdown_frame_feedback(env, sel):
 
 ENTP = """() => { const op = s => { const n = document.querySelector(s), c = getComputedStyle(n), r = n.getBoundingClientRect();
     const on = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) / innerWidth; return c.visibility === 'hidden' || on < .02 ? 0 : +c.opacity; };
-  const nd = document.querySelector('#lkr .sx-ndl'), lg = STAGE._ST.el.lg, lr = lg.getBoundingClientRect(), m = nd && /translate\\(([-\\d.]+)px/.exec(nd.style.transform);
+  const nd = STAGE._ST.el.wave.querySelector('.sx-nd'), m = nd && /translate\\(([-\\d.]+)px/.exec(nd.style.transform);
   return {t: MO.now(), music: op('#scr-music'), party: op('#scr-party'), nd: nd ? +getComputedStyle(nd).opacity : 0, nx: m ? +m[1] : null,
-    right: Math.max(...[...lg.querySelectorAll('.lg-card')].map(c => c.getBoundingClientRect().right)) - lr.left, live: MO.TL.live('entry') || NAV.busy()}; }"""
+    right: STAGE._ST.el.wave.clientWidth, live: MO.TL.live('entry') || NAV.busy()}; }"""
 
 
 @pytest.mark.parametrize("lv", ["full", "lite"])
@@ -979,7 +981,7 @@ def test_entry_one_page_at_a_time_and_needle_leaves(env, lv):
         assert fr[0]["music"] == 1 and fr[0]["party"] == 0, fr[0]                  # 硬切：按键那一帧就是配乐页
         assert any(x["nd"] > .5 for x in fr), "针没有走"
         dwell = [round(x["t"] - t0) for x in fr if x["nd"] > .05 and x["nx"] is not None and x["nx"] >= x["right"] - 1]
-        assert dwell == [], dwell                                                   # 不走到卡片区右缘外面
+        assert dwell == [], dwell                                                   # 不走到波形右端外面（pr6f：针走在波形那根线上）
         far = max(x["nx"] for x in fr if x["nx"] is not None)
         tail = [(round(x["t"] - t0), x["nd"]) for x in fr if x["nx"] is not None and x["nx"] >= .97 * far and x["nd"] > .2]
         assert tail == [], tail                                                     # 走到头之前就淡掉：最后 3% 的路上已经看不见（不停留）
@@ -1233,10 +1235,10 @@ QUIET = """() => { const e = STAGE._ST.el; return {live: MO.TL.live(), eb: e.eb.
 
 
 @pytest.mark.parametrize("lv", ["full", "lite"])
-def test_resume_reply_matching_optimistic_state_animates_nothing(env, lv):
-    """必修 1（5/5「不行」：resume 133ms 波形鼓满，150ms 数据到又塌回一条线、按钮变暗，167ms 再鼓一遍——「开、关、开」）：
-    继续是乐观的（松手那一刻就提交「在放」、打结播一次）。后端回话比 PAUSE_HOLD_MS（1.2 秒）还慢、这期间的轮询都还说「暂停」：
-    屏上一直是「在放」（不回闪），打结只播一次；回话到了（和乐观状态一样）那一帧什么都不动——不排时间轴、不写行内样式、丝带门控不动。"""
+def test_resume_slow_reply_never_flashes_and_reply_animates_once(env, lv):
+    """pr6e 必修 1（resume「开、关、开」回闪）在 pr6f 的规则下：丝绸里继续等后端回话才翻（和开始放歌同一条规则，见 test_play_and_resume_flip_on_reply）。
+    回话比 PAUSE_HOLD_MS（1.2 秒）还慢、这期间的轮询都还说「暂停」：屏上一直是「暂停」（不回闪、不提前翻）；回话到了那一帧翻成「在放」、打结只播一次；
+    之后的轮询（和回话一样的「在放」）什么都不动——不排时间轴、不写行内样式、丝带门控不动。"""
     S = frozen(env, lv)
     S.P.p.click("#st-pp")
     S.P.p.wait_for_function("() => STAGE._ST.last.paused")
@@ -1247,13 +1249,15 @@ def test_resume_reply_matching_optimistic_state_animates_nothing(env, lv):
     b = S.P.p.locator("#st-pp").bounding_box()
     S.P.p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
     S.P.p.mouse.down(); S.js("() => __moAdv(96, 16)"); S.P.p.mouse.up()
-    S.P.p.wait_for_function("() => STAGE._ST.last.state === 'play' && !!window.__defer")
-    S.js("() => __moAdv(400, 16)")                                 # 打结走完
+    S.P.p.wait_for_function("() => !!window.__defer")
+    S.js("() => __moAdv(400, 16)")
     S.polls(7)                                                     # ≈ 1.75 秒的旧轮询（后端还没收到 resume，照旧报 paused）
     x = S.js(QUIET)
-    assert x["stg"] == ["pause", "play"] and x["n"] == n0 + 1 and x["state"] == "play", x
+    assert x["stg"] == ["pause"] and x["n"] == n0 and x["state"] == "pause", x
     S.js("() => { const f = __defer; window.__defer = null; f(); }")
-    S.polls(3)                                                     # 回话到了，之后的轮询报的是和乐观一样的「在放」
+    S.P.p.wait_for_function("() => STAGE._ST.last.state === 'play'")
+    S.js("() => __moAdv(400, 16)")                                 # 打结走完
+    S.polls(3)                                                     # 回话到了，之后的轮询报的是一样的「在放」
     y = S.js(QUIET)
     assert y["stg"] == ["pause", "play"] and y["n"] == n0 + 1, y
     assert not y["live"] and y["eb"] == "" and y["k"] == "" and [y["base"], y["front"], y["dim"]] == [1, 1, 1], y
@@ -1345,4 +1349,142 @@ def test_pending_feedback_only_on_the_clicked_target(env, lv, what):
         if lv == "full":
             assert x["marks"] > .5, x                                                  # 等着的反馈在被点的东西上
     S.P.p.mouse.up()
+    S.close()
+
+
+# ---------------- pr6f（评审 ui-critic/reviews/landing-pr6e-motion.md 第 1、2、4 条）----------------
+FLASHP = """(sel) => { const b = document.querySelector(sel), t = b.closest('.lg-card') || b, o = s => { const n = document.querySelector(s); return n ? +getComputedStyle(n).opacity : 0; };
+  const fl = document.querySelector('.sx-flash'), ok = n => !n || [...n.style].every(p => p.startsWith('transition') || ['opacity', 'transform', 'left', 'top', 'width', 'height'].includes(p));
+  return {tf: t.style.transform, flash: o('.sx-flash'), eye: o('.sx-eye'), n: document.querySelectorAll('.sx-flash, .sx-eye').length, fltf: fl ? fl.style.transform : '',
+    inside: !!(fl && t.contains(fl)), props: ok(fl) && ok(document.querySelector('.sx-eye'))}; }"""
+PRESS_AT = {"card-act": ("lobby", "#lg-dragon .lg-act"), "card-name": ("lobby", "#lg-rift .lg-name"), "song": ("lobby", "#st-sw"),
+            "play": ("", "#st-pp"), "resume": ("lobby", "#st-pp")}
+
+
+@pytest.mark.parametrize("lv", ["full", "lite", "off"])
+@pytest.mark.parametrize("what", list(PRESS_AT))
+def test_press_sinks_and_needle_prick_flash(env, lv, what):
+    """第 1 条（5/5：0ms 只出一圈细虚线，没有下压、缩放或亮闪，像 focus 框）：pointerdown 那一帧（不推时钟）——
+    full：被按的东西沉下去（卡片 ≥ 4px + ≤ .97，舞台按钮 ≥ 2px + ≤ .93）、一道亮边（.sx-flash）和落点一颗亮针眼（.sx-eye）满亮；按下那块 2× 放大里
+    有一大片明显变亮的像素（亮了 ≥ 60 级的像素：卡片 ≥ 2500、按钮 ≥ 1200；pr6e 只有虚线圈 / 压痕）；亮闪只写透明度 / transform，--d-fast 内走完、节点删掉。
+    lite：只有透明度（亮边 1 → 0，不写 transform、没有针眼）。off：什么都没有。"""
+    from PIL import Image
+    playing, sel = PRESS_AT[what]
+    S = frozen(env, lv, playing=playing)
+    if what == "resume":
+        S.P.p.click("#st-pp"); S.P.p.wait_for_function("() => STAGE._ST.last.paused"); S.polls(2); S.js("() => __moAdv(600, 16)")
+    S.js(DEFER, {"card-act": "test", "play": "test", "song": "scene_jump", "resume": "resume"}.get(what, "none"))
+    card = sel.startswith("#lg")
+    box = S.js(CARD_BOX, sel) if card else S.js("(s) => { const x = document.querySelector(s).getBoundingClientRect(); return {x: x.left - 16, y: x.top - 16, width: x.width + 32, height: x.height + 32}; }", sel)
+    b = S.P.p.locator(sel).bounding_box()
+    S.P.p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    a = Image.open(io.BytesIO(S.P.p.screenshot(clip=box, scale="device"))).convert("L")
+    S.P.p.mouse.down()
+    c = Image.open(io.BytesIO(S.P.p.screenshot(clip=box, scale="device"))).convert("L")
+    f0 = S.js(FLASHP, sel)
+    up = sum(1 for p, q in zip(a.getdata(), c.getdata()) if q - p >= 60)
+    if lv == "full":
+        nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", f0["tf"])]
+        assert nums[0] >= (4 if card else 2) and nums[1] <= (.97 if card else .93), f0
+        assert f0["flash"] >= .95 and f0["eye"] >= .95 and f0["inside"] == card and f0["props"], f0
+        assert up >= (2500 if card else 1200), up
+    elif lv == "lite":
+        assert f0["flash"] >= .95 and f0["eye"] == 0 and f0["fltf"] == "" and f0["props"], f0
+        assert up >= 600, up
+    else:
+        assert f0["n"] == 0 and f0["tf"] == "", f0
+    S.js("() => __moAdv(MO.D.fast + 2, 16)")
+    assert S.js("() => document.querySelectorAll('.sx-flash, .sx-eye').length") == 0
+    if lv != "off":
+        assert S.js("() => __moLog.filter(l => l.kind === 'flash').slice(-1)[0].end") <= S.js("() => MO.D.fast") + 16      # （冻结时钟按 16ms 一步推：记下的结束时刻落在下一步上）
+    S.P.p.mouse.up()
+    S.close()
+
+
+ENT1 = """() => { const e = STAGE._ST.el, nd = e.wave.querySelector('.sx-nd'), wr = e.wave.getBoundingClientRect(), m = nd && /translate\\(([-\\d.]+)px/.exec(nd.style.transform);
+  const vis = n => { let o = 1; for (let x = n; x && x.nodeType === 1; x = x.parentElement) o *= +getComputedStyle(x).opacity; return +o.toFixed(4); };
+  return {t: MO.now(), nds: document.querySelectorAll('.sx-nd').length, nx: m ? wr.left + +m[1] : null, front: MO.G.front, base: MO.G.base,
+    cards: [...e.lg.querySelectorAll('.lg-card')].map(c => { const r = /scaleY\\(([-\\d.]+)\\)/.exec(c.style.transform);
+      return {x: c.getBoundingClientRect().left, s: r ? +r[1] : (c.style.transform ? -1 : 1), op: c.style.opacity}; }),
+    top: vis(e.name), bottom: vis(e.lg), ctf: [...e.lg.querySelectorAll('.lg-card')].map(c => c.style.transform).join(''), live: MO.TL.live('entry') || NAV.busy()}; }"""
+
+
+@pytest.mark.parametrize("lv", ["full", "lite", "off"])
+def test_entry_is_one_motion_top_and_bottom(env, lv):
+    """第 2 条（5/5：上半舞台 0ms 整块硬切、下半卡片区是空的，33ms 起第一列半透明浮现——上下割裂）：回到配乐页是一个动作。
+    full：按键那一帧上下两半一起是起始态（丝带门控在左端 = 波形是平线、卡片收在缎带上）；全程只有一根针，走在波形上；同一个前沿缝丝带、放卡片——
+    每一帧，已经整张放下来的卡都在针的左边附近，还收着的卡都在针的右边附近（±200px）；卡片从不写透明度（擦入，不是淡入）；输入 → 走完 ≤ 400ms。
+    lite：只有透明度，上下两半每一帧的可见度一样（整页一起进），卡片不写 transform、没有针。off：按键那一帧就是终态。"""
+    S = frozen(env, lv)
+    S.js("() => NAV.go('party', 'key')")
+    S.js("() => __moAdv(700, 16)")
+    t0 = S.js("() => MO.now()")
+    S.js("() => NAV.go('music', 'key')")
+    fr = [S.js(ENT1)]
+    for _ in range(60):
+        S.js("() => __moAdv(16, 16)")
+        fr.append(S.js(ENT1))
+        if not fr[-1]["live"]:
+            break
+    assert not fr[-1]["live"], fr[-1]
+    if lv == "full":
+        assert fr[0]["front"] <= .05 and fr[0]["base"] == 0, fr[0]                   # 上半：丝带从平线起（和下半同一帧开始）
+        assert all(c["s"] <= .05 for c in fr[0]["cards"][3:]), fr[0]                   # 下半：后两列还收着
+        assert all(x["nds"] <= 1 for x in fr), [x["nds"] for x in fr]                   # 只有一根针
+        assert all(c["op"] == "" for x in fr for c in x["cards"]), "卡片写了透明度"
+        on = [x for x in fr if x["nx"] is not None and x["nds"] == 1]
+        assert len(on) >= 8, len(on)
+        for x in on:
+            for c in x["cards"]:
+                if c["s"] >= .999:
+                    assert c["x"] <= x["nx"] + 200, (x["nx"], c)
+                if 0 <= c["s"] <= .001:
+                    assert c["x"] >= x["nx"] - 200, (x["nx"], c)
+        end = S.js("() => __moLog.filter(l => l.kind === 'entry').slice(-1)[0]")
+        assert end["how"] == "end" and end["end"] <= 400 + 17, end
+    elif lv == "lite":
+        assert all(x["nds"] == 0 and x["ctf"] == "" for x in fr), fr
+        assert all(abs(x["top"] - x["bottom"]) < 1e-3 for x in fr), [(x["top"], x["bottom"]) for x in fr]
+        assert any(0 < x["top"] < 1 for x in fr), [x["top"] for x in fr]
+    else:
+        assert fr[0]["top"] == 1 and fr[0]["bottom"] == 1 and fr[0]["nds"] == 0 and fr[0]["ctf"] == "", fr[0]
+    assert fr[-1]["t"] - t0 <= 400 + 16, fr[-1]["t"] - t0
+    end = fr[-1]
+    assert end["ctf"] == "" and [end["front"], end["base"]] == [1, 1] and end["nds"] == 0, end
+    S.close()
+
+
+GLYPH = "() => ({g: STAGE._ST.el.pp.textContent, st: STAGE._ST.last.state, stg: STAGE._ST.el.st.dataset.state})"
+
+
+@pytest.mark.parametrize("lv", ["full", "lite", "off"])
+@pytest.mark.parametrize("what", ["play", "resume"])
+def test_play_and_resume_flip_on_reply(env, lv, what):
+    """第 4 条（4/5：resume 100ms 乐观切图标，play 要等 150ms 回话——同一颗键两种时机）：丝绸里两种都按「后端回话、提交的那一帧」翻。
+    pointerdown → 96ms 松手（click）→ 150ms 放行回话：回话之前每一帧字形（▶）和状态都是按下前的；回话处理的那个任务里字形（❚❚）和状态一起换。"""
+    S = frozen(env, lv, playing="" if what == "play" else "lobby")
+    if what == "resume":
+        S.P.p.click("#st-pp"); S.P.p.wait_for_function("() => STAGE._ST.last.paused"); S.polls(2); S.js("() => __moAdv(600, 16)")
+    S.js(DEFER, "test" if what == "play" else "resume")
+    before = S.js(GLYPH)
+    assert before["g"] == "▶", before
+    b = S.P.p.locator("#st-pp").bounding_box()
+    S.P.p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    S.P.p.mouse.down()
+    fr = [S.js(GLYPH)]
+    t = 0
+    while t < 150:
+        S.js("() => __moAdv(16, 16)"); t += 16
+        if t == 96:
+            S.P.p.mouse.up()
+        fr.append(S.js(GLYPH))
+    assert all(x == before for x in fr), (before, fr)                                 # 回话之前：一样都没翻
+    S.P.p.wait_for_function("() => !!window.__defer")
+    # 放行回话；回话的处理（产品挂在 api() 上的 then）跑完之后紧接着记一笔（这里的 then 挂在更外一层，排在产品的后面、下一次轮询之前）
+    S.js("() => { const f = __defer; window.__defer = null; window.__afterReply = null; f().then(() => { window.__afterReply = " + GLYPH[6:] + "; }); }")
+    S.P.p.wait_for_function("() => STAGE._ST.last.state === 'play' && window.__afterReply")
+    f = S.js(GLYPH)
+    assert f["g"] == "❚❚" and f["stg"] == "play", f                                   # 字形和状态一起换
+    if what == "resume":                                                              # 继续：回话本身就是提交（不等下一次轮询）
+        assert S.js("() => __afterReply") == f, S.js("() => __afterReply")
     S.close()
