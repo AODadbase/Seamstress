@@ -2,11 +2,10 @@
 
 A. 继续等后端回话才翻（pr6f 起）——回话 300ms 还没到：只在被按的播放键上出等待态（沿平针圈缝的针 / 平针圈），舞台不压暗、字形和状态不动；
    回话到了照常翻、等待态收掉；请求失败：等待态收掉、出错误提示、照旧暂停着（再按能再发）。后端回话由测试攥着（DEFER），时钟由测试推。
-B. 提交那一帧的大标题：评审 landing-pr6e-motion 量到标题区一帧跳 .87（press / scene）、.82（play）、.64（song）。量下来字号和盒子都没变，跳的是字本身
-   （旧字一帧没了、新字同一帧到 .76）。要求：任何一帧标题区的变化 ≤ TITLE_JUMP_MAX（full / lite；off 瞬时）；大字画出来的大小（字号 × scale，
-   取画得最实的那一层：新字或旧字的淡影）提交前后一样、之后每帧最多走 SIZE_STEP_MAX px；字号不变的换法，文字框提交前后一样大。
-   「一帧的变化」= measure_e 的量法：标题区（眉标 / 大字 / 歌名行 / 说明在按下前的并集）里起点到终点灰度差 > 16 级的像素，
-   每个像素这一帧走了全程的多少（夹到 0–1），取平均。整块一帧硬切 = 1.0。"""
+B. 提交那一帧的大标题（pr6i，PM 12-31 终裁 1，替换 pr6g 的「标题区一帧 ≤ .35」）：「一帧 ≤ .35」只管图形（色块、丝带、卡片、亮度）；字一律在数据帧硬切——
+   数据帧之前只有旧字、数据帧起只有新字（大字、副标题、第几首、状态），任何一帧新旧不同在、没有旧字的副本（.sx-gh 淡影拿掉了），新字满亮、不缩放不位移；
+   英文长场景名的字号（fitTitle）也在数据帧一步到位；眉标整条一起硬切（不滑：只滑没换字的段会和换了字的段叠在一起）。
+   像素量法沿用 measure_e：区域里起点到终点灰度差 > 16 级的像素，每个像素这一帧走了全程的多少（夹到 0–1），取平均。整块一帧硬切 = 1.0。"""
 import io
 import os
 import sys
@@ -23,8 +22,6 @@ pw_api = pytest.importorskip("playwright.sync_api")
 np = pytest.importorskip("numpy")
 
 STEP = 1000 / 60
-TITLE_JUMP_MAX = .35     # PM 12-31 裁定 B：标题区任何一帧的变化 ≤ ~.35（pr6f 实测 .87 / .82 / .64；pr6g 实测最大 .31，见 PR 描述）
-SIZE_STEP_MAX = 4.0      # 大字画出来的大小一帧最多走 4px（英文大厅 → 匹配中：fitTitle 181.7 → 154.5px，--d-fast 匀速走 8–9 帧 ≈ 3.3px / 帧）
 WAIT_MS = 300            # PM 12-31 裁定 A：回话 300ms 还没到才出等待态（silk_fx.js WAIT_MS = --d-base + --d-instant）
 
 
@@ -48,16 +45,31 @@ def adv(S, ms=STEP):
     S.js("(ms) => __moAdv(ms, 16.667)", ms)
 
 
-# ---------------- B. 提交帧的大标题 ----------------
+# ---------------- B. 提交帧的大标题（pr6i，PM 12-31 终裁 1：字在数据帧硬切） ----------------
 BOX = """() => { const e = STAGE._ST.el, R = n => { if (n.hidden || !n.getClientRects().length) return null; const r = n.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
   const bs = [e.eb, e.name, e.song, e.msg].map(R).filter(Boolean);
   return {x: Math.min(...bs.map(b => b[0])), y: Math.min(...bs.map(b => b[1])), width: Math.max(...bs.map(b => b[2])) - Math.min(...bs.map(b => b[0])),
           height: Math.max(...bs.map(b => b[3])) - Math.min(...bs.map(b => b[1]))}; }"""
-# 大字画出来的那一层：新字（#st-name）和旧字的淡影（.sx-gh.st-name）里透明度高的那层；eff = 字号 × transform 的 scale，box = 那一层文字的框（含 scale）
-NAME = """() => { const n = STAGE._ST.el.name, g = document.querySelector('.sx-gh.st-name');
-  const lay = x => { const m = /scale\\(([-\\d.]+)\\)/.exec(x.style.transform), r = document.createRange(); r.selectNodeContents(x); const b = r.getBoundingClientRect();
-    return {o: +getComputedStyle(x).opacity, eff: parseFloat(getComputedStyle(x).fontSize) * (m ? +m[1] : 1), w: b.width, h: b.height, t: x.textContent}; };
-  const L = [lay(n)].concat(g ? [lay(g)] : []); return L.reduce((a, b) => (b.o > a.o ? b : a)); }"""
+# 大字：eff = 字号 × transform 的 scale（pr6i 起不该有 scale），box = 文字框（含 transform），o = 画出来的透明度（连祖先一起乘）
+NAME = """() => { const n = STAGE._ST.el.name, m = /scale\\(([-\\d.]+)\\)/.exec(n.style.transform), r = document.createRange(); r.selectNodeContents(n); const b = r.getBoundingClientRect();
+  let o = 1; for (let x = n; x && x.nodeType === 1; x = x.parentElement) o *= +getComputedStyle(x).opacity;
+  return {o, eff: parseFloat(getComputedStyle(n).fontSize) * (m ? +m[1] : 1), x: b.left, y: b.top, w: b.width, h: b.height, t: n.textContent}; }"""
+# 标题区的字（大字 / 副标题 = 歌名行 / 第几首 / 状态 / 组标签 / 说明）：屏上读得到的字（没画出来 = null）、画出来的透明度（连祖先）、行内 transform；
+# others = 屏上看得见、不在这六块里、自己直接带着字的节点（舞台里的其它字，不算量字用的 .st-fit），和文档里所有带字的 .sx-* 动效节点：[类名, 自己的字, 是不是 .sx-*]
+TXT = """() => { const e = STAGE._ST.el, U = {name: e.name, song: e.song, ord: e.ord, kk: e.kk, grp: e.grp, msg: e.msg};
+  const vis = n => !!n && !n.hidden && n.getClientRects().length > 0 && n.checkVisibility({opacityProperty: true, visibilityProperty: true});
+  const out = {};
+  for (const [k, n] of Object.entries(U)) { let o = 1; for (let x = n; x && x.nodeType === 1; x = x.parentElement) o *= +getComputedStyle(x).opacity;
+    out[k] = vis(n) ? n.textContent : null; out[k + '_o'] = vis(n) ? o : 1; out[k + '_tf'] = n.style.transform;
+    const b = n.getBoundingClientRect(); out[k + '_r'] = vis(n) ? [b.left, b.right] : null; }
+  const own = Object.values(U), mine = x => own.some(u => u === x || u.contains(x)) || x.closest('.st-fit');
+  const ownText = x => [...x.childNodes].filter(t => t.nodeType === 3).map(t => t.data).join('').trim();
+  const sx = [...document.querySelectorAll('[class*="sx-"]')];
+  out.others = [...e.st.querySelectorAll('*')].filter(x => !mine(x) && !sx.includes(x) && vis(x) && ownText(x)).map(x => [String(x.className), ownText(x), false])
+    .concat(sx.filter(x => vis(x) && x.textContent.trim()).map(x => [String(x.className), x.textContent.trim(), true]));
+  out.gh = document.querySelectorAll('.sx-gh').length;
+  return out; }"""
+TEXTK = ("name", "song", "ord", "kk", "grp", "msg")
 ACTS = {   # 起始在放的场景, 按的选择器（None = 系统自己换）, 攥住的接口, 数据到了的判据, 语言
     "press": ("lobby", "#lg-dragon .lg-act", "test", "() => STAGE._ST.last.playing === 'dragon'", "zh"),
     "scene": ("lobby", None, None, "() => STAGE._ST.last.playing === 'dragon'", "zh"),
@@ -73,22 +85,25 @@ def _gray(S, box):
     return np.asarray(Image.open(io.BytesIO(S.P.p.screenshot(clip=box))).convert("L"), dtype=np.float32)
 
 
-def _run(S, what):
-    """0 = pointerdown（系统换 = 轮询带回）；100ms 松手；后端回话在 150ms。返回 (起点, 每一帧, 终点, 每一帧的大字, 提交帧下标)。"""
+def _run(S, what, shots=True):
+    """0 = pointerdown（系统换 = 轮询带回）；100ms 松手；后端回话在 150ms。
+    返回 (起点, 每一帧, 终点, 每一帧的大字, 每一帧的标题区字, 提交帧下标, 起点的字, 大字区的框)。帧 0 = 按下 / 换之前那一帧。"""
     playing, sel, api, done, _ = ACTS[what]
     if what == "resume":
         S.P.p.click("#st-pp")
         S.P.p.wait_for_function("() => STAGE._ST.last.paused")
         adv(S, 600)
-    box = S.js(BOX)
-    box = {k: round(v) for k, v in box.items()}
-    pre = _gray(S, box)
+    box = {k: round(v) for k, v in S.js(BOX).items()}
+    nb = S.js(NAME)
+    nbox = {"x": round(nb["x"]) + 2, "y": round(nb["y"]) + 2, "width": max(4, round(nb["w"]) - 4), "height": max(4, round(nb["h"] * .7))}   # 大字的字面（上 70%：不碰大字下那道平针）
+    t0 = S.js(TXT)
+    pre = _gray(S, box) if shots else None
     if sel:
         S.js(DEFER, api)
         b = S.P.p.locator(sel).bounding_box()
         S.P.p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
         S.P.p.mouse.down()
-    fr, nm, c = [_gray(S, box)], [S.js(NAME)], None
+    fr, nm, tx, c = [_gray(S, box) if shots else None], [S.js(NAME)], [S.js(TXT)], None
     for i in range(1, 28):
         if sel and abs(i * STEP - 100) < STEP / 2:
             S.P.p.mouse.up()
@@ -102,10 +117,10 @@ def _run(S, what):
                 S.cur.update(playing=tgt, song=tgt + "-0", paused=False)
             S.P.p.wait_for_function(done)
             c = i
-        fr.append(_gray(S, box)); nm.append(S.js(NAME))
+        fr.append(_gray(S, box) if shots else None); nm.append(S.js(NAME)); tx.append(S.js(TXT))
     adv(S, 500)
     assert not S.js("() => ['swap', 'nudge0', 'nudge1', 'nudge2'].some(k => MO.TL.live(k))") and S.js("() => document.querySelectorAll('.sx-gh').length") == 0
-    return pre, fr, _gray(S, box), nm, c
+    return pre, fr, _gray(S, box) if shots else None, nm, tx, c, t0, nbox
 
 
 def _jumps(pre, fr, end):
@@ -119,29 +134,78 @@ def _jumps(pre, fr, end):
 
 @pytest.mark.parametrize("lv", ["full", "lite"])
 @pytest.mark.parametrize("what", list(ACTS))
-def test_title_commit_frame_no_jump(env, lv, what):
+def test_title_text_hard_cuts_on_data_frame(env, lv, what):
+    """pr6i（PM 12-31 终裁 1；评审 landing-pr6h-motion 第 1 条 5/5：旧字淡影 + 新字提亮读成新旧同屏 / 叠化）：
+    数据帧之前每一帧标题区（大字、副标题 = 歌名行、第几首、状态、组标签、说明）只有旧的字；数据帧起每一帧只有新的字——大字、副标题、状态和落定后完全一样
+    （第几首是新场景另取的播放列表，晚到的那一次是另一个数据帧：从数据帧起它只能是空的或新的值，不会是旧的），都满亮（画出来的透明度 1）、没有写 transform；
+    屏上没有别的带字节点（没有 .sx-gh 之类的旧字副本，舞台里没有第二份旧字）；眉标三段不滑、任何一帧不互相压着。"""
     S = frozen(env, lv, playing=ACTS[what][0], lang=ACTS[what][4])
-    pre, fr, end, nm, c = _run(S, what)
+    _, _, _, nm, tx, c, t0, _ = _run(S, what, shots=False)
+    fin = S.js(TXT)
     S.close()
+    changed = [k for k in TEXTK if t0[k] != fin[k]]
+    assert changed, (t0, fin)                                           # 这个动作真的换了字
+    gone = [t0[k] for k in changed if t0[k] and t0[k] not in [fin[j] for j in TEXTK]]   # 换掉了、终点里没有的旧字
+    for i, x in enumerate(tx):
+        ghosts = [o for o in x["others"] if o[2] or (i >= c and any(w in o[1] for w in gone))]
+        assert x["gh"] == 0 and not ghosts, (i, ghosts)                 # 任何一帧都没有旧字的副本（数据帧起舞台里也没有第二份旧字）
+        for k in TEXTK:
+            assert x[k + "_tf"] == "", (i, k, x[k + "_tf"])                # 不缩放、不位移（眉标也整条硬切，不滑）
+            if i < c:
+                assert x[k] == t0[k] and x[k + "_o"] >= .999, (i, k, x[k], t0[k])          # 数据到之前：旧的一套，满亮
+            elif k == "ord":
+                assert x[k] in (fin[k], None, "") and (x[k] != t0[k] or x[k] in (None, "") or t0[k] == fin[k]), (i, x[k], t0[k], fin[k])
+                assert x[k + "_o"] >= .999, (i, k, x)
+            else:
+                assert x[k] == fin[k] and x[k + "_o"] >= .999, (i, k, x[k], fin[k], x[k + "_o"])   # 数据帧起：只有新的，满亮
+    assert all(x["t"] == fin["name"] for x in nm[c:]), [x["t"] for x in nm]
+    # 眉标三段任何一帧不互相压着（pr6i 截图：只滑没换字的段时「峡谷」压在「正在播放」上）
+    for i, x in enumerate(tx):
+        rs = sorted(x[k + "_r"] for k in ("grp", "kk", "ord") if x[k + "_r"] and x[k + "_r"][1] - x[k + "_r"][0] > 1)
+        assert all(b[0] >= a[1] - 1 for a, b in zip(rs, rs[1:])), (i, rs)
+
+
+@pytest.mark.parametrize("lv", ["full", "lite"])
+@pytest.mark.parametrize("what", list(ACTS))
+def test_title_commit_frame_no_ghost_and_box(env, lv, what):
+    """pr6i（替换 pr6g 的 test_title_commit_frame_no_jump：「标题区一帧 ≤ .35」只管图形，字豁免）：
+    ① 大字的字面在数据帧一帧就到终点（像素进度 ≥ .97，没有旧字的影子、没有提亮）、之前一帧还是起点（≤ .03）；之后不再变；
+    ② 标题区整体：数据帧之前不动，数据帧之后不会再倒回去（只剩图形：大字下那道平针），终点真的走到了；
+    ③ 大字的大小 / 位置：字号 × scale 和文字框在数据帧之前和起点一样、数据帧起和终点一样（字号变了也这一帧一步到位）——除了字本身要求的变化，盒子不动。"""
+    S = frozen(env, lv, playing=ACTS[what][0], lang=ACTS[what][4])
+    pre, fr, end, nm, _, c, _, nbox = _run(S, what)
+    bx = S.js(BOX)
+    from PIL import Image
+    S.close()
+    # ① 大字字面：只看大字的框（帧 / 起点 / 终点都是同一块标题区截的，换成大字框里的那一块）
+    b0 = {k: round(v) for k, v in bx.items()}
+    def sub(a):
+        x0, y0 = nbox["x"] - b0["x"], nbox["y"] - b0["y"]
+        return a[max(0, y0):y0 + nbox["height"], max(0, x0):x0 + nbox["width"]]
+    p0, p1 = sub(pre), sub(end)
+    m = np.abs(p1 - p0) > 16
+    if nm[0]["t"] != nm[-1]["t"]:                                       # 大字真的换了字（song / play / resume 大字不换：跳过这一条）
+        assert m.sum() > 200, m.sum()
+        prog = [float(np.clip((sub(x) - p0)[m] / (p1 - p0)[m], 0, 1).mean()) for x in fr]
+        assert all(v <= .03 for v in prog[:c]), [round(v, 3) for v in prog]
+        assert all(v >= .97 for v in prog[c:]), [round(v, 3) for v in prog]
+    # ② 标题区整体
     js = _jumps(pre, fr, end)
-    # 每一帧标题区的变化 ≤ TITLE_JUMP_MAX（提交那一帧旧字的淡影还满着、新字从 .3 起；之后旧字 --d-snip 化掉、新字提亮）
-    assert max(js) <= TITLE_JUMP_MAX, [round(v, 3) for v in js]
-    assert sum(js) > .9, sum(js)                                         # 终点真的走到了（不是靠「不变」过的）
+    assert all(v <= .03 for v in js[:c]), [round(v, 3) for v in js]
+    assert sum(js) > .9, sum(js)
+    assert all(v >= -.05 for v in js[c + 1:]), [round(v, 3) for v in js]
+    # ③ 大字的大小 / 位置
     eff = [x["eff"] for x in nm]
-    if lv == "full":
-        # 大字画出来的大小：提交那一帧和前一帧一样大，之后每帧最多走 SIZE_STEP_MAX（字号变了也是两层一起匀速走过去）
-        assert abs(eff[c] - eff[c - 1]) <= .5, eff
-        assert max(abs(b - a) for a, b in zip(eff, eff[1:])) <= SIZE_STEP_MAX, [round(v, 2) for v in eff]
-    if what != "scene_resize":
-        # 字号不变的换法：大字的字号和文字框提交前后一样（两个字 → 两个字；跳的只能是字本身，不能是盒子）
-        assert len({round(v, 1) for v in eff}) == 1, eff
-        assert all(abs(x["h"] - nm[0]["h"]) <= 1 for x in nm), [x["h"] for x in nm]
-        if what in ("song", "play", "resume"):                          # 大字的字没换：文字框一个像素都不动
-            assert all(abs(x["w"] - nm[0]["w"]) <= 1 for x in nm), [x["w"] for x in nm]
+    for i, x in enumerate(nm):
+        ref = nm[0] if i < c else nm[-1]
+        assert abs(x["eff"] - ref["eff"]) <= .5 and abs(x["h"] - ref["h"]) <= 1 and abs(x["y"] - ref["y"]) <= 1, (i, x, ref)
+        assert abs(x["w"] - ref["w"]) <= 1 and abs(x["x"] - ref["x"]) <= 1, (i, x, ref)
+    if what == "scene_resize":
+        assert eff[0] > eff[-1] + 20 and abs(eff[c] - eff[-1]) <= .5, eff   # 夹具真的缩了字，数据帧就是新字号
     else:
-        assert eff[0] > eff[-1] + 20, eff                                # 夹具真的缩了字
-        if lv == "full":
-            assert eff[c + 1] > eff[-1] + 10, eff                        # 提交后一帧还在路上（没有一帧跳到新字号）
+        assert len({round(v, 1) for v in eff}) == 1, eff                  # 字号不变的换法：一直一样大
+    if what in ("song", "play", "resume"):                              # 大字的字没换：文字框一个像素都不动
+        assert all(abs(x["w"] - nm[0]["w"]) <= 1 and abs(x["x"] - nm[0]["x"]) <= 1 for x in nm), [x["w"] for x in nm]
 
 
 # ---------------- A. 继续：等回话超过 300ms ----------------

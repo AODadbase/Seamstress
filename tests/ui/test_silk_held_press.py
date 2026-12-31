@@ -141,6 +141,10 @@ RIB = """() => { const v = MUSIC.ribbonSnap && MUSIC.ribbonSnap(); let s = 0; if
 def test_resume_ribbon_swells_from_commit_frame(env):
     S = frozen(env, "full", "lobby")
     pause_first(S)
+    # 状态只由这次 resume 回话提交（SKILL「测试喂状态时屏蔽轮询」）：手动时钟冻不住 250ms 一次的轮询。机器忙、两次推帧之间隔了 > 200ms 真实时间时，
+    # 轮询的提交会补画一帧静态丝带（stage.js paint：「逐帧画面 200ms 内没画过」才补）——用的是 swell 已经推到下一帧的值，下一帧就和它一样，读成停了一帧
+    # （12-31 本地 -n 4 偶发 steps[1] ≈ 0；提交后等 600ms 真实时间再量 pr6h / pr6i 都 100% 复现，产品里逐帧画面在跑时不补这一帧）
+    S.js("() => { const a0 = window.api; window.api = function (n) { return n === 'state' ? new Promise(() => {}) : a0.apply(this, arguments); }; }")
     pre, f = press_until(S, "#st-pp", "resume", 150, RIB)
     assert all(x["st"] == "pause" for x in pre) and f["st"] == "play", (pre, f)
     fr = [f]

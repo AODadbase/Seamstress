@@ -5,21 +5,21 @@
 //      针从波形左端起，--d-base（≤ 300ms）--ease-sew 领着新丝带长出来、经过的地方把旧丝带的淡影收掉（MO.G.ghost），再淡出（--d-exit-bar）；
 //      大字下面一道平针 scaleX 缝过去（--d-fast）再淡出（--d-fold）；旧旗在提交那一帧整面收掉（pr6e：提交前一点不动），新旗跟着针往右缝出来、同一帧抬起 8px（--d-pop --ease-pop）——
 //      任何一帧最多一面旗看得见；两侧幕布最里那条褶线 translateX 收一下再放（8px，--d-cloth --ease-in-out，只动 transform）。
-//   2. 同场景换歌：数据到的那一帧换字 → 上移 6px 提亮（--d-fast）；波形同 1 由针缝出来；已播放的那段和标题同一次提交直接写成新歌的位置（pr6c）。
+//   2. 同场景换歌：数据到的那一帧换字（pr6i：硬切，不上移、不提亮）；波形同 1 由针缝出来；已播放的那段和标题同一次提交直接写成新歌的位置（pr6c）。
 //   3. 节拍（A11）：播放头线结的光跟 --beat（透明度 .85 → 1 + 放大 ≤ 4%，CSS 读，index.html 那一个 rAF 写在 .st-ph 上）+ 线结前那段丝带亮一下
 //      （music.js BEAT_A ≤ .15；pr6d：线结后 24px 起、前 300px，前 35% 满亮）；丝带振幅跟 --energy。
 //   4. 按下（A13 / B2，功能表 C3 试听）：舞台按钮 = 当帧沉 1px、缩到 .92 / .95 + 平针圈；卡片（名字或试听钮）= 当帧下沉 3px、.98 + 压痕 + 旗顶平针（.sx-pin）；
 //      落点针眼凹点 .4 → 1.3 淡出（--d-fast）；松手 --d-fast 回位（会换数据的按下：标记留给 0. 等回话，数据到了交给新状态）。
 //      pr6f：沉得更深（卡片 4px + .97，播放键 2px + .90，其余 2px + .93）+ 同一帧「针扎」亮闪（亮边 .sx-flash + 亮针眼，--d-fast 内 1 → 0；lite 只有亮边透明度）。
 //   5. 回到配乐页（C10，§5.8 的旗子那一段）：上下两半一起硬切 + 一根针沿波形走一趟（--d-slow --ease-sew，pr6f）：丝带、大字下的平针、组缎带、卡片上沿的平针都跟着同一个前沿；
-//      pr6h：卡片按键那一帧就整张在（不缩放、不写 transform / 透明度），针走过只加线（.sx-est），不再一列一列展开。
+//      pr6h：卡片按键那一帧就整张在（不缩放、不写 transform / 透明度），针走过只加线（.sx-est），不再一列一列展开。pr6i：已有的丝带不清空重扫，针只从上面走过。
 //   4b. pr6h：会换数据的按下，按下态（沉着 + 亮边留在 .5）一直留到提交 / 等待态接手，提交那一帧起 --d-fast 交给新状态（不再松手就回位、亮边 --d-fast 收到 0 → 提交前空一帧）。
-//   6. 开始放歌 / 继续（§3 A2 打结、A2b 起线）：起线 = 针把平线缝成丝带（--d-base），新旗跟着针缝上，线结弹到位（--sx-k）；pr6e：新出现的字 / 字形 / 旗在提交帧直接全亮（不淡入）。
+//   6. 开始放歌 / 继续（§3 A2 打结、A2b 起线）：起线 = 针把平线缝成丝带（--d-base），新旗跟着针缝上，线结弹到位（--sx-k）；pr6e：新出现的字 / 字形 / 旗在提交帧直接全亮（不淡入），pr6i：歌名行也不上移。
 //      打结 = 线结 .75 → 1。pr6f：丝绸里继续和开始放歌一样等后端回话才翻（FX.replyFirst，index.html stopMusic），字形和状态同一帧换。
-//   7. 标题区换字（pr6g，PM 12-31 B）：换场景 / 换歌 / 开始放 / 继续提交那一帧，旧字留成满亮的淡影、新字 .3 起，--d-snip / --d-fast 交叉；字号变了两层一起匀速变；
-//      眉标里没换字、只是挪了位置的段滑过去。标题区一帧的变化 ≤ .35（pr6f：.87 / .82 / .64）。
+//   7. 标题区换字（pr6i，PM 12-31 终裁 1；替换 pr6g 的淡影交叉）：字一律在数据帧硬切——旧字一帧没了、新字同一帧满亮在终位（字号变了也这一帧到位），
+//      任何一帧新旧字不同在、不滑不缩（眉标整条一起硬切）。「一帧 ≤ .35」只管图形。
 //   8. 继续等回话超过 300ms（pr6g，PM 12-31 A）：被按的播放键上出等待态（平针圈 + 沿圈缝的针），失败 = 收掉 + 错误提示、照旧暂停。
-// 档位只问 MO.level()：full = 全部；lite = 只有透明度（换字 → 提亮 ≤ --d-lite，旧旗提交那一帧没了、新旗 .5 → 1，按下透明度轻闪；起线提交帧直接是终态），没有针、淡影、平针、幕布、位移，波形在提交那一帧直接换，
+// 档位只问 MO.level()：full = 全部；lite = 只有透明度（换字硬切，旧旗提交那一帧没了、新旗 .5 → 1，按下透明度轻闪；起线提交帧直接是终态），没有针、淡影、平针、幕布、位移，波形在提交那一帧直接换，
 // 卡片进场跟着页面先退完再进（和经典同一规则以外只多了「不叠影」）；off = 全部瞬时（不压暗、不排时间轴，提交照旧立刻写）。
 // 全部挂在共享时钟上（MO.TL：冻结时钟 __moManual / __moAdv 能逐帧推；首帧在事件里同步写出）；只写 transform / opacity（丝带门控 MO.G 由已有的那一个 rAF 读）。
 // 走完全部清回静态（行内样式清空、节点删掉、门控复位）：最后一帧和静态逐像素一致。
@@ -43,9 +43,9 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   };
   const tf = (n, v) => { if (n) n.style.transform = v; };
   const shown = () => !document.hidden && (!W.NAV || NAV.page === 'music');
-  const KINDS = ['pend', 'scene', 'song', 'play', 'entry', 'press', 'eye', 'flash', 'release', 'swap', 'nudge0', 'nudge1', 'nudge2', 'wait', 'waitEnd'];
+  const KINDS = ['pend', 'scene', 'song', 'play', 'entry', 'press', 'eye', 'flash', 'release', 'wait', 'waitEnd'];
   const finishAll = () => { for (const k of KINDS) MO.TL.finish(k); };
-  const FX = W.SILKFX = {on: true, n: {scene: 0, song: 0, play: 0, press: 0, entry: 0, pend: 0}, swaps: []};   // 测试读：各类动效播了几次；on = false 时一律静态换字（测试 / 总开关对照）
+  const FX = W.SILKFX = {on: true, n: {scene: 0, song: 0, play: 0, press: 0, entry: 0, pend: 0, swap: 0}};   // 测试读：各类动效播了几次；on = false 时一律静态换字（测试 / 总开关对照）
   // pr6f（评审 landing-pr6e-motion 第 4 条，4/5：resume 松手那一刻乐观翻成「在放」，play 要等后端回话——同一颗键两种时机）：丝绸里两种都按「回话到了才翻」——
   //   字形（▶ ↔ ❚❚）和状态在后端回话、提交的那一帧一起换。选回话不选 pointerdown：开始放歌放哪首、多长、从哪开始只有后端知道，没法乐观（否则就是假的一套数据），
   //   能对两种都成立的只有「回话那一帧」；按下那一帧的手感交给按下反馈（下沉 + 针扎亮闪 + 等回话的平针圈）。index.html stopMusic 问这里
@@ -171,7 +171,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   // pr6d：数据到的那一帧就提交（不再压暗 80ms 再换）。
   // pr6e（评审 landing-pr6d-motion 必修 2：press 150–200ms 大厅卡右侧还残留一块蓝、小龙卡已经高亮；scene 0–33ms 新旧同在）：
   //   旧旗在提交那一帧随 data-state 整面收掉（不再挂 .sx-was 接着抽），新旗从那一帧起跟着针缝上（scale X 0 → 1，透明度 .6 → 1）——任何一帧最多一面旗看得见；
-  //   lite：旧旗同样在提交那一帧没了，新旗 .5 → 1（--d-lite，只有透明度）。pr6g：字（眉标 / 大字 / 歌名行）不在这里写，归 7. 换字（旧字淡影 + 新字 .3 起）
+  //   lite：旧旗同样在提交那一帧没了，新旗 .5 → 1（--d-lite，只有透明度）。pr6g：字（眉标 / 大字 / 歌名行）不在这里写，归 7. 换字（pr6i：数据帧硬切）
   function sceneFx(p, m) {
     const e = ST.el, full = lvl() === 'full', d = D();
     MO.TL.finish('song'); MO.TL.finish('entry'); MO.TL.finish('play');
@@ -216,121 +216,35 @@ if (ON && W.STAGE && W.MO && MO.TL) {
 
   // ---------- 2. 同场景换歌 ----------
   // pr6b：歌名行换字 → 上移 6px 提亮（--d-fast）；波形由针缝出来（淡影 + --d-base）。pr6c：已播放的那段和标题同一次提交直接写成新歌的位置（不倒走）。
-  // pr6d：数据到的那一帧就提交。pr6e：按「换一首」不再先把歌名行 / 丝带压暗（等回话只在按钮上），pr6g：歌名行的字归 7. 换字，这里只剩上移 6px 和针
+  // pr6d：数据到的那一帧就提交。pr6e：按「换一首」不再先把歌名行 / 丝带压暗（等回话只在按钮上），pr6g：歌名行的字归 7. 换字，pr6i：这里只剩针（歌名行不再上移）
   function songFx() {
-    const e = ST.el, full = lvl() === 'full', d = D(), t = e.song;
+    const full = lvl() === 'full', d = D();
     MO.TL.finish('scene'); MO.TL.finish('entry'); MO.TL.finish('play');
     FX.n.song++;
     const P = takePend(), nodes = [], segs = [];
     handoff(P, segs, nodes, false);
-    if (full) {
-      segs.push({t: 0, d: d.fast, e: E.out, fn: k => tf(t, k >= 1 ? '' : `translateY(${(6 * (1 - k)).toFixed(2)}px)`)});
-      stitchSegs(segs, nodes, 0);
-    } else segs.push({t: 0, d: d.lite, fn: () => {}});
-    MO.TL('song', segs, {nodes, onEnd: () => { tf(t, ''); if (full) gClear(); }});
+    if (full) stitchSegs(segs, nodes, 0);                              // pr6i：歌名行不再上移（字在数据帧硬切，见 7.），只剩针缝丝带
+    else segs.push({t: 0, d: d.lite, fn: () => {}});
+    MO.TL('song', segs, {nodes, onEnd: () => { if (full) gClear(); }});
   }
 
-  // ---------- 7. 标题区换字（pr6g，PM 12-31 B：评审 landing-pr6e-motion 量到提交那一帧标题区一帧跳 .87（press / scene）、.82（play）、.64（song）） ----------
-  // 量过（pr6gtools/probe_title.py）：字号（181px）、大字的盒子、文字框在提交前后都一样，跳的是**字本身**——旧字在提交那一帧整块没了、新字同一帧就到 .76，
-  //   标题区一半的像素（旧字的笔画）一帧走完全程；另外眉标是居中的，字一变整条（组标签缎带、「01 / 03」）横着跳 9–43px（第几首晚一两帧才回来，再跳一次）。
-  // 现在：提交前（STAGE.fx.hold）把标题区拍下来——眉标按三段（组标签 / 状态 / 第几首）、大字、歌名行、说明（字、颜色、画出来的位置、排版位置、字号）；提交后：
-  //   · 字（或按状态换的颜色，比如暂停中歌名的灰）变了 / 没了的：旧字留成一层淡影（.sx-gh：那一块的克隆，样式写死成提交前的，aria-hidden + inert，摆在提交前的位置；
-  //     眉标里没变的段在淡影里藏掉），提交那一帧旧字还是满的、新字从 SWAP_A = .3 起；之后旧字 --d-snip 匀速化掉、新字 --d-fast --ease-sew 提亮
-  //     （lite：两层同一段 --d-lite 匀速交叉）——提交那一帧最多走 .3，之后每帧 ≤ ~.3。
-  //   · 字没变、排版位置挪了的眉标段（居中跟着别的字挪）：full 从画出来的位置 translate 滑到新位置（--d-fast --ease-out）；lite 当换了字（交叉过去）。
-  //   · 大字的字号变了（fitTitle 给长场景名缩了字，比如英文 Lobby 181.7px → Matchmaking 154.5px）：full 两层一起变——淡影从旧字号 scale 到新字号，
-  //     新字从旧字号 scale 回 1，同一条匀速曲线（--d-fast），任何一帧两层一样大（一帧 ≤ 3.3px）；lite 只有透明度，字号随交叉换。
-  //   换场景 / 换歌 / 开始放 / 继续是 'swap'；换字还在走时同一个状态里晚到的数据（新场景的第几首、歌单名）再提交是 'nudge'（同一套规则，接手还在走的段、不跳终态）；
-  //   状态变了（暂停）先把换字跳到终态，暂停照旧瞬时。只写透明度 / transform。新旧字同在的只有提交后 --d-snip（60ms；lite --d-lite）：旧的那层一直在褪；
-  //   读屏、点按、Tab 只有新的那一套。off：瞬时。换字本身还没有自己的动作（擦除 / 推入），见 MOTION-DESIGN 后续清单。
-  const SWAP_A = .3;                                                  // 新字的起点：提交那一帧旧字还满着、盖在上面，标题区这一帧最多走 .3（新字的笔画 × .3）；.5 时 lite 换歌 .37、英文换长场景名 .39
-  let SNAP = null, NUDGE = 0;
-  const LIVE = [];                                                    // 还在走的换字：{kind, nw, mv, sc}；同一块只归最新的那一段写（接手，不跳终态）
-  const rendered = n => !!n && !n.hidden && n.getClientRects().length > 0;
+  // ---------- 7. 标题区换字（pr6i，PM 12-31 终裁 1：字在数据帧硬切） ----------
+  // 前情：pr6g 为了把提交帧标题区的一帧变化压到 ≤ .35，把旧字留成满亮的淡影（.sx-gh）、新字从 .3 提亮，眉标里没换字的段滑过去——
+  //   评审 landing-pr6h-motion 5/5 读成新旧同屏 / 网页式叠化。
+  // PM 终裁：「一帧 ≤ .35」只管图形（色块、丝带、卡片、亮度）；字一律在数据帧硬切——提交那一帧屏上只有新的一套字（大字、歌名行、眉标三段、说明），
+  //   不留旧字的影子、不从低透明度提亮、不缩放、不位移（英文长场景名 fitTitle 缩字也在这一帧一步到位）。旧字和新字任何一帧不同在。
+  //   眉标也整条硬切：pr6i 初版还让「字没换、只是居中挪了」的段滑过去，截图里换了字的「峡谷」已在新位置、没换字的「正在播放」还在旧位置附近，两段叠在一起；
+  //   而三段的字都没换时排版不会挪——滑动没有能成立的情形，拿掉。
+  // 这里只剩一件事：lite 档全局的颜色 / 透明度过渡（index.html :where(html[data-motion=lite]) *）会把「暂停中歌名的灰 → 白」这类按状态换的颜色
+  //   按真实时间拖 150ms——提交时先在没有过渡下结算掉，字的颜色也是硬切。只在会换字的提交（STAGE.fx.hold 认出来的）上做。
+  let SNAP = false;
   const units = () => { const e = ST.el; return [e.grp, e.kk, e.ord, e.name, e.song, e.msg]; };
-  // 字的颜色也算「换了」：暂停中的歌名是 --text-2，继续那一帧变回白（.stg[data-state=pause] .st-title）——同样整块一帧换，走同一个淡影
-  const LOOKP = ['color', '-webkit-text-fill-color', 'background-image', 'display', 'visibility', 'opacity'];
-  const look = n => [n, ...n.querySelectorAll('*')].map(x => { const c = getComputedStyle(x); return c.color + c.webkitTextFillColor + (x === n ? '' : c.opacity); }).join('|');
-  // 淡影 = 克隆 + 提交前算好的样式写死在行内（提交后舞台的 data-state 变了，按状态写的颜色 / 显隐不能跟着变到新的那一套上）
-  function freeze(n) {
-    const g = n.cloneNode(true), a = [n, ...n.querySelectorAll('*')], b = [g, ...g.querySelectorAll('*')];
-    a.forEach((x, i) => { const c = getComputedStyle(x); for (const k of LOOKP) b[i].style.setProperty(k, c.getPropertyValue(k)); });
-    return g;
-  }
-  const finishSwaps = () => { MO.TL.finish('swap'); for (let i = 0; i < 3; i++) MO.TL.finish('nudge' + i); };
-  function snapText(kind) {
-    const e = ST.el, sr = e.st.getBoundingClientRect();
-    if (kind === 'swap') finishSwaps();
-    const box = n => { const r = n.getBoundingClientRect(); return {x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height}; };
-    const U = new Map();
-    // r = 提交前画出来的位置（含还在滑的位移），l = 排版位置（不含）：排版没变的段不算挪了（还在滑的照旧归原来那一段）
-    const lay = n => { const t0 = n.style.transform; if (t0) n.style.transform = ''; const b = box(n); if (t0) n.style.transform = t0; return b; };
-    for (const n of units()) if (rendered(n)) U.set(n, {t: n.textContent, c: look(n), r: box(n), l: lay(n), o: +getComputedStyle(n).opacity, fs: parseFloat(getComputedStyle(n).fontSize) || 0});
-    // 淡影的底稿：眉标 / 大字 / 歌名行 / 说明四块各自的克隆（眉标整块克隆，里面的三段跟着原来的排版走，「 · 」分隔也在）
-    const B = [e.eb, e.name, e.song, e.msg].filter(n => rendered(n) && n.offsetParent === e.st).map(n => ({n, x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight, g: freeze(n)}));
-    SNAP = {kind, U, B};
-  }
   function swapFx() {
-    const e = ST.el, S = SNAP, full = lvl() === 'full', d = D(); SNAP = null;
-    if (!S) return;
-    // lite 档全局的颜色 / 透明度过渡（index.html :where(html[data-motion=lite]) *）会把「暂停中歌名的灰 → 白」这类按状态换的颜色按真实时间拖 150ms：
-    // 标题区的字由这里一套规则管（淡影交叉），先把这次的样式变化结算掉（过渡压掉、结算一次、还回去），量到的就是新的那一套
+    const e = ST.el; if (!SNAP) return; SNAP = false;
     const sx = [];
     for (const n of units()) for (const x of [n, ...n.querySelectorAll('*')]) if (!x.style.getPropertyValue('transition')) { x.style.setProperty('transition', 'none', 'important'); sx.push(x); }
     if (sx.length) { void getComputedStyle(e.st).color; sx.forEach(x => { void getComputedStyle(x).color; x.style.removeProperty('transition'); }); }
-    const sr = e.st.getBoundingClientRect(), gh = [], nw = [], mv = [];
-    const changed = new Set();
-    for (const n of units()) {
-      const x = S.U.get(n), on = rendered(n);
-      if (!x && !on) continue;
-      if (!x || !on || n.textContent !== x.t || look(n) !== x.c) { changed.add(n); if (on) nw.push(n); continue; }
-      const t0 = n.style.transform; if (t0) n.style.transform = '';                 // 新位置按排版量（不含上一段还在滑的位移）；旧位置是提交前画出来的位置
-      const r = n.getBoundingClientRect(), lx = r.left - sr.left, ly = r.top - sr.top, dx = x.r.x - lx, dy = x.r.y - ly;
-      if (t0) n.style.transform = t0;
-      if (Math.abs(lx - x.l.x) > .5 || Math.abs(ly - x.l.y) > .5) {
-        if (full && n.parentNode === e.eb) mv.push([n, dx, dy]);
-        else { changed.add(n); nw.push(n); }                          // lite 不写位移：挪了的就当换了字（淡影 + 提亮）
-      }
-    }
-    // 淡影：块里有变了的才留；眉标里没变的段在淡影里藏掉（它自己在新位置上，滑过去）。淡影从旧字当时画出来的透明度起（上一段换字还没提亮完也不跳）
-    for (const b of S.B) {
-      const kids = b.n === e.eb ? [e.grp, e.kk, e.ord] : [b.n];
-      if (!kids.some(k => changed.has(k) && S.U.has(k))) continue;
-      const g = b.g;
-      if (b.n === e.eb) [...g.children].forEach((c, i) => { if (!(changed.has(kids[i]) && S.U.has(kids[i]))) c.style.visibility = 'hidden'; });
-      g.hidden = false;
-      for (const c of [g, ...g.querySelectorAll('*')]) { c.removeAttribute('id'); c.removeAttribute('role'); c.removeAttribute('aria-live'); c.removeAttribute('aria-label'); }
-      g.classList.add('sx-gh'); g.setAttribute('aria-hidden', 'true'); g.inert = true; g.tabIndex = -1;
-      g.style.removeProperty('transition'); g.style.transform = '';
-      Object.assign(g.style, {left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px', margin: '0'});
-      const o0 = b.n === e.eb ? 1 : (S.U.get(b.n) || {o: 1}).o;
-      g._o = o0; g._n = b.n; op(g, o0); e.st.append(g); gh.push(g);
-    }
-    if (!gh.length && !nw.length && !mv.length) return;
-    // 大字的字号变了（fitTitle 给长场景名缩了字）：两层一起变——旧字的淡影从旧字号 scale 到新字号，新字从旧字号 scale 回 1（同一条匀速曲线，--d-fast），
-    // 任何一帧两层画出来一样大，大字的大小匀速走过去、没有一帧跳（full；lite 只有透明度，字号随交叉一起换）
-    const xs = S.U.get(e.name), fs1 = parseFloat(getComputedStyle(e.name).fontSize) || 0, gn = gh.find(g => g._n === e.name);
-    const sc = full && gn && xs && fs1 > 0 && xs.fs > 0 && Math.abs(fs1 / xs.fs - 1) > .005 ? fs1 / xs.fs : 1;
-    // 接手：这一段要写的块，从还在走的那几段里拿出来（它们不再写这一块；收尾也不动它）
-    for (const L of LIVE) {
-      for (const [n] of L.mv) if (nw.includes(n)) tf(n, '');          // 还在滑、这次又换了字：字在新位置上交叉（旧字的淡影留在画出来的地方），位移清掉
-      L.nw = L.nw.filter(n => !nw.includes(n));
-      L.mv = L.mv.filter(([n]) => !nw.includes(n) && !mv.some(([m]) => m === n));
-    }
-    const kind = S.kind === 'swap' ? 'swap' : 'nudge' + (NUDGE++ % 3);
-    const me = {kind, nw, mv};
-    const put = k => {
-      for (const [n, dx, dy] of me.mv) tf(n, k >= 1 ? '' : `translate(${(dx * (1 - k)).toFixed(2)}px,${(dy * (1 - k)).toFixed(2)}px)`);
-    };
-    nw.forEach(n => op(n, SWAP_A)); put(0);
-    if (FX.swaps.push({kind, nw: nw.map(n => n.className.split(' ')[0]), mv: mv.map(([n, dx]) => n.className.split(' ')[0] + ':' + dx.toFixed(1)), gh: gh.length, sc: +sc.toFixed(4)}) > 20) FX.swaps.shift();   // 调试读：最近 20 次换字各块怎么走的
-    LIVE.push(me);
-    MO.TL(kind, [
-      // lite：旧字和新字同一段 --d-lite 匀速交叉（没有位移可滑，挪了位置的眉标段也靠这个交叉过去；褪得比亮得快，两层叠着的那几帧会一下塌掉）
-      {t: 0, d: full ? d.snip : d.lite, fn: k => gh.forEach(g => op(g, g._o * (1 - k)))},
-      {t: 0, d: d.fast, fn: k => { if (sc === 1) return; const z = 1 + (sc - 1) * k; tf(gn, `scale(${z.toFixed(4)})`); tf(e.name, k >= 1 ? '' : `scale(${(z / sc).toFixed(4)})`); }},
-      {t: 0, d: full ? d.fast : d.lite, e: full ? E.sew : E.lin, fn: k => { me.nw.forEach(n => op(n, SWAP_A + (1 - SWAP_A) * k)); put(k); }},   // --ease-sew 慢起：旧字褪的那几帧新字不抢着亮（两头加起来一帧不过 .35）
-    ], {lead: 0, nodes: gh, onEnd: () => { me.nw.forEach(n => op(n, '')); put(1); if (sc !== 1) tf(e.name, ''); const i = LIVE.indexOf(me); if (i >= 0) LIVE.splice(i, 1); }});
+    FX.n.swap = (FX.n.swap || 0) + 1;
   }
 
   // 提交前（stage.js commit 调）：pr6d 起从不欠着提交（返回 false）——只在这里认出「换场景 / 换歌」，并在提交改写画布之前把这一帧的旧丝带拍成淡影
@@ -341,11 +255,8 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     else if (p.playing && m.playing === p.playing && p.track && m.track && p.track !== m.track) PRE = 'song';
     if (PRE) MO.TL.finish('entry');                                   // 进场的针还在缝丝带：先到终态（它收尾时会把门控复位），再拍淡影
     if (PRE && lvl() === 'full') ghostOn();
-    // pr6g：换场景 / 换歌 / 开始放 / 继续——标题区的字要换：提交前拍下来（见 7.）；换字还在走时晚到的数据（第几首）也拍（nudge）
-    if (PRE || (!p.playing && m.playing) || (p.playing && m.playing === p.playing && p.paused && !m.paused)) snapText('swap');
-    else if (LIVE.length) {                                           // 换字还在走：同一个状态里晚到的数据（第几首、歌单名）接着走 nudge；状态变了（暂停等）先把换字跳到终态，暂停照旧瞬时
-      if (m.playing === p.playing && m.track === p.track && m.state === p.state && !!m.paused === !!p.paused) snapText('nudge'); else finishSwaps();
-    }
+    // pr6i：换场景 / 换歌 / 开始放 / 继续——标题区的字要换：提交后在没有过渡下结算一次（见 7.，字连颜色一起硬切）
+    if (PRE || (!p.playing && m.playing) || (p.playing && m.playing === p.playing && p.paused && !m.paused)) SNAP = true;
     return false;
   };
 
@@ -354,7 +265,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   // pr6e（评审 landing-pr6d-motion 必修 3：150–200ms 图标、副标题、卡片高亮半透明再淡入，4/5 要提交帧直接全亮）：
   //   数据到的那一帧，新出现的字（眉标、歌名行、时间标签、下一首、旗里的字）、播放键字形、旗的透明度都直接是 1（不再从 .25 淡入）；
   //   动的只有：丝带由针从左往右缝出来、新旗跟着针缝上（scale，透明度 1）、线结 .6 → 1 弹到位、歌名行上移 6px。lite = 提交那一帧直接是终态（没有可做的透明度过渡）。
-  // 打结（A2，继续）：线结 .75 → 1 弹回（pr6g：眉标「暂停中 → 正在播放」、歌名行灰 → 白归 7. 换字；lite 只有换字的透明度）。继续是乐观的（松手那一刻就提交）：
+  // 打结（A2，继续）：线结 .75 → 1 弹回（pr6g：眉标「暂停中 → 正在播放」、歌名行灰 → 白归 7. 换字；pr6i：数据帧硬切）。继续是乐观的（松手那一刻就提交）：
   //   pr6e（必修 1：resume 回闪「开、关、开」）：后端回话（和乐观状态一样）那一帧什么都不动——这里只在状态真的变了时才被调；
   //   index.html 的 PAUSE_HOLD 改成等到 resume / pause 的回话才开始计时，回话前的旧轮询不会把乐观的「在放」撤回去。
   // off：瞬时（不排时间轴）。
@@ -374,7 +285,6 @@ if (ON && W.STAGE && W.MO && MO.TL) {
         {t: 0, d: d.fast, e: E.sew, fn: k => sewIn(k)});                 // 旗透明度是 1（不淡入），scale 慢起（--ease-out 的第一帧就缝出近一半，读成一帧弹出）
       if (start) {
         G.ghost = null; G.dim = 1; G.base = 0; G.front = 0; STAGE.repaint();
-        segs.push({t: 0, d: d.fast, e: E.out, fn: k => tf(e.song, k >= 1 ? '' : `translateY(${(6 * (1 - k)).toFixed(2)}px)`)});
         stitchSegs(segs, nodes, 0, E.lin);                               // 起线的针匀速走：整条丝带都是新长的（没有淡影可收），--ease-sew 中段一帧缝出 1/4 条
       } else if (W.MUSIC && MUSIC.waveWake) {
         // pr6h 继续：丝带在提交这一帧就开始鼓起——柱高先推到活的（waveWake），画出来的高度由 swell 从平静帧 --d-fast --ease-out 缓出（提交帧走 ~1/3，3–4 帧到 90%）
@@ -384,7 +294,6 @@ if (ON && W.STAGE && W.MO && MO.TL) {
       }
     }
     MO.TL('play', segs, {nodes, onEnd: () => {
-      tf(e.song, '');
       e.ph.style.removeProperty('--sx-k');
       if (G.swell !== 1) { G.swell = 1; STAGE.repaint(); }
       if (newC) flagClear(newC);
@@ -394,9 +303,9 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   // 提交之后（stage.js commit 末尾调）：换场景 / 换歌（提交前在 STAGE.fx.hold 认出来的）、开始放 / 继续
   STAGE.fx.commit = (m, p) => {
     const pre = PRE; PRE = null;
-    if (!p || !m) { SNAP = null; return; }
+    if (!p || !m) { SNAP = false; return; }
     const on = FX.on && silk() && lvl() !== 'off' && shown();
-    if (on) swapFx(); else SNAP = null;
+    if (on) swapFx(); else SNAP = false;
     if (on && pre === 'scene') return sceneFx(p, m);
     if (on && pre === 'song') return songFx();
     const go = !!m.playing && !m.paused;
@@ -562,7 +471,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   const HANG = 120;
   function cardsIn(base) {
     if (!FX.on || !silk() || lvl() !== 'full') return;              // lite 跟着页面淡入、off 瞬时（和经典 sceneCardsIn 同一规则）
-    const d = D(), e = ST.el, G = MO.G, cards = [...e.lg.querySelectorAll('.lg-card')]; if (!cards.length) return;
+    const d = D(), e = ST.el, cards = [...e.lg.querySelectorAll('.lg-card')]; if (!cards.length) return;
     MO.TL.finish('scene'); MO.TL.finish('song'); MO.TL.finish('play');
     FX.n.entry++;
     const grps = [...e.lg.querySelectorAll('.lg-grp')], wr = e.wave.getBoundingClientRect(), ww = Math.max(1, ST.waveW || wr.width);
@@ -573,28 +482,21 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     const nodes = [], nd = needle(e.wave); nodes.push(nd);
     const sts = cards.map(c => { const n = mk('sx-est', c); tf(n, 'scaleX(0)'); nodes.push(n); return n; });
     const th = titleThread(nodes), tr = th ? [parseFloat(th.style.left) + e.st.getBoundingClientRect().left, Math.max(1, parseFloat(th.style.width))] : null;
-    const playingNow = !!(ST.last && ST.last.playing);
     const at = k => {
       const bx = L + k * (R - L), nx = wr.left + k * ww;                // 下半屏的前沿 / 针（波形上）在页面里的 x
       gx.forEach(([g, x0, w]) => { const q = Math.max(0, Math.min(1, (bx - x0) / w)); if (q >= 1) g.style.removeProperty('--sx-rb'); else g.style.setProperty('--sx-rb', `${q.toFixed(4)} 1`); });
       const fo = .9 * Math.max(0, Math.min(1, (1 - k) / .3));          // 卡上沿的平针：跟着前沿缝过去，最后 30% 的路上一起淡掉
       sts.forEach((n, i) => { const q = Math.max(0, Math.min(1, (bx - cr[i][0]) / cr[i][1])); tf(n, `scaleX(${q.toFixed(4)})`); op(n, q > 0 ? fo : 0); });
       if (th) { const q = Math.max(0, Math.min(1, (nx - tr[0]) / tr[1])); tf(th, `scaleX(${q.toFixed(4)})`); op(th, .9 * Math.max(0, Math.min(1, (1 - k) / .3))); }
-      if (playingNow) { G.front = k >= 1 ? 1 : Math.min(1, k * (ww + 40) / ww); if (k >= 1) G.base = 1; STAGE.repaint(); }
     };
-    const segs = [{t: 0, d: 0, fn: () => {                             // 第 0 帧就是起始态（不闪终态）：卡片整张都在（pr6h），上沿平针 0、缎带 0、丝带是平线
-        gx.forEach(([g]) => g.style.setProperty('--sx-rb', '0 1'));
-        if (playingNow) { G.ghost = null; G.dim = 1; G.base = 0; G.front = 0; STAGE.repaint(); }
-      }},
+    // 第 0 帧就是起始态（不闪终态）：卡片整张都在（pr6h），上沿平针 0、缎带 0；pr6i（评审 landing-pr6h-motion 第 2 条，4/5）：丝带不再清成平线重扫——已有的波形 0ms 就在，针只是从上面走过
+    const segs = [{t: 0, d: 0, fn: () => gx.forEach(([g]) => g.style.setProperty('--sx-rb', '0 1'))},
       {t: base, d: d.slow, e: E.sew, fn: (k, r) => {
         const bob = -3.5 * Math.abs(Math.sin(r * Math.PI * 7)), ang = -12 * Math.cos(r * Math.PI * 7);
         op(nd, k >= 1 ? 0 : Math.min(1, r * 8, (1 - k) / .2)); tf(nd, `translate(${(k * ww).toFixed(1)}px,${bob.toFixed(2)}px) rotate(${ang.toFixed(1)}deg)`);
         at(k);
       }}];
-    MO.TL('entry', segs, {nodes, onEnd: () => {
-      gx.forEach(([g]) => g.style.removeProperty('--sx-rb'));
-      if (playingNow) gClear();
-    }});
+    MO.TL('entry', segs, {nodes, onEnd: () => gx.forEach(([g]) => g.style.removeProperty('--sx-rb'))});
   }
   // 切页怎么进配乐页（nav.js NAV.go 在提交换页之前问一次，结果记在 NAV.lastEnter）：丝绸 + 动效开着 → full 'cut'（硬切）、lite 'seq'（先退完再进）；其余 = ''（NAV 默认的先退后进）
   if (W.NAV) NAV.enterMode = to => (to === 'music' && FX.on && silk() && lvl() !== 'off' ? (lvl() === 'full' ? 'cut' : 'seq') : '');
