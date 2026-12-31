@@ -37,6 +37,10 @@ def _drop_cache():
     _DEC.clear()
 
 
+# 钉住的实测值是在 Linux 上量的（和 hof-identity 同一套出图）；Windows / macOS 的字体光栅化差一两个像素，smax 差 0.002–0.012，
+# 那边只查规格的范围，不查逐位相同。
+PINNED = sys.platform.startswith("linux")
+GREY = (0x60, 0x67, 0x7A)                                                  # 规格 §3.2 灰块色（字面量）
 CASES = [("win", "zh", False), ("lose", "zh", False), ("win", "en", True), ("lose", "en", True)]
 IDS = ["-".join((("worst" if w else "base"), r, l)) for r, l, w in CASES]
 _DEC: dict = {}
@@ -109,6 +113,7 @@ def _px(m) -> int:
 def test_push_and_return_tables_are_the_spec_literals():
     assert M.WIN["push"] == (8, 15, 22, 28, 33, 36, 36, 36, 28, 21, 14, 8, 4, 1)
     assert M.WIN["step_ms"] == 60 and M.WIN["lead_ms"] == 450
+    assert M.WIN["band_a"] == 140 and round(140 / 255, 2) == 0.55                    # 扫光亮带 55 %（规格 §2）
     p = M.WIN["push"]
     back = list(p[len(p) - p[::-1].index(36):]) + [0]                     # 回位：最后一个 36 之后（0 是尾帧）
     assert back == [28, 21, 14, 8, 4, 1, 0] and (len(back) - 1) * M.WIN["step_ms"] == 360
@@ -141,8 +146,7 @@ def test_durations_loop_and_tier(rep, lang, worst):
             else:
                 want.append(ms)
             last = fr
-        if mo.smax > 1:
-            assert want == [500, 70, 70, 200, 90, 90, 200, 70, 70]
+        assert mo.smax > 1 and want == [500, 70, 70, 200, 90, 90, 200, 70, 70], (mo.smax, want)   # 四张样张都抬得起来：不许并帧
         assert durs == want + [7000 - sum(want)], durs
 
 
@@ -188,7 +192,10 @@ def test_beat_colours_are_reserved(rep, lang, worst):
     have = {tuple(gct[i:i + 3]) for i in range(0, len(gct), 3)}
     assert cols and all(tuple(c) in have for c in cols), [c for c in cols if tuple(c) not in have]
     if rep == "lose":
-        assert M.GREY in have
+        fg, bg = tuple(cv.flag["ink"]["text"]), tuple(cv.flag["band"])
+        mix = lambda a, b, k: tuple(round(y + (x - y) * k) for x, y in zip(a, b))    # noqa: E731
+        want = [GREY] + [mix(c, bg, k) for c in (fg, GREY) for k in (.25, .5, .75)] + [mix(fg, GREY, k) for k in (.25, .5, .75)]
+        assert [tuple(c) for c in cols] == list(dict.fromkeys(want)) and GREY in have   # 留格表本身：灰在第一格
     else:
         assert len(cols) >= 8
     assert getattr(cv, "motion_fx", None) is None and getattr(cv, "gif_colors", None) in (None, [], ())   # 出完图还原
@@ -282,6 +289,13 @@ def test_identity_colours_hold_every_frame(rep, lang, worst):
             de = PAL.de2000(_lab8(_mean(fr, box, idx)), ref)
             worst_de = max(worst_de, de)
             assert de <= 3.0, (name, de)
+    # _ident_keep（v6e 身份色留格）：身份区域实际画出来的颜色（每个预期色面积最大的几种 + 平均色，这张卡 ≥ 40 种）全部原样进
+    # 这张 GIF 的调色板（上面量的平均色只差 ≤ 1.5，量不出它；去掉 _gif_encode 里的 _ident_keep 时这 49–53 种里 44–48 种进不去）。
+    src = cv.out.convert("RGB")
+    keep = [tuple(c) for c in C._ident_keep(src, cv, C.SCALE)]
+    gct = _gif_blocks(info["motion"])[0]
+    have = {tuple(gct[i:i + 3]) for i in range(0, len(gct), 3)}
+    assert len(keep) >= 40 and not [c for c in keep if c not in have], [c for c in keep if c not in have][:6]
 
 
 # ---------------------------------------------------------------- 只动横幅：雷达、卡框、横幅以下不动
@@ -296,20 +310,31 @@ def test_only_the_banner_moves(rep, lang, worst):
         bb = _diff(fr, frames[0]).getbbox()
         if bb is None:
             continue
-        assert bb[0] >= M.CLIP and bb[1] >= M.CLIP and bb[2] <= W - M.CLIP_R and bb[3] <= mo.ban_b, (i, bb)
+        assert bb[0] >= 9 and bb[1] >= 9 and bb[2] <= W - 8 and bb[3] <= mo.ban_b, (i, bb)   # 规格 §2.1 / W10
         assert ImageChops.difference(fr.crop(box), frames[0].crop(box)).getbbox() is None
     assert sum(_diff(fr, frames[0]).getbbox() is not None for fr in frames) >= len(frames) - 3
 
 
 @pytest.mark.parametrize("rep,lang,worst", CASES, ids=IDS)
 def test_header_luminance_at_271(rep, lang, worst):
-    """271 宽（LANCZOS）下刊头平均线性亮度逐帧比第 0 帧多 ≤ 15 %（没有闪白 / 变黑 / 一片洗白）。"""
+    """271 宽（LANCZOS）下刊头平均线性亮度逐帧比第 0 帧多 ≤ 15 %（没有闪白 / 变黑 / 一片洗白）。在测试里自己量（宽 271、
+    刊头到第 1 名卡上沿 = flag["v1"] 下沿 × 3），不读 report_motion 的默认参数。"""
     cv, info, png, frames, _ = _got(rep, lang, worst)
-    hb = cv.motion_obj.v1_b
-    y0 = M.head_y(frames[0], hb)
+    hb = round(cv.flag["v1"][3] * 3)
+    y0 = _head_lum(frames[0], hb)
     for i, fr in enumerate(frames):
-        r = M.head_y(fr, hb) / y0 - 1
+        r = _head_lum(fr, hb) / y0 - 1
         assert -0.15 <= r <= 0.15, (i, r)
+
+
+_LIN = [((i / 255) / 12.92) if i / 255 <= .04045 else (((i / 255) + .055) / 1.055) ** 2.4 for i in range(256)]
+
+
+def _head_lum(fr, head_px, w=271):
+    """浏览器式缩放（解码后的整帧 LANCZOS 到 w 宽）后刊头的平均相对亮度 Y（线性 sRGB）。"""
+    sm = fr.resize((w, round(fr.height * w / fr.width)), Image.LANCZOS).crop((0, 0, w, round(head_px * w / fr.width)))
+    n = sm.width * sm.height
+    return sum(k * sum(_LIN[i] * c for i, c in enumerate(ch.histogram())) for k, ch in zip((.2126, .7152, .0722), sm.split())) / n
 
 
 # ---------------------------------------------------------------- 胜：push
@@ -323,6 +348,20 @@ def test_win_push_never_reaches_the_meta(rep, lang, worst):
     for fr in frames[9:-1]:                                                # 亮带离开后：只剩推开 / 回位的字标
         bb = _diff(fr, frames[0], 8).getbbox()
         assert bb is not None and bb[2] <= mo.ink[2] + mo.P + 12 and bb[2] < meta_x, (bb, mo.ink, meta_x)
+
+
+def test_win_push_shrinks_when_the_meta_is_close(monkeypatch):
+    """字标右边离信息条的空不够 36 px + 6u（信息条更靠左）：推的量 = 空（P = gap_r），整张表按 P / 36 缩。"""
+    cv, *_ = _got("win", "zh", False)
+    F = dict(cv.flag)
+    gap = cv.motion_obj.gap_r
+    F["meta"] = (F["meta"][0] - (gap - 20) / 3,) + tuple(F["meta"][1:])      # 空只剩 20 px
+    monkeypatch.setattr(cv, "flag", F)
+    monkeypatch.setattr(M.Push, "build", lambda self: None)
+    monkeypatch.setattr(M.Push, "band_colors", lambda self: [])
+    mo = M.Push(cv)
+    assert mo.gap_r == 20 and mo.P == 20
+    assert [g for _L, g, _ms in mo.schedule(0)] == [round(g * 20 / 36) for g in (8, 15, 22, 28, 33, 36, 36, 36, 28, 21, 14, 8, 4, 1)]
 
 
 @pytest.mark.parametrize("rep,lang,worst", [c for c in CASES if c[0] == "win"], ids=[i for i in IDS if "win" in i])
@@ -364,7 +403,7 @@ def _lose(rep="lose", lang="zh", worst=False):
 def test_lose_clearance_at_least_9px(lang, worst):
     """每一帧改到的像素（抬起 / 砸下的字、灰块、擦掉的原位）离障碍（字标、胶囊、元信息、横幅外）≥ 9 px（欧氏距离）。"""
     cv, mo, frames = _lose("lose", lang, worst)
-    assert mo.need == M.LOSE["clear"] == 9
+    assert mo.need == 9
     g = M.grow(mo.obs, 9)
     clear = 99
     for i, fr in enumerate(frames):
@@ -386,7 +425,7 @@ def test_lose_block_is_hard_grey_down_right_and_face_stays_white(lang, worst):
     fr = frames[_frame_at(mo, _got("lose", lang, worst)[4], _home(mo))]
     box = (0, 0, fr.width, mo.ban_b)
     a, b = fr.crop(box), frames[0].crop(box)
-    near = lambda c, t: max(abs(u - v) for u, v in zip(c, M.GREY)) <= t     # noqa: E731
+    near = lambda c, t: max(abs(u - v) for u, v in zip(c, GREY)) <= t     # noqa: E731
     gm = Image.new("L", a.size, 0)
     grey = [0, 0]
     pts = []
@@ -400,12 +439,20 @@ def test_lose_block_is_hard_grey_down_right_and_face_stays_white(lang, worst):
     assert grey[0] > 2000 and grey[0] > 3 * grey[1], grey                   # 硬边：几乎都是灰本身
     hard = mo.Anp.point([255 if v >= 128 else 0 for v in range(256)])
     ext = Image.new("L", a.size, 0)
-    ext.paste(M.Slam.extrude(hard, 18), mo.box[:2])
-    out = ImageChops.subtract(gm, M.grow(ext, 2))
+    ext.paste(_extrude(hard, 18), mo.box[:2])
+    own = Image.new("L", a.size, 0)                                        # 字自己的抗锯齿边：调色板换一格也可能落到灰附近，不算
+    own.paste(_nz(mo.A), mo.box[:2])
+    out = ImageChops.subtract(ImageChops.subtract(gm, M.grow(ext, 2)), own)
     assert _px(out) <= 20, (_px(out), out.getbbox())                       # 灰只在字的右下挤出去的地方
     up = Image.new("L", a.size, 0)                                         # 反方向（左上）挤：不该有灰
-    up.paste(M.Slam.extrude(hard.transpose(Image.Transpose.ROTATE_180), 18).transpose(Image.Transpose.ROTATE_180), mo.box[:2])
+    up.paste(_extrude(hard.transpose(Image.Transpose.ROTATE_180), 18).transpose(Image.Transpose.ROTATE_180), mo.box[:2])
     up = ImageChops.subtract(up, M.grow(ext, 2))
+    gm = ImageChops.subtract(gm, own)
+    # 灰块和字之间没有缝：字下面 1–3 px（挤出 1…3、去掉字自己的像素和胶囊）几乎全是灰本身
+    seam = ImageChops.subtract(_extrude_full(hard, 3, mo.box[:2], a.size), own)
+    for kb in mo.keep:
+        seam.paste(0, kb)
+    assert _px(seam) > 300 and _px(ImageChops.multiply(seam, gm)) >= 0.9 * _px(seam), (_px(seam), _px(ImageChops.multiply(seam, gm)))
     assert _px(up) > 2000 and _px(ImageChops.multiply(gm, up)) <= 20, _px(ImageChops.multiply(gm, up))
     # 字面白：静态里是白字的像素这一帧还是白（灰块在字后面）
     A = mo.A.point([255 if v >= 250 else 0 for v in range(256)])
@@ -415,6 +462,22 @@ def test_lose_block_is_hard_grey_down_right_and_face_stays_white(lang, worst):
         face.paste(0, kb)
     for xy in list(_sample(face, 400)):
         assert min(fr.getpixel(xy)) >= 245, xy
+
+
+def _extrude(hard, n=18):
+    """硬边字形沿 (0.5, 1) 从 1 挤到 n px 的并集（规格 §3.2；测试自己的实现，不用 report_motion 的参数）。"""
+    out = Image.new("L", hard.size, 0)
+    for k in range(1, n + 1):
+        sh = Image.new("L", hard.size, 0)
+        sh.paste(hard, (int(round(k * 0.5)), k))
+        out = ImageChops.lighter(out, sh)
+    return out
+
+
+def _extrude_full(hard, n, xy, size):
+    out = Image.new("L", size, 0)
+    out.paste(_extrude(hard, n), xy)
+    return out
 
 
 def _sample(m, n):
@@ -429,16 +492,32 @@ def _sample(m, n):
     return out
 
 
-@pytest.mark.parametrize("lang,worst", [("zh", False), ("en", True)])
-def test_no_grey_under_punctuation(lang, worst):
-    """「，。, .」这些贴着行底的小标点不挤灰块：只有标点会挤到的地方（别的字的灰块和字外扩 2 px 都不碰）这一帧和静态相同。"""
-    cv, mo, frames = _lose("lose", lang, worst)
-    assert mo.punct, "样张里有标点"
-    fr = frames[_frame_at(mo, _got("lose", lang, worst)[4], _home(mo))]
+PUNCT = [("zh", False, None, [(875, 261, 905, 292), (1106, 162, 1127, 194)]),     # 原型 test6f 找到的同两块（，。）
+         ("en", True, None, 3),                                                  # it. / you. 的句号、away, 的逗号
+         ("zh", False, "输！！！", 3), ("zh", False, "？", 1), ("en", False, "?!", 2),
+         ("zh", False, "为什么？！答：不知道；算了。", 5)]
+
+
+@pytest.mark.parametrize("lang,worst,roast,want", PUNCT, ids=["base-zh", "worst-en", "zh-bang", "zh-q", "en-qbang", "zh-mixed"])
+def test_no_grey_under_punctuation(lang, worst, roast, want):
+    """标点不挤灰块（规格 §3.2 的连通块规则：贴着行底、高宽都 < 0.31 行高的小块）：「，。, .」整块、「！？!?：;」下面那一点。
+    只有标点会挤到的地方（别的字的灰块和字外扩 3 px 都不碰）这一帧一个灰像素都没有。"""
+    if roast is None:
+        cv, info, png, frames, durs = _got("lose", lang, worst)
+    else:
+        cv, info, png = MC.card("lose", lang, roast=roast, cache=False)
+        frames, durs = MC.gif_frames(info["motion"])
+    mo = cv.motion_obj
+    if isinstance(want, int):
+        assert mo is not None and len(mo.punct) == want, mo.punct
+    else:                                                                  # 框位置：别的平台差一两个像素
+        got = sorted(mo.punct)
+        assert len(got) == len(want) and all(abs(a - b) <= (0 if PINNED else 3) for g, w in zip(got, want) for a, b in zip(g, w)), got
+    fr = frames[_frame_at(mo, durs, _home(mo))]
     hard = lambda m: m.point([255 if v >= 128 else 0 for v in range(256)])  # noqa: E731
     pm = hard(ImageChops.subtract(mo.A, mo.Anp))
     assert _px(pm) > 30
-    only = ImageChops.subtract(M.Slam.extrude(pm, 18), M.grow(M.Slam.extrude(hard(mo.Anp), 18), 3))
+    only = ImageChops.subtract(_extrude(pm, 18), M.grow(_extrude(hard(mo.Anp), 18), 3))
     only = ImageChops.subtract(only, M.grow(hard(mo.A), 3))
     assert _px(only) > 50                                                  # 确实有一块只有标点会挤到的地方
     full = Image.new("L", fr.size, 0)
@@ -446,16 +525,45 @@ def test_no_grey_under_punctuation(lang, worst):
     full = full.crop((0, 0, fr.width, mo.ban_b))
     a, b = fr.crop((0, 0, fr.width, mo.ban_b)), frames[0].crop((0, 0, fr.width, mo.ban_b))
     greyish = [i for i, (pa, pb, m) in enumerate(zip(a.getdata(), b.getdata(), full.getdata()))
-               if m and pa != pb and max(abs(u - v) for u, v in zip(pa, M.GREY)) <= 40]
+               if m and pa != pb and max(abs(u - v) for u, v in zip(pa, GREY)) <= 40]
     assert not greyish, [(i % a.width, i // a.width) for i in greyish[:10]]
 
 
-def test_lose_lift_slam_geometry():
-    """默认样张：抬到 ≥ 1.12（封顶 1.15）、砸成 1.03 × 0.88、下沉 12 px；抬手两帧按 ease 0.4 / 0.8。"""
-    cv, mo, frames = _lose()
-    assert 1.12 <= mo.smax <= 1.15 and mo.sq == (1.03, 0.88) and mo.land == 12
+# 规格 §3.3 / §4 的三张负局样张：(smax, 压扁, 下沉, 灰块深度, 271 下刊头 ΔY % 顶点 / 砸下 / 下沉 / 原位 / 退场 1 / 退场 2)
+SPEC_LOSE = {("zh", False): (1.137, (1.03, 0.88), 12, 18, (14.5, 9.8, 13.2, 12.0, 9.7, 6.6)),
+             ("zh", True): (1.149, (1.03, 0.88), 12, 18, (14.2, 8.5, 11.5, 10.3, 8.3, 5.7)),
+             ("en", True): (1.146, (1.04, 1.0), 0, 18, (12.1, 11.9, 10.4, 10.2, 7.8, 5.0))}
+# 实现量出来的（钉住）：smax 比原型低一点的两张是刊头亮度封顶（14 %）先到；原型的字层是从导出图抠的、比重画的略暗
+GOT_LOSE = {("zh", False): (1.129, (14.1, 10.5, 13.2, 12.6, 10.3, 7.3)),
+            ("zh", True): (1.139, (14.1, 9.2, 11.5, 11.0, 9.0, 6.4)),
+            ("en", True): (1.15, (13.9, 12.6, 11.1, 10.8, 8.4, 5.4))}
+
+
+@pytest.mark.parametrize("lang,worst", list(SPEC_LOSE), ids=["base-zh", "worst-zh", "worst-en"])
+def test_lose_reference_cards_match_the_spec(lang, worst):
+    """MOTION.md 的三张负局样张：smax 在规格 ± 0.01 以内（钉住实测值）、压扁 / 下沉 / 灰块深度和规格一样；抬手两帧按 ease
+    0.4 / 0.8；271 下刊头 ΔY 每一拍离钉住的值 ≤ 0.3 个点、离规格 ≤ 2 个点、都 < 15 %。英文最坏卡（胶囊压在第一行上）：
+    没有下沉、没有深压扁，砸下 = 1.04 × 1.0。"""
+    cv, info, png, frames, durs = _got("lose", lang, worst)
+    mo = cv.motion_obj
+    smax, sq, land, n, lum_spec = SPEC_LOSE[lang, worst]
+    got_s, lum_got = GOT_LOSE[lang, worst]
+    if not PINNED:
+        assert abs(mo.smax - smax) <= 0.015 and mo.n >= 12 and mo.sq in M.LOSE["squash"] and 0 <= mo.land <= 12, (mo.smax, mo.sq, mo.land, mo.n)
+        hb = round(cv.flag["v1"][3] * 3)
+        y0 = _head_lum(frames[0], hb)
+        assert max(_head_lum(f, hb) / y0 - 1 for f in frames) < 0.15
+        return
+    assert mo.smax == got_s and abs(mo.smax - smax) <= 0.0105, mo.smax
+    assert (mo.sq, mo.land, mo.n) == (sq, land, n)
     s = mo.schedule(0)
-    assert [round(p["sx"], 4) for p, _ in s[1:4]] == [round(1 + e * (mo.smax - 1), 4) for e in (0.4, 0.8, 1.0)]
+    assert [round(p["sx"], 4) for p, _ in s[1:4]] == [round(1 + e * (got_s - 1), 4) for e in (0.4, 0.8, 1.0)]
+    assert s[4][0]["sx"] == sq[0] and s[4][0]["sy"] == sq[1] and s[4][0]["dy"] == land and s[5][0]["dy"] == land
+    hb = round(cv.flag["v1"][3] * 3)
+    y0 = _head_lum(frames[0], hb)
+    lum = [(_head_lum(frames[i], hb) / y0 - 1) * 100 for i in range(3, 9)]
+    assert all(abs(a - b) <= 0.3 for a, b in zip(lum, lum_got)), [round(v, 2) for v in lum]
+    assert all(abs(a - b) <= 2.0 for a, b in zip(lum, lum_spec)) and max(lum) < 15, [round(v, 2) for v in lum]
 
 
 # ---------------------------------------------------------------- 别的卡一个字节不变
@@ -559,5 +667,238 @@ def test_every_title_fits_tier0_with_one_encode(tid, rep, lang):
     assert g["bytes"] <= M.DROP * C.MAX_BYTES and g["loop_ms"] == M.LOOP_MS
     frames, _ = MC.gif_frames(info["motion"])
     assert ImageChops.difference(frames[0], frames[-1]).getbbox() is None
-    y0 = M.head_y(frames[0], cv.motion_obj.v1_b)
-    assert max(abs(M.head_y(f, cv.motion_obj.v1_b) / y0 - 1) for f in frames) <= 0.15
+    hb = round(cv.flag["v1"][3] * 3)
+    y0 = _head_lum(frames[0], hb)
+    assert max(abs(_head_lum(f, hb) / y0 - 1) for f in frames) <= 0.15
+
+
+# ---------------------------------------------------------------- 浏览器式缩放（I2：解码后的整帧 LANCZOS 到 271 / 700）
+@pytest.mark.parametrize("rep,lang,worst", CASES, ids=IDS)
+def test_identity_colours_hold_at_browser_sizes(rep, lang, worst):
+    """规格 §1.3 I2：GIF 逐帧解码成全彩 → LANCZOS 缩到 271 / 700 宽（不量化），色条 / 图例色签整块框（至少 1 px）的平均色对
+    静态 PNG 同法缩小后的同一块 ΔE2000 ≤ 3（271 下 5 个色签全部在查，不再按纯色像素选）。"""
+    cv, info, png, frames, _ = _got(rep, lang, worst)
+    st = Image.open(io.BytesIO(png)).convert("RGB")
+    els = {k: v for k, v in _elements(cv).items() if not k.startswith("line")}
+    assert sum(k.startswith("chip") for k in els) == 5 and sum(k.startswith("bar") for k in els) == 5
+    for w in (271, 700):
+        k = w / st.width
+        h = round(st.height * k)
+        ref = st.resize((w, h), Image.LANCZOS)
+        boxes = {n: (int(b[0] * k), int(b[1] * k), max(int(b[0] * k) + 1, round(b[2] * k)), max(int(b[1] * k) + 1, round(b[3] * k)))
+                 for n, (b, _) in els.items()}
+        avg = lambda im, b: tuple(sum(c) / len(c) for c in zip(*im.crop(b).getdata()))   # noqa: E731
+        want = {n: _lab8(avg(ref, b)) for n, b in boxes.items()}
+        for i, fr in enumerate(frames):
+            sm = fr.resize((w, h), Image.LANCZOS)
+            for n, b in boxes.items():
+                de = PAL.de2000(_lab8(avg(sm, b)), want[n])
+                assert de <= 3.0, (w, i, n, round(de, 2))
+
+
+# ---------------------------------------------------------------- 第 1 档 lean（字面量，规格 §2.1 / §3.3）
+def _lean(rep):
+    cv, info, *_ = _got(rep, "zh", False)
+    mo = cv.motion_obj
+    b0 = info["gif"]["bytes"]
+    try:
+        data, gi = M.gif(cv, mo, int(b0 / 0.92 * 0.97))                     # 第 0 档放不下、第 1 档放得下的预算
+    finally:
+        mo.tier = 0
+    return cv, mo, data, gi
+
+
+def test_win_lean_tier_push_and_return():
+    """胜 lean：5 帧亮带，推 9 / 18 / 27 / 33 / 36，亮带走了以后 28 / 20 / 13 / 7 / 3 回位（300 ms），每帧 60 ms，首帧 450 ms。"""
+    cv, mo, data, gi = _lean("win")
+    assert gi["plan"] == 1 and gi["encodes"] == 2 and data
+    assert mo.schedule(1) == [(150, 9, 60), (560, 18, 60), (980, 27, 60), (1400, 33, 60), (1820, 36, 60),
+                              (None, 28, 60), (None, 20, 60), (None, 13, 60), (None, 7, 60), (None, 3, 60)]
+    frames, durs = MC.gif_frames(data)
+    assert durs == [450] + [60] * 10 + [5950] and sum(durs) == 7000
+    assert ImageChops.difference(frames[0], frames[-1]).getbbox() is None
+
+
+def test_lose_lean_tier_timings():
+    """负 lean：静止 500 → 顶点 160 → 砸下 90 → 下沉 90 → 原位 160 → 退场 70 / 70（灰块 18 → 12 → 6），落定 5 860。"""
+    cv, mo, data, gi = _lean("lose")
+    assert gi["plan"] == 1 and gi["encodes"] == 2 and data
+    sch = mo.schedule(1)
+    assert [ms for _p, ms in sch] == [500, 160, 90, 90, 160, 70, 70]
+    assert [(p or {}).get("block", 0) for p, _ in sch] == [0, 0, 18, 18, 18, 12, 6]
+    assert sch[1][0]["sx"] == mo.smax and "block" not in sch[1][0]
+    frames, durs = MC.gif_frames(data)
+    assert durs == [500, 160, 90, 90, 160, 70, 70, 5860]
+    assert ImageChops.difference(frames[0], frames[-1]).getbbox() is None
+
+
+# ---------------------------------------------------------------- 笔画宽（规格 §3.2：每帧 ≥ 静止）
+@pytest.mark.parametrize("lang,worst", [("zh", False), ("en", False)])
+def test_slam_stroke_is_not_thinner_than_static(lang, worst):
+    """砸下（1.03 × 0.88 压扁）和下沉两帧的笔画宽（2 × 面积 / 周长，量像素）≥ 静止：解码后的 GIF 帧上量一遍；再把这两帧按
+    同样的参数不带灰块画出来量白字自己（灰块的抗锯齿会让量出来的笔画偏粗，盖住压扁变细；不加粗时实测 6.51 < 静止 6.72）。"""
+    cv, info, png, frames, durs = _got("lose", lang, worst)
+    mo = cv.motion_obj
+    w0 = mo.stroke(frames[0])
+    assert 6 < w0 < 12, w0
+    for k in (4, 5):                                                        # schedule(0)：砸下、下沉
+        w = mo.stroke(frames[_frame_at(mo, durs, k)])
+        assert w >= w0, (k, w, w0)
+    ws = mo.stroke(mo.static)
+    for p in mo.geo(mo.n)[:2]:
+        w = mo.stroke(mo.compose(**dict(p, block=0)))
+        assert w >= ws, (p, w, ws)
+
+
+# ---------------------------------------------------------------- 解几何：粗一档只放过、不错杀；s 的搜索不靠单调
+_LONG_EN = "Nobody came to the fight, nobody pushed the tower, and twelve thousand gold behind is a team effort."
+
+
+@pytest.mark.parametrize("lang,worst,roast", [("zh", False, None), ("en", True, None), ("en", True, _LONG_EN)],
+                         ids=["base-zh", "worst-en", "worst-en-long"])
+def test_coarse_prefilter_never_rejects_what_fits(lang, worst, roast):
+    """粗一档（÷ 3）拒掉的 ⇒ 导出 px 也放不下：支点网格每隔几点 × 抬手 s / 压扁表 / 下沉，r = need 和 need + 3 都量。
+    （PR 189 审查：胶囊在粗一档按「有墨就算」取，贴着胶囊的字永远「撞上」，英文最坏卡所有支点在 s = 1.001 就被拒、smax 1.0。）"""
+    if roast is None:
+        cv, *_ = _got("lose", lang, worst)
+    else:
+        cv, *_ = MC.card("lose", lang, worst, roast=roast, cache=False)
+    mo = cv.motion_obj
+    pts = [P for (fx, fy), P in mo.grid() if round(fx * 20) % 4 == 0 and round(fy * 10) % 3 == 0]
+    shapes = [(s, s, 0) for s in (1.001, 1.02, 1.05, 1.1, 1.15)] + [(a, b, d) for a, b in M.LOSE["squash"] for d in (0, 12)] + \
+        [(1.0, 1.0, 6), (1.0, 1.0, 12)]
+    rejected = 0
+    for r in (mo.need, mo.need + 3):
+        for P in pts:
+            for sx, sy, d in shapes:
+                if not mo.fits(sx, sy, P, d, r=r, coarse=True):
+                    rejected += 1
+                    assert not mo.fits(sx, sy, P, d, r=r), (r, P, sx, sy, d)
+    assert rejected > 0 if mo.keep else True
+
+
+def test_solve_lift_keeps_pivots_that_fail_just_above_1():
+    """支点 B 在 s = 1.001 放不下、1.03 … 1.12 放得下（贴着胶囊的字：一放大就离开胶囊）；支点 A 只能到 1.02。解出来要选 B。"""
+    from types import SimpleNamespace
+    okA = lambda s: s <= 1.02                                              # noqa: E731
+    okB = lambda s: s <= 1.0 + 1e-9 or 1.03 <= s <= 1.12                   # noqa: E731
+    o = SimpleNamespace(r0=9, grid=lambda: iter([((0.0, 0.0), (0.0, 0.0)), ((1.0, 0.0), (1.0, 0.0))]),
+                        fits=lambda sx, sy, P, dy=0, r=None, coarse=False: (okB if P[0] else okA)(round(sx, 6)))
+    o.lift = lambda P, hi, coarse, n=8: M.Slam.lift(o, P, hi, coarse, n)
+    (s, _room, _c), P = M.Slam.solve_lift(o)
+    assert P == (1.0, 0.0) and 1.115 <= s <= 1.12, (P, s)
+
+
+def test_lift_search_is_robust_to_non_monotone_fits():
+    """放不放得下对 s 不单调（贴着胶囊 / 凹进去的障碍）：s 小的时候放不下、大一点又放得下。lift 不从 1 往上二分，
+    返回的 s 一定量过（顶点和抬手两帧都放得下）。"""
+    import random
+    from types import SimpleNamespace
+
+    def stub(ok):
+        return SimpleNamespace(fits=lambda sx, sy, P, coarse=False: ok(round(sx, 6)))
+    holes = lambda s: s <= 1.0 + 1e-9 or 1.03 <= s <= 1.11                  # noqa: E731
+    o = stub(holes)
+    s = M.Slam.lift(o, (0, 0), 1.15, False)
+    assert 1.105 <= s <= 1.11 and holes(s) and all(holes(1 + e * (s - 1)) for e in (0.4, 0.8)), s
+    # 二分停在一个放得下的 s 上、取到 0.001 以后反而放不下：退回量过的那一档（1.1），不返回没量过的 1.106
+    win = lambda s: s < 1.09 or abs(s - 1.1) < 1e-9 or 1.10625 - 1e-9 <= s <= 1.1065   # noqa: E731
+    s = M.Slam.lift(stub(win), (0, 0), 1.15, False)
+    assert win(s) and s == 1.1, s
+    rng = random.Random(5)
+    for _ in range(200):
+        cuts = sorted(rng.uniform(1.0, 1.16) for _ in range(rng.randint(1, 6)))
+        ok = lambda s, c=cuts: s <= 1.0 + 1e-9 or sum(s >= x for x in c) % 2 == 1   # noqa: E731
+        s = M.Slam.lift(stub(ok), (0, 0), 1.15, False)
+        assert s == 1.0 or (ok(s) and all(ok(1 + e * (s - 1)) for e in (0.4, 0.8))), (cuts, s)
+
+
+# ---------------------------------------------------------------- 退化：几何照样守规矩；太弱的照 PR 1
+_R = "这把不是对面赢的，是你们送的。"
+_DEGRADED = [("zh", True, "别怪队友，队友也在怪你，大家都一样，下把再说吧。", dict(n=17, land=12)),
+             ("en", False, "Before blaming, look at yourself.", dict(n=18, land=3)),
+             ("en", True, "Not one objective. Not a taste.", dict(smax=1.0, land=0, sq=(1.04, 1.0))),
+             ("zh", False, _R * 2, dict(n=10, land=12))]
+
+
+@pytest.mark.parametrize("lang,worst,roast,want", _DEGRADED, ids=["n17", "land3", "smax1", "n10"])
+def test_degraded_cards_keep_the_geometry(lang, worst, roast, want, monkeypatch):
+    """解几何退让过的卡（灰块 < 18、下沉 < 12、抬不起来）：先关掉退化下限，量帧——每帧改到的像素离障碍 ≥ 9 px、只在横幅里、
+    尾帧 = 第 0 帧，时长 = 时间表（和前一帧相同的帧并掉）。"""
+    monkeypatch.setitem(M.LOSE, "floor", None)
+    cv, info, png = MC.card("lose", lang, worst, roast=roast, cache=False)
+    mo = cv.motion_obj
+    assert mo is not None, roast
+    if PINNED:
+        assert {k: getattr(mo, k) for k in want} == want, (mo.smax, mo.sq, mo.land, mo.n)
+    else:                                                                  # 别的平台：照样是退化的那一种
+        lim = {"smax": 1.08, "n": 18, "land": 12}
+        assert all(getattr(mo, k) < lim[k] for k, v in want.items() if k in lim and v < lim[k]), (mo.smax, mo.sq, mo.land, mo.n)
+    frames, durs = MC.gif_frames(info["motion"])
+    assert ImageChops.difference(frames[0], frames[-1]).getbbox() is None and sum(durs) == 7000
+    want_d, last = [], None
+    for fr, ms in mo.frames(0):
+        fr = mo.static if fr is None else fr
+        if want_d and ImageChops.difference(fr, last).getbbox() is None:
+            want_d[-1] += ms
+        else:
+            want_d.append(ms)
+        last = fr
+    assert durs == want_d + [7000 - sum(want_d)]
+    g = M.grow(mo.obs, 9)
+    W = frames[0].width
+    for i, fr in enumerate(frames):
+        d = _diff(fr, frames[0])
+        bb = d.getbbox()
+        assert bb is None or (bb[0] >= 9 and bb[1] >= 9 and bb[2] <= W - 8 and bb[3] <= mo.ban_b), (i, bb)
+        assert not M._hits(d.crop((0, 0, g.width, g.height)), g), i
+
+
+def test_weak_slam_floor_literals():
+    """退化下限（压测真句子池定的）：smax < 1.08、灰块 < 12 px、或者既不压扁也不下沉 → 不做动效。"""
+    from types import SimpleNamespace
+    assert M.LOSE["floor"] == {"smax": 1.08, "n": 12}
+    ok = dict(smax=1.08, n=12, sq=(1.03, 0.88), land=12)
+
+    def weak(**kw):
+        return M.Slam.weak(SimpleNamespace(**dict(ok, **kw)))
+    assert weak() is None
+    assert weak(smax=1.079) and weak(n=11) and weak(sq=(1.0, 1.0), land=0)
+    assert weak(sq=(1.0, 1.0), land=3) is None and weak(sq=(1.04, 1.0), land=0) is None
+
+
+@pytest.mark.parametrize("lang,worst,roast", [("zh", False, _R * 2), ("en", True, "Not one objective. Not a taste."),
+                                              ("zh", False, "龙和先锋，对面全收，不用排队。")], ids=["n10", "smax1", "pool-1.027"])
+def test_weak_slams_fall_back_to_the_pr1_gif(lang, worst, roast, caplog):
+    """块印太弱（灰块 10 px / 抬不起来 / 真句子池里抬到 1.027 的那句）：不做动效，照 PR 1 出动图（扫光 + 停留、一直循环），记日志。"""
+    import logging
+    caplog.set_level(logging.INFO, logger="seamstress.report_motion")
+    cv, info, png = MC.card("lose", lang, worst, roast=roast, cache=False)
+    assert cv.flag["slot"]["kind"] == "roast" and cv.motion_obj is None
+    g = info["gif"]
+    assert info["motion"] and "motion" not in g and g["loop_ms"] == C.MARK["lead_ms"] + C.MARK["frames"] * C.MARK["frame_ms"] + C.MARK["hold_ms"]
+    assert _gif_blocks(info["motion"])[2] == 0
+    assert any("块印太弱" in r.getMessage() for r in caplog.records)
+
+
+# ---------------------------------------------------------------- 出图 / 编码出错：照 PR 1 出动图
+@pytest.mark.parametrize("where", ["plan", "encode"])
+def test_motion_gif_errors_fall_back_to_pr1(where, monkeypatch, caplog):
+    """report_motion.gif 里出错（排时间线 / 编码）：不丢动图，这张卡照 PR 1 出（扫光 + 停留、一直循环），记 warning。"""
+    if where == "plan":
+        monkeypatch.setattr(M.Motion, "plan", lambda self, tier: 1 / 0)
+    else:
+        real = C._gif_encode
+
+        def enc(cv, *a, **k):
+            if getattr(cv, "motion_fx", None) is not None:
+                raise MemoryError("boom")
+            return real(cv, *a, **k)
+        monkeypatch.setattr(C, "_gif_encode", enc)
+    cv, info, png = MC.card("lose", "zh", cache=False)
+    assert png and info["motion"] and cv.motion_obj is not None
+    g = info["gif"]
+    assert "motion" not in g and g["loop_ms"] == C.MARK["lead_ms"] + C.MARK["frames"] * C.MARK["frame_ms"] + C.MARK["hold_ms"]
+    assert _gif_blocks(info["motion"])[2] == 0
+    assert getattr(cv, "motion_fx", None) is None and getattr(cv, "gif_colors", None) in (None, [], ())
+    assert any("动效出图出错" in r.getMessage() for r in caplog.records)

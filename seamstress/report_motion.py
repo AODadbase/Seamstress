@@ -17,9 +17,15 @@ hof-report-skins/refresh/motion-final-v6/MOTION.md）。只用 PIL。
 负局的一句话单独画在一张 L 图上（字层），横幅上不画（底版），每帧把字层缩放 / 下沉后按白色压回底版。
 
 不做动效（照 PR 1 原样）：经典卡 / 总开关关着（SEAMSTRESS_REPORT_FLAG=0 = main 逐字节）、钻石画布（F["dia"]，包括五杀之王
-整卡）、没有全队一句话的负局、结果不是胜 / 负、SEAMSTRESS_REPORT_MOTION=0（只回滚动效）、出错。"""
+整卡）、没有全队一句话的负局、结果不是胜 / 负、SEAMSTRESS_REPORT_MOTION=0（只回滚动效）、出错（准备、出帧、编码都算）、
+负局块印解出来太弱（Slam.weak：抬手 < 1.08、灰块 < 12 px，或者既不压扁也不下沉；真句子池中英 × 有没有胶囊 304 张里 8 张）。
+
+负局几何怎么退让（一句话太长、胶囊压在字上）：抬手 s 按「顶点 + 抬手两帧离障碍 ≥ need + 3、看得见的字不进胶囊」在支点网格上
+解，再按 271 下刊头 ΔY ≤ 14 % 封顶；砸下先保 18 px 灰块、少沉一点（12 → 9 → 6 → 3 → 0），都不行再按原来的下沉减薄灰块。
+灰块变薄常常不是离障碍太近，而是刊头亮度：灰块帧（砸下 / 下沉 / 原位）也要 ≤ 14 %，字多、灰块面积大的卡先碰到这条。"""
 from __future__ import annotations
 
+import itertools
 import logging
 import math
 
@@ -64,8 +70,11 @@ LOSE = {
     "block": 18, "block_dx": 0.5, "grey": (0x60, 0x67, 0x7A),  # 灰块：沿 (0.5, 1) 挤出 1 … 18 px，#60677A
     "clear": 9, "pad": 3,                                     # 改到的像素离别的元素 ≥ 9 px；解几何时墨迹再多留 3 px
     "bold_step": 0.05, "stroke_gain": 0.05,
-    "punct": "，。、．｡,.", "punct_h": 0.31, "punct_low": 0.45,  # 标点不挤出：贴着行底的小块（高、宽 < 0.31 行高，顶边在 45 % 以下）
+    "punct_h": 0.31, "punct_low": 0.45,                       # 标点不挤出：贴着行底的小连通块（高、宽 < 0.31 行高，顶边在 45 % 以下）
     "grid": (21, 11),
+    # 退化下限：解出来的块印太弱（抬不起来、砸不下去、灰块太薄）就不做动效，这张卡照 PR 1 出动图（雷达不动、字标扫光）。
+    # 数是压测真句子池（team_roast.json 中英 × 有 / 没有胶囊）定的，见 Slam.weak
+    "floor": {"smax": 1.08, "n": 12},
 }
 BLOCK_N = LOSE["block"]
 GREY = LOSE["grey"]
@@ -75,6 +84,10 @@ COARSE = 3                         # 解几何时先在 ÷ 3 的粗一档上筛�
 
 
 CAND = 12                          # 粗一档筛出来的前几个支点按导出 px 重解
+COARSE_R = 2                       # 粗一档量障碍时半径少算几格（「有墨就算」墨迹、障碍各多一圈 + 缩放取整）
+COARSE_N = 4                       # 粗一档的 s 二分几次（1 格 = 3 px，再细没有意义；导出 px 那一遍二分 8 次）
+KEEP_IN = 1                        # 粗一档的胶囊：整格在胶囊里的格再往里收几格
+LADDER = (1.15, 1.125, 1.1, 1.075, 1.05, 1.025, 1.01)   # 抬手 s 先按这几档从大往小找第一个放得下的，再往上一档二分（放不放得下对 s 不单调）
 
 
 def _pool(m):
@@ -143,6 +156,50 @@ def _hits(a, b) -> bool:
 
 def _count(m) -> int:
     return m.histogram()[255]
+
+
+def _cross(m, n: int = 1):
+    """L 二值图按十字（4 邻域）膨胀 n 次。"""
+    for _ in range(n):
+        m = ImageChops.lighter(ImageChops.lighter(m, ImageChops.lighter(_shift(m, 1, 0), _shift(m, -1, 0))),
+                               ImageChops.lighter(_shift(m, 0, 1), _shift(m, 0, -1)))
+    return m
+
+
+def _components(m) -> list:
+    """L 二值图的 4 连通块：[([(y, x0, x1) 每行的一段], (x0, y0, x1, y1) 框)]。按行取连续段，上下两行的段 x 有重叠就并（并查集）。"""
+    import re
+    w = m.width
+    raw = m.point(_LUT_NZ).tobytes()
+    runs, parent, prev = [], [], []
+    run_re = re.compile(rb"\xff+")
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for y in range(m.height):
+        cur = []
+        for mt in run_re.finditer(raw, y * w, (y + 1) * w):
+            i = len(runs)
+            xa, xb = mt.start() - y * w, mt.end() - y * w
+            runs.append((y, xa, xb))
+            parent.append(i)
+            for j in prev:
+                if runs[j][1] < xb and xa < runs[j][2]:
+                    ri, rj = find(i), find(j)
+                    if ri != rj:
+                        parent[ri] = rj
+            cur.append(i)
+        prev = cur
+    groups: dict = {}
+    for i in range(len(runs)):
+        groups.setdefault(find(i), []).append(runs[i])
+    out = []
+    for g in groups.values():
+        out.append((g, (min(r[1] for r in g), min(r[0] for r in g), max(r[2] for r in g), max(r[0] for r in g) + 1)))
+    return sorted(out, key=lambda t: (t[1][1], t[1][0]))
 
 
 LIN = [((i / 255) / 12.92) if i / 255 <= .04045 else (((i / 255) + .055) / 1.055) ** 2.4 for i in range(256)]
@@ -401,41 +458,41 @@ class Slam(Motion):
             self.need -= 1
         self.r0 = self.need + LOSE["pad"]
         self._g: dict = {}
+        self._last = None
         self.y0 = head_y(self.static, self.v1_b)
         self.solve()
+        self.why = self.weak()
+        if self.why:                                               # 太弱：不出帧（prepare 照 PR 1）
+            return
         self.build()
         self.gif_colors = self.colors()
 
     # ---------------- 标点
     def _punct(self, cv, k):
-        """贴着行底的小标点（。，、. ,）：每个字单独画一遍取墨迹框，高、宽都 < punct_h 行高、顶边在这一行 punct_low 高度以下的
-        才算；它的像素（外扩 2 px 再和字层取交）→ L 图（导出 px，整幅坐标）。另返回找到的框（导出 px）。"""
+        """贴着行底的小标点（规格 §3.2）：整句字层（alpha > 40，十字膨胀 1 px）里的 4 连通块，高、宽都 < punct_h 行高、顶边在
+        所在那一行 punct_low 高度以下的才算（「。，、. ,」，以及「！？!?：;」下面那一点；英文小写 o、u 约 0.34 行高不算）。
+        它的像素（十字膨胀 2 px 再和墨迹取交，再整体膨胀 2 px 和字层取交：整块标点含抗锯齿边）→ L 图（导出 px，整幅坐标，
+        到横幅底）。另返回找到的块（导出 px）。"""
         sl = self.F["slot"]
-        ty, u = cv.ty, sl["u"]
-        m = Image.new("L", (cv.img.width, self.rows), 0)
-        d = ImageDraw.Draw(m)
-        found = []
-        lh = 1.26 * u                                              # 行框高（u）：cy − .64u … cy + .62u
-        for ln, cy in zip(sl["lines"], sl["cys"]):
-            top = cy - .64 * u
-            for i, ch in enumerate(ln):
-                if ch not in LOSE["punct"]:
-                    continue
-                x = sl["x0"] + ty.width(ln[:i], u, weight=500)
-                one = Image.new("L", (cv.img.width, self.rows), 0)
-                ty.draw(ImageDraw.Draw(one), x, cy, ch, u, 255, weight=500)
-                b = one.getbbox()
-                if not b:
-                    continue
-                h_, w_ = (b[3] - b[1]) / k, (b[2] - b[0]) / k
-                if h_ < LOSE["punct_h"] * lh and w_ < LOSE["punct_h"] * lh and b[1] / k > top + LOSE["punct_low"] * lh:
-                    ty.draw(d, x, cy, ch, u, 255, weight=500)
-                    found.append(tuple(round(v / SS) for v in b))
-        pm = m.resize((self.W, self.rows // SS), Image.LANCZOS)
-        A = Image.new("L", pm.size, 0)
-        A.paste(self.A, self.box[:2])
-        pm = ImageChops.multiply(_bin(pm).filter(ImageFilter.MaxFilter(5)), _bin(A))
-        return pm.crop((0, 0, self.W, self.ban_b)) if pm.height > self.ban_b else pm, found
+        u = sl["u"]
+        lines = [((cy - .64 * u) * U, (cy + .62 * u) * U) for cy in sl["cys"]]       # 行框：cy − .64u … cy + .62u
+        bx, by = self.box[:2]
+        a40 = self.A.point(_BIN.setdefault(40, [255 if v > 40 else 0 for v in range(256)]))
+        found, pm = [], Image.new("L", self.A.size, 0)
+        for comp, (x0, y0, x1, y1) in _components(_cross(a40)):
+            cy = (y0 + y1) / 2 + by
+            top, bot = min(lines, key=lambda t: 0 if t[0] <= cy < t[1] else min(abs(cy - t[0]), abs(cy - t[1])))
+            lh = bot - top
+            if (y1 - y0) < LOSE["punct_h"] * lh and (x1 - x0) < LOSE["punct_h"] * lh and y0 + by > top + LOSE["punct_low"] * lh:
+                m = Image.new("L", self.A.size, 0)
+                for y, xa, xb in comp:
+                    m.paste(255, (xa, y, xb, y + 1))
+                pm = ImageChops.lighter(pm, ImageChops.lighter(ImageChops.multiply(_cross(m, 2), a40), m))
+                found.append((x0 + bx, y0 + by, x1 + bx, y1 + by))
+        pm = ImageChops.multiply(_cross(pm, 2), _bin(self.A))
+        out = Image.new("L", (self.W, self.ban_b), 0)
+        out.paste(pm, self.box[:2])
+        return out, found
 
     # ---------------- 几何
     def grown(self, r: float):
@@ -454,11 +511,18 @@ class Slam(Motion):
         return m, (pos[0], pos[1] + round(dy))
 
     def coarse_init(self) -> None:
-        """粗一档（÷ Q，按格「有墨就算」）的墨迹 / 障碍 / 胶囊：支点网格先在这一档上筛，选中的再按导出 px 验。"""
+        """粗一档（÷ Q，按格「有墨就算」）的墨迹 / 障碍 / 胶囊：支点网格先在这一档上筛，选中的再按导出 px 验。
+        胶囊反过来按「整格都在胶囊里」取，再往里收 KEEP_IN 格：看得见的墨迹「有墨就算」多出来的那一圈、缩放取整的误差都抵掉，
+        粗一档撞到胶囊 ⇒ 导出 px 也撞到（粗一档只会放过、不会错杀，tests/test_report_motion 逐支点逐 s 量过）。"""
         q = COARSE
         self.box_c = tuple(v / q for v in self.box)
         self.ink_c, self.vis_c = _pool(self.ink_m), _pool(self.vis_m)
-        self.obs_c, self.keep_c = _pool(self.obs), _pool(self.keep_m)
+        self.obs_c = _pool(self.obs)
+        self.keep_c = Image.new("L", self.obs_c.size, 0)
+        for x0, y0, x1, y1 in self.keep:
+            c = (-(-x0 // q) + KEEP_IN, -(-y0 // q) + KEEP_IN, x1 // q - KEEP_IN, y1 // q - KEEP_IN)
+            if c[2] > c[0] and c[3] > c[1]:
+                self.keep_c.paste(255, c)
 
     def fits(self, sx, sy, P, dy=0, r=None, coarse=False) -> bool:
         """墨迹（缩放 / 下沉后）离障碍 ≥ r（默认 need + pad），看得见的墨迹不进胶囊。coarse：在粗一档上量
@@ -469,24 +533,28 @@ class Slam(Motion):
             ink, vis, keep, box = self.ink_c, self.vis_c, self.keep_c, self.box_c
             key = ("c", r)
             if key not in self._g:
-                self._g[key] = grow(self.obs_c, max(1.0, r / q - 2))
+                self._g[key] = grow(self.obs_c, max(1.0, r / q - COARSE_R))
             g = self._g[key]
             P, dy = (P[0] / q, P[1] / q), dy / q
         else:
             ink, vis, keep, box = self.ink_m, self.vis_m, self.keep_m, None
             g = self.grown(r)
-        m, pos = self.placed(ink, sx, sy, P, dy, box=box)
-        m = _bin(m, 127)                                       # 缩放后的二值墨迹：按像素中心取（同原型的逐点变换，不多一圈）
-        x0, y0 = pos
+        tk = (sx, sy, P, dy, coarse)                           # 同一个变换换几个 r 连着量（余量）：缩放后的墨迹 / 胶囊判定只算一次
+        last = self._last
+        if last is None or last[0] != tk:
+            m, pos = self.placed(ink, sx, sy, P, dy, box=box)
+            last = self._last = [tk, _bin(m, 127), pos, None]  # 缩放后的二值墨迹：按像素中心取（同原型的逐点变换，不多一圈）
+        m, (x0, y0) = last[1], last[2]
         if x0 < 0 or y0 < 0 or x0 + m.width > g.width or y0 + m.height > g.height:
             return False
         if _hits(m, g.crop((x0, y0, x0 + m.width, y0 + m.height))):
             return False
         if self.keep:
-            v, vp = self.placed(vis, sx, sy, P, dy, box=box)
-            v = _bin(v, 127)
-            if _hits(v, keep.crop((vp[0], vp[1], vp[0] + v.width, vp[1] + v.height))):
-                return False
+            if last[3] is None:
+                v, vp = self.placed(vis, sx, sy, P, dy, box=box)
+                v = _bin(v, 127)
+                last[3] = not _hits(v, keep.crop((vp[0], vp[1], vp[0] + v.width, vp[1] + v.height)))
+            return last[3]
         return True
 
     def grid(self):
@@ -498,22 +566,34 @@ class Slam(Motion):
                 f = (i / (nx - 1), j / (ny - 1))
                 yield f, (x0 + f[0] * (x1 - x0), y0 + f[1] * (y1 - y0))
 
-    def lift(self, P, lo: float, hi: float, coarse: bool, n: int = 8) -> float:
-        """这个支点上最大的 s（lo 已知放得下，二分到 hi；顶点和抬手两帧都要放得下）。"""
+    def lift(self, P, hi: float, coarse: bool, n: int = 8) -> float:
+        """这个支点上最大的 s（≤ hi；顶点和抬手两帧都要放得下）。放不放得下对 s 不单调（胶囊、凹进去的障碍：s 大一点反而
+        放得下），所以不从 1 往上二分：先按 LADDER 从大往小找第一个放得下的档，再在它和上一档之间二分；返回的 s 一定量过、
+        放得下。哪一档都放不下 → 1.0（这个支点不抬）。"""
         ease = LOSE["ease"]
         ok = lambda s: self.fits(s, s, P, coarse=coarse) and all(                       # noqa: E731
             self.fits(1 + e * (s - 1), 1 + e * (s - 1), P, coarse=coarse) for e in ease)
-        if ok(hi):
-            return hi
+        up = None
+        for v in [hi] + [v for v in LADDER if v < hi - 1e-9]:
+            if ok(v):
+                lo = v
+                break
+            up = v
+        else:
+            return 1.0
+        if up is None:
+            return lo
         for _ in range(n):
-            mid = (lo + hi) / 2
-            lo, hi = (mid, hi) if ok(mid) else (lo, mid)
-        return math.floor(lo * 1000) / 1000
+            mid = (lo + up) / 2
+            lo, up = (mid, up) if ok(mid) else (lo, mid)
+        s = math.floor(lo * 1000) / 1000
+        return s if s >= lo or ok(s) else math.floor(v * 1000) / 1000
 
     def solve(self) -> None:
         self.coarse_init()
         best = None
-        for self.r0 in (self.need + LOSE["pad"], self.need):         # 先留 pad 的余量；静止时就贴着 need 的卡只按 need 量
+        for r0 in (self.need + LOSE["pad"], self.need):              # 先留 pad 的余量；静止时就贴着 need 的卡只按 need 量
+            self.r0 = r0
             best = self.solve_lift()
             if best is not None:
                 break
@@ -523,6 +603,10 @@ class Slam(Motion):
         self.pivot, s = best[1], best[0][0]
         self.smax_geo = s
         self.smax = self.lum_cap(s) if s > 1.0 else 1.0
+        fl = LOSE["floor"]
+        if fl and self.smax < fl["smax"]:                          # 抬不起来：反正不做动效（weak），砸下那几拍不用解
+            self.sq, self.sq_pivot, self.land, self.n = (1.0, 1.0), self.pivot, 0, 0
+            return
         self.solve_drop()
 
     def solve_lift(self):
@@ -532,10 +616,10 @@ class Slam(Motion):
         rs = [self.r0 + d for d in (0, 3, 6, 9, 12)]
         cand = []
         for f, P in self.grid():
-            if not self.fits(1.0 + 1e-3, 1.0 + 1e-3, P, coarse=True):
+            s = self.lift(P, cap, True, COARSE_N)
+            if s <= 1.0 + 1e-3:
                 continue
-            s = self.lift(P, 1.0, cap, True)
-            room = max([r for r in rs if self.fits(s, s, P, r=r, coarse=True)] or [0])
+            room = next((r for r in reversed(rs) if self.fits(s, s, P, r=r, coarse=True)), 0)   # r 越大越难放：从大往小第一个
             cand.append(((s, room, -abs(f[0] - .5) - abs(f[1] - .5)), P))
         cand.sort(key=lambda t: t[0], reverse=True)
         top = [c for c in cand if c[0][0] >= cand[0][0][0] - 1e-9] if cand else []
@@ -546,9 +630,7 @@ class Slam(Motion):
         for key, P in top + [c for c in cand if c not in top][:CAND // 2]:   # 按导出 px 重解：s，再按 1 px 量余量
             if best is not None and key[0] < best[0][0]:
                 break
-            if not self.fits(1.0 + 1e-3, 1.0 + 1e-3, P):
-                continue
-            s = self.lift(P, 1.0, key[0], False)
+            s = self.lift(P, key[0], False)
             if s <= 1.0 + 1e-3 or (best is not None and s < best[0][0]):
                 continue
             lo, hi = 0, 16                                         # 余量：base + lo 放得下，base + hi 放不下（base 都放不下记 -1）
@@ -577,7 +659,8 @@ class Slam(Motion):
                 return
         self.drop(land0)
         self.n = BLOCK_N
-        while self.n > 0 and not self.block_ok(self.n):
+        low = LOSE["floor"]["n"] if LOSE["floor"] else 1          # 薄过退化下限就不做动效（weak），不用再往下试
+        while self.n >= low and not self.block_ok(self.n):
             self.n -= 1
 
     def drop(self, land: int) -> None:
@@ -586,7 +669,7 @@ class Slam(Motion):
         pts = sorted(self.grid(), key=lambda t: (-t[0][1], abs(t[0][0] - .5)))
         self.sq, self.sq_pivot = None, None
         for sq in LOSE["squash"]:
-            cand = [P for f, P in pts if self.fits(sq[0], sq[1], P, land, coarse=True)][:12]
+            cand = itertools.islice((P for f, P in pts if self.fits(sq[0], sq[1], P, land, coarse=True)), 12)
             hit = next((P for P in cand if self.fits(sq[0], sq[1], P, land)), None)
             if hit is not None:
                 self.sq, self.sq_pivot = sq, hit
@@ -595,6 +678,20 @@ class Slam(Motion):
             self.sq, self.sq_pivot = (1.0, 1.0), self.pivot
         self.bold_sq = self.solve_bold(dict(sx=self.sq[0], sy=self.sq[1], P=self.sq_pivot, dy=land))
         self.bold_sink = self.solve_bold(dict(sx=1.0, dy=land))
+
+    def weak(self) -> str | None:
+        """块印弱到没意思（→ 这张卡不做动效，照 PR 1）：抬手 < floor smax、灰块 < floor n px，或者既没有压扁也没有下沉
+        （砸下那一拍只剩灰块）。→ 原因 | None。"""
+        fl = LOSE["floor"]
+        if not fl:
+            return None
+        if self.smax < fl["smax"]:
+            return f"smax {self.smax:.3f} < {fl['smax']}"
+        if self.n < fl["n"]:
+            return f"n {self.n} < {fl['n']}"
+        if self.sq == (1.0, 1.0) and not self.land:
+            return "no squash, land 0"
+        return None
 
     def lum_dy(self, **p) -> float:
         return head_y(self.compose(**p) or self.static, self.v1_b) / self.y0 - 1
@@ -758,6 +855,10 @@ def prepare(cv):
         return None
     if mo.stray > STRAY_MAX:
         log.warning("战报动效：重画的横幅和静态卡对不上（%d px），这张卡照原来的扫光出动图", mo.stray)
+        return None
+    why = getattr(mo, "why", None)
+    if why:
+        log.info("战报动效：块印太弱（%s），这张卡照原来的扫光出动图", why)
         return None
     return mo
 
