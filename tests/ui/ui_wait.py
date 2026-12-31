@@ -78,6 +78,10 @@ def frame_shortfall(ts, ref, fraction=.8, cap_ms=None):
         return "采了 %d 帧；同一段 %.0fms 里浏览器出了 %d 帧（帧间隔中位数 %.1fms）%s，至少该有 %.0f 帧" % (
             len(ts), ref[-1] - ref[0], len(ref), med, "，按 %.1fms 一格算 %d 格" % (cap_ms, exp) if cap_ms else "", need)
     end = max(med, cap_ms or 0)
-    if not ts or ts[-1] < ref[-1] - 2 * end:
+    # 探针的最后一帧不算：同一帧里两个 rAF 回调谁先跑不定——探针先跑时采样器还没停（more() 还是真），探针就多排一帧；
+    # 那一帧碰上慢 runner 的一个长帧（12-31 CI：采样停在 700ms，探针多出的那一帧在 749ms，帧间隔中位数 22ms）就被误判成「提前停」。
+    # 比到探针的倒数第二帧：真的提前停（差出一帧以上）照样抓得住
+    last = ref[-2] if len(ref) > 2 else ref[-1]
+    if not ts or ts[-1] < last - 2 * end:
         return "采样停在 %.0fms，帧探针一直到 %.0fms" % (ts[-1] if ts else -1, ref[-1])
     return None
