@@ -1437,6 +1437,8 @@ html[data-look="silk"] .sx-wt{position:fixed;width:0;height:0;pointer-events:non
 html[data-look="silk"] .sx-wt .sx-nd{top:0}
 html[data-look="silk"] .lgs{position:relative}
 html[data-look="silk"] .sx-nd.sx-ndl{z-index:3}
+/* pr6h 回到配乐页：卡片不动，针走过时每张卡上沿缝一道平针（silk_fx.js 5.：scaleX 跟着前沿、最后 30% 的路上淡掉；只写 transform / 透明度） */
+html[data-look="silk"] .sx-est{position:absolute;left:0;right:0;top:-1px;height:2px;pointer-events:none;z-index:2;transform-origin:0 50%;background:repeating-linear-gradient(90deg,var(--mist) 0 8px,transparent 8px 12px)}
 html[data-look="silk"] .lg-grp::before{scale:var(--sx-rb,none);transform-origin:0 50%}
 /* pr6f（评审 landing-pr6e-motion 第 1 条：按下只有一圈细虚线，读成 focus 框）：针扎下去的亮针眼——白芯 + 一横一竖两截亮线头（十字），silk_fx.js 只写 scale / opacity（--d-fast 内 .6 → 1.6、1 → 0）；
    被按的元素同一帧闪一道亮边（.sx-flash：亮白描边 + 外面一圈亮青描边（不用 box-shadow：阴影只能用 --sh-* token），1 → 0、往外放 3%）。卡片上的那块挂在卡上（跟着一起沉，和压痕同一块），舞台按钮的贴着按钮（fixed） */
