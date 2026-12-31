@@ -1305,8 +1305,6 @@ html[data-look="silk"] .st-pp::before{content:"";position:absolute;inset:calc(va
   background:conic-gradient(var(--stage-hi) calc(var(--st-k,0) * 1turn),color-mix(in srgb,var(--gwen-hi) 18%,transparent) 0);
   -webkit-mask:radial-gradient(closest-side,transparent calc(100% - 3px),black calc(100% - 2.5px));mask:radial-gradient(closest-side,transparent calc(100% - 3px),black calc(100% - 2.5px))}
 html[data-look="silk"] .st-pp::after{content:"";position:absolute;left:50%;top:50%;pointer-events:none}
-/* pr6d：起线 / 打结时播放键里的字形（▶ → ❚❚）从 .3 提亮（silk_fx.js 的时间轴写 --sx-pi，走完拿掉；平时不写 = 1，和静态逐像素相同） */
-html[data-look="silk"] .st-pp::after{opacity:var(--sx-pi,1)}
 html[data-look="silk"] .stg:is([data-state=play],[data-state=wait]) .st-pp::after{width:calc(var(--pp) * .217);height:calc(var(--pp) * .304);margin:calc(var(--pp) * -.152) 0 0 calc(var(--pp) * -.1085);
   background:linear-gradient(currentColor,currentColor) left/35% 100% no-repeat,linear-gradient(currentColor,currentColor) right/35% 100% no-repeat}
 html[data-look="silk"] .stg:is([data-state=pause],[data-state=idle],[data-state=load],[data-state=load0],[data-state=error]) .st-pp::after{width:calc(var(--pp) * .26);height:calc(var(--pp) * .3);margin:calc(var(--pp) * -.15) 0 0 calc(var(--pp) * -.1);
@@ -1399,17 +1397,15 @@ html[data-look="silk"] .lg-card[data-state=empty]:has(.lg-act:focus-visible){out
 /* 正在放的那张：实心垂旗（--now-face 渐变 + 顶边一根亮杆 + 下沿燕尾），两根组色吊线挂在组缎带上；比格子往上抬、往下垂进行间距，不压下一行。
    硬投影 = 同形的一块深色错开 6px（clip-path 上不挂阴影，§2.3）。两行：▮▮▮ 名字 / 歌名 · 还剩 m:ss */
 html[data-look="silk"] .lg-card[data-state=playing]{grid-template-columns:minmax(0,1fr) auto;padding:0 12px;color:var(--text)}
-html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before,html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::after{content:"";position:absolute;left:0;right:0;top:-8px;
+html[data-look="silk"] .lg-card[data-state=playing]::before,html[data-look="silk"] .lg-card[data-state=playing]::after{content:"";position:absolute;left:0;right:0;top:-8px;
   bottom:calc(var(--row-gap) * -.5 - 2px);clip-path:var(--pen);z-index:-1;pointer-events:none}
-html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before{transform:translate(6px,6px);background:color-mix(in srgb,var(--bg-deep) 60%,transparent)}
-html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::after{background:linear-gradient(180deg,var(--lace) 0 4px,var(--now-face-1) 4px,var(--now-face-2) 60%)}
+html[data-look="silk"] .lg-card[data-state=playing]::before{transform:translate(6px,6px);background:color-mix(in srgb,var(--bg-deep) 60%,transparent)}
+html[data-look="silk"] .lg-card[data-state=playing]::after{background:linear-gradient(180deg,var(--lace) 0 4px,var(--now-face-1) 4px,var(--now-face-2) 60%)}
 /* round9 PR-6：换场景时新旗从 .6 提亮（pr6b：屏上任何一帧只有一面旗——旧旗在提交那一帧随 data-state 消失，不再交叉淡化）。预先画好的两层伪元素只改透明度
    （--sx-hi 由 silk_fx.js 的时间轴写，平时不写 = 1，和静态逐像素相同） */
-html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before,html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::after{opacity:var(--sx-hi,1);transition:none!important}
+html[data-look="silk"] .lg-card[data-state=playing]::before,html[data-look="silk"] .lg-card[data-state=playing]::after{opacity:var(--sx-hi,1);transition:none!important}
 /* pr6c：旗的交接（评审 landing-pr6b-motion 必修 4：高亮一帧硬跳）——旧旗拆线 / 新旗跟着针缝上 = 两层伪元素的 scale（--sx-fs，原点 --sx-fo；平时不写 = none，和静态逐像素相同） */
-html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before,html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::after{scale:var(--sx-fs,none);transform-origin:var(--sx-fo,0 50%)}
-/* pr6d（评审 landing-pr6c-motion 必修 1：数据回来就换）：提交那一帧旧卡已不是「正在放」，旧旗还要被线抽完——.sx-was 让旧卡在交接的 --d-fast 里照旧画两层旗面
-   （silk_fx.js 加、交接走完就拿掉；平时没有这个类 = 和静态逐像素相同）。一帧只有一面旗 > .5（旧旗 scale 往右收、新旗跟着同一根针往右放） */
+html[data-look="silk"] .lg-card[data-state=playing]::before,html[data-look="silk"] .lg-card[data-state=playing]::after{scale:var(--sx-fs,none);transform-origin:var(--sx-fo,0 50%)}
 /* round9 PR-6：节拍（LANDING-PLAN §5.2 / 功能表 A11）——播放头线结的光跟 --beat（index.html 那一个 rAF 写在 .st-ph 上，BPM > 150 每两拍一次），亮度变化 ≤ 15%；
    只在 full + 正在放；lite / off / 暂停不写 --beat、这条也不命中（= 静态）。丝带的振幅跟 --energy：同一份 waveSim（MUSIC.tick 的 energy）推的柱高 */
 html[data-look="silk"][data-motion=full] .stg[data-state=play] .st-ph::before{opacity:calc(.85 + .15 * var(--beat,0));scale:calc(var(--sx-k,1) * (1 + .04 * var(--beat,0)))}
@@ -1604,8 +1600,8 @@ html[data-look="silk"] .lg-stp:empty{display:none}
   html[data-look="silk"] .lg-card[data-state=empty] .lg-act{position:static;grid-area:1/2/2/3;background:none;font-size:0;line-height:var(--card-h)}
   html[data-look="silk"] .lg-card[data-state=empty] .lg-act::before{content:"＋";position:static;width:auto;height:auto;margin:0;background:none;clip-path:none;font-size:var(--fs-lg);font-weight:var(--fw-semibold)}
   html[data-look="silk"] .lg-card[data-state=playing]{padding:0 8px;grid-template-columns:minmax(max-content,1fr)}
-  html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before,html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::after{top:-2px;bottom:-2px;clip-path:none;border-radius:var(--r-sm)}
-  html[data-look="silk"] .lg-card:is([data-state=playing],.sx-was)::before{transform:translate(3px,3px)}
+  html[data-look="silk"] .lg-card[data-state=playing]::before,html[data-look="silk"] .lg-card[data-state=playing]::after{top:-2px;bottom:-2px;clip-path:none;border-radius:var(--r-sm)}
+  html[data-look="silk"] .lg-card[data-state=playing]::before{transform:translate(3px,3px)}
   html[data-look="silk"] .lg-card[data-state=playing] :is(.lg-now,.lg-rem){display:none}
   html[data-look="silk"] .lg-card[data-state=playing] .lg-name{grid-area:1/1/2/2;font-weight:var(--fw-semibold)}
 }
@@ -2586,19 +2582,28 @@ let PAUSED = false;
 // （否则按下暂停后马上回来的一次旧轮询会把 PAUSED / 音浪的落定撤回，下一次轮询再落定一次）
 let PAUSE_HOLD = null;
 const PAUSE_HOLD_MS = 1200;
+// round9 pr6e（丝绸评审 landing-pr6d-motion 必修 1：resume 回闪「开、关、开」）：PAUSE_HOLD_MS 从 pause / resume 的回话到了才开始算——
+// 回话前（请求还在路上）回来的轮询一律当旧值（原来从按下起算 1.2 秒，回话慢过 1.2 秒时旧轮询会把乐观的「在放」撤回、回话到了再放一遍）。
+// 请求失败：立刻放开，下一次轮询按后端的真实状态对账（只有和乐观状态不一样时才会改屏上）。请求一直不回：最长 PAUSE_HOLD_CAP_MS 也放开
+const PAUSE_HOLD_CAP_MS = 10000;
+function pauseHold(want) {
+  const h = PAUSE_HOLD = {want, until: Infinity, cap: performance.now() + PAUSE_HOLD_CAP_MS, scene: playing};
+  api(want ? 'pause' : 'resume').then(() => { if (PAUSE_HOLD === h) h.until = performance.now() + PAUSE_HOLD_MS; },
+    () => { if (PAUSE_HOLD === h) PAUSE_HOLD = null; });
+}
 // 2.2.x：顶栏"正在播放"胶囊（和它的暂停按钮）已删，配乐屏主角条 #mstrip 是唯一的播放控件，暂停态由它按轮询画
 function stopMusic(ev) {
   if (PAUSED) {
-    PAUSED = false; PAUSE_HOLD = {want: false, until: performance.now() + PAUSE_HOLD_MS, scene: playing};
+    PAUSED = false;
     if (window.MUSIC && MUSIC.resumeNow) MUSIC.resumeNow();       // 音浪立刻接着跳（不等轮询）
-    flowKick(); api('resume'); return;
+    flowKick(); pauseHold(false); return;
   }
   if (!playing) return;
-  PAUSED = true; PAUSE_HOLD = {want: true, until: performance.now() + PAUSE_HOLD_MS, scene: playing};
+  PAUSED = true;
   if (window.MUSIC && MUSIC.pauseNow) MUSIC.pauseNow();          // 2.4.1：音浪从当前高度落定成一排短针（不是冻在最后一帧）
   flowKick(true);
   snipAt(ev, getComputedStyle(document.documentElement).getPropertyValue('--accent'));
-  api('pause');
+  pauseHold(true);
 }
 
 // act = {label, run}：带一个动作按钮的 toast（如"查看 →"），停留 --d-toast-act
@@ -4304,7 +4309,8 @@ async function poll() {
     lastPhase = s.phase; lastLcu = !!s.lcu; lastGame = !!s.game; setText($('#phase'), phaseText());
     if (PAUSE_HOLD) {                                   // 刚按过暂停 / 继续：后端确认了（或过了时限）才放开
       // 换了场景（新音乐开始时后端会取消暂停）也放开：不能让新场景顶着「暂停」进场
-      if (!!s.paused === PAUSE_HOLD.want || performance.now() > PAUSE_HOLD.until || !s.playing || s.playing !== PAUSE_HOLD.scene) PAUSE_HOLD = null;
+      const now = performance.now();
+      if (!!s.paused === PAUSE_HOLD.want || now > PAUSE_HOLD.until || now > PAUSE_HOLD.cap || !s.playing || s.playing !== PAUSE_HOLD.scene) PAUSE_HOLD = null;
       else s.paused = PAUSE_HOLD.want;                  // 在路上的旧轮询：照本地的算（MUSIC.onState 也读这个值）
     }
     if (!!s.paused !== PAUSED) { PAUSED = !!s.paused; flowKick(true); }
