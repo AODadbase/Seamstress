@@ -226,6 +226,36 @@ def test_grown_banner_keeps_card_and_rows_fixed(monkeypatch, lang):
         assert Fa["mark_box"][3] <= Fa["hero"][1] - RF.R12["frame"] - RF.R13["mark_gap"] + .5
 
 
+def test_hero_comment_line_height_literal():
+    assert RF.HERO_CM_LH == 14                                          # 两行短评的行距：改小了第二行会压到第一行上
+
+
+# 两行短评第一行墨迹下沿 → 第二行墨迹上沿（像素，k = 6）：下限 = 现在量到的值减一点余量，字面数（不从 HERO_CM_LH 推）。
+# 现在量到：中文 10px；英文「Best numbers on the team, / and a win.」6px；「Your game. / The rest tagged along.」1px（y / g 下伸部对 T / h / d 上伸部，最紧的一句）
+LINE_GAP_CASES = [
+    ("zh", "全队最好的数据，配上一场胜利。", 8),
+    ("en", "Best numbers on the team, and a win.", 4),
+    ("en", "Your game. The rest tagged along.", 1),
+]
+
+
+@pytest.mark.parametrize("titled", [True, False], ids=["titled", "untitled"])
+@pytest.mark.parametrize("case", LINE_GAP_CASES, ids=lambda c: f"{c[0]}-{c[1][:8]}")
+def test_two_comment_lines_do_not_touch_in_pixels(monkeypatch, case, titled):
+    """[PM 变异 12-31] 两行短评之间的空要量真画出来的像素：第一行、第二行各自是一道墨迹带，中间至少隔 floor 个像素行。
+    HERO_CM_LH 改小（14 → 10）第二行就压到第一行上（两道带粘成一道），上面「层间 3u」的测试把两行短评算成一层，抓不到。"""
+    lang, cm, floor_px = case
+    F, img, k, info = _hero_case(monkeypatch, 3, True, lang, cm, None if titled else "", None, fame=titled)
+    assert k == 6 and info["layout"] == "wide"
+    assert len(F["hero_cm"]) == 2 and bool(F.get("hero_title")) is titled
+    ys = F["hero_y"]
+    lo, hi = ys["cm"] - 9, ys["bar"] - 3                                # 短评区：胶囊 / 英雄行之下、评分缝线之上
+    cm_bands = [(round(a * k), round(b * k)) for a, b in _ink_rows(F, img, k) if lo <= (a + b) / 2 <= hi]
+    assert len(cm_bands) == 2, (cm_bands, F["hero_cm"])                 # 一道 = 两行粘在一起
+    (_, l1_bot), (l2_top, _) = cm_bands
+    assert l2_top - l1_bot >= floor_px, (cm_bands, l2_top - l1_bot)
+
+
 # ---------------------------------------------------------------- 选句：第 1 名的短评按胜负和名次挑
 def test_cited_sentences_are_tagged_for_their_context():
     """盲测 pair-12 / pair-08 的两句是渲染脚本硬塞的（不是线上挑出来的）：池里「配上一场胜利」只给赢的 MVP，
