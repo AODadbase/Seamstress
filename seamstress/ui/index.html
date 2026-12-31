@@ -1433,7 +1433,16 @@ html[data-look="silk"] .sx-th{position:absolute;height:2px;pointer-events:none;t
 html[data-look="silk"] .lgs{position:relative}
 html[data-look="silk"] .sx-nd.sx-ndl{z-index:3}
 html[data-look="silk"] .lg-grp::before{scale:var(--sx-rb,none);transform-origin:0 50%}
-html[data-look="silk"] .sx-eye{position:fixed;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:var(--r-pill);background:var(--mist);pointer-events:none;z-index:96;opacity:0}
+/* pr6f（评审 landing-pr6e-motion 第 1 条：按下只有一圈细虚线，读成 focus 框）：针扎下去的亮针眼——白芯 + 一横一竖两截亮线头（十字），silk_fx.js 只写 scale / opacity（--d-fast 内 .6 → 1.6、1 → 0）；
+   被按的元素同一帧闪一道亮边（.sx-flash：亮白描边 + 亮青外晕，1 → 0、往外放 3%）。卡片上的那块挂在卡上（跟着一起沉，和压痕同一块），舞台按钮的贴着按钮（fixed） */
+html[data-look="silk"] .sx-eye{position:fixed;width:28px;height:28px;margin:-14px 0 0 -14px;pointer-events:none;z-index:98;opacity:0;
+  background:radial-gradient(circle,var(--mist) 0 2.5px,color-mix(in srgb,var(--stage-hi) 85%,transparent) 4px,color-mix(in srgb,var(--stage-hi) 0%,transparent) 10px)}
+html[data-look="silk"] .sx-eye::before,html[data-look="silk"] .sx-eye::after{content:"";position:absolute;left:50%;top:0;width:2px;height:100%;margin-left:-1px;
+  background:linear-gradient(180deg,transparent,var(--mist) 30% 70%,transparent)}
+html[data-look="silk"] .sx-eye::after{transform:rotate(90deg)}
+html[data-look="silk"] .sx-flash{position:fixed;box-sizing:border-box;border-radius:var(--r-pill);pointer-events:none;z-index:97;opacity:0;border:2px solid var(--mist);
+  background:color-mix(in srgb,var(--lace) 16%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--stage-hi) 80%,transparent),0 0 18px 3px color-mix(in srgb,var(--stage-hi) 60%,transparent)}
+html[data-look="silk"] .sx-flash.sx-flc{position:absolute;inset:-6px -10px;border-radius:var(--r-md);z-index:1}
 html[data-look="silk"] .lg-card[data-state=playing] .lg-st{display:none}
 html[data-look="silk"] .lg-card[data-state=playing] .lg-name{grid-area:1/1/2/3;display:flex;align-items:center;gap:8px;color:var(--text)}
 html[data-look="silk"] .lg-card[data-state=playing] .lg-name::before{content:"";flex:none;width:13px;height:12px;
@@ -2592,7 +2601,23 @@ function pauseHold(want) {
     () => { if (PAUSE_HOLD === h) PAUSE_HOLD = null; });
 }
 // 2.2.x：顶栏"正在播放"胶囊（和它的暂停按钮）已删，配乐屏主角条 #mstrip 是唯一的播放控件，暂停态由它按轮询画
+// round9 pr6f（丝绸评审 landing-pr6e-motion 第 4 条：play 等回话才翻、resume 松手就乐观翻）：丝绸外观里继续也等 resume 的回话——回话到了才把 PAUSED 放开、
+// 音浪接着跳、舞台提交（字形和状态同一帧换，和开始放歌同一条规则，见 silk_fx.js FX.replyFirst）。等着时再按不再发第二次；请求失败 = 照旧暂停着。
+// 回话前的轮询报的是后端真实状态（还在暂停 = 屏上也是暂停，不回闪）；后端已经继续了的轮询先到，就按轮询提交（回话到了不再重复）。经典 / 海报照旧乐观
+let RESUMING = null;
+function resumeOnReply() {
+  if (RESUMING) return;
+  const r = RESUMING = {scene: playing};
+  api('resume').then(() => {
+    if (RESUMING !== r) return; RESUMING = null;
+    if (!PAUSED || playing !== r.scene) return;                 // 轮询已经先报了「在放」/ 换了场景：照轮询的
+    PAUSED = false; PAUSE_HOLD = {want: false, until: performance.now() + PAUSE_HOLD_MS, cap: performance.now() + PAUSE_HOLD_CAP_MS, scene: playing};
+    if (window.MUSIC && MUSIC.resumeNow) MUSIC.resumeNow();
+    flowKick();
+  }, () => { if (RESUMING === r) RESUMING = null; });
+}
 function stopMusic(ev) {
+  if (PAUSED && window.SILKFX && SILKFX.replyFirst && SILKFX.replyFirst()) return resumeOnReply();
   if (PAUSED) {
     PAUSED = false;
     if (window.MUSIC && MUSIC.resumeNow) MUSIC.resumeNow();       // 音浪立刻接着跳（不等轮询）
