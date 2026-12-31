@@ -1,7 +1,7 @@
 """战报 UI 翻新：线上整卡 = r13 拼旗（report_skin.card_skin），以及它的总开关。
 
 - 开关开着（默认）：真实出卡的入口（postgame.card_bundle；称号试穿预览同一条路）传给 render_card 的是
-  FlagSkin(skin_for(rows), "r8", "A", "game", "r13")，出来的卡是 r13：胜局第 1 名有 #F7C54A 金框。称号皮肤当 inner 套在里面。
+  FlagSkin(skin_for(rows))，出来的卡是 r13：胜局第 1 名有 #F7C54A 金框。称号皮肤当 inner 套在里面。
 - 运维开关：环境变量 SEAMSTRESS_REPORT_FLAG=0 一个就是整卡回滚（skin_for + 雷达轮换），card_bundle 的静态 PNG 和 GIF 和 main
   逐字节相同（钉住的环境）。SEAMSTRESS_RADAR_SPIN=1 只回滚雷达。代码常量 report_skin.FLAG_CARD = False 只关拼旗，
   再加 charts.RADAR_SPIN = True 才等于 main。"""
@@ -299,4 +299,24 @@ def test_flag_errors_still_send_a_card_and_a_gif(name, monkeypatch, caplog):
 
 def test_flagskin_defaults_are_the_production_card():
     sk = RF.FlagSkin(None)
-    assert (sk.palette, sk.best, sk.mark, sk.tweak) == ("r8", "A", "game", "r13") == RS.FLAG_ARGS
+    assert (sk.palette, sk.best, sk.mark, sk.tweak) == ("r8", "A", "game", "r13") == RF.FlagSkin.ARGS
+    assert sk.theme is None and sk.P is RF.PALETTE
+
+
+def test_flagskin_accepts_only_the_r13_args():
+    """设计稿变体（r5–r12）已删：旧的四个参数只收 r13 那一组（旧调用照样能用），别的值明确报错，不静默换成另一张卡。"""
+    for args, kw in ((("r8", "A", "game", "r13"), {}), (("r8",), {}), ((), {"tweak": "r13"}),
+                     (("r8", "A"), {"mark": "game", "tweak": "r13"})):
+        sk = RF.FlagSkin(None, *args, **kw)
+        assert sk.tweak == "r13" and sk.inner is None
+    for args, kw in ((("navy", "A", "game", "r13"), {}), (("r8", "B", "game", "r13"), {}), (("r8", "A", "flat", "r13"), {}),
+                     (("r8", "A", "game", "r11"), {}), (("r8", "A", "game", ""), {}), ((), {"tweak": "v3b"}),
+                     ((), {"palette": None})):
+        with pytest.raises(ValueError, match="r13"):
+            RF.FlagSkin(None, *args, **kw)
+    with pytest.raises(TypeError):
+        RF.FlagSkin(None, "r8", "A", "game", "r13", "extra")
+    with pytest.raises(TypeError):
+        RF.FlagSkin(None, "r8", palette="r8")
+    with pytest.raises(TypeError):
+        RF.FlagSkin(None, colour="r8")
