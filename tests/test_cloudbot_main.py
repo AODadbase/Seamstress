@@ -237,7 +237,8 @@ def test_link_cache_ttl_and_stale_on_error():
 def test_slash_command_definitions():
     cmds = RC.commands()
     names = [c["name"] for c in cmds]
-    assert names == ["link", "绑定", "unlink", "解绑", "connect", "连接软件", "recent", "最近对战", "download", "下载", "voice", "语音"]
+    assert names == ["link", "绑定", "unlink", "解绑", "connect", "连接软件", "recent", "最近对战", "download", "下载", "voice", "语音",
+                     "nickname", "代称"]
     name_re = re.compile(r"^[-_\w]{1,32}$", re.U)
     for c in cmds:
         assert name_re.match(c["name"]) and 1 <= len(c["description"]) <= 100
@@ -248,6 +249,12 @@ def test_slash_command_definitions():
             assert name_re.match(o["name"]) and len(o["description"]) <= 100
             if c["name"] in ("voice", "语音"):
                 assert o["required"] is (o["name"] == "action")           # /语音：只有动作必填
+            elif c["name"] in ("nickname", "代称"):                          # /代称：子命令（设置 / 查看 / 关闭 / 试一句），设置里只有词必填
+                assert o["type"] == 1 and "required" not in o
+                for x in o.get("options") or []:
+                    assert name_re.match(x["name"]) and len(x["description"]) <= 100 and x["required"] is (x["name"] == "term")
+                    assert all(name_re.match(v) for v in (x.get("name_localizations") or {}).values())
+                assert [bool(x["required"]) for x in o.get("options") or []] == sorted([bool(x["required"]) for x in o.get("options") or []], reverse=True)
             elif c["name"] not in ("recent", "最近对战"):
                 assert o["required"] is (o["name"] in ("riot_id", "code"))
             else:
@@ -275,7 +282,7 @@ def test_register_puts_the_whole_list():
             return types.SimpleNamespace(status_code=200, json=lambda: json, text="")
     s = S()
     RC.register("tok", session=s)
-    assert s.put_url == "https://discord.com/api/v10/applications/500000000000000001/commands" and len(s.body) == 12
+    assert s.put_url == "https://discord.com/api/v10/applications/500000000000000001/commands" and len(s.body) == 14
     RC.register("tok", guild="111111111111111111", session=s)
     assert s.put_url.endswith("/guilds/111111111111111111/commands")
 

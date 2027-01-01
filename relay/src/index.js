@@ -2195,6 +2195,89 @@ async function voiceCommand(d, env, guild, user) {
   return say(d, "已取消上限。", "Limit removed.");
 }
 
+// ---- /代称（/nickname，2027-01-01）：服务器自定义代称。alias = {term, heavy: [英雄名…], by: 设置人的散列, at, n_today, day}；关闭 = 删掉。
+// 这里查形状（1–8 个字、只许汉字 / 字母 / 数字 / _ / -、不能全是数字；@、<@…>、网址、Markdown、换行都不在允许的字符里）；
+// 敏感词表只在 Python（seamstress/ai_blocklist.py）：云端 / 软件读的时候再查一遍，不合格的词丢掉 = 当没配。
+// 每个服务器每天（UTC）最多改 ALIAS_DAY_MAX 次（设置和关闭都算，/gset 里原子地记，关了再开也照算）。日志只写字段名、开 / 关、服务器散列。
+const ALIAS_TERM_MAX = 8, ALIAS_HEAVY_MAX = 3, ALIAS_HEAVY_LEN = 24, ALIAS_DAY_MAX = 5;
+const ALIAS_TERM_RE = /^[A-Za-z0-9_\-\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+$/;
+const ALIAS_LETTER_RE = /[A-Za-z\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+const ALIAS_HEAVY_RE = /^[A-Za-z0-9 .'\u3400-\u4dbf\u4e00-\u9fff\u00b7]+$/;
+const ALIAS_SUB = {set: "set", "设置": "set", view: "view", "查看": "view", off: "off", "关闭": "off", try: "try", "试一句": "try"};
+// 试一句：中转里本地拿一句模板填上词回给管理员看（不是真战报、不调 AI；句子和 commentary_pool.json 的代称那一组同一批意思）
+const ALIAS_SAMPLES = [["这把打得很{t}。", "Played like a true {t}."], ["鉴定为：{t}本色。", "Verdict: pure {t}."],
+                       ["赢了，但打得像{t}。", "Won, but played like {t}."], ["{t}浓度超标。", "{t} levels off the charts."]];
+
+export function aliasTermProblem(raw) {                       // → "" | length | chars | digits（和 seamstress/comment_alias.term_problem 一致，少了敏感词）
+  const s = String(raw == null ? "" : raw).trim();
+  const n = [...s].length;
+  if (n < 1 || n > ALIAS_TERM_MAX) return "length";
+  if (!ALIAS_TERM_RE.test(s)) return "chars";
+  if (!ALIAS_LETTER_RE.test(s)) return "digits";
+  return "";
+}
+
+function aliasHeavy(list) {
+  const out = [], seen = new Set();
+  for (const x of list) {
+    const s = String(x || "").split(/\s+/).filter(Boolean).join(" ");
+    const k = s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    if (!s) continue;
+    if ([...s].length > ALIAS_HEAVY_LEN || !ALIAS_HEAVY_RE.test(s) || !k) return null;
+    if (!seen.has(k)) { seen.add(k); out.push(s); }
+  }
+  return out.slice(0, ALIAS_HEAVY_MAX);
+}
+
+function subOf(d) {                                             // 子命令 → [名字, 它的选项]
+  const o = ((d.data || {}).options || [])[0];
+  return o && o.type === 1 ? [ALIAS_SUB[String(o.name || "")] || "", o.options || []] : ["", []];
+}
+
+async function aliasCommand(d, env, guild, user) {
+  if (!canManage(d)) return say(d, "只有能管理这个服务器的人才能设置代称。", "Only people who can manage this server can set the nickname.");
+  const [sub, opts] = subOf(d);
+  const opt = n => { const o = opts.find(x => x && x.name === n); return o ? String(o.value == null ? "" : o.value) : ""; };
+  if (!sub) return say(d, "子命令只能是设置、查看、关闭或试一句。", "Pick set, view, off or try.");
+  if (sub === "view" || sub === "try") {
+    const g = await guildSettings(env, guild);
+    if (!g) return say(d, "暂时读不到设置，请稍后再试。", "Can't read the settings right now. Try again later.");
+    const a = g.settings.alias;
+    if (!a || !a.term) return say(d, "这个服务器没有设代称。用 /代称 设置 来设一个。", "No nickname set for this server. Use /nickname set.");
+    if (sub === "try") {
+      const [zh, en] = ALIAS_SAMPLES[Math.floor(Math.random() * ALIAS_SAMPLES.length)];
+      return say(d, `示例（只有你看得到，不是真战报）：${zh.replace("{t}", a.term)}\n真战报里只用在后段、数据确实差的那个人身上，一局最多一次；下一局起生效。`,
+                 `Sample (only you can see this; not a real report): ${en.replace("{t}", a.term)}\nIn real reports it only goes to a bottom player with bad stats, at most once a game, from the next game.`);
+    }
+    const hv = (a.heavy || []).length ? (a.heavy || []).join("、") : "无";
+    const left = Math.max(0, ALIAS_DAY_MAX - (a.day === utcDay() ? Number(a.n_today) || 0 : 0));
+    return say(d, `代称：${a.term}。加重英雄：${hv}。今天还能改 ${left} 次。`,
+               `Nickname: ${a.term}. Heavy champions: ${(a.heavy || []).join(", ") || "none"}. Changes left today: ${left}.`);
+  }
+  let value = null;
+  if (sub === "set") {
+    const term = opt("term").trim();
+    const why = aliasTermProblem(term);
+    if (why === "length") return say(d, `代称要 1 到 ${ALIAS_TERM_MAX} 个字。`, `The nickname must be 1 to ${ALIAS_TERM_MAX} characters.`);
+    if (why === "chars") return say(d, "代称只能用汉字、字母、数字、_ 和 -（不能带 @、链接、符号、空格或换行）。",
+                                    "Use only letters, CJK characters, digits, _ and - (no @, links, symbols, spaces or line breaks).");
+    if (why) return say(d, "代称不能全是数字或符号。", "The nickname can't be only digits or symbols.");
+    const heavy = aliasHeavy(["hero1", "hero2", "hero3"].map(opt));
+    if (!heavy) return say(d, `加重英雄填英雄名（最多 ${ALIAS_HEAVY_LEN} 个字，例如 Bard）。`, `Heavy champions are champion names (up to ${ALIAS_HEAVY_LEN} characters, e.g. Bard).`);
+    value = {term, heavy, by: (await sha256Hex("alias-by|" + user)).slice(0, 12), at: Date.now()};
+  }
+  const lim = await linkLimits(env, [["guild", "rl:gsg:" + guild, RL_GS_GUILD, user]]);
+  if (lim) return sayLimited(d, lim);
+  const r = await storeCall(env, "gs:" + guild, "/gset", {field: "alias", value, day_cap: ALIAS_DAY_MAX});
+  if (r.status === 429) return say(d, `今天已经改了 ${ALIAS_DAY_MAX} 次，明天再改（${"每天北京时间早上 8 点重置"}）。`,
+                                   `Already changed ${ALIAS_DAY_MAX} times today. Try again tomorrow (resets at 00:00 UTC).`);
+  if (!r.ok) return say(d, "没存上，请稍后再试。", "Couldn't save that. Try again later.");
+  console.log(`服务器设置：${await guildTag(guild)} alias → ${value ? "on" : "off"}`);
+  if (!value) return say(d, "已关闭代称（最多 1 分钟后生效）。", "Nickname turned off (within a minute).");
+  return say(d, `已设代称：${value.term}${value.heavy.length ? "，加重英雄：" + value.heavy.join("、") : ""}。只用在后段、数据确实差的人身上，一局最多一次（最多 1 分钟后生效）。`,
+             `Nickname set: ${value.term}${value.heavy.length ? "; heavy champions: " + value.heavy.join(", ") : ""}. Only for a bottom player with bad stats, at most once a game (within a minute).`);
+}
+
 // GET /cloud/voice_report?guild=…&match=…（云端机器人，方案甲）：取一次即删；没有 / 过期 → 404
 async function cloudVoiceReport(req, env, url) {
   if (!env.CLOUD_SECRET) return jres({error: "cloud_not_enabled"}, 501);
@@ -2240,6 +2323,7 @@ async function slashCommand(d, env, url, ctx) {
   if (name === "connect" || name === "连接软件") return connectCommand(d, env, guild, user, ctx);
   if (name === "recent" || name === "最近对战") return recentCommand(d, env, guild, user);
   if (name === "voice" || name === "语音") return voiceCommand(d, env, guild, user);
+  if (name === "nickname" || name === "代称") return aliasCommand(d, env, guild, user);
   if (name !== "link" && name !== "绑定") return say(d, "—", "—");
   if (!linkOn(env)) return say(d, "这个中转没有开启 Riot 绑定。", "Riot linking is not enabled on this relay.");
   const rid = optOf(d, "riot_id").trim();
@@ -2834,6 +2918,14 @@ export class DiscordStore {
         const field = String(body.field || "");
         if (!GS_FIELD_RE.test(field)) return jres({error: "bad"}, 400);
         const all = (await st.get("gs")) || {};
+        let dc = null;
+        if (body.day_cap) {                              // 每天最多改几次（/代称）：计数另存在 "dc"（关掉 = 删字段，计数照留），和写值在同一个串行段里
+          dc = (await st.get("dc")) || {};
+          const day = utcDay(), cur = dc[field] && dc[field].day === day ? Number(dc[field].n) || 0 : 0;
+          if (cur >= Number(body.day_cap)) return jres({error: "day_cap", n: cur}, 429);
+          dc[field] = {day, n: cur + 1};
+          if (body.value && typeof body.value === "object") body.value = Object.assign({}, body.value, {n_today: cur + 1, day});
+        }
         if (body.value === null || body.value === undefined) delete all[field];
         else {
           let raw;
@@ -2841,6 +2933,7 @@ export class DiscordStore {
           if (raw.length > GS_VALUE_MAX) return jres({error: "too_big"}, 413);
           all[field] = body.value;
         }
+        if (dc) await st.put("dc", dc);
         await st.put("gs", all);
         return jres({ok: true});
       });

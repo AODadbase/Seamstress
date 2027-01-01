@@ -730,19 +730,19 @@ await t("voice_quota_is_atomic_under_concurrency", async () => {
   const rs = await Promise.all(Array.from({length: 10}, () => quota(env).then(r => r.json())));
   ok(rs.filter(r => r.ok).length === 3, JSON.stringify(rs));
   // 两个字段几乎同时写：都留下
-  await Promise.all([mod.setGuildSetting(env, GUILD, "voice", {on: false, t: 2}), mod.setGuildSetting(env, GUILD, "alias", {term: "假名"})]);
+  await Promise.all([mod.setGuildSetting(env, GUILD, "voice", {on: false, t: 2}), mod.setGuildSetting(env, GUILD, "alias", {term: "Xx甲"})]);
   const g = await mod.guildSettings(env, GUILD);
-  ok(g.settings.voice.on === false && g.settings.alias.term === "假名" && g.settings.voice_cap.n === 3, JSON.stringify(g));
+  ok(g.settings.voice.on === false && g.settings.alias.term === "Xx甲" && g.settings.voice_cap.n === 3, JSON.stringify(g));
 });
 
 await t("guild_settings_fields_do_not_overwrite_each_other", async () => {
   const env = ENV();
   // 两个命令几乎同时写同一个服务器的不同字段（代称之后会用 alias）：都留下
   await Promise.all([mod.setGuildSetting(env, GUILD, "voice", {on: false, t: 1}),
-                     mod.setGuildSetting(env, GUILD, "alias", {term: "假名", n_today: 1}),
+                     mod.setGuildSetting(env, GUILD, "alias", {term: "Xx甲", n_today: 1}),
                      mod.setGuildSetting(env, GUILD, "voice_cap", {n: 5, t: 1})]);
   const g = await mod.guildSettings(env, GUILD);
-  ok(g.settings.voice.on === false && g.settings.alias.term === "假名" && g.settings.voice_cap.n === 5, JSON.stringify(g));
+  ok(g.settings.voice.on === false && g.settings.alias.term === "Xx甲" && g.settings.voice_cap.n === 5, JSON.stringify(g));
   ok(!(await mod.setGuildSetting(env, GUILD, "Bad-Field", 1)), "field name checked");
   ok(!(await mod.setGuildSetting(env, GUILD, "alias", "x".repeat(3000))), "value size checked");
   await mod.setGuildSetting(env, GUILD, "alias", null);
@@ -763,6 +763,99 @@ await t("old_cloud_ignores_settings_field", async () => {
   await vsay(env, {action: "off"});
   const j = await (await links(env)).json();
   ok(j.ok && j.links.length === 1 && j.links[0].puuid === "puuid-sona", "links unchanged");
+});
+
+// ---- 2027-01-01 /代称（/nickname）：alias 字段。测试里的词只用固定的假名表（不出现任何真实外号）
+const FAKE = ["Xx甲", "Yy乙", "Zz丙"];
+const acmd = (sub, opts = {}, perms = MANAGE, user = USER, name = "代称") => {
+  const c = cmd(name, {}, user);
+  c.member.permissions = perms;
+  c.data.options = [{type: 1, name: sub, options: Object.entries(opts).map(([n, v]) => ({name: n, type: 3, value: v}))}];
+  return c;
+};
+const asay = async (env, sub, opts, perms, user, name) => (await (await interact(env, acmd(sub, opts, perms, user, name))).json()).data;
+const aliasOf = async env => ((await mod.guildSettings(env, GUILD)) || {settings: {}}).settings.alias;
+
+await t("alias_set_view_try_off", logs(async out => {
+  const env = ENV();
+  let d = await asay(env, "查看");
+  ok(d.flags === 64 && d.content.includes("没有设代称"), d.content);
+  d = await asay(env, "设置", {term: FAKE[0], hero1: "Bard", hero2: "bard", hero3: "Miss Fortune"});
+  ok(d.flags === 64 && d.content.startsWith("已设代称") && d.content.includes(FAKE[0]), d.content);
+  const a = await aliasOf(env);
+  ok(a.term === FAKE[0] && JSON.stringify(a.heavy) === JSON.stringify(["Bard", "Miss Fortune"]) && a.n_today === 1 && /^\d{4}-\d\d-\d\d$/.test(a.day)
+     && /^[0-9a-f]{12}$/.test(a.by) && a.by !== USER && typeof a.at === "number", JSON.stringify(a));
+  const j = await (await links(env)).json();
+  ok(j.settings.alias.term === FAKE[0], "cloud sees alias");
+  d = await asay(env, "查看");
+  ok(d.content.includes(FAKE[0]) && d.content.includes("Bard") && d.content.includes("还能改 4 次"), d.content);
+  d = await asay(env, "试一句");
+  ok(d.flags === 64 && d.content.startsWith("示例") && d.content.includes(FAKE[0]), d.content);
+  d = await asay(env, "关闭");
+  ok(d.content.startsWith("已关闭"), d.content);
+  ok(!("alias" in (await mod.guildSettings(env, GUILD)).settings), "off deletes");
+  ok((await asay(env, "试一句")).content.includes("没有设代称"), "try without alias");
+  // 英文命令名 + 英文子命令名也认
+  d = await asay(env, "set", {term: FAKE[1]}, MANAGE, USER, "nickname");
+  ok(d.content.startsWith("已设代称") && (await aliasOf(env)).term === FAKE[1], d.content);
+  // 日志：只有字段名 + 开 / 关 + 服务器散列；没有词、服务器号、用户号
+  ok(out.length >= 3 && out.every(l => l.startsWith("服务器设置：") && /alias → (on|off)$/.test(l) && !FAKE.some(f => l.includes(f))
+     && !l.includes(GUILD) && !l.includes(USER)), JSON.stringify(out));
+}));
+
+await t("alias_needs_manage_guild", async () => {
+  const env = ENV();
+  for (const sub of ["设置", "查看", "关闭", "试一句"])
+    ok((await asay(env, sub, sub === "设置" ? {term: FAKE[0]} : {}, String(1n << 10n | 1n << 11n))).content.startsWith("只有能管理"), sub);
+  ok((await asay(env, "设置", {term: FAKE[0]}, "0")).content.startsWith("只有能管理"), "no perms");
+  ok(!(await aliasOf(env)), "nothing saved");
+  ok((await asay(env, "设置", {term: FAKE[0]}, ADMIN)).content.startsWith("已设代称"), "administrator ok");
+  const dm = acmd("设置", {term: FAKE[0]}); delete dm.guild_id;
+  ok((await (await interact(env, dm)).json()).data.content.includes("服务器里"), "DM refused");
+});
+
+await t("alias_term_validation", async () => {
+  const env = ENV();
+  const bad = {length: ["", "   ", "一二三四五六七八九", "abcdefghi", "<@123456789012345678>"], chars: ["@甲", "<@1234>", "@here", "x.co/a", "www.x", "a:b", "a.b", "**甲**", "甲\n乙", "甲 乙", "`x`", "甲|乙"],
+               digits: ["12345", "__--"]};
+  for (const [why, xs] of Object.entries(bad)) for (const x of xs) {
+    ok(mod.aliasTermProblem(x) === why, `${JSON.stringify(x)} → ${mod.aliasTermProblem(x)} (want ${why})`);
+    const d = await asay(env, "设置", {term: x});
+    ok(!d.content.startsWith("已设代称"), JSON.stringify(x));
+  }
+  for (const x of [...FAKE, FAKE[0] + FAKE[1] + "Zz", FAKE[0] + "_-1"]) ok(mod.aliasTermProblem(x) === "", x);
+  ok(!(await aliasOf(env)), "nothing saved");
+  ok(!(await asay(env, "设置", {term: FAKE[0], hero1: "<@1>"})).content.startsWith("已设代称"), "bad hero");
+  ok(!(await asay(env, "设置", {term: FAKE[0], hero1: "x".repeat(25)})).content.startsWith("已设代称"), "long hero");
+  ok(!(await aliasOf(env)), "nothing saved (heroes)");
+});
+
+await t("alias_five_changes_a_day", async () => {
+  const env = ENV();
+  for (let i = 0; i < 5; i++) {
+    const d = i === 2 ? await asay(env, "关闭") : await asay(env, "设置", {term: FAKE[i % 3]});
+    ok(d.content.startsWith("已"), i + " " + d.content);
+  }
+  let d = await asay(env, "设置", {term: FAKE[2]});
+  ok(d.content.startsWith("今天已经改了 5 次"), d.content);
+  d = await asay(env, "关闭");
+  ok(d.content.startsWith("今天已经改了 5 次") && (await aliasOf(env)).term === FAKE[1], "off also counts: " + d.content);
+  ok((await asay(env, "查看")).content.includes("还能改 0 次"), "view still works");
+  // 别的服务器不受影响
+  const c = acmd("设置", {term: FAKE[0]}); c.guild_id = GUILD2;
+  ok((await (await interact(env, c)).json()).data.content.startsWith("已设代称"), "other guild");
+  now += 86400000;                                                  // 第二天（UTC）重新算
+  ok((await asay(env, "设置", {term: FAKE[2]})).content.startsWith("已设代称"), "new day");
+  ok((await aliasOf(env)).n_today === 1, "counter reset");
+});
+
+await t("alias_does_not_touch_voice_settings", async () => {
+  const env = ENV();
+  await vsay(env, {action: "off"});
+  await asay(env, "设置", {term: FAKE[0]});
+  await asay(env, "关闭");
+  const g = await mod.guildSettings(env, GUILD);
+  ok(g.settings.voice.on === false && !("alias" in g.settings), JSON.stringify(g));
 });
 console.log = realLog;
 process.stdout.write(JSON.stringify({pass, fail}));
