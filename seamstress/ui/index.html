@@ -1696,8 +1696,8 @@ html[data-look="poster"][data-theme="blue-white"] .shp-castwrap{opacity:.2}
 /* 色块上的字（深墨，--ps-ink）：眉标 = 组标签（墨底斜切，--stage-hi 字）+「正在播放 · 01 / 03」；场景大字；下一站（定稿副标题那一行的位置；
    底边对齐那一行的底：一行放不下时第三段换到第二行、往上长，不出色块；大字两行时 fitTitle 量的高度上限就到这里） */
 /* PR-8a（评审 pr7d 2）：眉标 top 取 min(原位置, 大字盒顶 11.7cqh − 眉标高 30 − 间距)，只往上让：1280 档中文「大」的字形高出行盒，原来离组标签只有 ~2px。
-   PR-8d（评审 pr8c，5/5 仍嫌挤）：间距 14px → 2.8cqh（跟舞台高走）：1440「大」字形顶到组标签底 10 → ≥ 16px，别的尺寸按舞台高等比；大字字号 / 位置、下一站都不动 */
-html[data-look="poster"] .st-eb{position:absolute;left:var(--padx);top:min(6.25cqh,calc(11.7cqh - 30px - 2.8cqh));display:flex;align-items:center;gap:14px;max-width:var(--namew);min-height:30px;
+   PR-8d（评审 pr8c，5/5 仍嫌挤）：间距 14px → 3cqh（跟舞台高走；门槛外再留 ≥ 1.5px 给 CI 字形栅格化的 ±1px）：1440「大」字形顶到组标签底 10 → ≥ 16px，别的尺寸按舞台高等比；大字字号 / 位置、下一站都不动 */
+html[data-look="poster"] .st-eb{position:absolute;left:var(--padx);top:min(6.25cqh,calc(11.7cqh - 30px - 3cqh));display:flex;align-items:center;gap:14px;max-width:var(--namew);min-height:30px;
   font-size:var(--fs-xl);font-weight:var(--fw-semibold);color:var(--ps-ink);white-space:nowrap;border-radius:var(--r-sm)}
 html[data-look="poster"]:lang(zh) .st-eb{letter-spacing:.16em}
 html[data-look="poster"] .st-eb:focus-visible{outline-color:var(--ps-ink)}
@@ -1929,7 +1929,7 @@ html[data-look="poster"] .lg-sk .lg-ska{display:none}
   html[data-look="poster"] .ps-slab{height:44cqh}
   html[data-look="poster"] :is(.st-name,.st-fit){font-size:min(var(--fs-stage-poster),13.75cqw)}   /* §3.2：960 档大字 132（= 960 宽的 13.75%），色块矮了，跟高度走会顶到眉标 */
   html[data-look="poster"] .st-ns{top:calc(39cqh + 1lh);font-size:var(--fs-md)}
-  html[data-look="poster"] .st-eb{top:min(4.8cqh,calc(11.7cqh - 30px - 2.6cqh))}   /* 大字 132 的中日文字形高出行盒（行高 .92）：眉标往上让一点（PR-8a：离「大」字形 ≥ 8px；PR-8d：12px → 2.6cqh，≥ 10.4px） */
+  html[data-look="poster"] .st-eb{top:min(4.8cqh,calc(11.7cqh - 30px - 2.8cqh))}   /* 大字 132 的中日文字形高出行盒（行高 .92）：眉标往上让一点（PR-8a：离「大」字形 ≥ 8px；PR-8d：12px → 2.8cqh，≥ 10.4px） */
   html[data-look="poster"] .st-song{top:calc(var(--rowa) - .6cqh - 6px);transform:translateY(-100%)}   /* 右栏矮：歌名行一律底边对齐播放键上方 */
   html[data-look="poster"] .st-sk{font-size:var(--fs-md);letter-spacing:.02em}   /* 右栏只有 ~290 宽：日文「プレイリスト「…」」一行放得下 */
   html[data-look="poster"] .st-wave{height:6cqh}
