@@ -259,11 +259,15 @@ def _azure_headers(s: dict) -> dict:
     return {"Ocp-Apim-Subscription-Key": s["az_key"], "User-Agent": UA}
 
 
+def _ssml_body(text: str, rate: str = "") -> str:
+    """<voice> 里面的那段（转义过的文字，加速时外面包一层 prosody）：Azure 按它计费（见 `billable_chars`）。"""
+    body = html.escape(str(text or ""), quote=False)
+    return f"<prosody rate='{rate}'>{body}</prosody>" if rate else body
+
+
 def ssml(text: str, voice: str, rate: str = "") -> str:
     loc = "-".join(voice.split("-")[:2]) or "zh-CN"
-    body = html.escape(text, quote=False)
-    if rate:
-        body = f"<prosody rate='{rate}'>{body}</prosody>"
+    body = _ssml_body(text, rate)
     return (f"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='{loc}'>"
             f"<voice name='{html.escape(voice)}'>{body}</voice></speak>")
 
@@ -1100,14 +1104,21 @@ def ai_test_text(lang: str, s: dict, deadline: float | None = None, on_tokens=No
 
 
 # Azure 按「计费字符」收费：汉字（含日文汉字、韩文汉字）一个算 2 个，其余（字母、数字、标点、空格）一个算 1 个；
-# 只算要念的文字，不算 SSML 标签。2027-01-01 前一律按 len(text) 记，中文台词少记了一半（PM 01-01 拆独立 PR 修）。
+# SSML 里除了 <speak> 和 <voice> 标签，其余标记也计费：加速重念时的 <prosody rate='+20%'>…</prosody>、
+# 转义出来的 &amp; / &lt; 都算（PM 01-01 复审）。所以按 `_ssml_body` 实际发出去的那段算，不按原文。
+# 2027-01-01 前一律按 len(text) 记，中文台词少记了一半（PM 01-01 拆独立 PR 修）。
 _BILL_2X_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0002fa1f]")
 
 
 def billable_chars(text) -> int:
-    """这段文字 Azure 要收多少计费字符（汉字 × 2）。"""
+    """这段字符串 Azure 要收多少计费字符（汉字 × 2，其余 × 1）。"""
     t = str(text or "")
     return len(t) + len(_BILL_2X_RE.findall(t))
+
+
+def billable_tts(text, rate: str = "") -> int:
+    """念这段台词一次的计费字符：`<voice>` 里面实际发出去的那段（转义 + 加速时的 prosody 标签）。"""
+    return billable_chars(_ssml_body(text, rate))
 
 
 def ai_clip(text: str, lang: str, s: dict, volume: float = 1.0, deadline: float | None = None, on_chars=None):
@@ -1118,14 +1129,14 @@ def ai_clip(text: str, lang: str, s: dict, volume: float = 1.0, deadline: float 
     voice = tts.Voice(vid, vid, "-".join(vid.split("-")[:2]), "azure")
     wav = azure_tts(s, text, vid, deadline)
     if on_chars is not None:
-        on_chars(billable_chars(text))
+        on_chars(billable_tts(text))
     pcm = tts.to_pcm48(wav, volume)
     clip = tts.Clip(pcm, max(0.0, tts.pcm_seconds(pcm) - tts.LEAD_S - tts.TAIL_S), voice, text)
     if clip.seconds > VS.MAX_S:
         rate = f"+{min(40, int((clip.seconds / VS.MAX_S - 1) * 100) + 8)}%"
         wav = azure_tts(s, text, vid, deadline, rate=rate)
         if on_chars is not None:
-            on_chars(billable_chars(text))
+            on_chars(billable_tts(text, rate))
         pcm = tts.to_pcm48(wav, volume)
         clip = tts.Clip(pcm, max(0.0, tts.pcm_seconds(pcm) - tts.LEAD_S - tts.TAIL_S), voice, text)
         if clip.seconds > VS.MAX_S + 1.0:
