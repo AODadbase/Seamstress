@@ -659,8 +659,9 @@ const vcmd = (opts, perms = MANAGE, user = USER, locale = "zh-CN") => {
   return c;
 };
 const vsay = async (env, opts, perms) => (await (await interact(env, vcmd(opts, perms))).json()).data;
-const quota = (env, guild = GUILD, auth = "Bearer " + SECRET) => worker.fetch(new Request(ORIGIN + "/cloud/voice_quota",
-  {method: "POST", body: JSON.stringify({guild}), headers: Object.assign({"content-type": "application/json"}, auth ? {Authorization: auth} : {})}), env);
+let qn = 0;
+const quota = (env, guild = GUILD, auth = "Bearer " + SECRET, extra = {}) => worker.fetch(new Request(ORIGIN + "/cloud/voice_quota",
+  {method: "POST", body: JSON.stringify(Object.assign({guild, match: "NA1_" + (++qn)}, extra)), headers: Object.assign({"content-type": "application/json"}, auth ? {Authorization: auth} : {})}), env);
 const logs = fn => async () => {
   const out = [], cl = console.log; console.log = m => out.push(String(m));
   try { await fn(out); } finally { console.log = cl; }
@@ -706,6 +707,14 @@ await t("voice_cap_range_quota_and_status", async () => {
   ok((await vsay(env, {action: "status"})).content.includes("已用 2 条，上限 2 条"), "status shows usage");
   now += 86400000;                                                  // 第二天（UTC）重新算
   ok((await q()).used === 1, "new day");
+  // 同一局（快速通道 + 对局详情 / 两个语音频道）只记一条；peek 只看开关不记
+  const same = async () => (await quota(env, GUILD, "Bearer " + SECRET, {match: "NA1_777"})).json();
+  const s1 = await same(), s2 = await same();
+  ok(s1.ok && s2.ok && s1.used === 2 && s2.used === 2, JSON.stringify([s1, s2]));
+  const pk = await (await quota(env, GUILD, "Bearer " + SECRET, {peek: true})).json();
+  ok(pk.ok && pk.used === 2, JSON.stringify(pk));
+  ok(!(await q()).ok, "cap 2 reached");
+  ok((await same()).ok, "a game already counted still goes");
   await vsay(env, {action: "nocap"});
   for (let i = 0; i < 5; i++) ok((await q()).ok, "no cap");
   ok((await quota(env, GUILD, "Bearer wrong")).status === 403 && (await quota(env, "x")).status === 400, "auth + guild");
