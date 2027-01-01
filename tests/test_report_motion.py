@@ -1040,14 +1040,18 @@ def test_weak_slam_floor_literals():
     assert weak(sq=(1.0, 1.0), land=3) is None and weak(sq=(1.04, 1.0), land=0) is None
 
 
-@pytest.mark.parametrize("lang,worst,roast", [("zh", False, _R * 2), ("zh", False, _N11), ("en", False, _LONG_EN)],
+@pytest.mark.parametrize("lang,worst,roast,edge", [("zh", False, _R * 2, False), ("zh", False, _N11, True), ("en", False, _LONG_EN, True)],
                          ids=["n10", "n11-zh", "n11-en"])
-def test_weak_slams_fall_back_to_the_pr1_gif(lang, worst, roast, caplog):
+def test_weak_slams_fall_back_to_the_pr1_gif(lang, worst, roast, edge, caplog):
     """块印太弱（灰块 < 12 px：字多、灰块面积大，刊头亮度先到 14 %）：不做动效，照 PR 1 出动图（扫光 + 停留、一直循环），记日志。
-    真句子池（中英 × 有没有胶囊 304 张）现在一张都不退：这几张是对抗文本（整句重复、超长句）。"""
+    真句子池（中英 × 有没有胶囊 304 张）现在一张都不退：这几张是对抗文本（整句重复、超长句）。灰块 11 px 的两张正好在线下一格，
+    Windows / macOS 光栅化差一两 px 可能过线：那边过线了就照常出动效（灰块 ≥ 12），不算错。"""
     import logging
     caplog.set_level(logging.INFO, logger="seamstress.report_motion")
     cv, info, png = MC.card("lose", lang, worst, roast=roast, cache=False)
+    if edge and not PINNED and cv.motion_obj is not None:
+        assert cv.motion_obj.n >= M.LOSE["floor"]["n"] and not cv.motion_obj.weak() and info["gif"].get("motion") == "lose"
+        return
     assert cv.flag["slot"]["kind"] == "roast" and cv.motion_obj is None
     g = info["gif"]
     assert info["motion"] and "motion" not in g and g["loop_ms"] == C.MARK["lead_ms"] + C.MARK["frames"] * C.MARK["frame_ms"] + C.MARK["hold_ms"]
