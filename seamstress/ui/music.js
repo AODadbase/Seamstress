@@ -1314,8 +1314,9 @@ function ribbon(c, g, d, Wd, H, cy, L, bt) {
   // pr6b：dim = 整条丝带的透明度系数；ghost = 提交前最后一帧旧丝带的点高（px）。平时 base = 1、dim = 1、lo = 0、ghost = null：画出来和没有门控逐像素相同
   // pr6j（评审 landing-pr6i-motion 第 1 条，5/5：song / press 数据帧旧丝带只剩 .6 的淡影、新丝带在针前面是 0 高，整条读成一根平线闪一帧）：
   //   lo > 0（换场景 / 换歌）= 丝带整条一直是满亮、满高的一条：形状从旧丝带（ghost）--d-fast 变成新丝带（x = 0 → 1，动效推；不再在针前面收成 0 高、也不叠两条）；
-  //   数据帧起另描一道新丝带的轮廓细边（--stage-hi 提亮色，透明度 lo × (1 − x)，lo = .3）：新形状这一帧就看得见，丝带长进轮廓里，轮廓跟着退掉。
-  //   形状、轮廓一帧的变化都 ≤ .35（图形的上限）；针只负责针后那 160px 提亮
+  //   形状一帧的变化 ≤ .35（图形的上限）；针只负责针后那 160px 提亮。
+  // pr6k（评审 landing-pr6j-motion song，5/5：新丝带那道 .3 的预告轮廓读成「第二条波形」）：不再另描新形状的轮廓——任何一帧屏上只有正在变形的这一条
+  //   （每张画布一次填充 + 一次描边）。lo 只是「变形中」的开关（silk_fx 写 1）
   const G = W.MO && MO.G, gb = G ? G.base : 1, gf = G ? G.front * Wd : Wd, soft = 40 * d, A = G && G.dim < 1 ? G.dim : 1;
   const lo = G && gb < 1 && G.lo > 0 ? Math.min(1, G.lo) : 0, gx = lo ? Math.max(0, Math.min(1, +G.x || 0)) : 1;
   for (let j = 0; j < m; j++) { const x = j / (m - 1), gt = gb >= 1 || lo ? 1 : Math.max(gb, Math.min(1, Math.max(0, (gf - X(j)) / soft))); v[j] *= Math.min(1, x / .045, (1 - x) / .045) * span * gt; }
@@ -1327,13 +1328,16 @@ function ribbon(c, g, d, Wd, H, cy, L, bt) {
   const un = (tr, a) => { c.lineJoin = 'round'; tr(c); c.globalAlpha = .12 * a; c.fillStyle = C.un; c.fill(); c.globalAlpha = .34 * a; c.lineWidth = lw; c.strokeStyle = C.un; c.stroke(); };
   RB.shown = mv;                                                       // pr6j：画出来的那一条（变形中 = 旧 → 新之间），ribbonSnap 拍的是它
   un(trace, A);
-  if (lo && gx < 1) { c.lineJoin = 'round'; path(v)(c); c.globalAlpha = lo * (1 - gx) * A; c.lineWidth = Math.max(1, 1.2 * d); c.strokeStyle = C.hiPale; c.stroke(); }
   c.globalAlpha = .25 * A; c.fillStyle = C.text; c.fillRect(0, Math.round(cy - lw / 2), Wd, lw); c.globalAlpha = 1;
   // 针刚缝过的那一段（针后 160px）用已缝的亮色、往后渐隐：看得出是针领着新丝带长出来（§8 第 1 轮第 1 条）。只在门控进行中（0 < front < 1）画
-  if (G && gb < 1 && G.front > 0 && G.front < 1) {
+  // pr6k：变形中（lo）针走出右端（front ≥ 1，针多走 40px）以后这段照旧画、从右端滑出去，透明度按 MO.G.hl 淡到 0（不再在 front = 1 那一帧整段没了）
+  const fo = lo && G.hl != null ? Math.max(0, Math.min(1, +G.hl)) : 1;
+  if (G && gb < 1 && G.front > 0 && (G.front < 1 || (lo && fo > 0))) {
     const tl = 160 * d, x0 = Math.max(0, gf - tl), hl = c.createLinearGradient(gf - tl, 0, gf, 0); hl.addColorStop(0, C.hiPale.replace('rgb(', 'rgba(').replace(')', ',0)'));
     if (lo) { hl.addColorStop(1 - soft / tl, C.hiPale); hl.addColorStop(1, C.hiPale.replace('rgb(', 'rgba(').replace(')', ',0)')); } else hl.addColorStop(1, C.hiPale);   // pr6j：丝带不在针前收成 0 高了，亮色自己在前沿 40px 软边里收掉（不留一道竖边）
-    c.save(); c.beginPath(); c.rect(x0, 0, gf - x0, H); c.clip(); trace(c); c.globalAlpha = .85; c.fillStyle = hl; c.fill(); c.restore(); c.globalAlpha = 1;
+    // pr6k（评审 landing-pr6j-motion 遗留 ④，两轮 3/5：扫光走完那一帧亮的那段一下没了，333–467ms 丝带读成「暗了一截、拖尾」）：
+    //   换场景 / 换歌（lo）时亮的那段透明度再乘 fo = MO.G.hl（silk_fx 写：针走的最后 40% 时间里匀速 1 → 0）——扫光收尾那一帧就是静止的亮度，不再从亮一步掉回去
+    c.save(); c.beginPath(); c.rect(x0, 0, gf - x0, H); c.clip(); trace(c); c.globalAlpha = .85 * fo; c.fillStyle = hl; c.fill(); c.restore(); c.globalAlpha = 1;
   }
   // pr6b 节拍（A11，评审「节拍几乎看不见」）：线结前面那段还没缝的线（播放头往后 BEAT_TAIL px，按丝带的形状）在重拍上亮一下——一层已缝亮色，
   // 透明度 ≤ BEAT_A × --beat，往远处渐隐（亮度变化 ≤ 15%，SKILL §3.6）。bt 只在 full + 正在放的逐帧画面里给（stageDraw 的 o.live）；lite / off / 暂停 = 0，这一层不画
@@ -1372,9 +1376,8 @@ function posterBars(c, d, Wd, H, cy, nx, ind) {
   c.globalAlpha = 1; c.fillStyle = gr; c.fill(done);
   c.globalAlpha = .24; c.fillStyle = C.un; c.fill(todo); c.globalAlpha = 1;
 }
-// pr6j：换场景 / 换歌数据帧起新丝带轮廓细边的透明度（≤ .35：图形一帧变化的上限）；
 // 节拍亮一下的那段长度和最大透明度（SKILL §3.6：亮度变化 ≤ 15%）
-const RIB_LO = .3, BEAT_TAIL = 300, BEAT_BACK = 24, BEAT_HOLD = .35, BEAT_A = .15;   // pr6d：140 → 300，加线结后 24px 起亮、前 35% 满亮
+const BEAT_TAIL = 300, BEAT_BACK = 24, BEAT_HOLD = .35, BEAT_A = .15;   // pr6d：140 → 300，加线结后 24px 起亮、前 35% 满亮
 // 动效拍旧丝带的淡影用：最后画出来的那一帧的点高（px）。没画过 / 不是丝带 = null
 // pr6h：继续提交那一帧把柱高直接推到「这一刻活的」高度（暂停时柱高停在平静帧，rAF 下一帧才开始推、还要两三帧才追上）——鼓起的快慢只归 MO.G.swell 管
 function waveWake() {
@@ -1395,7 +1398,7 @@ function stageDraw(d, o) {
   if (!o.live) {
     let sum = 0; for (let i = 0; i < WV.n; i++) sum += WV.h[i];
     const key = [style, ind ? -1 : Math.floor(k * WV.n * 2), WV.n, sum.toFixed(4), cv.width, cv.height, WV.colTheme, o.look, o.playing, S.playing, S.paused,
-      W.MO && MO.G ? MO.G.base + '/' + MO.G.front + '/' + MO.G.dim + '/' + (MO.G.lo || 0) + '/' + MO.G.x + '/' + MO.G.swell : ''].join();      // round9 PR-6：换场景的门控变了也要重画（冻结时钟 / lite 下由动效的时间轴补画）
+      W.MO && MO.G ? MO.G.base + '/' + MO.G.front + '/' + MO.G.dim + '/' + (MO.G.lo || 0) + '/' + MO.G.x + '/' + MO.G.hl + '/' + MO.G.swell : ''].join();      // round9 PR-6：换场景的门控变了也要重画（冻结时钟 / lite 下由动效的时间轴补画）
     if (key === SG.key) return false;
     SG.key = key;
   } else SG.key = '';
@@ -1801,7 +1804,7 @@ W.MUSIC = {onState, onCards, tick, _AMB: AMB, _linkRoute: linkRoute, ambPoke, be
   wavePreview, WAVE_STYLES,
   // round9 PR-3：新骨架（stage.js）读的共用数据。curPos = 现在的播放位置（秒，full 档在两次轮询之间插值）；queue = 这个场景的播放列表（只读）
   curPos: (now = performance.now()) => curPos(now), queue: () => ({list: Q.list, cur: Q.busy || Q.cur, loop: Q.loop, label: Q.label, remote: Q.remote}),
-  queueNext, waveData: () => ({n: WV.n, h: WV.h}), ribbonSnap, waveWake, ribbonLo: RIB_LO, waveId: () => (S.track || '') + '|' + (S.playing || ''),
+  queueNext, waveData: () => ({n: WV.n, h: WV.h}), ribbonSnap, waveWake, waveId: () => (S.track || '') + '|' + (S.playing || ''),
   waveReseed: () => { if (!WV.n || !WV.u) return; const k = WV.seed; waveSeed(); if (WV.seed !== k && S.paused) for (let i = 0; i < WV.n; i++) WV.h[i] = waveCalm(i); },
   // round9 PR-4：#st-cv 的画法（silk.js 挂到 STAGE.looks.silk.draw）、音量搬家、画法解析（测试用）
   stageDraw, stageStill, volMount, stageStyle, _SG: SG, stageLive: () => waveLive() && lvl() === 'full',

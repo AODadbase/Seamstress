@@ -1278,6 +1278,7 @@ def test_resume_slow_reply_never_flashes_and_reply_animates_once(env, lv):
     S.close()
 
 
+OLD_HI = .65      # pr6k 遗留 ③：按下换场景时正在放的旧旗降到的透明度（silk_fx.js OLD_HI；1 → .65 一帧 = .35，图形的上限）
 FLAGS = """() => { const o = {}, inl = {};
   for (const c of document.querySelectorAll('#lkr .lg-card')) { const cs = getComputedStyle(c, '::after');
     if (cs.content && cs.content !== 'none') { const s = cs.scale && cs.scale !== 'none' ? +cs.scale.split(' ')[0] : 1, v = +cs.opacity * s; if (v > .005) o[c.dataset.scene] = v; }
@@ -1290,7 +1291,9 @@ FLAGS = """() => { const o = {}, inl = {};
 def test_one_flag_frame_by_frame_from_pointerdown(env, lv, what):
     """必修 2（press 5/5、scene 4/5：33–133ms 旧高亮就往右缩、和自己的字脱开；150–200ms 大厅卡还残留一块蓝、小龙卡已经高亮；scene 0–33ms 新旧同在）：
     冻结时钟逐帧，press 从 pointerdown 起（100ms 松手、150ms 数据到），scene 从数据到的那一刻起：
-    提交以前旧旗原样（旗面 = 1、卡上没有任何动效写的变量 / 类）；提交那一帧起旧旗整面没了；任何一帧最多一面旗看得见（旗面 > .005）；新旗只往上缝、最后整面在。"""
+    提交以前旧旗原样（旗面 = 1、卡上没有任何动效写的变量 / 类）；提交那一帧起旧旗整面没了；任何一帧最多一面旗看得见（旗面 > .005）；新旗只往上缝、最后整面在。
+    pr6k（评审 landing-pr6j-motion 遗留 ③，两轮 4/5：0–133ms 旧卡实心旗和新卡按下的亮边同时在）：press 从 pointerdown 那一帧起旧旗降一档——
+    只有透明度（--sx-hi = OLD_HI），形状不缩不抽（旗面 = 透明度 × scale = OLD_HI），一直到提交；scene（没有按下）照旧一点不动。"""
     S = frozen(env, lv)
     fr = []
     if what == "press":
@@ -1316,7 +1319,10 @@ def test_one_flag_frame_by_frame_from_pointerdown(env, lv, what):
             break
     c = next(i for i, x in enumerate(fr) if x["last"] == "dragon")
     for x in fr[:c]:
-        assert x["p"] == {"lobby": 1} and not x["inl"], x                     # 提交前：旧旗一点不动，新卡没旗
+        if what == "press":
+            assert x["p"] == {"lobby": OLD_HI} and x["inl"] == {"lobby": "%.3f" % OLD_HI}, x   # 提交前：旧旗从按下那一帧起降一档（只有透明度），新卡没旗
+        else:
+            assert x["p"] == {"lobby": 1} and not x["inl"], x                 # 提交前：旧旗一点不动，新卡没旗
     for x in fr[c:]:
         assert "lobby" not in x["p"] and "lobby" not in x["inl"] and set(x["p"]) <= {"dragon"}, x   # 提交那一帧起旧旗整面没了，只剩新旗
     nw = [x["p"].get("dragon", 0) for x in fr[c:]]
@@ -1339,7 +1345,8 @@ STAGEVIS = """() => { const e = STAGE._ST.el, vis = n => { if (!n || n.hidden ||
 def test_pending_feedback_only_on_the_clicked_target(env, lv, what):
     """必修 3（3/5：33–133ms 整个大标题压到 40–50%，像网页 loading）：pointerdown 到数据到（继续：到松手那一刻乐观提交）之前，
     舞台上每一块（眉标、大字、歌名行、说明、时间标签、波形盒、控制条、播放键字形、正在放的旗）的可见度、丝带门控和按下前一模一样；
-    等回话的反馈只在被点的那张卡 / 那个按钮上（full：压痕 / 旗顶平针 / 平针圈看得见；lite 只有按下那一下的透明度轻闪，在被点的元素上）。"""
+    等回话的反馈只在被点的那张卡 / 那个按钮上（full：压痕 / 旗顶平针 / 平针圈看得见；lite 只有按下那一下的透明度轻闪，在被点的元素上）。
+    pr6k 遗留 ③：按卡片换场景（scene）时唯一的例外是正在放的旧旗降一档——透明度正好 OLD_HI、scale 不变（不缩不抽）。"""
     playing, sel, api, _ = ACT[what] if what != "resume" else ("lobby", "#st-pp", "resume", "")
     S = frozen(env, lv, playing=playing)
     if what == "resume":
@@ -1357,9 +1364,15 @@ def test_pending_feedback_only_on_the_clicked_target(env, lv, what):
     for i in range(1, 10 if what != "resume" else 6):
         S.js("() => __moAdv(16, 16)"); S.js(TICK1)
         fr.append(S.js(STAGEVIS))
+    bv = dict(before["v"]); bf = bv.pop("flag", None)
     for x in fr:
         assert x["last"] == before["last"], x                                          # 还没提交
-        assert x["v"] == before["v"] and x["g"] == before["g"], (before, x)            # 舞台上一点不变
+        xv = dict(x["v"]); xf = xv.pop("flag", None)
+        assert xv == bv and x["g"] == before["g"], (before, x)                         # 舞台上一点不变
+        if what == "scene":                                                            # 按下换场景：旧旗只降透明度一档，形状不动
+            assert bf.split("/")[0] == "1" and xf == "%g/%s" % (OLD_HI, bf.split("/")[1]), (bf, xf)
+        else:
+            assert xf == bf, (bf, xf)
         if lv == "full":
             assert x["marks"] > .5, x                                                  # 等着的反馈在被点的东西上
     S.P.p.mouse.up()
@@ -1521,7 +1534,7 @@ def test_play_and_resume_flip_on_reply(env, lv, what):
 # 波形门控 MO.G（pr6j 加 lo / x：换歌的轮廓与变形）、大字的行内 clip-path（pr6j 按下换场景的大字进场）、节拍元素、动效计数）。海报下这些必须一直是静止值（播放头 #st-ph 的 transform 是进度写的，不在这里查；节拍元素 = 空就不会写 --beat）
 POSTER_FX = """() => { const e = STAGE._ST.el, n = SILKFX.n, G = MO.G;
   const els = [e.eb, e.grp, e.kk, e.ord, e.name, e.song, e.sk, e.title, e.meta, e.msg, e.pp, e.sw, ...document.querySelectorAll('#lkr .lg-card, #lkr .lg-act')];
-  return {sx: document.querySelectorAll('[class*="sx-"]').length, inl: els.filter(x => x.style.opacity !== '' || x.style.transform !== '' || x.style.clipPath !== '' || x.style.getPropertyValue('--sx-hi') !== '').map(x => x.id || x.className),
+  return {sx: document.querySelectorAll('[class*="sx-"]').length, inl: els.filter(x => x.style.opacity !== '' || x.style.transform !== '' || x.style.clipPath !== '' || x.style.maskImage !== '' || x.style.getPropertyValue('--sx-hi') !== '').map(x => x.id || x.className),
     live: ['pend', 'scene', 'song', 'play', 'entry', 'press', 'eye', 'flash', 'release', 'wait', 'waitEnd'].filter(k => MO.TL.live(k)), fx: Object.values(n).reduce((a, b) => a + b, 0), g: [G.base, G.front, !!G.ghost, G.dim == null ? 1 : G.dim, G.swell == null ? 1 : G.swell, G.lo || 0, G.x == null ? 1 : G.x],
     beat: STAGE.beatEls().length, enter: NAV.enterMode('music', 'click'), reply: SILKFX.replyFirst(), look: LOOK.cur()}; }"""
 
