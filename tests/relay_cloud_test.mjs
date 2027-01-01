@@ -781,7 +781,8 @@ await t("alias_set_view_try_off", logs(async out => {
   let d = await asay(env, "查看");
   ok(d.flags === 64 && d.content.includes("没有设代称"), d.content);
   d = await asay(env, "设置", {term: FAKE[0], hero1: "巴德", hero2: "bard", hero3: "Miss Fortune"});
-  ok(d.flags === 64 && d.content.startsWith("已设代称") && d.content.includes(FAKE[0]) && d.content.includes("巴德、厄运小姐"), d.content);
+  ok(d.flags === 64 && d.content.startsWith("已设代称") && d.content.includes(FAKE[0]) && d.content.includes("巴德、厄运小姐")
+     && d.content.includes("Link 模式）发到这里的战报暂时还不带这个代称"), d.content);
   const a = await aliasOf(env);
   ok(a.term === FAKE[0] && JSON.stringify(a.heavy) === JSON.stringify([432, 21]) && a.n_today === 1 && /^\d{4}-\d\d-\d\d$/.test(a.day)
      && !("by" in a) && typeof a.at === "number" && !JSON.stringify(a).includes(USER), JSON.stringify(a));

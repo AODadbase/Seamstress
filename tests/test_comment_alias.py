@@ -97,6 +97,8 @@ def test_relay_and_python_validators_agree():
     import shutil
     import subprocess
     if not shutil.which("node"):
+        if os.environ.get("CI"):
+            pytest.fail("CI 上必须有 node：中转和 Python 的校验要真跑一遍比对")
         pytest.skip("no node")
     js = ("const m = await import(process.argv[1]); const d = JSON.parse(process.argv[2]);"
           "process.stdout.write(JSON.stringify({t: d.t.map(m.aliasTermProblem), h: d.h.map(x => m.aliasHeavy([x]))}));")
@@ -763,8 +765,13 @@ def test_postgame_send_in_official_mode_strips_the_alias(monkeypatch):
     monkeypatch.setattr(D, "configured", lambda g: True)
     monkeypatch.setattr(D, "voice_target", lambda g: "x")
     monkeypatch.setattr(D, "bundle", lambda r, g, *a, **k: got.update(rep=r) or {"ok": 1})
-    monkeypatch.setattr(D, "post_info", lambda g, data, players=None, **k: got.update(players=players()) or (True, "", {}))
+    monkeypatch.setattr(D, "post_info", lambda g, data, players=None, **k: got.update(players=players()) or
+                        (True, "", {"message_id": "1", "key": "k", "late": True}))
     monkeypatch.setattr(D, "player_pack", lambda r, g: got.update(pack_rep=r) or {})
+    monkeypatch.setattr(D, "upload_players", lambda g, r, info, session=None: got.update(late_rep=r) or (True, ""))
+    threads = []
+    later = D.upload_players_later
+    monkeypatch.setattr(D, "upload_players_later", lambda g, r, info: got.update(late_arg=r) or threads.append(later(g, r, info)))
 
     class Cfg:
         general = {"discord_mode": "official", "comments": False}
@@ -779,7 +786,10 @@ def test_postgame_send_in_official_mode_strips_the_alias(monkeypatch):
         got.clear()
         Cfg.general = {"discord_mode": mode, "comments": False}
         assert P.PostGame.send(self, rep)[0] is True
-        for r in (got["rep"], got["pack_rep"]):
+        for th in threads:
+            th.join(5)
+        assert callable(got["late_arg"])                                 # 补发每人图片：拷贝短评放到后台线程里做
+        for r in (got["rep"], got["pack_rep"], got["late_rep"]):
             has = any(CA.mentions(x, FAKE[0]) for lg in ("zh", "en") for x in r.comments[lg].values())
             assert has is (not stripped), mode
 
@@ -800,3 +810,33 @@ def test_relay_value_has_no_author_field():
     a = js[js.index("function aliasCommand"):]
     a = a[:a.index("\n}\n")]
     assert "by:" not in a and "by =" not in a
+
+
+# ================================================================ 英雄表
+def test_every_classified_champion_has_names():
+    classes = json.load(open(os.path.join(ROOT, "seamstress", "champ_classes.json"), encoding="utf-8"))["champs"]
+    names = CA.names_table()
+    missing = sorted(int(k) for k in classes if int(k) not in names)
+    assert not missing, f"champ_names.json 缺这些英雄：{missing}（python tools/gen_alias_tables.py champs …）"
+
+
+def test_nicknames_never_collide():
+    """常见叫法：一个外号只对一个英雄，也不等于别的英雄的名字 / 称号 / 英文名 / 代号 / OP.GG 名。"""
+    from tools import gen_alias_tables as G
+    t = CA.names_table()
+    own = {}
+    for cid, row in t.items():
+        for n in list(row[:4]) + [CA._classes().get(cid, "")]:
+            if CA.key(n):
+                own.setdefault(CA.key(n), set()).add(cid)
+    seen = {}
+    for cid, row in t.items():
+        for a in row[4]:
+            k = CA.key(a)
+            assert not (own.get(k, set()) - {cid}), (cid, a, own.get(k))
+            assert seen.setdefault(k, cid) == cid, (a, cid, seen[k])
+            assert CA.resolve(a) == cid, a
+    for cid, aka in G.AKA.items():
+        assert cid in t and all(CA.resolve(a) == cid for a in aka), cid
+    for a, cid in (("皇子", 59), ("妖姬", 7), ("女警", 51), ("小鱼人", 105), ("剑魔", 266), ("螳螂", 121), ("刀妹", 39), ("EZ", 81), ("ez", 81)):
+        assert CA.resolve(a) == cid, a

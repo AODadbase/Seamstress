@@ -3473,7 +3473,7 @@ class PostGame:
                     rep.report_msg.update(bot=True, id=info["message_id"], key=info["key"], attachment="card", rev="base", v=info.get("v") or 3,
                                           channel=info.get("channel_id") or "")
                     if info.get("late"):
-                        discord_bot.upload_players_later(g, commentary.for_discord(rep, g), info)
+                        discord_bot.upload_players_later(g, lambda: commentary.for_discord(rep, g), info)
                     if late:
                         self._edit_later(rep)
                 return True, ""
