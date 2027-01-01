@@ -5,6 +5,8 @@ pr6k（评审 landing-pr6j-motion.md）：① 拿掉新丝带的 .3 预告轮廓
 pr6l（评审 landing-pr6k-motion.md）：① press 大字改成逐字缝入（每个字一段遮罩、错开约 17ms；没缝到的部分以 TITLE_FLOOR 在，任何一帧字形完整；
 前沿 / 字缝交界都是 ≥ 12px 的线性过渡；blue-white 投影带里没有竖直切边，逐像素量）；② 扫光亮头到右端后 ≤ 80ms 收完、整段 ≤ 240ms（数据帧 150ms 起 ≈ 380ms）；
 ③ 旧旗降到 .45，分两帧（.725 → .45）。
+pr6m（评审 landing-pr6l-motion.md）：① press 大字去掉 .35 的「未缝区」（5/5 读成淡入 / 鬼影）——没缝到的部分完全透明，帧 0「小」≈ 70%、「龙」≈ 40%，
+帧 3 静态；② 扫光亮头不再在右端减速挤成一团：针加速到巡航速度后匀速走，亮头整段冲出右边界被裁掉（边走边淡，一帧 ≤ .35），整段 ≈ --d-base。
 
 ① 数据帧波形塌成一条平线（5/5）：换歌 / 按下换场景的数据帧起，丝带一直是满亮、满高的一条（形状 --d-fast 从旧丝带变成新丝带，不在针前面收成 0 高、
    不退成 .6 的淡影）；pr6k 起不另描新形状的轮廓（屏上只有一条）；图形一帧的变化 ≤ .35。lite / off：数据帧就是终态。
@@ -29,7 +31,8 @@ STEP = 1000 / 60
 SWEEP_END = 2.5          # 遗留 ④：针走完（门控复位）前 4 帧里，两层画布平均 alpha（0–255）一帧变化的上限；pr6j 走完那一帧整段提亮一下没了 ≈ 6
 OLD_HI = .45             # 遗留 ③：按下换场景时正在放的旧旗降到的透明度（silk_fx.js OLD_HI；pr6l .65 → .45）
 OLD_MID = (1 + OLD_HI) / 2   # pr6l：pointerdown 那一帧先到一半（一帧 .275 ≤ .35），下一帧到 OLD_HI
-TITLE_FLOOR = .35        # pr6l：大字没缝到的部分的透明度（silk_fx.js TITLE_FLOOR）
+TITLE_R0 = (.70, .40)    # pr6m：帧 0（数据帧）两个字各露出多少（遮罩在字的文字框里的平均透明度；silk_fx.js TITLE_LEAD .7、TITLE_LAG .6）
+HEAD_LEN = 160           # pr6m：针后提亮那段的长度（CSS px，music.js 160 × d）
 HEAD_TAIL = 80           # pr6l song ①：针 / 亮头走到波形右端（front ≥ 1）以后，这么久之内收完（ms）
 SWEEP_DONE = 240         # pr6l：扫光从数据帧起整段结束（门控复位）的上限（ms；数据帧 150ms → ≈ 380ms）
 DATA_AT = 9              # 第 9 帧（150ms）喂回话：按下 0ms、松手 100ms（同评审联系表）
@@ -194,7 +197,7 @@ SWEEP = """() => { const n = document.querySelector('.sx-nd');
 def test_sweep_head_leaves_right_end_quickly(env, what):
     """pr6l（评审 landing-pr6k-motion song ①，第三轮：亮头在右端挂到 467–483ms）：针 / 亮头（针后提亮 = MO.G.hl，只在变形中 lo 时画）
     走到波形右端（front ≥ 1）以后 ≤ HEAD_TAIL 收完（针透明度 0、亮头不再画）；整段（门控复位 base = 1）从数据帧起 ≤ SWEEP_DONE；
-    收尾每帧针透明度、亮头透明度变化 ≤ .35。"""
+    收尾每帧针透明度、亮头透明度变化 ≤ .35。pr6m：亮头不再停在右端淡，而是匀速冲出去（到右端时 hl ≈ .03），这条照旧成立。"""
     pre, fr, end, c = run(env, "full", what, lambda S: S.js(SWEEP))
     rows = [(i * STEP - c * STEP, x) for i, x in enumerate(fr[c:], c)]
     head = lambda x: max(x["nd"], x["hl"] if x["lo"] and x["base"] < 1 else 0)
@@ -206,6 +209,65 @@ def test_sweep_head_leaves_right_end_quickly(env, what):
     hs = [head(x) for _, x in rows]
     assert max(abs(b - a) for a, b in zip(hs, hs[1:])) <= .35 + 1e-6, hs
     assert not end["lo"] and end["nd"] == 0 and end["base"] == 1
+
+
+# pr6m：针后提亮（亮头）这一笔画在哪——#st-cv 上用「跨度 = HEAD_LEN × d 的横向渐变」填的那一次（music.js：createLinearGradient(gf − tl, 0, gf, 0)）；
+# 每画一次（clearRect 起算）记下前沿 gf、透明度、画布宽和 d。测的是画出来的那一笔，和丝带此刻的形状 / 高低无关
+HEAD = """() => { if (!window.__hd) { const P = CanvasRenderingContext2D.prototype, lg = P.createLinearGradient, fl = P.fill, cr = P.clearRect, gs = new WeakMap();
+    window.__hd = {cur: null};
+    P.createLinearGradient = function (x0, y0, x1, y1) { const g = lg.call(this, x0, y0, x1, y1); gs.set(g, [x0, x1, y0, y1]); return g; };
+    P.clearRect = function (...a) { if (this.canvas && this.canvas.id === 'st-cv') __hd.cur = null; return cr.apply(this, a); };
+    P.fill = function (...a) { const c = this.canvas, g = gs.get(this.fillStyle);
+      if (c && c.id === 'st-cv' && g && g[2] === 0 && g[3] === 0) { const d = c.width / c.clientWidth;
+        if (Math.abs(g[1] - g[0] - %d * d) < .5) __hd.cur = {gf: g[1], a: this.globalAlpha, W: c.width, d}; }
+      return fl.apply(this, a); }; }
+  const G = MO.G, h = __hd.cur; __hd.cur = null;
+  return {h, front: G.front, base: G.base, lo: G.lo || 0, ww: STAGE._ST.waveW}; }""" % HEAD_LEN
+
+
+def _head_vis(h, lo_x=None):
+    """亮头这一笔落在画布里（或画布 [lo_x, W] 这一段里）的部分：(宽 px, 亮度 = 透明度 / .85 × 露出来的那段渐变面积 / 整段面积)。
+    渐变：gf − tl 处 0 → gf − 40 × d 处满 → gf 处 0（music.js 变形中的写法）。"""
+    if not h:
+        return 0.0, 0.0
+    d, gf, W = h["d"], h["gf"], h["W"]
+    tl, soft = HEAD_LEN * d, 40 * d
+    a, b = max(gf - tl, 0 if lo_x is None else lo_x), min(gf, W)
+    if b <= a:
+        return 0.0, 0.0
+    xs = np.linspace(a, b, 200)
+    prof = np.where(xs < gf - soft, (xs - (gf - tl)) / (tl - soft), (gf - xs) / soft).clip(0, 1)
+    full = tl / 2
+    return float(b - a) / d, float(h["a"] / .85 * np.trapezoid(prof, xs) / full)
+
+
+@pytest.mark.parametrize("what", ["song", "press"])
+def test_sweep_head_runs_out_past_right_edge(env, what):
+    """pr6m（评审 landing-pr6l-motion song ①，4/5：亮头到右端「鼓成一团停两帧」——--ease-sew 收尾针几乎不动，亮头挤在右端原地淡）：
+    量画出来的那一笔亮头（前沿 gf、透明度）——
+    ① 不减速：亮头一帧走的距离到了最大（巡航）以后，直到冲出去都不再变小（≥ 最大的 95%；pr6l 到右端前后 33 → 18 → 7 → 0px / 帧）；
+    ② 冲出右边界：还画着亮头的最后一帧，亮头最亮的那一点（gf − 40px）已经在画布右沿外面（被裁掉，不是在右端原地淡完）；
+    ③ 右端那一段（最右 HEAD_LEN px）里亮头露出来的宽和亮度，从前沿到右端那一笔起每帧都不变大，最后为 0；
+    ④ 亮头最亮以后（收尾），整笔露出来的亮度一帧变化 ≤ .35（图形的上限）。整段 ≤ SWEEP_DONE 仍由 test_sweep_head_leaves_right_end_quickly 管。"""
+    pre, fr, end, c = run(env, "full", what, lambda S: S.js(HEAD))
+    rows = [(round(i * STEP), x) for i, x in enumerate(fr[c:], c)]
+    assert any(x["base"] == 1 for _, x in rows) and not end["h"], "扫光没走完 / 落定还画着亮头"
+    n = next(j for j, (_, x) in enumerate(rows) if j and not x["h"])                             # 画面上亮头最后一笔之后那一帧（画面比门控晚一帧）
+    hs = [x["h"] for _, x in rows[:n]]
+    assert len(hs) >= 6 and all(hs), [(t, x["h"]) for t, x in rows[:n + 1]]
+    gfs = [h["gf"] / h["d"] for h in hs]
+    dv = [b - a for a, b in zip(gfs, gfs[1:])]
+    m = int(np.argmax(dv))
+    assert all(v >= .95 * dv[m] for v in dv[m:]), [round(v, 1) for v in dv]                    # ① 巡航以后不减速
+    h = hs[-1]
+    assert h["gf"] - 40 * h["d"] >= h["W"] + 20 * h["d"], (h, [round(g) for g in gfs])          # ② 最后一笔亮头最亮处已在右沿外（被裁掉）
+    zone = [_head_vis(x, x["W"] - HEAD_LEN * x["d"]) for x in hs] + [(0.0, 0.0)]
+    i0 = next(j for j, x in enumerate(hs) if x["gf"] >= x["W"])                                  # 亮头前沿到右端的那一笔起
+    tail = zone[i0:]
+    assert all(b[0] <= a[0] + .5 and b[1] <= a[1] + 1e-3 for a, b in zip(tail, tail[1:])), tail   # ③ 右端那一段不变大，最后到 0
+    vis = [_head_vis(x)[1] for x in hs] + [0.0]
+    p = int(np.argmax(vis))
+    assert max(abs(b - a) for a, b in zip(vis[p:], vis[p + 1:])) <= .35 + 1e-6, [round(v, 3) for v in vis]   # ④ 收尾一帧 ≤ .35
 
 
 @pytest.mark.parametrize("lv", ["lite", "off"])
@@ -228,8 +290,9 @@ def test_press_title_directional_entrance(env):
     """② full press：数据帧之前屏上只有旧大字；数据帧起（帧 0–3）屏上恰好一个节点带着新大字、没有旧大字、没有 .sx-gh 副本；
     新大字从左往右进场：translateX 从负值单调升到 0，帧 0 还在进场（不是硬切），第 3 帧以内回到静态（不留行内样式）。
     pr6l（评审 landing-pr6k-motion press 0/5：150ms 只有整个「小」、167ms「龙」被竖着切掉一半读成「小才」、10px 羽化仍读成硬边）：逐字缝入——
-    每个字的文字框里遮罩任何一帧都 ≥ TITLE_FLOOR（字形完整，不会只剩半个字）；帧 0 两个字都已缝了一部分（平均 > 底）、第一个字在前（错开）；
     每个字缝的进度单调；遮罩曲线最陡 ≤ .06 / px（从底到满至少 ≈ 11px，羽化 24px、字缝交界 12px；10px 硬羽化 = .1）；没有 clip-path 硬边；
+    pr6m（评审 landing-pr6l-motion press 1/5：.35 的未缝区读成淡入 / 鬼影 / 第二份标题）：没缝到的部分完全透明——还没缝完的字，文字框里遮罩的最小值 = 0
+    （pr6l 是 .35）；帧 0 两个字露出 ≈ TITLE_R0（「小」≈ 70%、「龙」≈ 40%：第一个字过半、后面的字错开落后）；第 3 帧静态。
     进场的每一帧遮罩画得到的盒子上下都包住大字的投影。其它字（歌名行）照旧数据帧硬切。"""
     pre, fr, end, c = run(env, "full", "press", _title("press"))
     assert pre["name"] == "大厅" and pre["nOld"] == 1 and pre["nNew"] == 0, pre
@@ -244,10 +307,12 @@ def test_press_title_directional_entrance(env):
     f0 = seg[0]
     assert f0["mask"] and f0["tx"] < 0 and len(f0["gl"]) == 2, f0                                  # 帧 0 在进场
     g0, g1 = f0["gl"]
-    assert g0["mean"] - .15 > g1["mean"] > TITLE_FLOOR + .03 and g0["max"] > .99 and g1["max"] > .99, f0["gl"]   # 两个字都已缝了一部分，第一个字明显在前（错开）
-    assert g0["mean"] < .99 and g1["mean"] < .99, f0["gl"]                                         # 帧 0 两个字都还在缝（不是整个「小」+ 半个「龙」）
+    assert abs(g0["mean"] - TITLE_R0[0]) <= .07 and abs(g1["mean"] - TITLE_R0[1]) <= .07, f0["gl"]      # 帧 0：「小」≈ 70%、「龙」≈ 40%
+    assert g0["mean"] - .2 > g1["mean"] and g0["max"] > .99 and g1["max"] > .99, f0["gl"]              # 第一个字明显在前（错开），两个字都已起针
     ms = [x for x in seg if x["mask"]]
-    assert all(g["min"] >= TITLE_FLOOR - 1e-3 for x in ms for g in x["gl"]), [x["gl"] for x in ms]   # 任何一帧字形完整
+    assert g0["min"] <= 1e-3 and g1["min"] <= 1e-3, f0["gl"]                                     # 帧 0 两个字没缝到的部分完全透明（没有 .35 的鬼影）
+    und = [(j, min(x["gl"], key=lambda g: g["mean"])) for j, x in enumerate(ms)]
+    assert all(g["min"] <= 1e-3 for _, g in und if g["mean"] < .95), und                           # 之后每帧：还没缝完的那个字，没缝到的部分也是 0
     assert all(x["slope"] <= .06 for x in ms), [x["slope"] for x in ms]                            # 没有窄于 ≈ 11px 的过渡
     assert all(x["pt"] >= x["shUp"] and x["pb"] >= x["shDn"] > 0 for x in ms), [(x["pt"], x["pb"], x["shUp"], x["shDn"]) for x in ms]   # 盒子包住投影
     for i in range(2):                                                                             # 每个字单调缝入
@@ -256,7 +321,7 @@ def test_press_title_directional_entrance(env):
     assert all(x["tx"] <= 0 for x in seg), seg                                                   # 只从左边来、不越过终位（不回弹）
     txs = [x["tx"] for x in seg]
     assert all(b >= a for a, b in zip(txs, txs[1:])), txs
-    assert any(x["rest"] for x in seg), seg                                                      # 第 3 帧以内到静态
+    assert seg[3]["rest"], seg[3]                                                                # 第 3 帧（帧 0 起算）静态
     k = next(j for j, x in enumerate(seg) if x["rest"])
     assert all(x["rest"] and x["name"] == "小龙" and x["nNew"] == 1 and x["nOld"] == 0 for x in fr[c + k:]), "回到静态以后又动了"
     assert end["rest"] and end["nNew"] == 1

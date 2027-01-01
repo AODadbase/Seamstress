@@ -72,19 +72,38 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   //   换场景 / 换歌时针照旧 --d-base --ease-sew 走，但走到右端（x ≥ 波形宽）那一刻起只留 --d-anticip（60ms）：针和亮头匀速淡到 0，
   //   淡完那一帧门控复位、整段结束（不再等 --ease-sew 的尾巴、不再另起 --d-exit-bar）。到右端的时刻按 --ease-sew 反解（这趟开始时量一次波形宽）。
   //   一帧变化：亮头 .85 × (16.7 / 60) ≈ .24、针 ≈ .28（≤ .35）。起线（play，没有 G.lo）照旧。
-  function reachAt(es, y) { let a = 0, b = 1; for (let i = 0; i < 24; i++) { const m = (a + b) / 2; if (es(m) < y) a = m; else b = m; } return b; }
+  // pr6m（评审 landing-pr6l-motion song ①，4/5：亮头到右端「鼓成一团停两帧」——--ease-sew 收尾针几乎不动，亮头挤在右端原地淡）：
+  //   换场景 / 换歌的针不再减速：前半段照旧 --ease-sew 起步（慢起、加速），加速到巡航速度 vc 起就匀速一直走，直到针后提亮整段（HEAD_LEN）冲出右边界、
+  //   被画布裁掉；vc 按「整段 = --d-base」解出来（这趟开始时量一次波形宽；1440 宽 ≈ 7px/ms，一帧 ≈ 117px）。
+  //   亮头在冲出去之前的最后 --d-exit-bar 里边走边淡：hl = (剩下的时间 / --d-exit-bar)²，一帧最多 ≈ .26（≤ .35），先快后慢，到右端时约 .03、再被裁掉——
+  //   不停、不在右端原地淡。为什么不是满亮冲出去：亮头一帧走 ≈ 117px、整段 160px，满亮出界一帧就掉一大半（> .35，test_wave_never_flat 收尾 4 帧也会超）；
+  //   平方（不是匀速）是为了收尾那几帧已经够暗：亮头压在丝带高的地方亮度能差三倍，匀速淡在 press 上收尾一帧会到 2.9（上限 2.5）。
+  //   针在到右端之前的 --d-anticip 里淡完（一帧 ≈ .28）。亮头冲出去的那一帧门控复位、整段结束（数据帧 150ms 起 ≈ 367ms）。
+  const HEAD_LEN = 160;                                                 // music.js 针后提亮那段的长度（160 CSS px）
+  function cruise(es, base, S, Dx) {                                   // 沿 --ease-sew 路径（S × es(τ / base)）加速到 vc 后匀速走到 Dx，总长 = base：返回 {t1, x1, vc}
+    const n = 240, xs = [], vs = [];
+    for (let i = 0; i <= n; i++) xs.push(S * es(i / n));
+    for (let i = 0; i < n; i++) vs.push((xs[i + 1] - xs[i]) * n / base);
+    const at = vc => { const i = vs.findIndex(v => v >= vc), j = i < 0 ? n : i; return {t1: j * base / n, x1: xs[j], vc}; };
+    const len = vc => { const a = at(vc); return a.t1 + Math.max(0, Dx - a.x1) / vc; };
+    let lo = Dx / base, hi = Math.max(lo, ...vs);
+    for (let k = 0; k < 30; k++) { const m = (lo + hi) / 2; if (len(m) > base) lo = m; else hi = m; }
+    return at(hi);
+  }
   function stitchSegs(segs, nodes, t0, ease) {
     const e = ST.el, d = D(), G = MO.G, nd = needle(e.wave), es = ease || E.sew; nodes.push(nd);
     const pos = k => { const ww = ST.waveW || 1, x = k * (ww + 40); return {ww, x}; };
     const bob = r => `${(-3.5 * Math.abs(Math.sin(r * Math.PI * 5.5))).toFixed(2)}px) rotate(${(-12 * Math.cos(r * Math.PI * 5.5)).toFixed(1)}deg)`;
     if (G.lo) {
       segs.push({t: t0, d: d.fast, e: E.sew, fn: k => { if (G.lo) { G.x = k; STAGE.repaint(); } }});   // pr6j：旧形状 → 新形状（--ease-sew 慢起，一帧 ≤ .35，见 morphOn）
-      const ww0 = ST.waveW || 1, tr = d.base * reachAt(es, ww0 / (ww0 + 40)), tail = d.anticip;
-      segs.push({t: t0, d: tr + tail, fn: (_, q) => {                   // 匀速时间轴：τ < tr 针走（--ease-sew，按 --d-base 算），τ ≥ tr 针停在右端、针和亮头 --d-anticip 淡完
-        const tau = q * (tr + tail), r = Math.min(1, tau / d.base), {ww, x} = pos(es(r)), f = Math.max(0, Math.min(1, (tau - tr) / tail));
-        G.front = x / ww; G.hl = 1 - f;
+      const ww = ST.waveW || 1, Dx = ww + HEAD_LEN, tail = d.exitBar, {t1, x1, vc} = cruise(es, d.base, ww + 40, Dx);
+      const Tt = t1 + Math.max(0, Dx - x1) / vc, tr = x1 >= ww ? t1 : t1 + (ww - x1) / vc;   // Tt：亮头整段出右边界；tr：针到右端
+      segs.push({t: t0, d: Tt, fn: (_, q) => {                          // 匀速时间轴：τ < t1 --ease-sew 起步，τ ≥ t1 匀速 vc（不减速）
+        const tau = q * Tt, r = Math.min(1, tau / d.base), x = tau < t1 ? (ww + 40) * es(tau / d.base) : x1 + vc * (tau - t1);
+        const cl = v => Math.max(0, Math.min(1, v));
+        G.front = x / ww; G.hl = cl((Tt - tau) / tail) ** 2;
         if (q >= 1) { G.base = 1; G.front = 1; G.lo = 0; G.x = 1; G.hl = 1; G.ghost = null; }
-        op(nd, q >= 1 ? 0 : 1 - f); tf(nd, `translate(${Math.min(ww, x).toFixed(1)}px,${bob(r)}`);
+        op(nd, q >= 1 ? 0 : cl((tr - tau) / tail)); tf(nd, `translate(${Math.min(ww, x).toFixed(1)}px,${bob(r)}`);
         STAGE.repaint();
       }});
       return;
@@ -213,8 +232,14 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   //      前沿 TITLE_FEATHER（24px，约字宽的 1/5）线性羽化；两格交界处在字缝里再用 TITLE_GAP 线性接上（不在投影上留一道竖边）。
   //   ③ 仍是一个元素、一层 mask-image（一条分段线性的横向渐变，每个字一段），不拆 span：大字的渐变底色（background-clip: text）和投影（filter）都在这个元素上，
   //      遮罩在滤镜之后，投影和字一起按同一条曲线缝入——投影里没有被裁的竖边；上下照旧放宽 TITLE_PAD 把投影整个包进遮罩画得到的盒子。
+  // pr6m（评审 landing-pr6l-motion press 1/5：.35 的「未缝区」被 5/5 读成淡入、鬼影、禁用态或第二份标题，blue-white 最明显）：评审方案 a——
+  //   ① 去掉 TITLE_FLOOR：没缝到的部分完全透明（遮罩 0），屏上只有缝过的新字；逐字缝入、24px 羽化照旧（字缝交界见 ③）。
+  //   ② 帧 0（数据帧）起点按「露出多少」定：第一个字露出 TITLE_LEAD（≈ 70%），后面的字依次少 TITLE_LAG / 字数（两个字：「小」≈ 70%、「龙」≈ 40%；
+  //      字多时错开自动变小，最后一个字也已起针）；之后每个字各自匀速缝完，帧 1 / 2 进场、帧 3 静态（--d-snip 不变）。
+  //      露出 R → 前沿进度 g：格子里羽化中点落在 格左 + R × 字宽，g = (R × 字宽 + 羽化 / 2) / (字宽 + 羽化)。
+  //   ③ 没有底以后，前一个字没缝完、后一个字已起针时字缝交界是 0 → 1：TITLE_GAP 12 → 24（和羽化一样宽），后一个字缝过部分的左沿也是 24px 软边，不是竖切。
   let NAME0 = null;
-  const TITLE_DX = 24, TITLE_FEATHER = 24, TITLE_GAP = 12, TITLE_FLOOR = .35, TITLE_PAD = 96,
+  const TITLE_DX = 24, TITLE_FEATHER = 24, TITLE_GAP = 24, TITLE_LEAD = .7, TITLE_LAG = .6, TITLE_PAD = 96,
     TITLE_PROPS = ['transform', 'mask-image', '-webkit-mask-image', 'padding-top', 'padding-bottom', 'margin-top', 'margin-bottom', 'background-size', 'background-position'];
   const titleClear = n => TITLE_PROPS.forEach(p => n.style.removeProperty(p));
   // 一个字一格：[左, 右]（相对元素左沿，px）；第一格往左、最后一格往右一直铺到盒子边（字外面那圈投影归最近的字）
@@ -231,11 +256,11 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     for (let i = 0; i + 1 < out.length; i++) { const m = (out[i][1] + out[i + 1][0]) / 2; out[i][1] = m; out[i + 1][0] = m; }
     return out.map((c, i) => ({l: c[0], r: c[1], L: i ? c[0] : 0, R: i < out.length - 1 ? c[1] : bw}));
   }
-  // 这一刻的遮罩：每个字的进度 g（0–1）→ 前沿 f = 格左 + g × (格宽 + 羽化)；格子里 f − 羽化 以左 = 1，f 处 = TITLE_FLOOR；格子交界两侧各 TITLE_GAP / 2 内线性接上
+  // 这一刻的遮罩：每个字的进度 g（0–1）→ 前沿 f = 格左 + g × (格宽 + 羽化)；格子里 f − 羽化 以左 = 1，f 以右 = 0（pr6m：没缝到的完全透明）；格子交界两侧各 TITLE_GAP / 2 内线性接上
   function titleMask(cells, gs) {
     const F = TITLE_FEATHER, Z = TITLE_GAP / 2, st = [];
     cells.forEach((c, i) => {
-      const f = c.l + gs[i] * (c.r - c.l + F), v = x => TITLE_FLOOR + (1 - TITLE_FLOOR) * Math.max(0, Math.min(1, (f - x) / F));
+      const f = c.l + gs[i] * (c.r - c.l + F), v = x => Math.max(0, Math.min(1, (f - x) / F));
       const a = i ? c.L + Z : c.L, z = i < cells.length - 1 ? c.R - Z : c.R;
       for (const x of [a, f - F, f, z]) if (x >= a && x <= z) st.push([x, v(x)]);
     });
@@ -245,20 +270,21 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   function titleIn(segs) {
     const n = ST.el.name, b = n.getBoundingClientRect(); if (!(b.width > 0)) return;
     const cells = glyphCells(n, b.width), N = cells.length; if (!N) return;
-    const T = D().snip, st = N > 1 ? T / (N + 1.5) : 0, dg = T - (N - 1) * st;
-    // 帧 0（数据帧，首帧规则）就从「第一个字缝了 .6、第二个字已经起针」开始：τ0 = st + .2 × dg（两个字：帧 0 ≈ .6 / .2）
-    const t0 = Math.min(T, st + .2 * dg), gAt = tau => cells.map((_, i) => Math.max(0, Math.min(1, (tau - i * st) / dg)));
+    const T = D().snip, F = TITLE_FEATHER;
+    // pr6m：帧 0（数据帧，首帧规则）每个字露出 R0[i] = TITLE_LEAD − i × TITLE_LAG / 字数（两个字 .7 / .4），换成前沿进度 g0；之后按 u（0 → 1）各自匀速到 1
+    const g0 = cells.map((c, i) => { const w = c.r - c.l, R = Math.max(0, TITLE_LEAD - i * TITLE_LAG / N); return Math.min(1, (R * w + (R > 0 ? F / 2 : 0)) / (w + F)); });
+    const gAt = u => g0.map(g => g + (1 - g) * u);
     const cs = getComputedStyle(n), px = v => parseFloat(v) || 0, P = TITLE_PAD, pt = px(cs.paddingTop), pb = px(cs.paddingBottom), mt = px(cs.marginTop), mb = px(cs.marginBottom);
     const sz = `${b.width - px(cs.borderLeftWidth) - px(cs.borderRightWidth)}px ${b.height - px(cs.borderTopWidth) - px(cs.borderBottomWidth)}px`;   // 原来的内边距盒（背景渐变的铺法）
     let q0 = null;
-    segs.push({t: 0, d: T, fn: (k, q) => {                             // 匀速：第一次写（数据帧）就是 τ0，之后按原始进度走完（收尾看原始进度 q）
+    segs.push({t: 0, d: T, fn: (k, q) => {                             // 匀速：第一次写（数据帧）就是 g0，之后按原始进度走完（收尾看原始进度 q）
       if (q >= 1) return titleClear(n);
       if (q0 == null) {
         q0 = q;
         Object.assign(n.style, {paddingTop: `${pt + P}px`, paddingBottom: `${pb + P}px`, marginTop: `${mt - P}px`, marginBottom: `${mb - P}px`,
           backgroundSize: sz, backgroundPosition: `0 ${P}px`});
       }
-      const u = q0 >= 1 ? 1 : Math.max(0, (q - q0) / (1 - q0)), gs = gAt(t0 + (T - t0) * u), m = titleMask(cells, gs);
+      const u = q0 >= 1 ? 1 : Math.max(0, (q - q0) / (1 - q0)), gs = gAt(u), m = titleMask(cells, gs);
       n.style.maskImage = m; n.style.webkitMaskImage = m;
       n.style.transform = `translateX(${(-TITLE_DX * (1 - gs.reduce((s, g) => s + g, 0) / N)).toFixed(2)}px)`;
     }});
