@@ -112,8 +112,9 @@ def test_azure_daily_chars_cap_counts_chinese_as_two(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(AI, "ai_clip", lambda text, *a, **k: calls.append(text) or _clip("azure"))
     g = bot.cfg.report_settings(str(TM.VC))
+    before = bot.usage_file().day()["chars"]                  # 不假设是 0：有的平台用量文件不跟 STATE_DIRECTORY 走
     assert bot.azure_clip(g, {"text": "字" * 300}) is None
-    assert calls == [] and bot.usage_file().day()["chars"] == 0
+    assert calls == [] and bot.usage_file().day()["chars"] == before
 
 
 def test_azure_failure_this_time_means_no_voice(monkeypatch, tmp_path, caplog):
