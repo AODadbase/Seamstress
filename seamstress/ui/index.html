@@ -1445,9 +1445,10 @@ html[data-look="silk"] .sx-eye{position:fixed;width:28px;height:28px;margin:-14p
 html[data-look="silk"] .sx-eye::before,html[data-look="silk"] .sx-eye::after{content:"";position:absolute;left:50%;top:0;width:2px;height:100%;margin-left:-1px;
   background:linear-gradient(180deg,transparent,var(--mist) 30% 70%,transparent)}
 html[data-look="silk"] .sx-eye::after{transform:rotate(90deg)}
+/* pr6n（评审 landing-pr6m-motion：按钮里的流光压住「换一首」的字）：舞台按钮的亮边只有描边，不再铺一层 --lace 底（那层盖在按钮的字上）；卡片上的照旧有底 */
 html[data-look="silk"] .sx-flash{position:fixed;box-sizing:border-box;border-radius:var(--r-pill);pointer-events:none;z-index:97;opacity:0;border:2px solid var(--mist);
-  background:color-mix(in srgb,var(--lace) 16%,transparent);outline:2px solid color-mix(in srgb,var(--stage-hi) 70%,transparent);outline-offset:1px}
-html[data-look="silk"] .sx-flash.sx-flc{position:absolute;inset:-6px -10px;border-radius:var(--r-md);z-index:1}
+  outline:2px solid color-mix(in srgb,var(--stage-hi) 70%,transparent);outline-offset:1px}
+html[data-look="silk"] .sx-flash.sx-flc{position:absolute;inset:-6px -10px;border-radius:var(--r-md);z-index:1;background:color-mix(in srgb,var(--lace) 16%,transparent)}
 html[data-look="silk"] .lg-card[data-state=playing] .lg-st{display:none}
 html[data-look="silk"] .lg-card[data-state=playing] .lg-name{grid-area:1/1/2/3;display:flex;align-items:center;gap:8px;color:var(--text)}
 html[data-look="silk"] .lg-card[data-state=playing] .lg-name::before{content:"";flex:none;width:13px;height:12px;

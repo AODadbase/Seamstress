@@ -1,17 +1,14 @@
-"""round9 PR-6 pr6j（PM 01-01 裁定，评审 ui-critic/reviews/landing-pr6i-motion.md 第 1、2 条）：丝绸舞台 song / press 的两处。
-pr6k（评审 landing-pr6j-motion.md）：① 拿掉新丝带的 .3 预告轮廓（5/5 读成第二条波形）——任何一帧每张画布只描一条丝带；
-② press 大字数据帧就露出一半（至少整个第一个字），前沿 10px 羽化遮罩（不是 clip-path 硬边），盒子上下放宽把投影包进来；
+"""round9 PR-6 pr6j（PM 01-01 裁定，评审 ui-critic/reviews/landing-pr6i-motion.md 第 1 条）：丝绸舞台 song / press 的波形和扫光。
+pr6k（评审 landing-pr6j-motion.md）：拿掉新丝带的 .3 预告轮廓（5/5 读成第二条波形）——任何一帧每张画布只描一条丝带；
 遗留 ④ 扫光收尾淡到静止亮度（不在走完那一帧一步掉回去）。
-pr6l（评审 landing-pr6k-motion.md）：① press 大字改成逐字缝入（每个字一段遮罩、错开约 17ms；没缝到的部分以 TITLE_FLOOR 在，任何一帧字形完整；
-前沿 / 字缝交界都是 ≥ 12px 的线性过渡；blue-white 投影带里没有竖直切边，逐像素量）；② 扫光亮头到右端后 ≤ 80ms 收完、整段 ≤ 240ms（数据帧 150ms 起 ≈ 380ms）；
-③ 旧旗降到 .45，分两帧（.725 → .45）。
-pr6m（评审 landing-pr6l-motion.md）：① press 大字去掉 .35 的「未缝区」（5/5 读成淡入 / 鬼影）——没缝到的部分完全透明，帧 0「小」≈ 70%、「龙」≈ 40%，
-帧 3 静态；② 扫光亮头不再在右端减速挤成一团：针加速到巡航速度后匀速走，亮头整段冲出右边界被裁掉（边走边淡，一帧 ≤ .35），整段 ≈ --d-base。
+pr6l（评审 landing-pr6k-motion.md）：扫光亮头到右端后 ≤ 80ms 收完、整段 ≤ 240ms（数据帧 150ms 起 ≈ 380ms）；旧旗降到 .45，分两帧（.725 → .45）。
+pr6m（评审 landing-pr6l-motion.md）：扫光亮头不再在右端减速挤成一团：针加速到巡航速度后匀速走，亮头整段冲出右边界被裁掉（边走边淡，一帧 ≤ .35），整段 ≈ --d-base。
+pr6n（PM 裁定拆开合并，评审 landing-pr6m-motion.md：press 标题第五轮没过）：press 大字的进场整段拿掉、另开一项——大字和 origin/main 一样数据帧硬切
+（test_title_hard_cut_contract 逐帧钉住：数据帧之前只有旧字、数据帧起只有新字，没有行内 transform / mask / clip-path / 透明度，位置不动）；
+「换一首」按下的针眼（.sx-eye）和亮边不再压在字上（test_press_eye_off_label，评审累计三轮）。
 
 ① 数据帧波形塌成一条平线（5/5）：换歌 / 按下换场景的数据帧起，丝带一直是满亮、满高的一条（形状 --d-fast 从旧丝带变成新丝带，不在针前面收成 0 高、
    不退成 .6 的淡影）；pr6k 起不另描新形状的轮廓（屏上只有一条）；图形一帧的变化 ≤ .35。lite / off：数据帧就是终态。
-② press 大标题硬切太平（5/5）：PM 放开这一条，只给按下换来的新大字——数据帧起屏上只有新字这一个节点（没有旧字、没有两套字），
-   跟着缝旗的方向从左往右擦入（pr6k：羽化遮罩前沿 + translateX），单调、第 3 帧以内回到静态；其它字照旧数据帧硬切。lite / off：数据帧就是静态。
 
 测试自己喂状态（轮询停住：OWN + STALL_POLL，同 test_c_motion），共享时钟冻结（__moManual / __moAdv）逐帧推，每帧先按同一虚拟时间补一次
 index.html 那一个 rAF（MUSIC.tick），再推时钟。波形量的是两层画布（未播放 #st-cv + 已播放 .st-cvp，后者按 CSS clip-path 只算播放头左边）合成后的 alpha。"""
@@ -31,7 +28,6 @@ STEP = 1000 / 60
 SWEEP_END = 2.5          # 遗留 ④：针走完（门控复位）前 4 帧里，两层画布平均 alpha（0–255）一帧变化的上限；pr6j 走完那一帧整段提亮一下没了 ≈ 6
 OLD_HI = .45             # 遗留 ③：按下换场景时正在放的旧旗降到的透明度（silk_fx.js OLD_HI；pr6l .65 → .45）
 OLD_MID = (1 + OLD_HI) / 2   # pr6l：pointerdown 那一帧先到一半（一帧 .275 ≤ .35），下一帧到 OLD_HI
-TITLE_R0 = (.70, .40)    # pr6m：帧 0（数据帧）两个字各露出多少（遮罩在字的文字框里的平均透明度；silk_fx.js TITLE_LEAD .7、TITLE_LAG .6）
 HEAD_LEN = 160           # pr6m：针后提亮那段的长度（CSS px，music.js 160 × d）
 HEAD_TAIL = 80           # pr6l song ①：针 / 亮头走到波形右端（front ≥ 1）以后，这么久之内收完（ms）
 SWEEP_DONE = 240         # pr6l：扫光从数据帧起整段结束（门控复位）的上限（ms；数据帧 150ms → ≈ 380ms）
@@ -65,32 +61,6 @@ CV = """() => { const a = document.querySelector('#st-cv'), b = document.querySe
   const G = MO.G;
   const sk = window.__sk ? {max: __sk.max, paints: __sk.paints} : null; if (window.__sk) { __sk.max = 0; __sk.paints = 0; }
   return {px, ext: ext[ext.length >> 1], lo: G.lo || 0, x: G.x == null ? 1 : G.x, base: G.base, live: MO.TL.live('song') || MO.TL.live('scene'), track: STAGE._ST.last.track, sk}; }"""
-# 大字：舞台上（#stage 里；顶栏芯片、下半屏卡片上的场景名是别的控件，量字的 .st-fit 不算）看得见、自己带着某段字的节点；大字的行内 translateX；
-# pr6l：遮罩（mask-image 一条分段线性的横向渐变）按停点插值，每个字的文字框里量最小 / 平均 / 最大透明度（gl），整条曲线最陡处 slope（每 px）；第一个字的右沿 g1（比例）；
-# 盒子（遮罩画得到的范围）上下离字的行盒多远（pt / pb）和大字投影伸出去多远（drop-shadow 的 y 偏移 ± 1.5 × 模糊半径：Chromium 高斯 σ = 半径 / 2，3σ 以内）；有没有 clip-path 硬边
-TITLE = """([t0, t1]) => { const e = STAGE._ST.el, n = e.name;
-  const vis = x => x.getClientRects().length > 0 && x.checkVisibility({opacityProperty: true, visibilityProperty: true});
-  const own = x => [...x.childNodes].filter(t => t.nodeType === 3).map(t => t.data).join('').trim();
-  const all = [...e.st.querySelectorAll('*')].filter(x => !x.closest('.st-fit') && vis(x));
-  const m = /translateX\\(([-\\d.]+)px\\)/.exec(n.style.transform), mi = n.style.maskImage || n.style.webkitMaskImage || '';
-  const rg = document.createRange(); rg.selectNodeContents(n); const r = rg.getBoundingClientRect(), b = n.getBoundingClientRect();
-  const t = n.firstChild, r1 = document.createRange(); r1.setStart(t, 0); r1.setEnd(t, [...t.data][0].length);
-  const st = [...mi.matchAll(/rgba?\\(0, 0, 0(?:, ([\\d.]+))?\\) ([-\\d.]+)px/g)].map(x => [+x[2], x[1] == null ? 1 : +x[1]]);
-  const A = x => { if (!st.length) return 1; if (x <= st[0][0]) return st[0][1]; for (let i = 1; i < st.length; i++) if (x <= st[i][0]) { const [a, p] = st[i - 1], [c, q] = st[i]; return c > a ? p + (q - p) * (x - a) / (c - a) : q; } return st[st.length - 1][1]; };
-  // pr6l：每个字（文字框）里遮罩的最小 / 平均 / 最大透明度；遮罩曲线最陡的地方（每 px 变多少）
-  const gl = []; { let i = 0; for (const ch of t.data) { const q = document.createRange(); q.setStart(t, i); q.setEnd(t, i + ch.length); i += ch.length;
-    const w = q.getBoundingClientRect(), a = w.left - b.left + 2, c = w.right - b.left - 2, v = []; for (let j = 0; j <= 40; j++) v.push(A(a + (c - a) * j / 40));
-    gl.push({min: Math.min(...v), mean: v.reduce((x, y) => x + y, 0) / v.length, max: Math.max(...v)}); } }
-  let slope = 0; for (let i = 1; i < st.length; i++) if (st[i][0] - st[i - 1][0] > 1e-3) slope = Math.max(slope, Math.abs(st[i][1] - st[i - 1][1]) / (st[i][0] - st[i - 1][0])); else if (st[i][1] !== st[i - 1][1]) slope = Infinity;
-  const sh = /drop-shadow\\((?:rgba?\\([^)]*\\)\\s*)?([-\\d.]+)px\\s+([-\\d.]+)px\\s+([-\\d.]+)px/.exec(getComputedStyle(n).filter) || [0, 0, 0, 0];
-  const l = r.left - b.left, props = ['transform', 'mask-image', '-webkit-mask-image', 'clip-path', 'padding-top', 'padding-bottom', 'margin-top', 'margin-bottom', 'background-size', 'background-position'];
-  return {name: n.textContent, nNew: all.filter(x => own(x) === t1).length, nOld: all.filter(x => own(x) === t0).length,
-    tx: m ? +m[1] : (n.style.transform ? NaN : 0), mask: !!mi, gl, slope,
-    g1: (r1.getBoundingClientRect().right - r.left) / r.width, clip: n.style.clipPath,
-    pt: r.top - b.top, pb: b.bottom - r.bottom, shUp: 1.5 * +sh[3] - +sh[2], shDn: +sh[2] + 1.5 * +sh[3], top: r.top,
-    rest: props.every(p => !n.style.getPropertyValue(p)),
-    song: e.song.textContent, songRest: !e.song.style.transform && !e.song.style.clipPath && !e.song.style.opacity,
-    gh: document.querySelectorAll('.sx-gh').length}; }"""
 ACTS = {   # 按的选择器, 回话（喂的状态：场景, 第几首）, 新大字
     "song": ("#st-sw", ("lobby", 1), "大厅"),
     "press": ("#lg-dragon .lg-act", ("dragon", 0), "小龙"),
@@ -281,107 +251,101 @@ def test_wave_lite_off_instant(env, lv, what):
         assert x["px"] == end["px"], (lv, what, round(i * STEP), "数据帧起就该是终态")
 
 
-def _title(what):
-    t0 = "大厅"
-    return lambda S: S.js(TITLE, [t0, ACTS[what][2]])
+# pr6n：大字的硬切合同（和 origin/main 一样）——舞台上（#stage 里；顶栏芯片、下半屏卡片上的场景名是别的控件，量字的 .st-fit 不算）看得见、自己带着旧字 / 新字的节点各几个；
+# 大字的行内样式（只许有 fitTitle 写的 font-size）、算出来的 transform / mask / clip-path / 透明度、盒子位置
+NAMECUT = """([t0, t1]) => { const e = STAGE._ST.el, n = e.name, cs = getComputedStyle(n);
+  const vis = x => x.getClientRects().length > 0 && x.checkVisibility({opacityProperty: true, visibilityProperty: true});
+  const own = x => [...x.childNodes].filter(t => t.nodeType === 3).map(t => t.data).join('').trim();
+  const all = [...e.st.querySelectorAll('*')].filter(x => !x.closest('.st-fit') && vis(x));
+  const r = n.getBoundingClientRect();
+  return {text: n.textContent, nNew: all.filter(x => own(x) === t1).length, nOld: all.filter(x => own(x) === t0).length,
+    props: [...n.style].filter(p => p !== 'font-size'), fs: n.style.fontSize, tf: cs.transform, mask: cs.maskImage, wmask: cs.webkitMaskImage,
+    clip: cs.clipPath, op: cs.opacity, filter: cs.filter, rect: [r.x, r.y, r.width, r.height].map(v => Math.round(v * 100) / 100),
+    gh: document.querySelectorAll('.sx-gh').length}; }"""
 
 
-def test_press_title_directional_entrance(env):
-    """② full press：数据帧之前屏上只有旧大字；数据帧起（帧 0–3）屏上恰好一个节点带着新大字、没有旧大字、没有 .sx-gh 副本；
-    新大字从左往右进场：translateX 从负值单调升到 0，帧 0 还在进场（不是硬切），第 3 帧以内回到静态（不留行内样式）。
-    pr6l（评审 landing-pr6k-motion press 0/5：150ms 只有整个「小」、167ms「龙」被竖着切掉一半读成「小才」、10px 羽化仍读成硬边）：逐字缝入——
-    每个字缝的进度单调；遮罩曲线最陡 ≤ .06 / px（从底到满至少 ≈ 11px，羽化 24px、字缝交界 12px；10px 硬羽化 = .1）；没有 clip-path 硬边；
-    pr6m（评审 landing-pr6l-motion press 1/5：.35 的未缝区读成淡入 / 鬼影 / 第二份标题）：没缝到的部分完全透明——还没缝完的字，文字框里遮罩的最小值 = 0
-    （pr6l 是 .35）；帧 0 两个字露出 ≈ TITLE_R0（「小」≈ 70%、「龙」≈ 40%：第一个字过半、后面的字错开落后）；第 3 帧静态。
-    进场的每一帧遮罩画得到的盒子上下都包住大字的投影。其它字（歌名行）照旧数据帧硬切。"""
-    pre, fr, end, c = run(env, "full", "press", _title("press"))
-    assert pre["name"] == "大厅" and pre["nOld"] == 1 and pre["nNew"] == 0, pre
-    for i, x in enumerate(fr[:c]):
-        assert x["name"] == "大厅" and x["nOld"] == 1 and x["nNew"] == 0 and x["rest"], (round(i * STEP), x)
-    seg = fr[c:c + 4]
-    for j, x in enumerate(seg):
-        assert x["name"] == "小龙" and x["nNew"] == 1 and x["nOld"] == 0 and x["gh"] == 0, (j, x)   # 只有新字这一个节点
-        assert x["song"] == end["song"] and x["songRest"], (j, x)                                   # 其它字数据帧硬切
-        assert not x["clip"], (j, x)                                                                 # 没有 clip-path 硬边
-        assert abs(x["top"] - end["top"]) < .5, (j, x["top"], end["top"])                            # 放宽盒子不挪字
-    f0 = seg[0]
-    assert f0["mask"] and f0["tx"] < 0 and len(f0["gl"]) == 2, f0                                  # 帧 0 在进场
-    g0, g1 = f0["gl"]
-    assert abs(g0["mean"] - TITLE_R0[0]) <= .07 and abs(g1["mean"] - TITLE_R0[1]) <= .07, f0["gl"]      # 帧 0：「小」≈ 70%、「龙」≈ 40%
-    assert g0["mean"] - .2 > g1["mean"] and g0["max"] > .99 and g1["max"] > .99, f0["gl"]              # 第一个字明显在前（错开），两个字都已起针
-    ms = [x for x in seg if x["mask"]]
-    assert g0["min"] <= 1e-3 and g1["min"] <= 1e-3, f0["gl"]                                     # 帧 0 两个字没缝到的部分完全透明（没有 .35 的鬼影）
-    und = [(j, min(x["gl"], key=lambda g: g["mean"])) for j, x in enumerate(ms)]
-    assert all(g["min"] <= 1e-3 for _, g in und if g["mean"] < .95), und                           # 之后每帧：还没缝完的那个字，没缝到的部分也是 0
-    assert all(x["slope"] <= .06 for x in ms), [x["slope"] for x in ms]                            # 没有窄于 ≈ 11px 的过渡
-    assert all(x["pt"] >= x["shUp"] and x["pb"] >= x["shDn"] > 0 for x in ms), [(x["pt"], x["pb"], x["shUp"], x["shDn"]) for x in ms]   # 盒子包住投影
-    for i in range(2):                                                                             # 每个字单调缝入
-        mv = [x["gl"][i]["mean"] if x["mask"] else 1 for x in seg]
-        assert all(b >= a - 1e-6 for a, b in zip(mv, mv[1:])), (i, mv)
-    assert all(x["tx"] <= 0 for x in seg), seg                                                   # 只从左边来、不越过终位（不回弹）
-    txs = [x["tx"] for x in seg]
-    assert all(b >= a for a, b in zip(txs, txs[1:])), txs
-    assert seg[3]["rest"], seg[3]                                                                # 第 3 帧（帧 0 起算）静态
-    k = next(j for j, x in enumerate(seg) if x["rest"])
-    assert all(x["rest"] and x["name"] == "小龙" and x["nNew"] == 1 and x["nOld"] == 0 for x in fr[c + k:]), "回到静态以后又动了"
-    assert end["rest"] and end["nNew"] == 1
+def _namecut(what):
+    return lambda S: S.js(NAMECUT, ["大厅", ACTS[what][2]])
 
 
-# pr6l：blue-white 上只留大字（舞台里其它东西 visibility: hidden，静止的底色照旧），截字形下面那条只有投影的带
-ISO = """() => { if (document.querySelector('#__iso')) return; const s = document.createElement('style'); s.id = '__iso';
-  s.textContent = '#stage * {visibility:hidden !important} #st-name {visibility:visible !important}'; document.head.append(s); }"""
-NAMEBOX = """() => { const rg = document.createRange(); rg.selectNodeContents(STAGE._ST.el.name); const q = rg.getBoundingClientRect();
-  return {x: Math.round(q.left - 60), y: Math.round(q.top - 50), width: Math.round(q.width + 120), height: Math.round(q.height + 110)}; }"""
+@pytest.mark.parametrize("lv", ["full", "lite", "off"])
+@pytest.mark.parametrize("what", ["press", "scene", "song"])
+def test_title_hard_cut_contract(env, lv, what):
+    """pr6n（PM 裁定拆开合并：press 标题进场另开一项）：大字逐帧和 origin/main 的硬切一样——数据帧之前屏上只有旧字，数据帧起只有新字（一个节点），
+    任何一帧大字没有行内 transform / mask / clip-path / 透明度（行内只有 fitTitle 的 font-size），算出来的 transform / mask / clip-path 都是 none、
+    透明度 1、投影不变；盒子位置：数据帧之前 = 按下前，数据帧起 = 落定（不滑、不擦入）。press / 系统换场景 / 换歌，full / lite / off 都一样。"""
+    pre, fr, end, c = run(env, lv, what, _namecut(what))
+    new = ACTS[what][2]
+    assert pre["text"] == "大厅" and end["text"] == new, (pre, end)
+    for i, x in enumerate(fr):
+        ref = pre if i < c else end
+        assert x["text"] == ref["text"] and x["gh"] == 0, (round(i * STEP), x)                       # 只在数据帧换字
+        if i < c:
+            assert x["nOld"] == 1 and (new == "大厅" or x["nNew"] == 0), (round(i * STEP), x)
+        else:
+            assert x["nNew"] == 1 and (new == "大厅" or x["nOld"] == 0), (round(i * STEP), x)
+        assert not x["props"], (round(i * STEP), x["props"])                                         # 没有行内 transform / mask / clip / 透明度 / 内外边距
+        assert x["tf"] == "none" and x["mask"] == "none" and x["wmask"] == "none" and x["clip"] == "none", (round(i * STEP), x)
+        assert x["op"] == "1" and x["filter"] == ref["filter"] and x["fs"] == ref["fs"], (round(i * STEP), x)
+        assert all(abs(a - b) <= .5 for a, b in zip(x["rect"], ref["rect"])), (round(i * STEP), x["rect"], ref["rect"])   # 不滑、不挪
 
 
-def test_press_title_shadow_not_cut_blue_white(env):
-    """pr6l（评审 landing-pr6k-motion：blue-white 的投影仍是一块被竖直切断的矩形，4/5）：逐像素——blue-white、只留大字，
-    字形下面 3–35px 那条只有投影的带里，进场每一帧横向隔 3px 的亮度差 ≤ 7（落定 ≈ 2；pr6k 的 10px 羽化遮罩切过投影 = 11–12）。"""
+# pr6n（评审 landing-pr6m-motion song：17–83ms 按钮里的流光压住了「换一首」三个字，累计三轮）：按下的装饰（针眼 .sx-eye、亮边 .sx-flash）不压在按钮的字上。
+# 每帧：按钮里文字（文本节点）的框；针眼 / 亮边各自的框；字框里截一张图，再把针眼 / 亮边藏起来截一张（同一帧、同一虚拟时间），逐像素比
+LABEL = """() => { const b = document.querySelector('#st-sw'), rg = document.createRange(); rg.selectNodeContents(b);
+  const q = [...rg.getClientRects()].filter(x => x.width > 0), L = Math.min(...q.map(x => x.left)), T = Math.min(...q.map(x => x.top)),
+    R = Math.max(...q.map(x => x.right)), B = Math.max(...q.map(x => x.bottom));
+  const box = n => { if (!n || +getComputedStyle(n).opacity < .01) return null; const r = n.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  return {lab: [L, T, R, B], text: b.textContent, eye: box(document.querySelector('.sx-eye')), fl: box(document.querySelector('.sx-flash'))}; }"""
+HIDE = """(on) => { let s = document.querySelector('#__nosheen'); if (on && !s) { s = document.createElement('style'); s.id = '__nosheen';
+  s.textContent = '.sx-eye,.sx-flash{visibility:hidden !important}'; document.head.append(s); } else if (!on && s) s.remove(); }"""
+
+
+def _meets(a, b):
+    return a is not None and a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+@pytest.mark.parametrize("lv", ["full", "lite"])
+@pytest.mark.parametrize("theme", ["", "blue-white"])
+def test_press_eye_off_label(env, theme, lv):
+    """pr6n：按「换一首」（full / lite，navy / blue-white）0–167ms 每一帧——针眼的框（含 scale）从不和按钮的字框相交；
+    字框里（外扩 1px）有没有针眼 / 亮边，逐像素差 ≤ 2 级（装饰不落在字上）；针眼真的出现过（full），亮边真的亮过（不是测了个空）。"""
     import io
     from PIL import Image
     o = SK.Stage.__init__
 
     def init(self, *a, **kw):
-        kw.setdefault("theme", "blue-white")
+        if theme:
+            kw.setdefault("theme", theme)
         o(self, *a, **kw)
     SK.Stage.__init__ = init
-    try:
-        shots = []
+    rows = []
 
-        def probe(S):
-            S.js(ISO)
-            shots.append(np.asarray(Image.open(io.BytesIO(S.P.p.screenshot(clip=S.js(NAMEBOX)))).convert("L"), dtype=float))
-            return S.js("() => !!STAGE._ST.el.name.style.maskImage")
-        pre, fr, end, c = run(env, "full", "press", probe)
+    def probe(S):
+        x = S.js(LABEL)
+        if len(rows) <= 11:
+            L, T, R, B = x["lab"]
+            clip = {"x": L - 1, "y": T - 1, "width": R - L + 2, "height": B - T + 2}
+            shot = lambda: np.asarray(Image.open(io.BytesIO(S.P.p.screenshot(clip=clip))).convert("RGB"), dtype=float)
+            a = shot()
+            S.js(HIDE, True)
+            b = shot()
+            S.js(HIDE, False)
+            x["diff"] = float(np.abs(a - b).max())
+        rows.append(x)
+        return x
+    try:
+        run(env, lv, "song", probe)
     finally:
         SK.Stage.__init__ = o
-    rest = shots[-1]
-    ink = np.where((rest < 110).any(axis=1))[0]
-    assert len(ink), "落定帧里没找到字"
-    band = slice(ink.max() + 3, ink.max() + 35)
-    d3 = lambda a: float(np.abs(a[band][:, 3:] - a[band][:, :-3]).max())
-    seg = [(round(i * STEP), d3(shots[1 + i])) for i in range(c, c + 4) if fr[i] and shots[1 + i].shape == rest.shape]
-    assert any(fr[c:c + 4]) and seg, fr[c:c + 4]
-    assert d3(rest) <= 3, d3(rest)
-    assert max(v for _, v in seg) <= 7, (seg, d3(rest))
-
-
-@pytest.mark.parametrize("lv", ["lite", "off"])
-def test_press_title_lite_off_hard_cut(env, lv):
-    """② lite / off：没有进场，数据帧新大字就在静态位置（没有行内 transform / clip-path），屏上只有它一个。"""
-    pre, fr, end, c = run(env, lv, "press", _title("press"))
-    assert all(x["rest"] and x["nOld"] == 1 and x["nNew"] == 0 for x in fr[:c])
-    for i, x in enumerate(fr[c:], c):
-        assert x["name"] == "小龙" and x["rest"] and x["nNew"] == 1 and x["nOld"] == 0, (round(i * STEP), x)
-
-
-@pytest.mark.parametrize("what", ["song", "scene"])
-def test_title_hard_cut_without_press(env, what):
-    """② 只放开 press：换歌（大字不换）、系统自己换场景（大字换了，但没有按下），大字都没有任何行内进场样式，数据帧硬切。"""
-    pre, fr, end, c = run(env, "full", what, _title(what))
-    want = ACTS[what][2]
-    assert all(x["rest"] for x in fr), [x for x in fr if not x["rest"]][:2]
-    assert all(x["name"] == want and x["nNew"] == 1 for x in fr[c:]), fr[c]
+    seg = rows[1:12]                                                  # 按下那一帧起 11 帧（0–167ms）
+    assert all(x["text"].strip() for x in seg), seg[0]
+    assert any(x["fl"] for x in seg), "亮边没出现"
+    if lv == "full":
+        assert any(x["eye"] for x in seg), "针眼没出现"
+    bad = [(round(i * STEP), x["eye"], x["lab"]) for i, x in enumerate(seg) if _meets(x["eye"], x["lab"])]
+    assert not bad, bad                                                                             # 针眼的框不碰字框
+    assert max(x["diff"] for x in seg) <= 2, [(round(i * STEP), x["diff"]) for i, x in enumerate(seg)]   # 字上没有装饰的像素
 
 
 OLDFLAG = """() => { const c = document.querySelector('#lg-lobby'), cs = getComputedStyle(c, '::after');
