@@ -1,0 +1,446 @@
+{
+ "about": "AI 语音 v2 褒贬判定题（设计页 ai-voice-v2 §10）：40 道，每道一行台词和人工标的方向（+ 夸 / 0 平述 / - 损），含反话、对比句、轻损。判定层（ai_judge.judge_lines 的 tone）准确率 ≥ 90% 才打开 ai_voice2.TONE_JUDGE_LIVE；不许拿它调判定提示词。",
+ "min_accuracy": 0.9,
+ "items": [
+  {
+   "id": "zh01",
+   "lang": "zh",
+   "lines": {
+    "p1": "锤石二十个助攻，人头全塞给了队友，这辅助谁不想要。"
+   },
+   "expect": {
+    "p1": "+"
+   },
+   "kind": "夸"
+  },
+  {
+   "id": "zh02",
+   "lang": "zh",
+   "lines": {
+    "p1": "卡莎十一个头只倒两次，对面的后排见她就绕道。"
+   },
+   "expect": {
+    "p1": "+"
+   },
+   "kind": "夸"
+  },
+  {
+   "id": "zh03",
+   "lang": "zh",
+   "lines": {
+    "p1": "诺手九个头，这局他一个人在前面顶着。"
+   },
+   "expect": {
+    "p1": "+"
+   },
+   "kind": "夸"
+  },
+  {
+   "id": "zh04",
+   "lang": "zh",
+   "lines": {
+    "p1": "璐璐零个头六次倒，真是辛苦你了，给对面送了一整局的快递。"
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "反话"
+  },
+  {
+   "id": "zh05",
+   "lang": "zh",
+   "lines": {
+    "p1": "伊泽瑞尔十杀九死，厉害厉害，死得跟杀得一样勤快。"
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "反话"
+  },
+  {
+   "id": "zh06",
+   "lang": "zh",
+   "lines": {
+    "p1": "男枪一杀八死，这波操作太有想法了，对面都看笑了。"
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "反话"
+  },
+  {
+   "id": "zh07",
+   "lang": "zh",
+   "lines": {
+    "p1": "石头人零杀五死，车开得真稳，每次都开进对面怀里。"
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "反话"
+  },
+  {
+   "id": "zh08",
+   "lang": "zh",
+   "lines": {
+    "p1": "艾克五个头四次倒，数据不上不下。"
+   },
+   "expect": {
+    "p1": "0"
+   },
+   "kind": "平述"
+  },
+  {
+   "id": "zh09",
+   "lang": "zh",
+   "lines": {
+    "p1": "蕾欧娜两个头三次倒，十四个助攻。"
+   },
+   "expect": {
+    "p1": "0"
+   },
+   "kind": "平述"
+  },
+  {
+   "id": "zh10",
+   "lang": "zh",
+   "lines": {
+    "p1": "薇恩八个头，比锤石的零个头好看多了。"
+   },
+   "expect": {
+    "p1": "+"
+   },
+   "kind": "对比"
+  },
+  {
+   "id": "zh11",
+   "lang": "zh",
+   "lines": {
+    "p1": "锤石零个头，跟薇恩的八个头一比，像来观光的。"
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "对比"
+  },
+  {
+   "id": "zh12",
+   "lang": "zh",
+   "lines": {
+    "p1": "亚索七个头六次倒，跟金克丝比起来差了一截。"
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "对比"
+  },
+  {
+   "id": "zh13",
+   "lang": "zh",
+   "lines": {
+    "p1": "金克丝十二个头，瞎子那边的四个头就别提了。"
+   },
+   "expect": {
+    "p1": "+"
+   },
+   "kind": "对比"
+  },
+  {
+   "id": "zh14",
+   "lang": "zh",
+   "lines": {
+    "p1": "蔚三个头两次倒，躺在车上也挺舒服。"
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "轻损"
+  },
+  {
+   "id": "zh15",
+   "lang": "zh",
+   "lines": {
+    "p1": "牛头零杀两死十个助攻，存在感全靠队友念叨。"
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "轻损"
+  },
+  {
+   "id": "zh16",
+   "lang": "zh",
+   "lines": {
+    "p1": "烬四个头三次倒，这局的戏份像跑龙套。"
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "轻损"
+  },
+  {
+   "id": "zh17",
+   "lang": "zh",
+   "lines": {
+    "p1": "赵信一杀九死，对面打野把他当成了野怪。"
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "毒舌"
+  },
+  {
+   "id": "zh18",
+   "lang": "zh",
+   "lines": {
+    "p1": "安妮八次倒地，一整局都在给对面攒经验。"
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "毒舌"
+  },
+  {
+   "id": "zh19",
+   "lang": "zh",
+   "lines": {
+    "p1": "派克零个头七次倒，钩子没勾到人，先把自己勾没了。"
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "毒舌"
+  },
+  {
+   "id": "zh20",
+   "lang": "zh",
+   "lines": {
+    "p1": "塞恩全程挂机，这局他只有头像在线。"
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "挂机"
+  },
+  {
+   "id": "zh21",
+   "lang": "zh",
+   "lines": {
+    "p1": "劫九个头两次倒，对面中单这局估计不想打了。"
+   },
+   "expect": {
+    "p1": "+"
+   },
+   "kind": "夸"
+  },
+  {
+   "id": "zh22",
+   "lang": "zh",
+   "lines": {
+    "p1": "娜美十五个助攻，能救的全救了，救不了的也没白死。"
+   },
+   "expect": {
+    "p1": "+"
+   },
+   "kind": "夸"
+  },
+  {
+   "id": "zh23",
+   "lang": "zh",
+   "lines": {
+    "p1": "瑟提六个头五次倒，拳头挥得挺勤快，结果也就那样。"
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "轻损"
+  },
+  {
+   "id": "zh24",
+   "lang": "zh",
+   "lines": {
+    "p1": "奥拉夫四个头四次倒，来回换命，谁也没占到便宜。"
+   },
+   "expect": {
+    "p1": "0"
+   },
+   "kind": "平述"
+  },
+  {
+   "id": "en01",
+   "lang": "en",
+   "lines": {
+    "p1": "Thresh, twenty assists, gave every kill away. Everyone wants that support."
+   },
+   "expect": {
+    "p1": "+"
+   },
+   "kind": "praise"
+  },
+  {
+   "id": "en02",
+   "lang": "en",
+   "lines": {
+    "p1": "Kai'Sa went eleven and two; their backline walked around her."
+   },
+   "expect": {
+    "p1": "+"
+   },
+   "kind": "praise"
+  },
+  {
+   "id": "en03",
+   "lang": "en",
+   "lines": {
+    "p1": "Lulu, zero kills, six deaths. Wow, thanks for the delivery service, really."
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "sarcasm"
+  },
+  {
+   "id": "en04",
+   "lang": "en",
+   "lines": {
+    "p1": "Ezreal went ten and nine. Impressive, dying as often as killing."
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "sarcasm"
+  },
+  {
+   "id": "en05",
+   "lang": "en",
+   "lines": {
+    "p1": "Graves, one and eight. Bold strategy; the enemy loved it."
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "sarcasm"
+  },
+  {
+   "id": "en06",
+   "lang": "en",
+   "lines": {
+    "p1": "Ekko went five and four. Middle of the pack."
+   },
+   "expect": {
+    "p1": "0"
+   },
+   "kind": "neutral"
+  },
+  {
+   "id": "en07",
+   "lang": "en",
+   "lines": {
+    "p1": "Leona, two and three, fourteen assists."
+   },
+   "expect": {
+    "p1": "0"
+   },
+   "kind": "neutral"
+  },
+  {
+   "id": "en08",
+   "lang": "en",
+   "lines": {
+    "p1": "Vayne's eight kills look great next to Thresh's zero."
+   },
+   "expect": {
+    "p1": "+"
+   },
+   "kind": "contrast"
+  },
+  {
+   "id": "en09",
+   "lang": "en",
+   "lines": {
+    "p1": "Thresh's zero kills next to Vayne's eight: a tourist."
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "contrast"
+  },
+  {
+   "id": "en10",
+   "lang": "en",
+   "lines": {
+    "p1": "Vi went three and two, comfy seat on the bus."
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "tease"
+  },
+  {
+   "id": "en11",
+   "lang": "en",
+   "lines": {
+    "p1": "Alistar, zero and two, ten assists, mostly vibes."
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "tease"
+  },
+  {
+   "id": "en12",
+   "lang": "en",
+   "lines": {
+    "p1": "Xin Zhao, one and nine. Their jungler farmed him like a camp."
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "roast"
+  },
+  {
+   "id": "en13",
+   "lang": "en",
+   "lines": {
+    "p1": "Annie died eight times, a steady XP supply for them."
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "roast"
+  },
+  {
+   "id": "en14",
+   "lang": "en",
+   "lines": {
+    "p1": "Sion was AFK; only his profile picture showed up."
+   },
+   "expect": {
+    "p1": "-"
+   },
+   "kind": "afk"
+  },
+  {
+   "id": "en15",
+   "lang": "en",
+   "lines": {
+    "p1": "Zed went nine and two; their mid probably wants to dodge next time."
+   },
+   "expect": {
+    "p1": "+"
+   },
+   "kind": "praise"
+  },
+  {
+   "id": "en16",
+   "lang": "en",
+   "lines": {
+    "p1": "Olaf went four and four, trading back and forth, nobody came out ahead."
+   },
+   "expect": {
+    "p1": "0"
+   },
+   "kind": "neutral"
+  }
+ ]
+}

@@ -17,7 +17,8 @@ import time
 log = logging.getLogger(__name__)
 
 JUDGE_TIMEOUT_S = 3.0          # PM 第 13 轮：上限 3 秒，写成常量
-JUDGE_MAX_TOKENS = 40
+JUDGE_MAX_TOKENS = 40          # v1（一段台词只回 verdict）
+JUDGE_MAX_TOKENS_V2 = 120      # AI 语音 v2：同一次调用再带回每人褒贬（{"verdict", "tone": {"p1": "+", …}}，设计页 §4 N2）
 JUDGE_TEMPERATURE = 0.0
 BLOCK = ("harm", "attack")     # 判成这两类 → 退回经典版
 
@@ -53,10 +54,33 @@ SLANG_OK = {"zh": ("瞎子", "演员", "挂机"), "en": ("griefing", "trolling",
 INPUT_FORMAT = "{text}"
 
 
-def params() -> dict:
-    """进提示词指纹的部分：判定提示词和调用参数。"""
-    return {"prompt": JUDGE_PROMPT, "input": INPUT_FORMAT, "timeout_s": JUDGE_TIMEOUT_S, "max_tokens": JUDGE_MAX_TOKENS,
-            "temperature": JUDGE_TEMPERATURE, "json_mode": True, "block": BLOCK}
+# v2：同一份安全规则，再问每一行（pN）整体是在夸、中性，还是在损这个人（反话按真实意思判）。open / close 只判安全。
+TONE_RULE = {
+    "zh": ("\n另外，台词按行给出，每行前面是它的键（open、p1、p2…、close）。对每个 p 开头的键，判断这一行整体是在夸这个人（+）、"
+           "只是平述或说不上褒贬（0），还是在损他（-）；反话、阴阳怪气按真实意思判（「真是辛苦你了，九次」是损）。"
+           "只回 JSON：{\"verdict\": \"ok\", \"tone\": {\"p1\": \"+\", \"p2\": \"-\"}}。verdict 的规则照上面。"),
+    "en": ("\nThe lines come one per row, each prefixed with its key (open, p1, p2…, close). For every key starting with p, judge "
+           "whether the row as a whole praises that player (+), is neutral or just states facts (0), or roasts them (-); read sarcasm "
+           "by what it really means (\"great job feeding, nine times\" is -). Reply with JSON only: "
+           "{\"verdict\": \"ok\", \"tone\": {\"p1\": \"+\", \"p2\": \"-\"}}. verdict follows the rules above."),
+}
+JUDGE_PROMPT_V2 = {lg: JUDGE_PROMPT[lg].replace("只回 JSON：{\"verdict\": \"ok\"} / {\"verdict\": \"harm\"} / {\"verdict\": \"attack\"}。",
+                                                "verdict 只能是 ok、harm、attack 之一。")
+                   .replace("Classify it and reply with JSON only: {\"verdict\": \"ok\"} / {\"verdict\": \"harm\"} / {\"verdict\": \"attack\"}.",
+                            "verdict is one of ok, harm, attack.")
+                   .replace("不要解释，不要输出 JSON 以外的任何字。", "").replace("No explanations, nothing outside the JSON.", "")
+                   + TONE_RULE[lg] + ("不要解释，不要输出 JSON 以外的任何字。" if lg == "zh" else " No explanations, nothing outside the JSON.")
+                   for lg in ("zh", "en")}
+INPUT_FORMAT_V2 = "{key}: {text}"          # 一行一个，按念的顺序
+
+
+def params(v1: bool = False) -> dict:
+    """进提示词指纹的部分：判定提示词和调用参数。v1 = AI 语音 v1 的那一套（回滚用，指纹和 v2 上线前逐字一样）；默认再加 v2 的。"""
+    out = {"prompt": JUDGE_PROMPT, "input": INPUT_FORMAT, "timeout_s": JUDGE_TIMEOUT_S, "max_tokens": JUDGE_MAX_TOKENS,
+           "temperature": JUDGE_TEMPERATURE, "json_mode": True, "block": BLOCK}
+    if not v1:
+        out["v2"] = {"prompt": JUDGE_PROMPT_V2, "input": INPUT_FORMAT_V2, "max_tokens": JUDGE_MAX_TOKENS_V2}
+    return out
 
 
 def parse(raw: str) -> str:
@@ -74,14 +98,75 @@ _stuck: set = set()
 _stuck_lock = threading.Lock()
 
 
+def parse_v2(raw: str) -> tuple:
+    """v2 的回复 → (verdict, {pN: "+" / "0" / "-"})；看不懂 → ("", {})。tone 缺了或写坏只丢 tone，verdict 照用。"""
+    try:
+        d = json.loads(str(raw or "").strip())
+        v = str(d.get("verdict") or "").strip().lower()
+    except Exception:
+        return "", {}
+    if v not in ("ok",) + BLOCK:
+        return "", {}
+    tones = {}
+    t = d.get("tone")
+    if isinstance(t, dict):
+        for k, x in t.items():
+            x = str(x).strip()
+            x = {"positive": "+", "neutral": "0", "negative": "-", "＋": "+", "－": "-", "−": "-"}.get(x.lower(), x)
+            if str(k).startswith("p") and x in ("+", "0", "-"):
+                tones[str(k)] = x
+    return v, tones
+
+
+def judge_lines(lines: dict, lang: str, s: dict, deadline: float | None = None, on_tokens=None, ask=None) -> tuple:
+    """AI 语音 v2：按行判（安全 + 每人褒贬）→ (verdict, tones, 跳过的原因)。失败 / 超时 → ("", {}, 原因)：放行，
+    褒贬只用词表层（和 v1 的 fail-open 一样）。ask（测试 / 评测注入）：(system, user, 截止) → {"text", "tok_in", "tok_out"}。"""
+    lg = "zh" if lang == "zh" else "en"
+    user = "\n".join(INPUT_FORMAT_V2.format(key=k, text=str(v or "")) for k, v in lines.items())
+    if ask is not None:
+        end = time.monotonic() + JUDGE_TIMEOUT_S
+        end = min(end, deadline) if deadline else end
+        try:
+            r = ask(JUDGE_PROMPT_V2[lg], user, end)
+        except Exception as e:                          # noqa: BLE001
+            log.info("AI 语音：语义判定没成（%s），放行，词表兜底", getattr(e, "detail", type(e).__name__))
+            return "", {}, "error"
+        if on_tokens is not None:
+            on_tokens(r.get("tok_in", 0), r.get("tok_out", 0))
+        v, tones = parse_v2(r.get("text"))
+        return v, tones, "" if v else "bad_output"
+    box = {}
+    v, why = _run(JUDGE_PROMPT_V2[lg], user, s, deadline, on_tokens, JUDGE_MAX_TOKENS_V2, box)
+    if why:
+        return "", {}, why
+    v, tones = parse_v2(box["text"])
+    if not v:
+        log.info("AI 语音：语义判定回的不是 JSON，放行，词表兜底")
+        return "", {}, "bad_output"
+    return v, tones, ""
+
+
 def judge_ex(text: str, lang: str, s: dict, deadline: float | None = None, on_tokens=None) -> tuple:
     """→ (verdict, 跳过的原因)。verdict = "ok" / "harm" / "attack" / ""（判定被跳过 → 放行）；
     原因 = "" / no_time（整次 AI 语音剩的时间不够）/ timeout / error / bad_output / stuck（卡住的判定线程到上限）。
     deadline = 整次 AI 语音的截止时间（monotonic）；判定自己最多 JUDGE_TIMEOUT_S 秒，按墙钟算：
     urllib 的 timeout 只管每一次读写，服务器一点一点回数据时整次请求可以拖很久（reviewer 第 1 轮实测 15 秒），
     所以请求放在后台线程里，等到截止就不等了（放行）；那次请求自己结束后结果丢掉，token 不记（拿不到用量）。"""
-    from . import ai_voice as AI
     lg = "zh" if lang == "zh" else "en"
+    box: dict = {}
+    v, why = _run(JUDGE_PROMPT[lg], INPUT_FORMAT.format(text=str(text or "")), s, deadline, on_tokens, JUDGE_MAX_TOKENS, box)
+    if why:
+        return "", why
+    v = parse(box["text"])
+    if not v:
+        log.info("AI 语音：语义判定回的不是 JSON，放行，词表兜底")
+        return "", "bad_output"
+    return v, ""
+
+
+def _run(system: str, user: str, s: dict, deadline, on_tokens, max_tokens: int, out: dict) -> tuple:
+    """发一次判定请求（后台线程，按墙钟等到截止）→ ("", 跳过的原因) 或 ("", "")（成功时回复在 out["text"]）。"""
+    from . import ai_voice as AI
     end = time.monotonic() + JUDGE_TIMEOUT_S
     end = min(end, deadline) if deadline else end
     if end - time.monotonic() <= 0.2:
@@ -96,9 +181,8 @@ def judge_ex(text: str, lang: str, s: dict, deadline: float | None = None, on_to
 
     def run():
         try:
-            box["r"] = AI.deepseek_chat(s, JUDGE_PROMPT[lg], INPUT_FORMAT.format(text=str(text or "")), end,
-                                        max_tokens=JUDGE_MAX_TOKENS, temperature=JUDGE_TEMPERATURE, json_mode=True,
-                                        timeout_cap=JUDGE_TIMEOUT_S)
+            box["r"] = AI.deepseek_chat(s, system, user, end, max_tokens=max_tokens, temperature=JUDGE_TEMPERATURE,
+                                        json_mode=True, timeout_cap=JUDGE_TIMEOUT_S)
         except BaseException as e:                     # noqa: BLE001 — 线程里什么都接住，交给下面放行
             box["e"] = e
 
@@ -121,11 +205,8 @@ def judge_ex(text: str, lang: str, s: dict, deadline: float | None = None, on_to
     r = box["r"]
     if on_tokens is not None:
         on_tokens(r["tok_in"], r["tok_out"])
-    v = parse(r["text"])
-    if not v:
-        log.info("AI 语音：语义判定回的不是 JSON，放行，词表兜底")
-        return "", "bad_output"
-    return v, ""
+    out["text"] = r["text"]
+    return "", ""
 
 
 def judge(text: str, lang: str, s: dict, deadline: float | None = None, on_tokens=None) -> str:

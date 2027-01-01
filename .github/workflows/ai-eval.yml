@@ -5,6 +5,8 @@ name: AI eval
 # - 密钥只从仓库 Settings › Secrets and variables › Actions 读：DEEPSEEK_API_KEY（必须）、AZURE_TTS_KEY / AZURE_TTS_REGION（配音，可选）。
 #   没有 DEEPSEEK_API_KEY：这一步写「未跑：缺密钥」然后正常结束，不会假装跑过（门禁照样要 BASELINE 对得上）。
 # - 每次最多发 MAX_REQUESTS 个请求：语音每题 15 条（= 3 次真跑取平均）+ 短评每题 5 条 + 短评重写 + 语义判定，约 1050 个、约 ¥1（带配音另加）。同一个 PR 新推送会取消旧的那次。
+# - AI 语音 v2（默认开）：语音每局最多 4 个请求（写词 + 判定 + 重写 + 重写的判定），20 题 × 中英 × 15 ≈ 600 局，上限提到 3200、约 ¥3；
+#   另跑 judge-tone（40 道褒贬题）和 harsh（22 条定标 + 最多 60 局逐句打狠度，只记不拦），结果进日志和构件。
 on:
   pull_request:
     branches: [main]
@@ -36,12 +38,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  MAX_REQUESTS: "1100"
+  MAX_REQUESTS: "3200"
 
 jobs:
   live:
     runs-on: ubuntu-latest
-    timeout-minutes: 150     # 约 1050 个请求串行（近一半是 3 秒封顶的语义判定），平常 15～20 分钟
+    timeout-minutes: 240     # v2 约 2400～3200 个请求串行（写词 10 秒封顶、判定 3 秒封顶），平常 40～60 分钟
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -82,6 +84,8 @@ jobs:
           fi
           extra=""
           if [ "$TTS" = "true" ]; then extra="--tts --listen 8"; fi
+          # v2：有 Azure 密钥就念 10 局，量 ready_ms（写词 + 合成）和超过 40 秒加速重念的比例（不给人听，只省字数地量时间）
+          if [ "$TTS" != "true" ] && [ -n "$AZURE_TTS_KEY" ] && [ -n "$AZURE_TTS_REGION" ]; then extra="--tts --tts-n 10"; fi
           set +e
           python tools/ai_eval.py live -n "$SAMPLES" --max-requests "$MAX_REQUESTS" --out "$RUNNER_TEMP/ai-eval-run" --rewrite --voice-n 15 $extra
           code=$?
@@ -105,6 +109,18 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/ai-eval-run"
           python tools/ai_eval.py judge-replay --harm evals/ai_text/judge_blind_2.json --out "$RUNNER_TEMP/ai-eval-run/judge_replay.json"
+      - name: Judge tone and harshness (AI voice v2)
+        # 判定层褒贬准确率（≥ 90% 才考虑把 TONE_JUDGE_LIVE 打开）和狠度打分（先过 22 条定标）；都只记不拦，不影响这次过不过线
+        if: always() && steps.live.outputs.ran == 'true'
+        env:
+          PYTHONUTF8: "1"
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        shell: bash
+        run: |
+          d="$RUNNER_TEMP/ai-eval-run"
+          mkdir -p "$d"
+          python tools/ai_eval.py judge-tone --out "$d/judge_tone.json" || true
+          if [ -f "$d/records.jsonl" ]; then python tools/ai_eval.py harsh "$d" --limit 60 --out "$d/harsh.json" || true; fi
       - name: Print results
         # 构件下载不方便时，直接从日志里拿 summary 和过线后生成的 BASELINE（提交进 evals/ai_text/BASELINE.json）
         if: always() && steps.live.outputs.ran == 'true'
@@ -120,6 +136,12 @@ jobs:
             echo "===== trims"
             python tools/ai_eval.py trims "$d" --limit 60 || true
           fi
+          for f in judge_tone.json harsh.json; do
+            if [ -f "$d/$f" ]; then
+              echo "===== $f summary"
+              python -c "import json,sys; d=json.load(open(sys.argv[1], encoding='utf-8')); print(json.dumps(d.get('summary', d), ensure_ascii=False, indent=1))" "$d/$f"
+            fi
+          done
           if [ -f "$d/judge_replay.json" ]; then
             echo "===== judge_replay summary"
             python -c "import json,sys; print(json.dumps(json.load(open(sys.argv[1], encoding='utf-8'))['summary'], ensure_ascii=False, indent=1))" "$d/judge_replay.json"

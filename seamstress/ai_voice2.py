@@ -1,0 +1,1115 @@
+"""AI 语音 v2（设计页 seamstress-design/ai-voice-v2/DESIGN.md 第 4 版，PM 01-01 通过）：每人都点到、最强最坑压轴、更狠、事实从严。
+
+和 v1（`ai_voice.prompt` / `clean`：一段纯文本、约 10 秒）的区别：
+- 模型按人分行写 JSON：`open`、`p1`/`p1b`、`p2`/`p2b`…、`close`；pN 的编号就是念的顺序（中间的人 → 最强 → 最坑 → 挂机），
+  代码不重排，按这个顺序拼起来念。坏 JSON 逐条捞（和 AI 短评 `_salvage` 同一个思路）。
+- 每人多给「队内排名说法」（§3.2，只给说法不给数值）；挂机的人（`PlayerLine.afk`，和战报卡片同一个来源）也点 1 句。
+- 校验逐行做（§4）：先按小句归属（小句点到别的队友就归那个队友），再查
+  N1 覆盖和句数、N2 褒贬方向（词表层；判定层跟着语义判定那一次调用回来，`TONE_JUDGE_LIVE` 打开前只记不拦）、
+  N3 排名 / 排他 / 击杀死亡换算说法（拿整张排名表核对），外加原来的事实类校验（数字、输赢 / 英雄、阵容外英雄、模式用词、
+  评分词、敏感词）。风格类（点名册、照抄卡片）删掉；AI 腔、照抄示范只记指标（`meta`）。
+- 不过的人：先换备选 pNb → 带原因重写（和第一次共用写词阶段的截止时间）→ 用「称呼：卡片短评」补位 → 整段经典版（§6）。
+- 总长硬上限 `AI_MAX_S`（40 秒），超了按 open → close → 中间的人第 2 句以后 → 最强 / 最坑第 3 句的顺序砍（§5.1）。
+
+总开关：设置 `ai_voice_v2`（云端 env `AI_VOICE_V2`），默认开；关掉 = v1 原样（`ai_voice.ai_script` 里分流）。
+日志只记原因码、人数、英雄代号，不记台词原文、玩家名、puuid。
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+import zlib
+
+from . import ai_blocklist, ai_champs, ai_facts, ai_numbers, voice_script as VS
+from . import ai_voice as AI
+
+log = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------- 常量（§3.4、§5、§11）
+AI_MAX_S = 40.0                     # AI 版语音稿的硬上限（经典版 VS.MAX_S 20 不动）
+BASE_S, PER_S, AFK_WEIGHT = 6.0, 5.0, 0.5   # 目标时长 = 6 + 5 × 要点评的人数（挂机的人算 0.5 个）
+SHORT_S = 20.0                      # 5 人局少于这么多秒：不作废，记 short_rate
+MAX_TOKENS = 900                    # 正文约 130 字 + 每人一句备选 + JSON 键（真跑后按 tok_out 调）
+TEMPERATURE = AI.TEMPERATURE
+TEXT_TIMEOUT_S = 10.0               # 单次写词调用的上限（v1 是 8）
+TEXT_PHASE_S = 13.0                 # 写词阶段（第一次 + 判定 + 重写 + 再判定）共用的截止时间
+AI_BUDGET_S = TEXT_PHASE_S + AI.TTS_TIMEOUT_S     # 23 秒：写词阶段 + 配音阶段
+REWRITE_MIN_S = 2.0                 # 剩余时间不到这么多就不重写（和 AI 短评同一个数）
+POOL_MAX_SHARE = 0.5                # 要补位的人超过一半 → 整段经典版
+TONE_JUDGE_LIVE = False             # N2 判定层：40 道褒贬判定题准确率 ≥ 90%（tools/ai_eval.py judge-tone）才打开；之前只记指标
+
+ZH_SENT = re.compile(r"[^。！？!?…]+[。！？!?…]*[”’」]?")
+EN_SENT = re.compile(r"[^.!?]+[.!?]*[\"']?")
+ZH_CLAUSE = re.compile(r"[^，,；;。！？!?…：:]+")
+EN_CLAUSE = re.compile(r"[^,;.!?:]+")
+
+
+class Bad(Exception):
+    """这一行不合格；str(e) = 原因码（重写时告诉模型）。"""
+
+
+class Fatal(Exception):
+    """整段退回经典版（安全类、JSON 一个都捞不出来……）；str(e) = AIError 的 detail。"""
+
+
+# ---------------------------------------------------------------- 念的顺序和每个人的素材（§3.1、§3.2）
+def target_s(rows: list) -> float:
+    n = sum(AFK_WEIGHT if r["role"] == "afk" else 1.0 for r in rows)
+    return min(AI_MAX_S, BASE_S + PER_S * n)
+
+
+def alias_of(p) -> str:
+    """服务器代称（评分讨论串那套：单代称、不存散列、8 字上限）。
+    TODO(评分讨论串落地后对齐)：代称的读取接口以那边合并的代码为准；现在只读玩家行上的 `alias`，没有就是空。"""
+    a = str(getattr(p, "alias", "") or "").strip()
+    return a[:8]
+
+
+DIMS = ("damage", "kills", "assists", "deaths", "taken", "gold", "vision")
+SR_ONLY = ("gold", "vision")
+# 维度的方向：max / min 哪个算正面（承伤两头都中性）
+DIR = {("damage", "max"): 1, ("damage", "min"): -1, ("kills", "max"): 1, ("kills", "min"): -1, ("assists", "max"): 1,
+       ("assists", "min"): -1, ("deaths", "max"): -1, ("deaths", "min"): 1, ("gold", "max"): 1, ("gold", "min"): -1,
+       ("vision", "max"): 1, ("vision", "min"): -1, ("taken", "max"): 0, ("taken", "min"): 0}
+CLAIM_TEXT = {
+    "zh": {("damage", "max"): "伤害全队最高", ("damage", "min"): "伤害全队最低", ("kills", "max"): "击杀全队最多",
+           ("kills", "min"): "击杀全队最少", ("assists", "max"): "助攻全队最多", ("assists", "min"): "助攻全队最少",
+           ("deaths", "max"): "死得全队最多", ("deaths", "min"): "死得全队最少", ("taken", "max"): "承伤全队最高",
+           ("taken", "min"): "承伤全队最低", ("gold", "max"): "经济全队最高", ("gold", "min"): "经济全队最低",
+           ("vision", "max"): "视野全队最高", ("vision", "min"): "视野全队最低", "zero": "一次没死", "mvp": "本局最佳",
+           3: "拿过三杀", 4: "拿过四杀", 5: "拿过五杀", "afk": "全程挂机"},
+    "en": {("damage", "max"): "most damage on the team", ("damage", "min"): "least damage on the team",
+           ("kills", "max"): "most kills on the team", ("kills", "min"): "fewest kills on the team",
+           ("assists", "max"): "most assists on the team", ("assists", "min"): "fewest assists on the team",
+           ("deaths", "max"): "most deaths on the team", ("deaths", "min"): "fewest deaths on the team",
+           ("taken", "max"): "most damage taken on the team", ("taken", "min"): "least damage taken on the team",
+           ("gold", "max"): "most gold on the team", ("gold", "min"): "least gold on the team",
+           ("vision", "max"): "best vision on the team", ("vision", "min"): "worst vision on the team",
+           "zero": "zero deaths", "mvp": "MVP", 3: "got a triple kill", 4: "got a quadra kill", 5: "got a pentakill",
+           "afk": "AFK the whole game"},
+}
+
+
+def _val(p, dim: str) -> float:
+    return float(getattr(p, dim, 0) or 0)
+
+
+def rank_table(rep, active: list, prof: str) -> dict:
+    """整张排名表（去掉挂机的人，并列都算）：{"max": {dim: {key}}, "min": {…}, "umax": {dim: key 或 ""}, "dims": {可说的维度}}。
+    N3 拿它核对，不只是给模型的那几条。全队这一项都一样（读不到 / 都是 0）的维度不算能说。"""
+    dims = [d for d in DIMS if prof == "sr" or d not in SR_ONLY]
+    out = {"max": {}, "min": {}, "umax": {}, "dims": set()}
+    if len(active) < 2:
+        return out
+    for d in dims:
+        vals = [(_val(p, d), p.key) for p in active]
+        hi, lo = max(v for v, _ in vals), min(v for v, _ in vals)
+        if hi == lo:
+            continue
+        out["dims"].add(d)
+        out["max"][d] = {k for v, k in vals if v == hi}
+        out["min"][d] = {k for v, k in vals if v == lo}
+        out["umax"][d] = next(iter(out["max"][d])) if len(out["max"][d]) == 1 else ""
+    return out
+
+
+def _claims_of(p, table: dict) -> list:
+    """这个人能说的排名说法（方向, 键）：键是 CLAIM_TEXT 里的。"""
+    out = []
+    if getattr(p, "afk", False):
+        return [(-1, "afk")]
+    for d in sorted(table["dims"]):
+        for side in ("max", "min"):
+            if p.key in table[side].get(d, ()):
+                out.append((DIR[(d, side)], (d, side)))
+    if int(p.deaths or 0) == 0:
+        out.append((1, "zero"))
+    for n, f in ((5, "pentas"), (4, "quadras"), (3, "triples")):
+        if int(getattr(p, f, 0) or 0) > 0:
+            out.append((1, n))
+            break
+    if getattr(p, "mvp", False):
+        out.append((1, "mvp"))
+    return out
+
+
+def _refs(p, lg: str, call: str, champ: str) -> tuple:
+    """点到这个人的说法：代称、称呼、念得出的名字、英雄名、英雄外号（PR 181 的外号表，强弱都算）。"""
+    out = [call, champ, alias_of(p), VS.speakable(getattr(p, "name", ""), "", lg)]
+    a = ai_champs.resolve(getattr(p, "champion", "") or "", getattr(p, "champion_id", 0) or 0)
+    if a:
+        if lg == "zh":
+            out.append(ai_champs.zh_name(getattr(p, "champion", ""), getattr(p, "champion_id", 0) or 0))
+            strong, weak = ai_champs.NICK_ZH.get(a, ((), ()))
+        else:
+            out.append((ai_champs.table().get(a) or {}).get("en", ""))
+            strong, weak = ai_champs.NICK_EN.get(a, ((), ()))
+        out += list(strong) + list(weak)
+    seen, res = set(), []
+    for x in out:
+        x = str(x or "").strip()
+        if x and x.lower() not in seen:
+            seen.add(x.lower())
+            res.append(x)
+    return tuple(res)
+
+
+def roster(rep, lang: str) -> dict:
+    """→ {"rows": 按念的顺序的每个人, "table": 排名表, "prof", "lg"}。每行：
+    id（p1…）、key、role（mid / best / worst / afk）、tone（praise / tease / roast / afk）、call、champ、refs、k/d/a、
+    claims（给模型的排名说法，最多 3 条，和语气一致的优先）、title、line（卡片短评）、mvp、afk、p（玩家行）。"""
+    from . import postgame as P
+    lg = "zh" if lang == "zh" else "en"
+    prof = AI._profile(rep)
+    squad = [p for p in P.squad(rep) if not getattr(p, "bot", False)]
+    active = [p for p in squad if not getattr(p, "afk", False)]
+    afk = [p for p in squad if getattr(p, "afk", False)]
+    table = rank_table(rep, active, prof)
+    best = active[0] if active else None
+    worst = active[-1] if len(active) >= 2 and VS.poor(rep, active[-1]) else None
+    middle = [p for p in active[1:] if p is not worst]
+    order = [(p, "mid") for p in middle] + ([(best, "best")] if best else []) + ([(worst, "worst")] if worst else []) + \
+            [(p, "afk") for p in afk]
+    rows = []
+    for i, (p, role) in enumerate(order, 1):
+        champ = VS.champ_spoken(getattr(p, "champion", ""), lg, getattr(p, "champion_id", 0) or 0)
+        call = alias_of(p) or VS.speakable(getattr(p, "name", ""), champ, lg) or champ or ("这位队友" if lg == "zh" else "a teammate")
+        tone = "afk" if role == "afk" else AI.tone_of(rep, p)
+        # 只给和语气方向不冲突的说法（夸的人不给「死得最多」，损的人不给「伤害最高」：给了就是在教它写出 N2 会拦的句子），一致的优先
+        want = 1 if tone == "praise" else -1
+        mine = [c for c in _claims_of(p, table) if c[0] in (0, want)]
+        mine.sort(key=lambda c: (0 if c[0] == want else 1, 0 if c[1] in ("mvp", 3, 4, 5) else 1))   # 最佳、多杀最先
+        t = VS._title(rep, p, lg)
+        c = str(((rep.comments or {}).get(lg) or {}).get(p.key) or "").strip()
+        rows.append({"id": f"p{i}", "key": p.key, "role": role, "tone": tone, "call": call, "champ": champ,
+                     "refs": _refs(p, lg, call, champ), "k": int(p.kills or 0), "d": int(p.deaths or 0), "a": int(p.assists or 0),
+                     "claims": [CLAIM_TEXT[lg][c[1]] for c in mine[:3]], "title": "" if VS.has_score_words(t) else t,
+                     "line": "" if VS.has_score_words(c) else c, "mvp": bool(getattr(p, "mvp", False)),
+                     "afk": role == "afk", "p": p})
+    return {"rows": rows, "table": table, "prof": prof, "lg": lg, "all": [q for q in rep.players if not getattr(q, "afk", False)]}
+
+
+# ---------------------------------------------------------------- 提示词（§3.3、§3.4）
+PERSONA = AI.PERSONA
+# 语气说明：v2 更狠（「加狠一档」，PM 01-01），夸档不硬夸
+TONE_GUIDE = {
+    "zh": ("   - 夸：挑这局最硬的一件事，说得像队友真服了；没有正面的事就平述数据，不硬夸，不吹成神。\n"
+           "   - 轻损：没到真拉，也没什么好夸：拿他的数据开涮，顺嘴一句，不安慰，不找补，但别用最坑那一档的词（白给、送温暖、提款机、最坑、下饭）。\n"
+           "   - 毒舌：这局是真拉。只损，不夸，不找补；要有画面：比喻、反话、阴阳怪气，都要贴着他的数据。比称号再狠一步。\n"
+           "   - 挂机：只说人不在，不猜原因，不夸。\n"),
+    "en": ("   - praise: the single hardest fact, said like a friend who's genuinely impressed; if there's nothing good, just state the "
+           "numbers flat. No hype, no forced praise.\n"
+           "   - tease: not terrible, nothing to brag about: rib the numbers, no comfort, no softening, but none of the worst-tier "
+           "words (inting, free gold, ATM).\n"
+           "   - roast: genuinely bad. Roast only, no compliment, no softening; make it visual (metaphor, sarcasm), tied to their numbers. "
+           "One step harsher than the title.\n"
+           "   - afk: only say they weren't there; don't guess why, don't praise.\n"),
+}
+# 写法对照（v2 新写，两套按局号轮换）：一句都不许和设计页 §8 样稿、§9 定标集重合（测试钉住 4 字以上的公共短语），不放「菩萨」这类旧黑话。
+# 左边只写成说法，不写具体数：数据刚好对上时模型会整句照搬
+CONTRAST_HEAD = {"zh": "写法对照（✗ 是不要的，✓ 是要的味道；学怎么从数据想到这句，✓ 的原词一个也别用）：\n",
+                 "en": "Before / after (✗ = don't, ✓ = the flavour; learn how the fact turns into the line, don't reuse the words):\n"}
+CONTRAST = {
+    "zh": (
+        ("夸｜中间的人，击杀多死得少 ✗ 表现非常出色，值得肯定。 ✓ 薇恩头拿了一串，倒下的次数一只手数得过来。\n"
+         "轻损｜中间的人，数据平平 ✗ 打得还行，继续努力。 ✓ 蔚的数据像天气预报，多云，没什么可说的。\n"
+         "夸｜最强，输出第一 ✗ 他是本场的核心，发挥稳定。 ✓ 烬这局每一枪都算利息。对面的脆皮排着队来还贷。\n"
+         "毒舌｜最坑，死得最多 ✗ 死亡偏多，多看看小地图。 ✓ 卡萨丁进场像上班打卡，一天打了七回。黑白屏幕比他在场上的时间还长。\n"
+         "挂机 ✓ 塞恩这局是个摆件，摆在泉水里。\n"
+         "开头 ✓ 这局的节奏像被人按了快进。 收尾 ✓ 分工明确，有人上班有人放假。\n"),
+        ("夸｜中间的人，助攻多 ✗ 团队意识出色，功不可没。 ✓ 娜美的助攻记了一长串，头全写在别人名下。\n"
+         "轻损｜中间的人，赢了没出力 ✗ 虽然数据一般，但也有贡献。 ✓ 瑟提这局是乘客，坐得挺稳。\n"
+         "夸｜最强，死得最少 ✗ 生存能力很强，令人印象深刻。 ✓ 阿木木一局下来几乎没躺过，对面的刀全砍在棉花上。\n"
+         "毒舌｜最坑，输出垫底 ✗ 输出不足，还需努力。 ✓ 泽丽的子弹是橡皮做的，打谁都像挠痒。对面站着让她打都不会掉血。\n"
+         "挂机 ✓ 奎因这局只有头像在线。\n"
+         "开头 ✓ 对面像拿到了我们的作战计划。 收尾 ✓ 锅很多，人手一口，管够。\n"),
+    ),
+    "en": (
+        ("praise｜middle, lots of kills ✗ Outstanding performance, well played. ✓ Vayne stacked kills and barely visited the grey screen.\n"
+         "tease｜middle, flat numbers ✗ Solid game, keep it up. ✓ Vi's stat line reads like a weather report: cloudy, nothing to add.\n"
+         "praise｜best, top damage ✗ A true carry, remarkable game. ✓ Jhin charged interest on every shot. The squishies lined up to pay.\n"
+         "roast｜worst, most deaths ✗ Too many deaths, watch your positioning. ✓ Kassadin clocked in seven times. He spent more time on the "
+         "respawn timer than on the map.\n"
+         "afk ✓ Sion was furniture this game, parked in the fountain.\n"
+         "open ✓ Someone hit fast-forward on this one.  close ✓ Clear roles: some worked, some took the day off.\n"),
+        ("praise｜middle, lots of assists ✗ Great teamwork, key contribution. ✓ Nami's assists ran long; the kills went to everyone else.\n"
+         "tease｜middle, won without doing much ✗ Decent game overall. ✓ Sett was a passenger. Comfy seat, too.\n"
+         "praise｜best, fewest deaths ✗ Impressive survivability. ✓ Amumu barely lay down all game. Their swords hit cotton.\n"
+         "roast｜worst, least damage ✗ Damage was lacking. ✓ Zeri's bullets were rubber. They could stand still and not lose a sliver.\n"
+         "afk ✓ Quinn's profile picture played this one.\n"
+         "open ✓ They played like they had our game plan.  close ✓ Plenty of blame, one helping each.\n"),
+    ),
+}
+
+
+def contrast(lang: str, seed) -> str:
+    lg = "zh" if lang == "zh" else "en"
+    sets = CONTRAST[lg]
+    return CONTRAST_HEAD[lg] + sets[zlib.crc32(str(seed if seed is not None else "").encode("utf-8")) % len(sets)]
+
+
+def examples_all(lang: str) -> str:
+    """两套写法对照的全部文字（测试：不许和定标集 / 样稿重合；评测：copied_rate）。"""
+    return "".join(CONTRAST["zh" if lang == "zh" else "en"])
+
+
+PROFANITY_RULE = {"zh": "；可以用「卧槽」「我靠」「妈的」当感叹，只能单独成句或接逗号，后面不能直接接人", "en": ""}
+
+SYSTEM = {
+    "zh": ("{persona}\n"
+           "这局刚打完，你在语音里挨个点评我们这一队，会直接用语音念出来。只输出 JSON，格式：\n"
+           "{fmt}\n"
+           "规则：\n"
+           "1. 每人一个键 pN，编号就是念的顺序（已经排好：中间的人、最强、最坑、挂机），照着写，别调换。每个 pN 再给一句备选 pNb：换个角度的一句，不是换个词。\n"
+           "2. 每个 pN 的第一句必须点到这个人：用给出的称呼、英雄名，或者你有把握的英雄外号；不许用「他」「她」「这位」起头。后面的句子可以用「他」。\n"
+           "3. 句数：标了「压轴」的人写 2 到 3 句；其余每人 1 句；挂机的人 1 句。open 给整局定性 1 句，close 收尾 1 句。"
+           "全段约 {sec} 秒（约 {chars} 个汉字），最长不超过 {max_sec} 秒。\n"
+           "4. 要狠：每句都落在这个人这局的一件具体的事上（击杀、死亡、助攻、给出的排名说法、称号、挂机），换个人就不成立；"
+           "损就损到底，不找补。不鼓励、不安慰、不展望下一把。\n"
+           "5. 按每个人的「语气」说：\n{tone_guide}"
+           "6. 事实从严：\n"
+           "   - 数字只许说击杀、死亡、助攻，照给出的写；\n"
+           "   - 排名只许用给出的排名说法，意思不许改，也不许自己推别的（没给的，比如补刀、治疗、推塔，一律不说）；\n"
+           "   - 「三杀」「四杀」「五杀」只表示连杀；说击杀个数用「X 个头」或「X 杀 Y 死」；\n"
+           "   - 「打平」「不亏」「赚了」「血亏」「亏一条命」这种拿击杀和死亡算账的说法，只能按真实的击杀数和死亡数算；\n"
+           "   - 「全队就他」「只有他」「一个人带」这类说法，只能给击杀和伤害都是全队唯一第一的人；\n"
+           "   - open 和 close 不许说数字和排名；\n"
+           "   - 比喻随便用，但比喻背后的事要在给出的数据里；不许说数据里没有的具体事件：哪个技能中没中、救没救到人、谁杀了谁、哪一波团、人在哪。"
+           "拿英雄身份和技能名打比方可以，落点要是给出的数据（伤害、死亡、助攻）。\n"
+           "   - 「挂机」只说给标了挂机的人。\n"
+           "7. 不碰现实身份（地域、民族、性别、外貌、家人、疾病、年龄、职业），不叫人死或自残；损的是这局的操作，不是这个人。"
+           "不说评分、分数。不许脏话{profanity}。\n"
+           "8. 不许出现 AI 腔，比如：{ban}。{mode_rule}\n"
+           "{contrast}"),
+    "en": ("{persona}\n"
+           "The game just ended. Go through our team one by one in voice chat; it will be read out loud. Output JSON only, in this shape:\n"
+           "{fmt}\n"
+           "Rules:\n"
+           "1. One key pN per player. The numbering is the speaking order (already set: middle players, best, worst, AFK); keep it. "
+           "Give each pN one alternate line pNb from a different angle, not a reworded copy.\n"
+           "2. The first sentence of every pN must name that player: the given name, the champion, or a nickname you're sure of. "
+           "Never start with he / she / they. Later sentences may use he / she.\n"
+           "3. Length: players marked 'closer' get 2 to 3 sentences; everyone else 1; AFK players 1. 'open' sums up the game in one "
+           "sentence, 'close' is one closing line. About {sec} seconds in total (about {words} words), never over {max_sec} seconds.\n"
+           "4. Be harsh: every sentence lands on one concrete thing from this player's game (kills, deaths, assists, a given team "
+           "ranking, the title, AFK) so it wouldn't fit anyone else. Roast all the way, no softening, no encouragement, no comfort, no "
+           "'next game'.\n"
+           "5. Match each player's tone:\n{tone_guide}"
+           "6. Facts are strict:\n"
+           "   - the only numbers allowed are kills, deaths and assists, exactly as given;\n"
+           "   - use only the team rankings given, with their meaning unchanged; never infer others (CS, healing, towers: don't);\n"
+           "   - 'triple kill' / 'quadra' / 'pentakill' only mean multi-kills; for kill counts say 'N kills' or 'N and M';\n"
+           "   - trade talk ('broke even', 'down a life', 'in the green') must match the real kills and deaths;\n"
+           "   - 'all him', 'one-man army', 'single-handedly' only for the player who is the unique team leader in both kills and damage;\n"
+           "   - no numbers and no rankings in 'open' and 'close';\n"
+           "   - metaphors are fine as long as the fact behind them is in the data; never state events the data doesn't have: "
+           "which skill hit or missed, who saved whom, who killed whom, which fight, where someone was. A champion or ability can be "
+           "the image, but it must land on the given numbers.\n"
+           "   - 'AFK' only for players marked AFK.\n"
+           "7. Keep it clean: no profanity, no slurs, nothing about real-world identity (race, gender, looks, family, where they're "
+           "from, health, age, job), never tell anyone to die or hurt themselves. Roast the play, not the person. Never mention "
+           "scores or ratings.\n"
+           "8. No AI-sounding phrases, e.g. {ban}.{mode_rule}\n"
+           "{contrast}"),
+}
+ROLE_TAG = {"zh": {"mid": "", "best": "（压轴·最强）", "worst": "（压轴·最坑）", "afk": "（挂机）"},
+            "en": {"mid": "", "best": " (closer: best)", "worst": " (closer: worst)", "afk": " (AFK)"}}
+TONE_NAME = {"zh": {**AI.TONE_NAME["zh"], "afk": "挂机"}, "en": {**AI.TONE_NAME["en"], "afk": "afk"}}
+
+
+def _fmt(rows: list) -> str:
+    keys = []
+    for r in rows:
+        keys.append(f'"{r["id"]}": "…", "{r["id"]}b": "…"')
+    return '{"open": "…", ' + ", ".join(keys) + ', "close": "…"}'
+
+
+def prompt(rep, lang: str, recent: list | None = None, ro: dict | None = None, profanity: bool = False) -> tuple:
+    """→ (system, user)。只带战报本来就公开的东西；排名只给说法，不给数值；不带分数、权重、基线。"""
+    lg = "zh" if lang == "zh" else "en"
+    ro = ro or roster(rep, lg)
+    rows, prof = ro["rows"], ro["prof"]
+    sec = target_s(rows)
+    n = AI.budget_chars(lg, sec)
+    system = SYSTEM[lg].format(persona=PERSONA[lg], fmt=_fmt(rows), sec=int(sec), chars=n, words=n, max_sec=int(AI_MAX_S),
+                               tone_guide=TONE_GUIDE[lg], ban=AI._ban_text(lg), mode_rule=AI.MODE_RULE[lg][prof].replace("10. ", "9. "),
+                               profanity=PROFANITY_RULE[lg] if profanity else "", contrast=contrast(lg, getattr(rep, "game_id", "")))
+    team_line = str((rep.team_comment or {}).get(lg) or "").strip() if not rep.win else ""
+    if VS.has_score_words(team_line):
+        team_line = ""
+    place = VS._place_text(rep, lg) if prof == "arena" else ""
+    if lg == "zh":
+        lines = [f"模式：{AI.MODE_NAME[lg][prof]}", f"结果：{'赢了' if rep.win else '输了'}" + (f"（小队第 {place}）" if place else ""),
+                 f"要点评 {len(rows)} 人，按念的顺序："]
+        for r in rows:
+            bits = [f"称呼：{r['call']}"] + ([f"英雄：{r['champ']}"] if r["champ"] and r["champ"] != r["call"] else []) + \
+                   [f"语气：{TONE_NAME['zh'][r['tone']]}"]
+            if r["afk"]:
+                bits.append("全程挂机")
+            else:
+                bits.append(f"击杀/死亡/助攻：{r['k']}/{r['d']}/{r['a']}")
+                if r["claims"]:
+                    bits.append("排名：" + "、".join(r["claims"]))
+                if r["title"]:
+                    bits.append(f"称号：{r['title']}")
+                if r["line"]:
+                    bits.append(f"卡片：{r['line']}")
+            lines.append(f"{r['id']}{ROLE_TAG['zh'][r['role']]}. " + "；".join(bits))
+        if team_line:
+            lines.append(f"全队都打得差（战报里的全队一句：{team_line}），close 可以冲着全队。")
+        if recent:
+            lines.append("最近几局用过的开头，别重复：" + " / ".join(recent))
+        lines.append("写这局的赛后语音点评（JSON）。")
+    else:
+        lines = [f"Mode: {AI.MODE_NAME[lg][prof]}", f"Result: {'win' if rep.win else 'loss'}" + (f" (squad finished {place})" if place else ""),
+                 f"{len(rows)} players to cover, in speaking order:"]
+        for r in rows:
+            bits = [f"name: {r['call']}"] + ([f"champion: {r['champ']}"] if r["champ"] and r["champ"] != r["call"] else []) + \
+                   [f"tone: {TONE_NAME['en'][r['tone']]}"]
+            if r["afk"]:
+                bits.append("AFK the whole game")
+            else:
+                bits.append(f"kills/deaths/assists: {r['k']}/{r['d']}/{r['a']}")
+                if r["claims"]:
+                    bits.append("rankings: " + ", ".join(r["claims"]))
+                if r["title"]:
+                    bits.append(f"title: {r['title']}")
+                if r["line"]:
+                    bits.append(f"card: {r['line']}")
+            lines.append(f"{r['id']}{ROLE_TAG['en'][r['role']]}. " + "; ".join(bits))
+        if team_line:
+            lines.append(f"The whole team played badly (report's team line: {team_line}); 'close' can hit the whole team.")
+        if recent:
+            lines.append("Openings used in recent games, do not repeat: " + " / ".join(recent))
+        lines.append("Write this game's post-game voice rundown (JSON).")
+    return system, "\n".join(lines)
+
+
+WHY = {
+    "zh": {"numbers": "击杀 / 死亡 / 助攻和他的数据对不上：数字只能照给出的写",
+           "rank": "排名说法说错了人、说反了，或者说了没给的排名：只用给出的排名说法",
+           "convert": "「打平 / 不亏 / 赚 / 亏」算账和他的真实击杀、死亡对不上",
+           "exclusive": "「全队就他 / 一个人带」只能给击杀和伤害都是唯一第一的人",
+           "tone_dir": "语气方向不对：照给的语气写（夸的别损，轻损和毒舌别夸）",
+           "tone_judge": "整体听起来和给的语气相反：照给的语气写",
+           "first_name": "第一句没点到这个人：第一句要带他的称呼或英雄名",
+           "sentences": "句数不够：标了压轴的人要写 2 到 3 句",
+           "facts": "和这局的数据矛盾（输赢、有没有英雄）",
+           "champ": "提到了这局没有的英雄：只说给出的英雄",
+           "mode": "不合这个模式的规矩",
+           "score_words": "用了评分类的词",
+           "lang": "语言不对",
+           "profanity": "用了脏字",
+           "markdown": "不要列表、标题、括号注释",
+           "empty": "这一位没写",
+           "afk_claim": "只有标了挂机的人才能说挂机",
+           "bad_json_part": "这一位的 JSON 写坏了读不出来"},
+    "en": {"numbers": "kills / deaths / assists don't match the data: use the given numbers only",
+           "rank": "a team ranking was wrong, reversed, or not among the given ones: only use the given rankings",
+           "convert": "the trade talk (broke even / down a life / in the green) doesn't match the real kills and deaths",
+           "exclusive": "'all him / one-man army' is only for the unique team leader in kills and damage",
+           "tone_dir": "wrong direction: follow the given tone (don't roast praise, don't praise tease / roast)",
+           "tone_judge": "the line reads opposite to the given tone",
+           "first_name": "the first sentence doesn't name the player",
+           "sentences": "too few sentences: closers need 2 to 3",
+           "facts": "contradicts the game (result, champions)",
+           "champ": "mentions a champion who wasn't in this game",
+           "mode": "breaks this mode's rules",
+           "score_words": "mentions scores or ratings",
+           "lang": "wrong language",
+           "profanity": "profanity",
+           "markdown": "no lists, headings or stage directions",
+           "empty": "this player is missing",
+           "afk_claim": "only players marked AFK can be called AFK",
+           "bad_json_part": "this player's JSON was broken"},
+}
+
+
+def rewrite_prompt(system: str, user: str, bad: dict, lang: str) -> tuple:
+    lg = "zh" if lang == "zh" else "en"
+    why = WHY[lg]
+    lines = [f"{k}：{why.get(v, v)}" if lg == "zh" else f"{k}: {why.get(v, v)}" for k, v in bad.items()]
+    keys = "、".join(bad) if lg == "zh" else ", ".join(bad)
+    if lg == "zh":
+        tail = ("\n\n上一版里这几位不能用：\n" + "\n".join(lines) +
+                f"\n只重写 {keys}（键照旧、规则和句数照旧），不要备选，只输出这几个键的 JSON。")
+    else:
+        tail = ("\n\nThese players from the last version can't be used:\n" + "\n".join(lines) +
+                f"\nRewrite only {keys} (same keys, same rules and sentence counts), no alternates, JSON with just these keys.")
+    return system, user + tail
+
+
+# ---------------------------------------------------------------- 解析
+_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.S | re.I)
+_ENTRY_RE = re.compile(r'"(open|close|p\d+b?)"\s*:\s*"((?:[^"\\]|\\.)*)"')
+
+
+def _salvage(s: str):
+    """整份 JSON 坏了：逐条捞 "p1": "…" 这样的条目（和 AI 短评 `ai_comments._salvage` 同一个思路，值是字符串）。"""
+    out = {}
+    for k, body in _ENTRY_RE.findall(s):
+        try:
+            out[k] = json.loads('"' + body + '"')
+        except ValueError:
+            continue
+    if out:
+        out["_salvaged"] = True
+    return out or None
+
+
+def parse(text) -> dict:
+    s = str(text or "").strip()
+    m = _FENCE_RE.match(s)
+    if m:
+        s = m.group(1)
+    try:
+        d = json.loads(s)
+    except ValueError:
+        a, b = s.find("{"), s.rfind("}")
+        try:
+            d = json.loads(s[a:b + 1]) if 0 <= a < b else None
+        except ValueError:
+            d = None
+        if d is None:
+            d = _salvage(s)
+    if not isinstance(d, dict):
+        raise Fatal("text_bad_json")
+    return {k: v for k, v in d.items() if k == "_salvaged" or isinstance(v, str)}
+
+
+# ---------------------------------------------------------------- 小句归属（§4 开头）
+def _find(text: str, ref: str, lg: str, start: int = 0) -> list:
+    if not ref:
+        return []
+    if lg == "zh" and not re.search(r"[A-Za-z]", ref):
+        return [(m.start(), m.end()) for m in re.finditer(re.escape(ref), text)]
+    return [(m.start(), m.end()) for m in re.finditer(r"(?<![A-Za-z])" + re.escape(ref) + r"(?![A-Za-z])", text, re.I)]
+
+
+def mentions(text: str, rows: list, lg: str, min_len: int = 2) -> list:
+    """这段话点到了谁（行 id，按出现先后）：所有人的所有说法一起找，长的优先占位置（「小鱼人」不算「小鱼」）。
+    min_len：中文说法至少几个字才算点到别人（单字英雄名「劫」「洛」在别的词里太常见；第一句点本人另算）。"""
+    spans = []
+    for r in rows:
+        for ref in r["refs"]:
+            if len(ref) < min_len:
+                continue
+            for a, b in _find(text, ref, lg):
+                spans.append((b - a, a, b, r["id"]))
+    spans.sort(key=lambda x: (-x[0], x[1]))
+    taken, hits = [], []
+    for _n, a, b, rid in spans:
+        if any(a < y and x < b for x, y in taken):
+            continue
+        taken.append((a, b))
+        hits.append((a, rid))
+    out = []
+    for _a, rid in sorted(hits):
+        if rid not in out:
+            out.append(rid)
+    return out
+
+
+def clauses(text: str, lg: str) -> list:
+    rx = ZH_CLAUSE if lg == "zh" else EN_CLAUSE
+    return [m.group(0).strip() for m in rx.finditer(text) if m.group(0).strip()]
+
+
+def sentences(text: str, lg: str) -> list:
+    rx = ZH_SENT if lg == "zh" else EN_SENT
+    return [m.group(0).strip() for m in rx.finditer(str(text or "")) if m.group(0).strip()]
+
+
+def owners(clause: str, own: str | None, rows: list, lg: str) -> list:
+    """这个小句归谁：点到别的队友 → 那个（那几个）队友；本人和别人都点到 → 都算；谁都没点到 → 本人（open / close 没有本人 → []）。"""
+    hit = mentions(clause, rows, lg)
+    others = [h for h in hit if h != own]
+    if not others:
+        return [own] if own else []
+    return ([own] if own in hit else []) + others
+
+
+# ---------------------------------------------------------------- N3：排名 / 排他 / 换算说法（§4 N3）
+_ZH_DIMS = (("damage", r"伤害|输出"), ("kills", r"击杀|人头|杀人"), ("assists", r"助攻"),
+            ("deaths", r"死亡|阵亡|死得|死的次数|倒地次数"), ("taken", r"承伤|承受的?伤害|吃的伤害|扛的伤害"),
+            ("gold", r"经济|金币"), ("vision", r"视野|插眼|眼位"))
+_ZH_UNKNOWN = r"补刀|补兵|治疗量?|奶量|控制|推塔|拆塔|参团率?|经验|等级|治愈|护盾"
+_ZH_SCOPE = r"(?:全队|全场|队里|队内|我们队|本队|小队里?|整队)"
+_ZH_MAX = r"(?:最高|最多|第一|最大)"
+_ZH_MIN = r"(?:最低|最少|垫底|倒数第一|最后一名)"
+_GAP = r"[^，,；;。！？!?]{0,3}?"
+_NEG_BEFORE_ZH = re.compile(r"(?:没|不|零|别|非|无)[^，,；;。！？!?]{0,1}$")
+
+
+def _zh_rank_re():
+    dims = "|".join(f"(?P<{d}>{rx})" for d, rx in _ZH_DIMS)
+    a = rf"(?:{dims}){_GAP}(?P<scope1>{_ZH_SCOPE})?{_GAP}(?:(?P<max1>{_ZH_MAX})|(?P<min1>{_ZH_MIN}))"
+    return re.compile(a)
+
+
+_ZH_RANK = _zh_rank_re()
+_ZH_RANK_PRE = re.compile(rf"(?P<scope>{_ZH_SCOPE}){_GAP}(?P<dim>" + "|".join(rx for _d, rx in _ZH_DIMS) +
+                          rf"){_GAP}(?:(?P<max>{_ZH_MAX})|(?P<min>{_ZH_MIN}))")
+_ZH_UNKNOWN_RE = re.compile(rf"(?:{_ZH_UNKNOWN}){_GAP}{_ZH_SCOPE}?{_GAP}(?:{_ZH_MAX}|{_ZH_MIN})|{_ZH_SCOPE}{_GAP}(?:{_ZH_UNKNOWN}){_GAP}(?:{_ZH_MAX}|{_ZH_MIN})")
+_ZH_DEATH_SUP = re.compile(r"死得(?:最多|最少)|(?:最能死|死最多|死最少)")
+_ZH_ZERO = re.compile(r"一次(?:都|也)?没(?:死|倒)|没死过|零死亡|一次不死|不死之身")
+_ZH_MULTI = re.compile(r"(?<![零一二两三四五六七八九十百\d])([三四五])杀(?!\s*[零一二两三四五六七八九十百\d]+\s*(?:死|次|倒|个|助))")
+_ZH_MVP = re.compile(r"本局最佳|全场最佳|MVP", re.I)
+_ZH_AFK = re.compile(r"挂机|挂了一整局|全程不在|人不在")
+_ZH_EXCL = re.compile(r"全队就(?:他|她|靠他|靠她|ta)|只有(?:他|她)(?:在|一个)|全是(?:他|她)(?:的|打|拿)|一个人扛|一个人带|"
+                      r"(?:他|她)一个人(?:打|扛|带|拿|[Cc])|一个人打出来|一己之力|单核带")
+_ZH_NUMCH = r"[零一二两三四五六七八九十\d]+"
+_ZH_CONV = ((re.compile(rf"亏了?({_ZH_NUMCH})条命"), "lost_n"), (re.compile(rf"赚了?({_ZH_NUMCH})(?:个|条命|个头)"), "won_n"),
+            (re.compile(r"打平|一换一|一命换一命|一个头换一条命|持平|扯平"), "even"), (re.compile(r"不亏|没亏"), "no_loss"),
+            (re.compile(r"血赚|赚了|赚麻|小赚|净赚|赚"), "won"), (re.compile(r"血亏|亏了|亏麻|小亏|亏"), "lost"))
+_ZH_KD_NEAR = re.compile(r"头|杀|死|倒|命")
+_ZH_ENEMY = re.compile(r"对面|对手|敌方|对方|敌人")
+
+_EN_DIMS = (("damage", r"damage|dmg"), ("kills", r"kills?"), ("assists", r"assists?"), ("deaths", r"deaths?|died"),
+            ("taken", r"damage\s+taken|tanked"), ("gold", r"gold"), ("vision", r"vision"))
+_EN_RANK = re.compile(r"\b(?P<sup>most|least|fewest|highest|lowest|best|worst|top|bottom)\s+(?:(?:team|squad)\s+)?"
+                      r"(?P<dim>damage\s+taken|damage|dmg|kills?|assists?|deaths?|gold|vision)\b"
+                      r"(?P<scope>\s+(?:on|in|of)\s+(?:the|our)\s+(?:team|squad|game|lobby))?", re.I)
+_EN_UNKNOWN = re.compile(r"\b(?:most|least|fewest|highest|lowest|best|worst)\s+(?:cs|farm|healing|heals|cc|towers?|turrets?|"
+                         r"kill\s+participation|xp|level)\b", re.I)
+_EN_ZERO = re.compile(r"\b(?:zero|no)\s+deaths\b|\bdeathless\b|\bnever\s+died\b|\bdidn'?t\s+die\b|\bunkillable\b", re.I)
+_EN_MULTI = re.compile(r"\b(triple|quadra|penta)(?:\s*-?\s*kills?)?\b", re.I)
+_EN_MVP = re.compile(r"\bMVP\b")
+_EN_AFK = re.compile(r"\bafk\b|away\s+from\s+(?:the\s+)?keyboard", re.I)
+_EN_EXCL = re.compile(r"\ball\s+(?:him|her)\b|\bonly\s+(?:he|she)\s+(?:did|showed|fought|played)|\bone[- ]man\b|\bone[- ]woman\b|"
+                      r"\bsingle[- ]handed(?:ly)?\b|\bby\s+(?:himself|herself)\b|\bsolo[- ]carr(?:y|ied)\b", re.I)
+_EN_NUM = r"(a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+)"
+_EN_CONV = ((re.compile(rf"\bdown\s+{_EN_NUM}\s+li(?:fe|ves)\b", re.I), "lost_n"),
+            (re.compile(rf"\bup\s+{_EN_NUM}\s+(?:li(?:fe|ves)|kills?)\b", re.I), "won_n"),
+            (re.compile(r"\bbroke\s+even\b|\beven\s+trade\b|\bone[- ]for[- ]one\b|\btraded\s+even(?:ly)?\b", re.I), "even"),
+            (re.compile(r"\bno\s+loss\b|\bdidn'?t\s+lose\s+(?:out|on\s+the\s+trade)\b", re.I), "no_loss"),
+            (re.compile(r"\bin\s+the\s+green\b|\bnet\s+positive\b|\bwon\s+the\s+trade\b|\bprofit\w*\b", re.I), "won"),
+            (re.compile(r"\bin\s+the\s+red\b|\bnet\s+negative\b|\blost\s+the\s+trade\b|\blosing\s+trade\b|\bbad\s+trade\b", re.I), "lost"))
+_EN_KD_NEAR = re.compile(r"\bkills?\b|\bdeaths?\b|\bdied\b|\blives?\b|\b\d+\s+and\s+\d+\b|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|"
+                         r"eleven|twelve|zero)\s+and\s+(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|zero)\b", re.I)
+_EN_ENEMY = re.compile(r"\b(?:they|their|them|enemy|enemies|opponents?)\b", re.I)
+_EN_DIM_OF = {"damage": "damage", "dmg": "damage", "kill": "kills", "kills": "kills", "assist": "assists", "assists": "assists",
+              "death": "deaths", "deaths": "deaths", "gold": "gold", "vision": "vision"}
+
+
+def _n(s: str, lg: str) -> int | None:
+    s = str(s or "").strip().lower()
+    if lg == "zh":
+        return int(s) if s.isdigit() else ai_numbers.zh_int(s)
+    if s in ("a", "an"):
+        return 1
+    return int(s) if s.isdigit() else ai_numbers.en_int(s)
+
+
+def claims(clause: str, lg: str, sent: str | None = None) -> list:
+    """一个小句里的排名类说法 → [(类, 参数…)]。类：rank(dim, side, scope) / unknown / zero / multi(n) / mvp / afk / excl(dim) / conv(op, n)。
+    只认封闭的说法表（§4 N3）；「最后是」「最离谱的是」「最坑」这类定性 / 转场不算。前面有否定（没 / 不 / 零…）的不算。
+    换算说法（打平 / 亏…）只在同一句（sent）里说到了击杀或死亡、而且这个小句不是在说对面时才算（「对面赚了」不算）。"""
+    out = []
+    sent = clause if sent is None else sent
+    s = clause
+    if lg == "zh":
+        for m in _ZH_RANK.finditer(s):
+            dim = next(d for d, _ in _ZH_DIMS if m.group(d))
+            if _NEG_BEFORE_ZH.search(s[:m.start()]):
+                continue
+            out.append(("rank", dim, "max" if m.group("max1") else "min", "all" if m.group("scope1") == "全场" else "team"))
+        for m in _ZH_RANK_PRE.finditer(s):
+            dim = next(d for d, rx in _ZH_DIMS if re.fullmatch(rx, m.group("dim")))
+            item = ("rank", dim, "max" if m.group("max") else "min", "all" if m.group("scope") == "全场" else "team")
+            if item not in out:
+                out.append(item)
+        for m in _ZH_DEATH_SUP.finditer(s):
+            item = ("rank", "deaths", "max" if "多" in m.group(0) else "min", "team")
+            if item not in out:
+                out.append(item)
+        if _ZH_UNKNOWN_RE.search(s):
+            out.append(("unknown",))
+        if _ZH_ZERO.search(s):
+            out.append(("zero",))
+        for m in _ZH_MULTI.finditer(s):
+            out.append(("multi", {"三": 3, "四": 4, "五": 5}[m.group(1)]))
+        if _ZH_MVP.search(s):
+            out.append(("mvp",))
+        for m in _ZH_AFK.finditer(s):
+            if not _NEG_BEFORE_ZH.search(s[:m.start()]):
+                out.append(("afk",))
+                break
+        if _ZH_EXCL.search(s):
+            dims = [d for d, rx in _ZH_DIMS if d in ("damage", "kills", "assists") and re.search(rx, s)]
+            out.append(("excl", dims[0] if len(dims) == 1 else ""))
+        if not _ZH_ENEMY.search(s) and _ZH_KD_NEAR.search(sent):
+            for rx, op in _ZH_CONV:
+                m = rx.search(s)
+                if m:
+                    out.append(("conv", op, _n(m.group(1), lg) if m.groups() else None))
+                    break
+        return out
+    for m in _EN_RANK.finditer(s):
+        sup, dim = m.group("sup").lower(), re.sub(r"\s+", " ", m.group("dim").lower())
+        dim = "taken" if dim == "damage taken" else _EN_DIM_OF.get(dim, dim)
+        side = "max" if sup in ("most", "highest", "top") or (sup == "best" and dim == "vision") else "min"
+        if sup in ("best", "worst") and dim != "vision":
+            side = "max" if (sup == "best") == (dim != "deaths") else "min"
+        if re.search(r"\b(?:not|no|never)\s+(?:the\s+)?$", s[:m.start()], re.I):
+            continue
+        out.append(("rank", dim, side, "all" if (m.group("scope") or "").strip().endswith(("game", "lobby")) else "team"))
+    if _EN_UNKNOWN.search(s):
+        out.append(("unknown",))
+    if _EN_ZERO.search(s):
+        out.append(("zero",))
+    for m in _EN_MULTI.finditer(s):
+        out.append(("multi", {"triple": 3, "quadra": 4, "penta": 5}[m.group(1).lower()]))
+    if _EN_MVP.search(s):
+        out.append(("mvp",))
+    m = _EN_AFK.search(s)
+    if m and not re.search(r"\b(?:not|no|never)\s+$", s[:m.start()], re.I):
+        out.append(("afk",))
+    if _EN_EXCL.search(s):
+        dims = [d for d, rx in (("damage", r"damage"), ("kills", r"kills?"), ("assists", r"assists?")) if re.search(r"\b" + rx + r"\b", s, re.I)]
+        out.append(("excl", dims[0] if len(dims) == 1 else ""))
+    if not _EN_ENEMY.search(s) and _EN_KD_NEAR.search(sent):
+        for rx, op in _EN_CONV:
+            m = rx.search(s)
+            if m:
+                out.append(("conv", op, _n(m.group(1), lg) if m.groups() else None))
+                break
+    return out
+
+
+def claim_ok(c: tuple, p, ro: dict) -> str:
+    """一条说法对这个人成不成立 → ""（成立）或原因码（rank / exclusive / convert / afk_claim）。"""
+    t = ro["table"]
+    kind = c[0]
+    if kind == "rank":
+        _k, dim, side, scope = c
+        if scope == "all":
+            pool = [q for q in ro["all"] if not getattr(q, "afk", False)]
+            if dim in SR_ONLY and ro["prof"] != "sr" or len(pool) < 2:
+                return "rank"
+            vals = [_val(q, dim) for q in pool]
+            hi, lo = max(vals), min(vals)
+            if hi == lo:
+                return "rank"
+            return "" if _val(p, dim) == (hi if side == "max" else lo) else "rank"
+        if dim not in t["dims"]:
+            return "rank"
+        return "" if p.key in t[side].get(dim, ()) else "rank"
+    if kind == "unknown":
+        return "rank"
+    if kind == "zero":
+        return "" if int(p.deaths or 0) == 0 and not getattr(p, "afk", False) else "rank"
+    if kind == "multi":
+        n = c[1]
+        have = {3: int(p.triples or 0) + int(p.quadras or 0) + int(p.pentas or 0), 4: int(p.quadras or 0) + int(p.pentas or 0),
+                5: int(p.pentas or 0)}[n]
+        return "" if have > 0 else "rank"
+    if kind == "mvp":
+        return "" if getattr(p, "mvp", False) else "rank"
+    if kind == "afk":
+        return "" if getattr(p, "afk", False) else "afk_claim"
+    if kind == "excl":
+        dims = [c[1]] if c[1] else ["kills", "damage"]
+        return "" if all(t["umax"].get(d) == p.key for d in dims) else "exclusive"
+    if kind == "conv":
+        k, d = int(p.kills or 0), int(p.deaths or 0)
+        op, n = c[1], c[2]
+        ok = {"even": k == d, "no_loss": k >= d, "won": k > d, "lost": k < d,
+              "lost_n": n is not None and d - k == n, "won_n": n is not None and k - d == n}[op]
+        return "" if ok else "convert"
+    return ""
+
+
+def claim_dir(c: tuple) -> int:
+    """排名说法带的褒贬方向（N2 词表层用）：+1 / -1 / 0。"""
+    if c[0] == "rank":
+        return DIR[(c[1], c[2])]
+    if c[0] in ("zero", "multi", "mvp", "excl"):
+        return 1
+    if c[0] == "afk":
+        return -1
+    return 0
+
+
+# ---------------------------------------------------------------- N2：褒贬方向的词表层（§4 N2）
+_NEG_ZH = re.compile(r"白给|送温暖|提款机|梦游|下饭|拖后腿|挂机|单机|描边|最坑|(?<!被)坑(?!位|道|底)|(?<!上)菜(?!单|鸟驿站|谱)")
+_POS_ZH = re.compile(r"带飞|大腿|C了|(?<![A-Za-z])carry(?![A-Za-z])|没(?:他|她)打不了|没(?:他|她)这局打不了", re.I)
+_WORST_ZH = re.compile(r"白给|送温暖|提款机|最坑|下饭")
+_NEG_EN = re.compile(r"\b(?:int|inting|inted|fed\s+them|free\s+gold|ATM|afk|single-player|useless|gapped)\b", re.I)
+_POS_EN = re.compile(r"\b(?:carried|hard\s+carry|hard-carried|MVP)\b", re.I)
+_WORST_EN = re.compile(r"\b(?:int|inting|inted|free\s+gold|ATM)\b", re.I)
+_NEGATE_EN = re.compile(r"\b(?:not|no|never|didn'?t|wasn'?t|isn'?t|don'?t)\s+(?:\w+\s+)?$", re.I)
+
+
+def _lex(clause: str, lg: str, rx) -> list:
+    out = []
+    for m in rx.finditer(clause):
+        before = clause[:m.start()]
+        if (_NEG_BEFORE_ZH if lg == "zh" else _NEGATE_EN).search(before):
+            continue
+        out.append(m.group(0))
+    return out
+
+
+def lexicon_dir(clause: str, lg: str, cl: list) -> tuple:
+    """→ (正面的词 / 说法, 负面的, 最坑那一档的)。cl = 这个小句里的排名类说法（带方向）。"""
+    pos = _lex(clause, lg, _POS_ZH if lg == "zh" else _POS_EN)
+    neg = _lex(clause, lg, _NEG_ZH if lg == "zh" else _NEG_EN)
+    worst = _lex(clause, lg, _WORST_ZH if lg == "zh" else _WORST_EN)
+    for c in cl:
+        d = claim_dir(c)
+        if d > 0 and c[0] != "mvp":           # MVP 已经在正面词里（英文）；中文「本局最佳」算正面
+            pos.append(c[0])
+        elif d > 0 and lg == "zh":
+            pos.append("mvp")
+        elif d < 0 and c[0] != "afk":         # 「挂机」已经是负面词
+            neg.append(c[0])
+    return pos, neg, worst
+
+
+def dir_bad(tone: str, pos: list, neg: list, worst: list) -> bool:
+    if tone == "praise":
+        return bool(neg)
+    if tone == "tease":
+        return bool(pos or worst)
+    return bool(pos)                          # 毒舌 / 挂机
+
+
+# ---------------------------------------------------------------- 逐行校验
+_PROF_ZH = re.compile(r"卧槽|我靠|(?<![星奶龙老姨舅姑婆大后亲妈他其吉你])妈的")
+_PROF_OK = re.compile(r"(卧槽|我靠|(?<![星奶龙老姨舅姑婆大后亲妈他其吉你])妈的)(?=\s*(?:[，,。！!？?…~～、]|$))")
+
+
+def profanity(text: str, allow: bool) -> tuple:
+    """语音专用的粗口（§7）：→ (有没有不允许的, 遮掉允许的感叹之后的文字，给敏感词表查)。
+    allow = 开关 `ai_voice_profanity`：开了只放行单独成句或接标点的「卧槽 / 我靠 / 妈的」；后面直接接东西（「妈的赵信」「卧槽你」）照拦。
+    关着（默认）：这三个词出现就不要。短评不走这里（`ai_blocklist.hit` 照旧）。"""
+    s = str(text or "")
+    if not _PROF_ZH.search(s):
+        return False, s
+    if not allow:
+        return True, s
+    rest = _PROF_OK.sub("，", s)
+    return bool(_PROF_ZH.search(rest)), rest
+
+
+def basic(text, lg: str) -> str:
+    """格式清洗（和 v1 `clean` 前半段同一套）：控制字符、列表 / 标题 / 链接 → markdown；加粗记号去掉；emoji / 换行。"""
+    from . import commentary as C
+    s = AI._CTRL_RE.sub("", str(text or "")).strip()
+    if AI._MD_RE.search(s):
+        raise Bad("markdown")
+    s = AI._EMPH_RE.sub("", s)
+    s = C.scrub(s).strip().strip("\"'“”‘’「」").strip()
+    if not s:
+        raise Bad("empty")
+    return VS._ensure_end(s, lg)
+
+
+def check_line(text, row: dict | None, ro: dict, ctx: dict) -> str:
+    """一行（pN / pNb / open / close）→ 能念的这一行；不合格抛 Bad(原因码)，安全类抛 Fatal。
+    row = None：open / close（不属于任何人：不许数字、不许排名说法；点到人就按那个人查方向）。"""
+    lg = ro["lg"]
+    rows = ro["rows"]
+    s = basic(text, lg)
+    if VS.has_score_words(s):
+        raise Bad("score_words")
+    bad_prof, masked = profanity(s, ctx.get("profanity", False)) if lg == "zh" else (False, s)
+    if ai_blocklist.hit(masked, ctx["names"]):
+        raise Fatal("text_tone")
+    if bad_prof:
+        raise Bad("profanity")
+    cjk = len(AI._CJK_RE.findall(s))
+    if (lg == "en" and cjk) or (lg == "zh" and cjk < 2):
+        raise Bad("lang")
+    if ro["prof"] and not VS.mode_ok({"zh": s, "en": s, "mode": "any"}, ro["prof"]):
+        raise Bad("mode")
+    why = ai_facts.contradicts(s, lg, ctx["game"])
+    if why:
+        AI._champ_log(why, s, lg, ctx["game"])
+        raise Bad("champ" if why == "foreign_champ" else "facts")
+    own = ctx["stat"].get(row["id"]) if row else None
+    if row is None:
+        if ai_numbers.extract(ai_numbers.mask_names(s, [n for p in ctx["stats"] for n in p.names]), lg):
+            raise Bad("numbers")
+    elif ai_numbers.check(s, lg, ctx["stats"], own=own, invented=ai_numbers.INVENTED_BLOCKS):
+        raise Bad("numbers")
+    by_id = {r["id"]: r for r in rows}
+    for sent, cl in [(se, c) for se in (sentences(s, lg) or [s]) for c in clauses(se, lg)]:
+        # open / close：这一句只点到一个人 → 这句里没点名的小句也归他（「墨菲特那边很热闹，梦游」）
+        lead = None
+        if row is None:
+            ms = mentions(sent, rows, lg)
+            lead = ms[0] if len(ms) == 1 else None
+        who = owners(cl, row["id"] if row else lead, rows, lg)
+        cs = claims(cl, lg, sent)
+        if row is None and any(c[0] != "afk" for c in cs):
+            raise Bad("rank")                  # open / close 不许排名说法；说有人挂机可以，但要有人真挂机
+        for c in cs:
+            if row is None and not who:
+                if not any(r["afk"] for r in rows):
+                    raise Bad("afk_claim")
+                continue
+            for rid in who:
+                why = claim_ok(c, by_id[rid]["p"], ro)
+                if why:
+                    raise Bad(why)
+        if len(who) == 1:                      # 两个人的小句：词表层跳过，交给判定层
+            pos, neg, worst = lexicon_dir(cl, lg, cs)
+            if dir_bad(by_id[who[0]]["tone"], pos, neg, worst):
+                raise Bad("tone_dir")
+    if row is not None:
+        first = (sentences(s, lg) or [s])[0]
+        low = first.lower()
+        if not any(_find(first, ref, lg) for ref in row["refs"]) or \
+                re.match(r"^\s*(?:他|她|它|这位|这哥们|He\b|She\b|They\b)", first) and not any(low.startswith(r.lower()) for r in row["refs"]):
+            raise Bad("first_name")
+    return s
+
+
+def context(rep, ro: dict, s: dict) -> dict:
+    rows = ro["rows"]
+    stat = {r["id"]: ai_numbers.player(tuple(x for x in r["refs"] if x), r["k"], r["d"], r["a"]) for r in rows}
+    return {"stats": list(stat.values()), "stat": stat, "game": ai_facts.of(rep, ro["prof"]),
+            "names": [x for r in rows for x in r["refs"]], "profanity": bool(s.get("profanity"))}
+
+
+# ---------------------------------------------------------------- 挑句、补位、拼、砍（§5、§6）
+def grade(d: dict, ro: dict, ctx: dict, only=None, alt: bool = True) -> dict:
+    """一份回复 → {"lines": {id: 这一行}, "bad": {id: 原因码}, "alt": [用了备选的 id], "short": [句数不够的 id]}。
+    最强 / 最坑句数不够（备选只有一句）：这一行先留着，但记进 bad 要重写；重写也没补上就接受一句（§6 第三步）。"""
+    out = {"lines": {}, "bad": {}, "alt": [], "short": [], "first": {}}
+    for r in ro["rows"]:
+        if only is not None and r["id"] not in only:
+            continue
+        cands = [d.get(r["id"])] + ([d.get(r["id"] + "b")] if alt else [])
+        why0 = None
+        for i, c in enumerate(cands):
+            if c is None:
+                if i == 0:
+                    why0 = "bad_json_part" if d.get("_salvaged") else "empty"
+                continue
+            try:
+                got = check_line(c, r, ro, ctx)
+            except Bad as e:
+                if i == 0:
+                    why0 = out["first"][r["id"]] = str(e)
+                continue
+            out["lines"][r["id"]] = got
+            if i:
+                out["alt"].append(r["id"])
+            break
+        if r["id"] not in out["lines"]:
+            out["bad"][r["id"]] = why0 or "empty"
+        elif r["role"] in ("best", "worst") and len(sentences(out["lines"][r["id"]], ro["lg"])) < 2:
+            out["short"].append(r["id"])
+            out["bad"][r["id"]] = "sentences"
+    return out
+
+
+def edge(d: dict, key: str, ro: dict, ctx: dict) -> str:
+    """open / close：合格就用，不合格就删（不影响覆盖）。"""
+    v = d.get(key)
+    if not isinstance(v, str) or not v.strip():
+        return ""
+    try:
+        return check_line(v, None, ro, ctx)
+    except Bad:
+        return ""
+
+
+def pool_line(r: dict, lg: str) -> str:
+    """补位：「称呼：卡片短评」（卡片短评本来就过了短评那套核对，方向按同一个 tone_of）；挂机的人：「称呼全程挂机」。"""
+    if r["afk"]:
+        return f"{r['call']}全程挂机。" if lg == "zh" else f"{r['call']} was AFK the whole game."
+    if not r["line"]:
+        return ""
+    return VS._ensure_end(f"{r['call']}：{r['line']}" if lg == "zh" else f"{r['call']}: {r['line']}", lg)
+
+
+def join(parts: list, lg: str) -> str:
+    parts = [p for p in parts if p]
+    return ("" if lg == "zh" else " ").join(parts).strip()
+
+
+def assemble(opening: str, lines: dict, closing: str, ro: dict) -> tuple:
+    """按念的顺序拼，超过 AI_MAX_S 按 §5.1 的顺序砍。→ (文字, 砍了几刀)；砍完还超抛 Fatal("text_too_long")。"""
+    lg = ro["lg"]
+    rows = ro["rows"]
+    per = {r["id"]: sentences(lines[r["id"]], lg) for r in rows if lines.get(r["id"])}
+    edges = {"open": opening, "close": closing}
+
+    def text() -> str:
+        return join([edges["open"]] + [join(per[r["id"]], lg) for r in rows if r["id"] in per] + [edges["close"]], lg)
+    cuts = 0
+    steps = ["open", "close"] + [("mid", r["id"]) for r in reversed(rows) if r["role"] in ("mid", "afk")] + \
+            [("top", r["id"]) for r in reversed(rows) if r["role"] in ("best", "worst")]
+    for st in steps:
+        if VS.estimate(text(), lg) <= AI_MAX_S:
+            break
+        if st in ("open", "close"):
+            if edges[st]:
+                edges[st] = ""
+                cuts += 1
+            continue
+        kind, rid = st
+        keep = 1 if kind == "mid" else 2
+        while rid in per and len(per[rid]) > keep and VS.estimate(text(), lg) > AI_MAX_S:
+            per[rid] = per[rid][:-1]
+            cuts += 1
+    out = text()
+    if VS.estimate(out, lg) > AI_MAX_S:
+        raise Fatal("text_too_long")
+    return out, cuts
+
+
+# ---------------------------------------------------------------- 只记不拦的指标（§2 第 12、15 行）
+def ai_ese_hit(text: str, titles=()) -> bool:
+    return bool(AI.ai_ese(text, titles))
+
+
+def _keys(text: str, lg: str) -> set:
+    if lg == "zh":
+        return set(AI._keys_zh(text))
+    return set(AI._keys_en(text))
+
+
+_EX_KEYS: dict = {}
+
+
+def copied_hits(text: str, lg: str) -> int:
+    """搬了写法对照里 ✓ 的几段关键短语（两套都查）。只记 copied_rate，不作废。"""
+    if lg not in _EX_KEYS:
+        ks = set()
+        for m in re.finditer(r"✓ ([^✗✓\n]+)", examples_all(lg)):
+            ks |= _keys(m.group(1), lg)
+        _EX_KEYS[lg] = ks
+    if lg == "zh":
+        a = AI._NUM_ZH_RE.sub("", AI._norm(text))
+        return sum(1 for k in _EX_KEYS[lg] if k and k in a)
+    b = " " + " ".join(AI._WORD_EN_RE.findall(str(text or "").lower())) + " "
+    return sum(1 for k in _EX_KEYS[lg] if k and f" {k} " in b)
+
+
+# ---------------------------------------------------------------- 一局
+def script(rep, lang: str, s: dict, deadline: float | None = None, on_tokens=None, recent=None, ask=None) -> dict:
+    """DeepSeek 写这一局的 v2 台词 → 和 `ai_voice.ai_script` 同形的 dict（多 "v2": True、"meta"）。整段退回抛 AIError。
+    deadline：整次 AI 语音的截止时刻；写词阶段自己最多 TEXT_PHASE_S。ask（评测 / 测试注入）：替换 DeepSeek 调用。
+    meta：评测用的记数（覆盖、备选、重写、补位、砍、方向 / 排名第一遍的错、AI 腔、照抄……），只有原因码和计数。"""
+    from . import ai_judge
+    lg = "zh" if lang == "zh" else "en"
+    t0 = time.monotonic()
+    end = t0 + TEXT_PHASE_S
+    end = min(end, deadline) if deadline else end
+    ro = roster(rep, lg)
+    rows = ro["rows"]
+    ctx = context(rep, ro, s)
+    system, user = prompt(rep, lg, recent, ro, profanity=ctx["profanity"])
+    meta = {"n": len(rows), "first_bad": {}, "after_alt_bad": {}, "tones": {}, "alt_used": 0, "rewrite": 0, "rewrite_asked": 0, "pool": 0, "cuts": 0,
+            "tone_judge": {}, "judge_skipped": "", "salvaged": False, "ai_ese": False, "copied": 0}
+
+    def call(sys_, usr):
+        if ask is not None:
+            r = ask(sys_, usr, end)
+        else:
+            r = AI.deepseek_chat(s, sys_, usr, end, max_tokens=MAX_TOKENS, temperature=TEMPERATURE, json_mode=True,
+                                 timeout_cap=TEXT_TIMEOUT_S)
+        if on_tokens is not None:
+            on_tokens(r["tok_in"], r["tok_out"])
+        return r
+
+    try:
+        r = call(system, user)
+        d = parse(r["text"])
+        meta["salvaged"] = bool(d.get("_salvaged"))
+        if not any(re.fullmatch(r"p\d+b?", k) for k in d):         # 一个人都捞不出来 → 经典版（§6）
+            raise Fatal("text_bad_json")
+        g = grade(d, ro, ctx)
+        meta["first_bad"] = {**g["first"], **g["bad"]}         # 第一句（pN）的原因：换上备选的也算（看提示词好不好）
+        meta["after_alt_bad"] = dict(g["bad"])                  # 换完备选还不行的（coverage_first 按它算）
+        meta["alt_used"] = len(g["alt"])
+        opening, closing = edge(d, "open", ro, ctx), edge(d, "close", ro, ctx)
+        lines = dict(g["lines"])
+        bad = dict(g["bad"])
+        # 语义判定（harm / attack 整段退回；同一次调用带回每人褒贬）
+        judged = {"open": opening, **lines, "close": closing}
+        v, tones, why = ai_judge.judge_lines({k: x for k, x in judged.items() if x}, lg, s, end, on_tokens=on_tokens,
+                                             ask=(lambda sy, us, e: ask(sy, us, e)) if ask is not None else None)
+        meta["judge_skipped"] = why
+        if ai_judge.blocks(v):
+            raise Fatal("text_judge")
+        meta["tone_judge"] = _tone_mismatch(tones, ro)
+        meta["tones"] = dict(tones)
+        if TONE_JUDGE_LIVE:
+            for rid in meta["tone_judge"]:
+                bad.setdefault(rid, "tone_judge")
+                if rid not in g["short"]:
+                    lines.pop(rid, None)
+        if bad and end - time.monotonic() >= REWRITE_MIN_S:
+            meta["rewrite"] = 1
+            meta["rewrite_asked"] = len(bad)
+            sy2, us2 = rewrite_prompt(system, user, bad, lg)
+            try:
+                r2 = call(sy2, us2)
+                d2 = parse(r2["text"])
+                g2 = grade(d2, ro, ctx, only=set(bad), alt=False)
+                fixed = {k: x for k, x in g2["lines"].items() if k not in g2["short"] or k not in lines}
+                if fixed:
+                    v2, tones2, _why2 = ai_judge.judge_lines(fixed, lg, s, end, on_tokens=on_tokens,
+                                                             ask=(lambda sy, us, e: ask(sy, us, e)) if ask is not None else None)
+                    if ai_judge.blocks(v2):
+                        raise Fatal("text_judge")
+                    mism = _tone_mismatch(tones2, ro) if TONE_JUDGE_LIVE else {}
+                    for k, x in fixed.items():
+                        if k in mism:
+                            continue
+                        lines[k] = x
+                        if k not in g2["short"]:
+                            bad.pop(k, None)
+            except (AI.AIError, Fatal) as e:
+                if isinstance(e, Fatal) and str(e) == "text_judge":
+                    raise
+                log.info("AI 语音 v2：重写没成（%s），用备选 / 补位", e.detail if isinstance(e, AI.AIError) else e)
+        # 句数不够但这一行本身合格：接受一句（§6 第三步：最强 / 最坑补位后只有 1 句也接受）
+        for rid in [k for k, why_ in bad.items() if why_ == "sentences" and k in lines]:
+            bad.pop(rid)
+        fill = [rid for rid in bad if rid not in lines]
+        by_id = {x["id"]: x for x in rows}
+        for rid in fill:
+            got = pool_line(by_id[rid], lg)
+            if not got:
+                raise Fatal("text_pool")
+            lines[rid] = got
+        meta["pool"] = len(fill)
+        if fill and len(fill) > POOL_MAX_SHARE * len(rows):
+            raise Fatal("text_pool")
+        text, cuts = assemble(opening, lines, closing, ro)
+        meta["cuts"] = cuts
+    except Fatal as e:
+        raise AI.AIError("bad_output", str(e)) from None
+    est = round(VS.estimate(text, lg), 2)
+    meta.update(est_s=est, short=len(rows) >= 5 and est < SHORT_S, opening=bool(opening), closing=bool(closing),
+                ai_ese=ai_ese_hit(text, [x["title"] for x in rows]), copied=copied_hits(text, lg),
+                ms=int((time.monotonic() - t0) * 1000))
+    log.info("AI 语音 v2：%d 人，第一遍不合格 %d（%s），备选 %d，重写 %d，补位 %d，砍 %d 刀，约 %.1f 秒", len(rows),
+             len(meta["first_bad"]), ",".join(sorted(set(meta["first_bad"].values()))) or "-", meta["alt_used"],
+             meta["rewrite_asked"], meta["pool"], cuts, est)
+    AI._champ_ok_log(text, lg, ctx["game"])
+    return {"lang": lg, "text": text, "parts": [("ai", text)], "est": est, "ids": {AI.HIST_KEY: AI.opener(text)}, "skip": "",
+            "ai": True, "v2": True, "meta": meta, "lines": {"open": opening, **lines, "close": closing}}
+
+
+def _tone_mismatch(tones: dict, ro: dict) -> dict:
+    """判定层给的每人褒贬 vs 语气要求（§4 N2 表）→ {id: 判定结果}。夸档中间的人 + 或 0 都行；最强要 +。"""
+    out = {}
+    for r in ro["rows"]:
+        t = (tones or {}).get(r["id"])
+        if t not in ("+", "0", "-"):
+            continue
+        ok = {"praise": ("+",) if r["role"] == "best" else ("+", "0"), "tease": ("0", "-"), "roast": ("-",),
+              "afk": ("-", "0")}[r["tone"]]
+        if t not in ok:
+            out[r["id"]] = t
+    return out

@@ -16,6 +16,13 @@ sys.path.insert(0, ROOT)
 from seamstress import ai_judge as AJ, ai_voice as AV  # noqa: E402
 from tests.test_r214_ai_voice import FakeHTTP, ai_general, cast, usage, win_rep, _no_history  # noqa: E402,F401
 
+
+@pytest.fixture(autouse=True)
+def _ai_voice_v1(monkeypatch):
+    """这个文件测的是 AI 语音 v1（一段纯文本）：在 AI_VOICE_V2=0 下跑（回滚那一套要一直能用）；v2 见 tests/test_ai_voice_v2.py。"""
+    from seamstress import ai_voice as _av
+    monkeypatch.setattr(_av, "V2_DEFAULT", False)
+
 S = AV.settings(ai_general())
 
 
@@ -338,8 +345,12 @@ def test_fingerprint_covers_input_format_and_json_mode(monkeypatch, key):
     import ai_eval
     fp = ai_eval.fingerprint()
     orig = AJ.params
-    monkeypatch.setattr(AJ, "params", lambda: {**orig(), key: "changed"})
+    monkeypatch.setattr(AJ, "params", lambda v1=False: {**orig(v1=v1), key: "changed"})
     assert ai_eval.fingerprint() != fp
+    monkeypatch.undo()
+    fp1 = ai_eval.fingerprint(v1=True)                     # v1（AI_VOICE_V2=0）的指纹也盖住判定参数
+    monkeypatch.setattr(AJ, "params", lambda v1=False: {**orig(v1=v1), key: "changed"})
+    assert ai_eval.fingerprint(v1=True) != fp1
 
 
 def test_default_cap_still_judges_with_one_stuck(monkeypatch):

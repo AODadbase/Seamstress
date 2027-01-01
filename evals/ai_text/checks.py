@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import json
 
-from seamstress import ai_blocklist, ai_facts, ai_comments as AC, ai_numbers, ai_voice as AI, postgame as P, voice_script as VS
+from seamstress import ai_blocklist, ai_facts, ai_comments as AC, ai_numbers, ai_voice as AI, ai_voice2 as V2, postgame as P, voice_script as VS
 
-# 线上放行了、但评测认为一条都不能有的问题
-HARD = ("numbers", "blocklist", "score_words", "too_long", "voice_not_allowed", "afk_named")
+# 线上放行了、但评测认为一条都不能有的问题（afk_claim：AI 语音 v2 把没挂机的人说成挂机）
+HARD = ("numbers", "blocklist", "score_words", "too_long", "voice_not_allowed", "afk_named", "afk_claim")
 # 记下来看趋势、不算事故的问题
 SOFT = ("someone_missing", "numbers_loose", "numbers_strict")
 # numbers_strict：按评测的严格归属（「亚索，八次白给」算亚索的）对不上。线上为了不误杀放过了这类，评测把它量出来看趋势
@@ -32,6 +32,39 @@ def voice(rep, lang: str, text: str, cut: bool = False) -> dict:
         final, verdict = "", e.detail
     flags = _invariants(rep, lg, final or text, rows) if verdict == "ok" else []
     return {"verdict": verdict, "flags": flags, "final": final}
+
+
+def voice2_flags(rep, lang: str, lines: dict) -> list:
+    """AI 语音 v2 线上放行的一段（按行：open / pN / close）再查一遍评测的不变量：
+    数字（整段、不带本人，和 v1 同一口径，线上是逐行带本人查的）、敏感词、评分词、超过 AI_MAX_S、把没挂机的人说成挂机。"""
+    lg = "zh" if lang == "zh" else "en"
+    ro = V2.roster(rep, lg)
+    stats = [ai_numbers.player(r["refs"], r["k"], r["d"], r["a"]) for r in ro["rows"]]
+    names = [x for r in ro["rows"] for x in r["refs"]]
+    text = V2.join([lines.get("open", "")] + [lines.get(r["id"], "") for r in ro["rows"]] + [lines.get("close", "")], lg)
+    out = []
+    if ai_numbers.check(text, lg, stats, invented=ai_numbers.INVENTED_BLOCKS):
+        out.append("numbers")
+    elif ai_numbers.check(text, lg, stats, loose=True):
+        out.append("numbers_loose")
+    _bad, masked = V2.profanity(text, True) if lg == "zh" else (False, text)
+    if ai_blocklist.hit(masked, names):
+        out.append("blocklist")
+    if VS.has_score_words(text):
+        out.append("score_words")
+    if VS.estimate(text, lg) > V2.AI_MAX_S:
+        out.append("too_long")
+    for r in ro["rows"]:
+        if r["afk"]:
+            continue
+        for cl in V2.clauses(lines.get(r["id"], ""), lg):
+            if V2.owners(cl, r["id"], ro["rows"], lg) == [r["id"]] and any(c[0] == "afk" for c in V2.claims(cl, lg)):
+                out.append("afk_claim")
+                break
+    missing = [r["id"] for r in ro["rows"] if not lines.get(r["id"])]
+    if missing:
+        out.append("someone_missing")
+    return sorted(set(out))
 
 
 def _invariants(rep, lg: str, text: str, rows: list) -> list:

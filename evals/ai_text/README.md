@@ -8,12 +8,12 @@ George 12-21：给语音播报的 AI 建测试框架，轻量就够。PM 裁定�
 | 东西 | 在哪 | 干什么 |
 |---|---|---|
 | 运行时检查 | `seamstress/ai_numbers.py`、`seamstress/ai_blocklist.py`、`seamstress/ai_facts.py`、`ai_voice.VOICE_WHITELIST` | 念到的击杀 / 死亡 / 助攻要和数据对上；敏感词兜底；不许说和这局矛盾的话（没英雄、未知、输赢说反）；只用白名单里的声音。不合格 → 语音退回经典版、短评退回句子池 |
-| 题库 | `cases.py` | 14 题 × 中英：大胜、惨败、斗魂第 8、斗魂第 1、大乱斗、数据缺失、乱码名字、挂机、0/0/0、长名字、大数字…… |
+| 题库 | `cases.py` | 20 题 × 中英：大胜、惨败、斗魂第 8、斗魂第 1、大乱斗、数据缺失、乱码名字、挂机、0/0/0、长名字、大数字……；AI 语音 v2 加了 6 题（挂机 × 三种模式、最后一名其实不差 × 两种、五杀）。v1 的指纹只算前 14 题（`K.ids_v1()`） |
 | 检查器 | `checks.py` | 线上的检查原样跑一遍，再量线上不拦的问题（挂机的人被点名、有人没被提到） |
 | 已知坏句 | `known_bad.json` | 大多数类 ≥ 5 条（挂机点名、短评敏感词 / 评分词少一些），必须全部被**它那一类的检查**拦下（检查器自己的变异测试） |
 | 回放 | `replay/*.jsonl` | 记下的输出和当时的判定；判定变了 `offline` 不过、CI 红 |
 | 基线 | `BASELINE.json` | 最近一次过线的真跑结果（或者 PM 的缺密钥豁免），带提示词指纹 |
-| 脚本 | `tools/ai_eval.py` | `fingerprint` / `offline` / `live` / `compare` / `baseline` / `waive` |
+| 脚本 | `tools/ai_eval.py` | `fingerprint` / `offline` / `live` / `compare` / `baseline` / `waive` / `judge-replay` / `judge-tone` / `harsh` |
 | 真跑 | `.github/workflows/ai-eval.yml` | 改到 AI 文案文件的 PR 自动跑；也能手动跑 |
 
 ## 数字核对管到哪（PM 第 7 轮裁定）
@@ -186,6 +186,23 @@ George 12-24：机器人念过一次「这把我方都没有英雄」。原因�
   - 改过以后（不再算盲测）：盲测、九轮复审、PM 初审、手写句一共 1043 条必过；已知漏拦 9 条留在 `known_miss`：「未知的盲僧打得太好了」「墨菲特大招接未知的连招」「小龙团是未知抢下来的」「我方五个人都没选英雄就开始了」「这把我们是光杆司令，一个英雄都没上」「水晶爆了，这局没了」「大家都觉得这把我们赢得很轻松」「上单打出节奏但我们还是输了」「our side had no champions to answer」。
   - 自家句子池按它本来的输赢场合 0 误拦：语音串场 160 句（查 218 次）、短评 396 条 × 中英 = 792 句（查 1342 次）、全队一句 152 句、称号 278 句（查 534 次）；语义判定题库（不带输赢场合，只查另外两类）0 误拦。
 - 已知缺口：「毫不费力 / 不慌不忙 / 没有失误 / 不小心 + 赢了 / 输了这局」这类带不 / 没的自我陈述会被当成犹豫放过（宁可漏）；没列进去的说法照样漏（换个说法说没英雄、把别的占位字当名字、说对面的英雄是我们的、俚语「这局没了」）；主语认不准时宁可放过（问句、when / before 引出的从句、「打了四十分钟，前期被对面拿了三条龙……最后还是赢了」这种长句开头是对面的）。这些 DeepSeek 语义判定也管不到，下一步要的话可以把「这局的英雄表」交给判定。
+
+## AI 语音 v2（2027-01，设计页 `seamstress-design/ai-voice-v2/DESIGN.md` 第 4 版）
+
+代码在 `seamstress/ai_voice2.py`，开关 `AI_VOICE_V2`（云端 env）/ `ai_voice_v2`（桌面端隐藏设置），默认开；关掉就是 v1，逐项一致。
+
+- 指纹：`python tools/ai_eval.py fingerprint` 算 v2（默认）；v1 另算（`fingerprint(v1=True)`，和 v2 上线前逐字一样，测试钉死）。
+- 真跑：`live` 的语音每局走线上同一条路（写词 → 逐人核对 → 判定 → 只重写错的人 → 卡片补位 → 砍句），记 `meta`（每人第一遍的错、备选 / 重写 / 补位 / 砍了几句）和 `raw`（模型每次的原始回复）。
+  `--tts --tts-n 10`：只念 10 局，量 `ready_ms`（写词 + Azure 合成）和超过 40 秒加速重念的比例。
+- 新指标（summary 的 `totals.voice`）：`coverage`（念出去的局里每个人都有一行，含补位）/ `coverage_ai`（不含补位）、`coverage_first`、
+  `rewrite_games_rate`、`pool_fill_rate`、`alt_used`、`trim_rate`、`short_rate`、`speedup_rate`、`est_s_mean / est_s_p95`、`ready_ms_p50 / p95`、
+  `tone_mismatch_first`、`rank_claim_bad_first`、`praise_worst_death_rate`、`tone_judge_mismatch`；只记不拦：`ai_ese_rate`、`copied_rate`。
+- 新门槛（v2 才查）：退回率 ≤ 15%、`coverage` ≥ 98%、`est_s_p95` ≤ 40、`ready_ms_p95` ≤ 15000、接口错误 ≤ 10%。
+- `judge-tone`：`judge_tone.json` 40 道褒贬题（中 24 英 16），量判定层「这句是夸还是损」的准确率；≥ 90% 以前 `TONE_JUDGE_LIVE` 关着（判定只记不拦）。
+- `harsh <run 目录>`：先让模型给 `harsh_calib.json` 的 22 条定标句打狠度，和人打的分差 ≤ 1 的至少 19 条才继续，给真跑的稿子逐句打分（只记不拦）。
+- `judge-replay` 默认用 v2 的判定提示词（按行 + 每人褒贬），`--v1` 用 v1 那一套。
+- 提示词里的示范句和定标句、样例不许有 4 个字以上的重合，也不许出现「菩萨」（`tests/test_ai_voice_v2.py` 钉死）。
+- 请求数：v2 语音每局最多 4 个，workflow 的 `MAX_REQUESTS` 提到 3200、超时 240 分钟；约 ¥3 一次。
 
 ## 改了提示词或者换了模型怎么办
 

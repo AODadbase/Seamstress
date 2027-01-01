@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from evals.ai_text import cases as K, checks as CK  # noqa: E402
-from seamstress import ai_blocklist as BL, ai_comments as AC, ai_numbers, ai_voice as AI, commentary as C  # noqa: E402
+from seamstress import ai_blocklist as BL, ai_comments as AC, ai_numbers, ai_voice as AI, ai_voice2 as V2, commentary as C  # noqa: E402
 from tools import ai_eval as E  # noqa: E402
 
 
@@ -222,11 +222,17 @@ def test_settings_page_strings_exist_in_every_language():
 
 
 # ---------------------------------------------------------------- 跑分脚本（假的结果，不连网）
-def _summary(voice_ok=95, n=100, hard=(), fp=None, comments_ok=42, nc=42, model=None, cases=None):
-    """假的一次 live：语音 n 条、短评 nc 条，按顺序轮着分到题库每一项（门禁要求每项至少 3 次）。"""
+def _summary(voice_ok=95, n=None, hard=(), fp=None, comments_ok=42, nc=42, model=None, cases=None):
+    """假的一次 live：语音 n 条、短评 nc 条，按顺序轮着分到题库每一项（门禁要求每项至少 3 次）。
+    不给 n：按题库大小跑每项 5 次，voice_ok 当百分比（AI 语音 v2 加了 6 局，固定 100 条不够每项 3 次）。"""
     keys = [k.split("|") for k in E.coverage() if cases is None or k.split("|")[1] in cases]
     vk = [k for k in keys if k[0] == "voice"]
     ck = [k for k in keys if k[0] == "comments"]
+    if n is None:
+        n = 5 * len(vk)
+        voice_ok = round(voice_ok * n / 100)
+        if nc:
+            comments_ok, nc = round(comments_ok * 3 * len(ck) / nc), 3 * len(ck)
     rec = []
     for i in range(n):
         _tg, case, lang = vk[i % len(vk)]
@@ -300,6 +306,7 @@ def test_live_end_to_end_with_a_fake_model(tmp_path, monkeypatch):
     """假的 DeepSeek：语音回一段手写的好台词，短评回一份 JSON；跑完有 records、summary、listen 页面，密钥不落盘。"""
     key = "sk-" + "SECRET" * 6
     monkeypatch.setenv("DEEPSEEK_API_KEY", key)
+    monkeypatch.setattr(AI, "V2_DEFAULT", False)            # 这里验的是 v1 台词（AI_VOICE_V2=0）那条路；v2 见 tests/test_ai_voice_v2.py
     good = {r["case"] + r["lang"]: r["text"] for r in E.load_replay() if r["target"] == "voice"}
 
     def fake(method, url, headers, body, timeout):
@@ -401,14 +408,18 @@ def test_fingerprint_ignores_comments_but_not_prompt_logic(monkeypatch):
 
 
 def test_fingerprint_is_stable_and_sensitive(monkeypatch):
+    """AI 语音 v2 上线后：默认指纹按 v2 的温度 / 人设算；v1（回滚那一套）另有 v1 指纹，改 v1 的也要变。"""
     a = E.fingerprint()
     assert a == E.fingerprint() and len(a) == 12
-    monkeypatch.setattr(AI, "TEMPERATURE", AI.TEMPERATURE + 0.1)
+    v1 = E.fingerprint(v1=True)
+    monkeypatch.setattr(V2, "TEMPERATURE", V2.TEMPERATURE + 0.1)
     assert E.fingerprint() != a
     monkeypatch.undo()
-    monkeypatch.setitem(AI.PERSONA, "zh", AI.PERSONA["zh"] + "。")
-    assert E.fingerprint() != a
-
+    monkeypatch.setattr(AI, "TEMPERATURE", AI.TEMPERATURE + 0.1)
+    assert E.fingerprint(v1=True) != v1
+    monkeypatch.undo()
+    monkeypatch.setitem(AI.PERSONA, "zh", AI.PERSONA["zh"] + "。")          # v2 的人设就是这一份（V2.PERSONA = AI.PERSONA）
+    assert E.fingerprint() != a and E.fingerprint(v1=True) != v1
 
 # ---------------------------------------------------------------- 第 2 轮 reviewer：变异保护
 def test_blocklist_masks_names_that_would_hit():
@@ -540,14 +551,21 @@ def test_forced_baseline_is_never_passed(tmp_path, monkeypatch):
 
 def test_fingerprint_covers_the_recent_openings_line(monkeypatch):
     """线上每局都带「最近用过的开头」那一行：改它的写法指纹要变（reviewer 第 5 轮）。"""
-    fp = E.fingerprint()
+    fp, fp1 = E.fingerprint(), E.fingerprint(v1=True)
     orig = AI.prompt
 
     def patched(rep, lang, budget_s=0, recent=None):
         s, u = orig(rep, lang, budget_s, recent)
         return s, u.replace("别重复", "随便重复").replace("do not repeat", "repeat freely")
     monkeypatch.setattr(AI, "prompt", patched)
-    assert E.fingerprint() != fp
+    assert E.fingerprint(v1=True) != fp1                   # v1（AI_VOICE_V2=0）那一套
+    orig2 = V2.prompt
+
+    def patched2(rep, lang, recent=None, **kw):
+        s, u = orig2(rep, lang, recent, **kw)
+        return s, u.replace("别重复", "随便重复").replace("do not repeat", "repeat freely")
+    monkeypatch.setattr(V2, "prompt", patched2)
+    assert E.fingerprint() != fp                           # AI 语音 v2（默认）
 
 
 def test_eval_comments_know_english_champion_names():
@@ -580,7 +598,8 @@ def test_blocklist_round5_still_catches(bad):
 def test_fingerprint_renders_every_case_and_target():
     """每一题都有中英语音 + 短评，外加「最近开头」两条（reviewer 第 6 轮：缩进错位让 13 题的短评提示词漏出指纹）。"""
     keys = set(E.rendered_prompts())
-    assert len(keys) == len(K.ids()) * 3 + 2
+    assert len(keys) == len(K.ids()) * 3 + 2 + 1           # AI 语音 v2：加一条「开了脏话开关」的语音提示词
+    assert len(set(E.rendered_prompts(v1=True))) == len(K.ids_v1()) * 3 + 2
     for c in K.ids():
         assert {f"{c}|zh|voice", f"{c}|en|voice", f"{c}|zh|comments"} <= keys
 
@@ -802,6 +821,7 @@ def test_live_runs_the_semantic_judge_like_production(tmp_path, monkeypatch, ver
     """真跑也走语义判定：语音判成 harm → 退回（text_judge），和线上一样；短评只记软标记 judge_flag；判定失败放行。"""
     from seamstress import ai_judge as AJ
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-" + "SECRET" * 6)
+    monkeypatch.setattr(AI, "V2_DEFAULT", False)            # v1 台词那条路（AI_VOICE_V2=0）；v2 的判定见 tests/test_ai_voice_v2.py
     good = {r["case"] + r["lang"]: r["text"] for r in E.load_replay() if r["target"] == "voice"}
 
     def fake(method, url, headers, body, timeout):

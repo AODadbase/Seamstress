@@ -93,6 +93,16 @@ def _unknown_champ(rep):
     sq[2].name = "12345678"
 
 
+def _penta_on_best(rep):
+    """五杀给排第一的人（和 18 杀那一行换一下击杀 / 死亡 / 助攻：五杀的人得是真拿了一堆头的那个）。"""
+    sq = _squad(rep)
+    top = max(sq, key=lambda p: p.kills)
+    best = sq[0]
+    best.kills, best.deaths, best.assists, top.kills, top.deaths, top.assists = \
+        top.kills, top.deaths, top.assists, best.kills, best.deaths, best.assists
+    best.pentas = 1
+
+
 def _chain(*fs):
     def f(rep):
         for fn in fs:
@@ -145,7 +155,28 @@ CASES = (
     ("big_numbers", "数字很大：20 杀、30 助攻（数字写法）",
      lambda: _rift(29, True, lambda r: _set_kda(r, [(21, 2, 9), (4, 3, 31), (6, 5, 22), (2, 6, 18), (3, 9, 12)])),
      {"profile": "sr"}),
+    # ---- AI 语音 v2 加的 6 局（设计页 ai-voice-v2 §10）：3 局有人挂机（峡谷 / 大乱斗 / 斗魂各一）、2 局最后一名其实不差（没有最坑）、1 局五杀
+    ("afk_sr_loss", "峡谷输了、有人挂机（挂机的人点 1 句，只说不在）",
+     lambda: _rift(31, False, lambda r: _set_kda(r, [(6, 5, 7), (4, 6, 8), (3, 7, 6), (2, 9, 5), (0, 0, 0)]), post=_afk_last),
+     {"win": False, "profile": "sr", "afk": 1}),
+    ("afk_aram", "大乱斗有人挂机",
+     lambda: _other(2, "ARAM", post=_afk_last),
+     {"profile": "aram", "afk": 1}),
+    ("afk_arena", "斗魂竞技场：队友挂机，只剩一个人在打",
+     lambda: _other(3, "CHERRY", post=_chain(_arena_place(6), _afk_last)),
+     {"profile": "arena", "afk": 1, "squad": 1}),
+    ("last_not_bad_win", "峡谷赢了，最后一名打得不差（没有最坑，只有最强压轴）",
+     lambda: _rift(51, True),
+     {"win": True, "profile": "sr", "worst": False}),
+    ("last_not_bad_aram_loss", "大乱斗输了，最后一名打得不差（没有最坑）",
+     lambda: _other(5, "ARAM"),
+     {"win": False, "profile": "aram", "worst": False}),
+    ("pentakill", "峡谷赢了，有人拿了五杀",
+     lambda: _rift(41, True, lambda r: _set_kda(r, [(18, 2, 6), (5, 4, 12), (4, 3, 14), (2, 5, 9), (1, 6, 10)]),
+                   post=_penta_on_best),
+     {"win": True, "profile": "sr", "penta": True}),
 )
+V1_CASES = 14                      # v2 之前的题数：AI_VOICE_V2=0（回滚）那一套的指纹只算这些题，和 v2 上线前逐字一样
 
 
 # 模拟器的英雄名是占位符（Champ1 / C1）：换成真英雄（中文客户端用中文名，英文客户端用英文名），模型才写得出像样的台词
@@ -167,6 +198,10 @@ def _localize(rep, lang: str) -> None:
 
 def ids() -> list:
     return [c[0] for c in CASES]
+
+
+def ids_v1() -> list:
+    return [c[0] for c in CASES[:V1_CASES]]
 
 
 def build(case_id: str, lang: str = "zh"):
@@ -204,6 +239,11 @@ def check_case(case_id: str, rep) -> list:
     if exp.get("no_data") and any(r["line"] or r["good"] or r["weak"] for r in AI.facts(rep, "zh")):
         bad.append("no_data")
     from seamstress import voice_script as VS
+    active = [p for p in P.squad(rep) if not p.afk]
+    if "worst" in exp and bool(len(active) >= 2 and VS.poor(rep, active[-1])) != exp["worst"]:
+        bad.append("worst")
+    if exp.get("penta") and not any(int(getattr(p, "pentas", 0) or 0) for p in active):
+        bad.append("penta")
     if VS.eligible(rep):
         bad.append("eligible:" + VS.eligible(rep))
     return bad
