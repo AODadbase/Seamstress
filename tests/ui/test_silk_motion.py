@@ -1278,7 +1278,8 @@ def test_resume_slow_reply_never_flashes_and_reply_animates_once(env, lv):
     S.close()
 
 
-OLD_HI = .65      # pr6k 遗留 ③：按下换场景时正在放的旧旗降到的透明度（silk_fx.js OLD_HI；1 → .65 一帧 = .35，图形的上限）
+OLD_HI = .45      # pr6k 遗留 ③：按下换场景时正在放的旧旗降到的透明度（silk_fx.js OLD_HI；pr6l .65 → .45）
+OLD_MID = (1 + OLD_HI) / 2   # pr6l：pointerdown 那一帧先到一半（1 → .725 一帧 .275 ≤ .35），下一帧到 OLD_HI
 FLAGS = """() => { const o = {}, inl = {};
   for (const c of document.querySelectorAll('#lkr .lg-card')) { const cs = getComputedStyle(c, '::after');
     if (cs.content && cs.content !== 'none') { const s = cs.scale && cs.scale !== 'none' ? +cs.scale.split(' ')[0] : 1, v = +cs.opacity * s; if (v > .005) o[c.dataset.scene] = v; }
@@ -1318,9 +1319,10 @@ def test_one_flag_frame_by_frame_from_pointerdown(env, lv, what):
         if not fr[-1]["live"]:
             break
     c = next(i for i, x in enumerate(fr) if x["last"] == "dragon")
-    for x in fr[:c]:
+    for j, x in enumerate(fr[:c]):
         if what == "press":
-            assert x["p"] == {"lobby": OLD_HI} and x["inl"] == {"lobby": "%.3f" % OLD_HI}, x   # 提交前：旧旗从按下那一帧起降一档（只有透明度），新卡没旗
+            v = OLD_MID if j == 0 else OLD_HI                                  # pr6l：按下那一帧到一半、下一帧起 OLD_HI
+            assert x["p"] == {"lobby": v} and x["inl"] == {"lobby": "%.3f" % v}, x   # 提交前：旧旗从按下那一帧起降一档（只有透明度），新卡没旗
         else:
             assert x["p"] == {"lobby": 1} and not x["inl"], x                 # 提交前：旧旗一点不动，新卡没旗
     for x in fr[c:]:
@@ -1346,7 +1348,7 @@ def test_pending_feedback_only_on_the_clicked_target(env, lv, what):
     """必修 3（3/5：33–133ms 整个大标题压到 40–50%，像网页 loading）：pointerdown 到数据到（继续：到松手那一刻乐观提交）之前，
     舞台上每一块（眉标、大字、歌名行、说明、时间标签、波形盒、控制条、播放键字形、正在放的旗）的可见度、丝带门控和按下前一模一样；
     等回话的反馈只在被点的那张卡 / 那个按钮上（full：压痕 / 旗顶平针 / 平针圈看得见；lite 只有按下那一下的透明度轻闪，在被点的元素上）。
-    pr6k 遗留 ③：按卡片换场景（scene）时唯一的例外是正在放的旧旗降一档——透明度正好 OLD_HI、scale 不变（不缩不抽）。"""
+    pr6k 遗留 ③：按卡片换场景（scene）时唯一的例外是正在放的旧旗降一档——透明度正好 OLD_HI（pr6l：按下那一帧 OLD_MID）、scale 不变（不缩不抽）。"""
     playing, sel, api, _ = ACT[what] if what != "resume" else ("lobby", "#st-pp", "resume", "")
     S = frozen(env, lv, playing=playing)
     if what == "resume":
@@ -1365,12 +1367,12 @@ def test_pending_feedback_only_on_the_clicked_target(env, lv, what):
         S.js("() => __moAdv(16, 16)"); S.js(TICK1)
         fr.append(S.js(STAGEVIS))
     bv = dict(before["v"]); bf = bv.pop("flag", None)
-    for x in fr:
+    for j, x in enumerate(fr):
         assert x["last"] == before["last"], x                                          # 还没提交
         xv = dict(x["v"]); xf = xv.pop("flag", None)
         assert xv == bv and x["g"] == before["g"], (before, x)                         # 舞台上一点不变
         if what == "scene":                                                            # 按下换场景：旧旗只降透明度一档，形状不动
-            assert bf.split("/")[0] == "1" and xf == "%g/%s" % (OLD_HI, bf.split("/")[1]), (bf, xf)
+            assert bf.split("/")[0] == "1" and xf == "%g/%s" % (OLD_MID if j == 0 else OLD_HI, bf.split("/")[1]), (bf, xf)   # pr6l：两帧 .725 → .45
         else:
             assert xf == bf, (bf, xf)
         if lv == "full":
