@@ -684,6 +684,170 @@ def text_fit_lines(ty, s: str, maxw: float, lang: str, sizes=SLOT_U, weight=500)
     return {"lines": lines, "u": u, "ws": [W(x, u) for x in lines], "how": "cut"}
 
 
+# ---------------------------------------------------------------- 负局一句话让开织唛（名人堂胶囊）
+# 铂金及以上的负局卡：织唛缝在信息条那条中线上（cv.meta_cy = 字标基线那一档），正好在一句话那一块的右下；r13 的一句话按整条宽排，
+# 长句的行尾压在胶囊下面（UI 评审 report-gif-impl-fidelity：「Sworn Bond」盖住 "ga(ve)" 和 "you."，英文最坏卡句点离胶囊 0–5 px）。
+# 规则：一句话的墨迹离胶囊（含下沿 1u 的影）≥ CAP_CLEAR_PX 导出 px；版面排不下就先换竖向位置（居中 → 顶齐 → 底齐；
+# 顶齐 = 第一行墨迹顶离「全队」那一行 ROAST_TOP_PX），
+# 再多折一行（断点规矩同 text_fit_lines：句子池的手工断点留着，另一处按 _ok_split 找），都不行才降一档字号。胶囊不动、刊头不加高。
+CAP_CLEAR_PX = 8                       # 规格：离胶囊 ≥ 8 导出 px（≈ 2.7u）
+CAP_CLEAR_PAD = 3                      # 排版按画布墨迹量；导出缩一半（LANCZOS，支撑 3 导出 px）墨边最多外扩 3 导出 px，多留 3 px
+CAP_SHADOW = 1.0                       # 织唛下沿的影（report_skin.TAG["shadow"][0]，1u）也算胶囊
+ROAST_LINES_MAX = 3
+ROAST_TOP_PX = 13                      # 换了位置的一句话：第一行墨迹顶离织唛「全队」那一行（top）≥ 13 导出 px（≈ 4.3u）。
+#   r13 原排法（竖向居中）池里最近 4.26u；动效（report_motion）量静态余量要「外扩 2.5 px 后离别的墨迹 ≥ 9 px」= 11.5 px，再留 1.5 px
+
+
+def cap_keep(cv, F, x1) -> tuple | None:
+    """这张卡的织唛外框放大安全距（u）：(x0, y0, x1, y1)；没有织唛（非铂金 / 钻石名牌）→ None。
+    织唛在 frame 里才画（report_skin._tag：右缘 = 卡右边距 x1，中线 = cv.meta_cy），这里按同一套尺寸先算出来。"""
+    if not F.get("fam") or F.get("dia"):
+        return None
+    bx0, by0, bx1, by1 = RS.tag_box(cv, F["fam"], x1, None)
+    c = (CAP_CLEAR_PX + CAP_CLEAR_PAD) / C.SCALE
+    return (bx0 - c, by0 - c, bx1 + c, by1 + CAP_SHADOW + c)
+
+
+def _ink_box(ty, s: str, u: float, weight: int = 500) -> tuple:
+    """这一行的墨迹框（u，相对左端 x0 和墨迹中线 cy；画法同 _Type.draw）：(左, 上, 右, 下)，按字形的栅格框（getbbox）量，外扩 1 画布 px。"""
+    k = ty.k
+    px = 0.0
+    base = u * C.REPORT_FONTS["ink"]["sans"] * k
+    l_ = t_ = r_ = b_ = None
+    for f, t, _r in ty.runs(s, u, weight=weight):
+        bb = f.getbbox(t, anchor="ls")
+        if bb[2] > bb[0]:
+            l_ = px + bb[0] if l_ is None else min(l_, px + bb[0])
+            r_ = px + bb[2] if r_ is None else max(r_, px + bb[2])
+            t_ = bb[1] if t_ is None else min(t_, bb[1])
+            b_ = bb[3] if b_ is None else max(b_, bb[3])
+        px += f.getlength(t)
+    if l_ is None:
+        return (0.0, 0.0, 0.0, 0.0)
+    return ((l_ - 1) / k, (t_ + base - 1) / k, (r_ + 1) / k, (b_ + base + 1) / k)
+
+
+def _ink_hits(ty, x0, cy, s, u, keep, weight=500, box=None) -> bool:
+    """这一行（左对齐 x0、墨迹中线 cy，画法同 cv.text）有没有墨迹落进 keep（u）。先按字形框粗判，框碰到了才真画一遍量。"""
+    kx0, ky0, kx1, ky1 = keep
+    l_, t_, r_, b_ = box or _ink_box(ty, s, u, weight)
+    if cy + b_ <= ky0 or cy + t_ >= ky1 or x0 + r_ <= kx0 or x0 + l_ >= kx1:
+        return False
+    k = ty.k
+    ox, oy = math.floor(kx0 * k) / k, math.floor(ky0 * k) / k      # 整画布 px 平移：和画在卡上的栅格逐位相同
+    m = Image.new("L", (max(1, math.ceil((kx1 - ox) * k)), max(1, math.ceil((ky1 - oy) * k))), 0)
+    ty.draw(ImageDraw.Draw(m), x0 - ox, cy - oy, s, u, 255, weight=weight)
+    return m.getbbox() is not None
+
+
+def _splits(s: str, n: int, mark):
+    """s 断成 n 行的所有合规矩的断法（每一处都过 _ok_split；有手工断点时它必须是其中一处）。"""
+    if n == 1:
+        yield [s]
+        return
+    for i in range(1, len(s)):
+        if not _ok_split(s, i):
+            continue
+        a, b = s[:i].rstrip(), s[i:].lstrip()
+        rest_mark = None
+        if mark is not None and i != mark:
+            if mark < i or n == 2:
+                continue
+            rest_mark = mark - (len(s) - len(b))
+            if rest_mark <= 0 or rest_mark >= len(b):
+                continue
+        for tail in _splits(b, n - 1, rest_mark):
+            yield [a] + tail
+
+
+def roast_fit_clear(ty, s: str, x0: float, x1: float, top: float, bottom: float, lang: str, sizes, keep,
+                    weight: int = 500) -> dict | None:
+    """一句话在 [x0, x1] × [top, bottom] 里排，墨迹不进 keep。返回 {"lines", "u", "cys", "how", "anchor"}；排不下 → None。
+    顺序：字号从大到小；每一档先少折行（1 → 2 → 3 行），每种行数先试竖向居中（r13 原排法）、再顶齐、再底齐；
+    同一种摆法里断法按「各行占可用宽度的比例尽量一样」排（标点后断、两边不太悬殊的优先，同 text_fit_lines）。
+    有手工断点：先只用带它的断法，所有字号都不行再放开（同 text_fit_lines）。"""
+    s = " ".join(str(s or "").split())
+    memo: dict = {}
+
+    def W(t, u):
+        kk = (t, u)
+        if kk not in memo:
+            memo[kk] = ty.width(t, u, weight=weight)
+        return memo[kk]
+    boxes: dict = {}
+
+    def box(t, u):
+        kk = (t, u)
+        if kk not in boxes:
+            boxes[kk] = _ink_box(ty, t, u, weight)
+        return boxes[kk]
+    hits: dict = {}
+
+    def hit(t, cy, u):
+        kk = (t, cy, u)
+        if kk not in hits:
+            hits[kk] = _ink_hits(ty, x0, cy, t, u, keep, weight, box(t, u))
+        return hits[kk]
+
+    def cap(t, cy, u):
+        """这一行在 cy 上可用的宽：墨迹的上下碰到 keep 那几行 → 只到 keep 左边；否则整条宽。"""
+        _l, t_, _r, b_ = box(t, u)
+        return full if (cy + b_ <= keep[1] or cy + t_ >= keep[3]) else narrow
+
+    def room(t, cy, u):
+        """放得下：排版宽 ≤ 整条宽；碰到 keep 那几行的，墨迹右缘还要在 keep 左边。"""
+        return W(t, u) <= full and (cap(t, cy, u) == full or x0 + box(t, u)[2] <= keep[0])
+    mark = None
+    try:
+        from . import roast
+        mark = roast.team_break(s)
+    except Exception:
+        log.warning("句子池断点表读不到，按宽度平衡断行", exc_info=True)
+    full = x1 - x0
+    narrow = keep[0] - x0
+    gap = ROAST_TOP_PX / C.SCALE
+    for marks in ((mark, None) if mark else (None,)):
+        for u in sizes:
+            lh = round(u * 1.14, 1)
+            for n in range(1, ROAST_LINES_MAX + 1):
+                span = (n - 1) * lh
+                if span + u * 1.1 > bottom - top:
+                    break
+                mid = (top + bottom) / 2 - span / 2
+                for anchor in ("mid", "top", "bottom"):
+                    best = []
+                    for lines in _splits(s, n, marks if n > 1 else None):
+                        if anchor == "mid":
+                            c0 = mid
+                        elif anchor == "top":                 # 第一行的墨迹顶正好在 top + ROAST_TOP_PX
+                            c0 = top + gap - box(lines[0], u)[1]
+                        else:
+                            c0 = bottom - u * .55 - span
+                        cys = [c0 + i * lh for i in range(n)]
+                        if cys[0] - u * .55 < top - 1e-6 or cys[-1] + u * .55 > bottom + 1e-6:
+                            continue
+                        if cys[0] + box(lines[0], u)[1] < top + gap - 1e-6:
+                            continue
+                        if anchor != "mid" and abs(c0 - mid) < 1e-6:
+                            continue
+                        if not all(room(t, cy, u) for t, cy in zip(lines, cys)):
+                            continue
+                        ws = [W(t, u) for t in lines]
+                        r = [min(1.0, w / max(1.0, cap(t, cy, u))) for t, w, cy in zip(lines, ws, cys)]
+                        cost = max(r) - min(r)
+                        for a, wa, wb in zip(lines, ws, ws[1:]):
+                            if a[-1:] in PUNCT_BREAK and min(wa, wb) >= PUNCT_RATIO * max(wa, wb):
+                                cost -= 1.0
+                        best.append((cost, lines, cys))
+                    best.sort(key=lambda t: t[0])
+                    for _cost, lines, cys in best:
+                        if not any(hit(t, cy, u) for t, cy in zip(lines, cys)):
+                            how = "one" if n == 1 else ("mark" if marks else "balance") + ("3" if n == 3 else "")
+                            return {"lines": lines, "u": u, "cys": cys, "how": how, "anchor": anchor,
+                                    "ws": [W(t, u) for t in lines]}
+    return None
+
+
 # ---------------------------------------------------------------- 皮肤对象（charts 只认 layout / ground / frame / fallback）
 class FlagSkin:
     """D「拼旗」：版式 + 底布。inner = 本来要挂的名人堂皮肤（report_skin.Skin，铂金及以上第一名；None = 默认卡 / 黑铁）。
@@ -899,6 +1063,7 @@ def _card(rows, head, lang, curve, skin, compact=False):
         left = xb + 12
         cv.face = band
         F["ink"] = _banner_ink(lose, _tw(F, "u1b"))
+        F["cap_keep"] = cap_keep(cv, F, xr) if lose else None      # 负局一句话让开织唛（胶囊在信息条中线上，压在一句话那一块里）
         _slot(cv, head, lang, left, xm, xr, by, base_y, F, R8["roast_u"])
         if not lose and _tw(F, "u1b") and (F.get("slot") or {}).get("kind") == "match":   # [u1b] 金细线：比分大字下面一道，到卡右边距
             dy, lw = R11["u1b_under"]
@@ -1424,6 +1589,36 @@ def _meta_parts(head):
     return list(head.get("l1") or []), list(head.get("l2") or [])
 
 
+def roast_layout(ty, roast, lang, tx0, x1, top, bottom, sizes, keep=None) -> dict:
+    """横幅上的一句话（game 负局）：排在 [tx0, x1] × [top, bottom] 里，返回 text_fit_lines 的结果 + "cys"（每行墨迹中线）。
+    r13 原排法：逐级字号 text_fit_lines，竖向居中，上下放得下就用。keep = 织唛外框放大安全距（cap_keep；没有织唛 = None）：
+    原排法的墨迹碰不到 keep 就照原样（逐位不变）；碰到 → _roast_clear。"""
+    for cut in range(len(sizes)):
+        fit = text_fit_lines(ty, roast, x1 - tx0, lang, sizes[cut:])
+        u = fit["u"]
+        lh = round(u * 1.14, 1)
+        n = len(fit["lines"])
+        cys = [(top + bottom) / 2 + (i - (n - 1) / 2) * lh for i in range(n)]
+        if cys[0] - u * .55 >= top and cys[-1] + u * .55 <= bottom:
+            break
+    if keep and any(_ink_hits(ty, tx0, cy, ln, u, keep) for ln, cy in zip(fit["lines"], cys)):
+        return _roast_clear(ty, roast, tx0, x1, top, bottom, lang, sizes, keep)
+    return dict(fit, cys=cys)
+
+
+def _roast_clear(ty, roast, tx0, x1, top, bottom, lang, sizes, keep) -> dict:
+    """一句话（r13 横幅）让开织唛：roast_fit_clear；整句怎么都排不下（句子池里没有这种句子，AI 现生成的超长句）→ 每一行都按
+    胶囊左边的宽排（最小字号两行，放不下照 _safe_lines 截断），竖向居中。"""
+    fit = roast_fit_clear(ty, roast, tx0, x1, top, bottom, lang, sizes, keep)
+    if fit is None:
+        log.info("一句话让开织唛排不下，整句按胶囊左边的宽排：%s", roast)
+        fit = dict(text_fit_lines(ty, roast, keep[0] - tx0 - sizes[-1] * .25, lang, sizes[-1:]), anchor="mid")
+        lh = round(fit["u"] * 1.14, 1)
+        n = len(fit["lines"])
+        fit["cys"] = [(top + bottom) / 2 + (i - (n - 1) / 2) * lh for i in range(n)]
+    return fit
+
+
 def _slot(cv, head, lang, x0, xm, x1, by, base_y, F, sizes=SLOT_U):
     """标题块（舞台布右边）。
     有全队一句话（只在输局）：织唛「全队」+ 这一句（26u 起，至多两行，断点见 text_fit_lines）+ 信息条（右对齐、和字标同基线）。
@@ -1457,14 +1652,8 @@ def _slot(cv, head, lang, x0, xm, x1, by, base_y, F, sizes=SLOT_U):
             F["meta"] = (mx, ym, mx + ty.width(meta, xs, "num"))
             tx0 = x0
             top, bottom = ym + 10.0, F["H"] - 9.0
-            for cut in range(len(sizes)):
-                fit = text_fit_lines(ty, roast, x1 - tx0, lang, sizes[cut:])
-                u = fit["u"]
-                lh = round(u * 1.14, 1)
-                n = len(fit["lines"])
-                cys = [(top + bottom) / 2 + (i - (n - 1) / 2) * lh for i in range(n)]
-                if cys[0] - u * .55 >= top and cys[-1] + u * .55 <= bottom:
-                    break
+            fit = roast_layout(ty, roast, lang, tx0, x1, top, bottom, sizes, F.get("cap_keep"))
+            u, cys = fit["u"], fit["cys"]
             for ln, cy in zip(fit["lines"], cys):
                 cv.text(tx0, cy, ln, u, text, weight=500)
             cv.roast = True
