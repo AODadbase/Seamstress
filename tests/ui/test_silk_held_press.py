@@ -28,8 +28,16 @@ def env():
     srv.terminate()
 
 
-FREEZE = ("() => { window.__flowHold = true; window.__moManual = true; window.__vt = performance.now(); MUSIC.curPos = () => 30;"
-          " document.activeElement && document.activeElement.blur(); }")
+# 音浪的时间只走测试的虚拟时间（__vt），和真实时间、机器快慢无关（01-01 PR 192 CI：resume 丝带 4 帧内 .8998 < .9，本地 .95–1.03 每次不同）：
+#   ① index.html 那一个 rAF 从页面第一行脚本起就停着（INIT，不是载入完才停）——原来载入到冻结之间它按真实时间推过音浪，
+#      拍子计数 WV.beats / bAt 各次不同（0 或 1 拍），包络相位跟着变；
+#   ② __vt 从固定时刻起（原来是冻结那一刻的 performance.now()）；
+#   ③ WAKE：继续提交那一帧 waveWake 按 resumeNow 记的时刻推一步音浪——产品里那是 performance.now()，和 rAF 的时间戳同一个时基；
+#      测试里音浪的时钟是 __vt，这一步也按 __vt 推（原来按真实时间推：提交帧的柱高和之后各帧不在同一条时间线上，差多少看机器多忙）。
+INIT = "window.__flowHold = true;"
+FREEZE = ("() => { window.__flowHold = true; window.__moManual = true; window.__vt = 600000; MUSIC.curPos = () => 30;"
+          " document.activeElement && document.activeElement.blur();"
+          " const w0 = MUSIC.waveWake; MUSIC.waveWake = function () { if (MUSIC._WV.last) MUSIC._WV.last.t = window.__vt / 1000; return w0.apply(this, arguments); }; }")
 DEFER = """(name) => { const a0 = window.api; window.__defer = null;
   window.api = function (n, x) { if (n === name) { window.api = a0; return new Promise(res => { window.__defer = () => a0(n, x).then(res, res); }); } return a0.apply(this, arguments); }; }"""
 # 推一帧：full + 正在放时按同一虚拟时间喂一帧音浪（index.html 那一个 rAF 停着），再推共享时钟
@@ -43,12 +51,14 @@ ACT = {"scene": ("lobby", "#lg-dragon .lg-act", "test"), "song": ("lobby", "#st-
 
 
 def frozen(env, lv, playing):
-    S = SK.Stage(env, look="silk", motion=lv, playing=playing)
+    S = SK.Stage(env, look="silk", motion=lv, playing=playing, init_js=INIT)
     S.js(FREEZE)
     return S
 
 
 def pause_first(S):
+    for _ in range(30):                        # 先按虚拟时间放一段（暂停前活的音浪：能量 .62，同一条时间线），再按暂停
+        S.js(ADV)
     S.P.p.click("#st-pp"); S.P.p.wait_for_function("() => STAGE._ST.last.paused"); S.polls(2)
     for _ in range(30):
         S.js(ADV)

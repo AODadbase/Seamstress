@@ -45,11 +45,12 @@ def serve():
     return p, port
 
 
-def launch(pw, gc=False):
-    """gc=True：带 --expose-gc 启动，页面里的 gc() 真正做一次完整回收（量堆的测试要用，否则测到的是还没回收的垃圾）。"""
+def launch(pw, gc=False, args=()):
+    """gc=True：带 --expose-gc 启动，页面里的 gc() 真正做一次完整回收（量堆的测试要用，否则测到的是还没回收的垃圾）。args：另加的 Chromium 启动参数。"""
     kw = {"executable_path": CHROME} if os.path.exists(CHROME) else {}
-    if gc:
-        kw["args"] = ["--js-flags=--expose-gc"]
+    a = (["--js-flags=--expose-gc"] if gc else []) + list(args)
+    if a:
+        kw["args"] = a
     return pw.chromium.launch(**kw)
 
 
@@ -85,8 +86,10 @@ def big_hof(path=None, games=300, n_champs=170, seed=5, cycle=False):
 class Page:
     """一个浏览器页面。motion = full | lite | off；lang = zh | en。calls 记录每次接口调用（名字、参数）。"""
 
-    def __init__(self, browser, port, hof, w=1440, h=900, motion="full", lang="zh", stub=None, dpr=1, manual=False, page="music", init=None):
+    def __init__(self, browser, port, hof, w=1440, h=900, motion="full", lang="zh", stub=None, dpr=1, manual=False, page="music", init=None, init_js=None):
         self.ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=dpr)
+        if init_js:                               # 页面第一行脚本之前就生效的测试钩子（比如 __flowHold：载入期间那一个 rAF 不按真实时间推音浪）
+            self.ctx.add_init_script(init_js)
         self.p = self.ctx.new_page()
         self.hof, self.stub, self.errs, self.calls = hof, dict(stub or {}), [], []
         self.p.on("pageerror", lambda e: self.errs.append(str(e)))
