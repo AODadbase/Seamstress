@@ -498,3 +498,46 @@ def test_fee_paren_does_not_wrap_and_locked_said_once(env):
     assert P.js("() => document.querySelector('.pt-timer').textContent") == ""
     assert P.js("() => document.querySelector('.pt-pill').textContent") == "已锁定"
     P.close()
+
+
+def _layers(P):
+    """CDP LayerTree：整棵合成层树（开 LayerTree 之后截一张图逼出一帧，等第一次 layerTreeDidChange）。"""
+    cdp = P.ctx.new_cdp_session(P.p)
+    got = []
+    cdp.on("LayerTree.layerTreeDidChange", lambda e: got.append(e.get("layers") or []))
+    cdp.send("LayerTree.enable")
+    for _ in range(40):
+        P.p.screenshot()
+        if got and got[-1]:
+            break
+        P.p.wait_for_timeout(25)
+    assert got and got[-1], "没拿到合成层树"
+    return cdp, got[-1]
+
+
+@pytest.mark.parametrize("dpr", [1, 2])
+@pytest.mark.parametrize("w", [1280, 1440])
+@pytest.mark.parametrize("theme", ["", "ink", "blue-white"])
+def test_market_glyph_is_its_own_layer(env, theme, w, dpr):
+    """押注卡上 18px 的市场字形（.pt-glyph，512 视框缩到 18px）三个各自单独一层（will-change），层就是字形本身那 18×18。
+
+    起因（PR 178 的 test_nav_enter_identity[classic-lite] 偶发红）：字形在 y = 464.078 这种小数位置、跟整张卡画在页面那一层里；
+    切页第 0 帧整页重画，这块图块随机落进两种光栅结果（第一个字形上半部 13 级、31 个像素）。只把位置取整不够（本地压测照样翻）；
+    字形自己一层后，它本身不变就不跟着页面重新光栅化，结果只有一种。"""
+    b, port = env
+    init = (lambda S0: S0["general"].update(ui_theme=theme)) if theme else None
+    P = E.Page(b, port, None, w=w, h=900, stub=stubs(), page="party", dpr=dpr, init=init)
+    P.p.wait_for_function("() => document.querySelector('#pt .pt-mem') && window.PARTYUI && PARTYUI._S.rev === 1 && !PARTYUI._S.loading")
+    P.p.wait_for_timeout(300)
+    rects = P.js("() => [...document.querySelectorAll('#pt .pt-glyph')].filter(g => g.getClientRects().length)"
+                 ".map(g => { const r = g.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })")
+    assert len(rects) == 3, rects
+    cdp, layers = _layers(P)
+    pos = lambda l: ((l.get("transform") or [0] * 16)[12] + l.get("offsetX", 0), (l.get("transform") or [0] * 16)[13] + l.get("offsetY", 0))
+    for x, y, gw, gh in rects:
+        own = [l for l in layers if l.get("drawsContent") and (l.get("width"), l.get("height")) == (gw, gh)
+               and abs(pos(l)[0] - x) < 1 and abs(pos(l)[1] - y) < 1]
+        assert len(own) == 1, ("字形没有自己的一层", (x, y), [(l.get("width"), l.get("height"), pos(l)) for l in layers if l.get("drawsContent")])
+        why = cdp.send("LayerTree.compositingReasons", {"layerId": own[0]["layerId"]}).get("compositingReasons") or []
+        assert any("will-change" in r for r in why), why
+    P.close()
