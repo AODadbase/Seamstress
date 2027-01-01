@@ -779,6 +779,10 @@ def test_billable_chars_counts_chinese_characters_twice():
     assert AV.billable_chars("锤哥十八个助攻。") == 7 * 2 + 1
     assert AV.billable_chars("AOD 的 Jinx。") == 3 + 1 + 2 + 1 + 4 + 1
     assert AV.billable_chars(ZH_TEXT) > len(ZH_TEXT)
+    for ch in ("㐀", "丽", "𠀀", "漢"):                 # 扩展 A、兼容汉字、扩展 B、日文汉字：都是 2 个
+        assert AV.billable_chars(ch) == 2, ch
+    for ch in ("あ", "ア", "한", "。", "，", "Ａ", "〇"):    # 假名、韩文、全角标点、全角字母：1 个
+        assert AV.billable_chars(ch) == 1, ch
 
 
 def test_ai_clip_reports_billable_chars_for_each_synthesis(monkeypatch):
