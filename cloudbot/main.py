@@ -713,8 +713,10 @@ class CloudBot:
         客户端已经发过：不发文字，但调用方照样念）/ ""（没发出去、或这个频道已经有人发过；2026-12-28 起调用方也照样念，去重交给 voice_claim）。
         S4：带 guild_id + skip_if_guild_posted：同一服务器里客户端已经发过这一局（中转记了 dg:<服务器>:<局>）→ 中转回
         {ok, dup: true, reason: "guild_posted"}，云端让路（不发文字；语音照常，见 deliver）。客户端结算时立刻发，云端最早结束后 60 秒，时序天然支持。"""
-        from seamstress import discord_bot
-        g = self.cfg.report_settings(channel_id)
+        from seamstress import commentary, discord_bot
+        g = self.cfg.report_settings(channel_id, alias=self.guild_alias(guild_id))
+        if g.get("comment_alias"):                         # /代称：只有这个服务器的战报换句（rep 的拷贝；别的服务器、语音都用原来那份）
+            rep = commentary.with_alias(rep, g["comment_alias"])
         data = discord_bot.bundle(rep, g, None, dedup=True, player_images=False)
         if str(guild_id or "").isdigit():
             data["guild_id"] = str(guild_id)
@@ -838,6 +840,19 @@ class CloudBot:
         if not emit and code in ("ok", "not_first"):
             outcome(code, getattr(rep, "queue_id", 0), path, end_ms)
         return code
+
+    def guild_alias(self, guild_id):
+        """这个服务器的 /代称（中转的 alias 字段，和绑定表一起缓存）。读不到 / 没配 / 不合格 → None（短评照常）。
+        在线程池里调（可能要等一次绑定表请求）。词不进日志。"""
+        fn = getattr(self.links, "guild_settings", None)
+        if fn is None or not str(guild_id or "").isdigit():
+            return None
+        try:
+            from seamstress import comment_alias
+            return comment_alias.clean((fn(guild_id) or {}).get("alias"))
+        except Exception:
+            log.info("读不到服务器 %s 的代称，短评照常", links_mod.guild_tag(guild_id))
+            return None
 
     async def voice_on(self, guild_id) -> bool:
         """这个服务器开着语音播报吗（/语音）。绑定表缓存里有就不等网络；出错当开（和以前一样）。"""
