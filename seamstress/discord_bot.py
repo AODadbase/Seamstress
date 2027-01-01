@@ -969,11 +969,13 @@ def upload_players(g: dict, rep: P.Report, info: dict, timeout: float = 30, sess
     return False, str((j if isinstance(j, dict) else {}).get("error") or f"HTTP {r.status_code}")
 
 
-def upload_players_later(g: dict, rep: P.Report, info: dict, session=None) -> threading.Thread:
-    """后台线程里做 `upload_players()`（不挡住战报、面板、结算）。"""
+def upload_players_later(g: dict, rep, info: dict, session=None) -> threading.Thread:
+    """后台线程里做 `upload_players()`（不挡住战报、面板、结算）。rep 可以是一局，也可以是返回一局的函数（在线程里才算：
+    例如 `commentary.for_discord` 要拷贝短评，放到后台做）。"""
     def run():
         try:
-            ok, err = upload_players(g, rep, info, session=session)
+            r = rep() if callable(rep) else rep
+            ok, err = upload_players(g, r, info, session=session)
             if not ok:
                 log.info("每人图片补发失败（%s）：下拉回执保持文字版", err)
         except Exception:

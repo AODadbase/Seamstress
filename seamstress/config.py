@@ -180,6 +180,8 @@ DEFAULT_GENERAL = {
     "ai_deepseek_model": "",          # 隐藏：只在 config.toml 里改；空 = ai_voice.DEEPSEEK_MODEL
     # ---- AI 战报短评（ai_comments.py）：DeepSeek 写每人一句（和 AI 语音共用 ai_deepseek_key 和每日上限）；没有密钥 = 句子池 ----
     "report_ai_comments": False,
+    # ---- 服务器自定义代称（2027-01-01，comment_alias.py）：「打得菜」的圈内说法，短评里后段数据差的人一局最多被说一次；默认关、只存本机 ----
+    "comment_alias": {"on": False, "term": "", "heavy": []},
     # ---- 2.5.0 离线称号（title_cloud.py）：我装备的称号同步到官方中转，我没开软件时队友的战报里也显示 ----
     "fame_cloud": None,           # None = 默认（官方中转开、自部署中转关，PM）；True / False = 用户在设置里选过
 }
@@ -210,7 +212,7 @@ NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key"
                           "ai_daily_cap")
 
 # AI 战报短评（设置 › 战报 › 战报内容）
-NEW_GENERAL_KEYS_AI_COMMENTS = ("report_ai_comments",)
+NEW_GENERAL_KEYS_AI_COMMENTS = ("report_ai_comments", "comment_alias")
 # 界面主题（V4 墨白 / 蓝白；赛后小窗的图跟着换底色，overlay.theme_setting 读）
 NEW_GENERAL_KEYS_UI_THEME = ("ui_theme", "theme_hint_v")
 # 配乐屏外观（round9 PR-2；显示偏好，不进预设）
@@ -622,6 +624,9 @@ def _clean_general(k: str, v):
             return 0.8
     if k == "voice_when":
         return v if v in ("both", "win", "loss") else "both"
+    if k == "comment_alias":                              # 代称：{on, term ≤ 8, heavy ≤ 3}；词不合格（含敏感词）→ 关掉、清空
+        from . import comment_alias
+        return comment_alias.clean_setting(v)
     if k == "fame_cloud":                                 # 2.5.0：None = 没选过（按中转模式取默认）
         return None if v is None else bool(v)
     if k == "title_frame":

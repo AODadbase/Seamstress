@@ -580,6 +580,7 @@ FLOW.report = (sec, g, ctx) => {
   const tbw = el('div', 'inl'); tbw.append(aiTb);
   keyRow.append(aiLast, tbw, aiRes);
   paintAiGen();
+  aliasRow(g, row);      // 自定义代称（comment_alias，只存本机设置）
   row(t('set_dc_ach'), swCtl(() => g.discord_achievements !== 'off', v => g.discord_achievements = v ? 'button' : 'off'), t('set_dc_ach_d'));
   row(t('set_dc_layout'), selCtl([['wide', t('dc_layout_wide')], ['tall', t('dc_layout_tall')]], g.discord_card_layout || 'wide', v => g.discord_card_layout = v), t('set_dc_layout_d'));
 };
@@ -606,6 +607,33 @@ function fameCloudRow(g, row) {
   r.querySelector('.lb').append(st, cp);
   refresh();
   return r;
+}
+// 自定义代称（2027-01-01）：一个「打得菜」的圈内说法，短评里后段数据确实差的人一局最多被说一次；加重英雄最多 3 个。
+// 和后端 comment_alias.term_problem 同一套字符 / 长度规则（敏感词只在后端查：不合格的词存的时候就清掉；认不出的英雄也丢掉）。
+// 默认关，只存这台电脑；只进软件里的战报和自己的 Webhook / 自带机器人，官方机器人的服务器只认那个服务器的 /代称
+const ALIAS_RE = /^[A-Za-z0-9_\-\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]{1,8}$/, ALIAS_LETTER_RE = /[A-Za-z\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+function aliasRow(g, row) {
+  const cur = () => (g.comment_alias && typeof g.comment_alias === 'object') ? g.comment_alias : {on: false, term: '', heavy: []};
+  const term = el('input', 'field al-term'); term.maxLength = 8; term.spellcheck = false; term.autocomplete = 'off';
+  term.value = cur().term || ''; term.placeholder = t('set_alias_term_ph'); term.setAttribute('aria-label', t('set_alias_term'));
+  const heavy = el('input', 'field al-heavy'); heavy.spellcheck = false; heavy.autocomplete = 'off';
+  heavy.value = (cur().heavy || []).join(', '); heavy.placeholder = t('set_alias_heavy_ph'); heavy.setAttribute('aria-label', t('set_alias_heavy'));
+  const note = el('small', 'vc-ai-st warn'); note.setAttribute('aria-live', 'polite');
+  let box = null;
+  const paint = () => {
+    const a = cur();
+    if (box) box.hidden = !a.on;
+    const n = [...a.term].length, cjk = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(a.term);
+    note.textContent = !a.on ? '' : !a.term ? t('set_alias_empty')
+      : !(ALIAS_RE.test(a.term) && ALIAS_LETTER_RE.test(a.term) && n >= 2 && (cjk || n >= 3)) ? t('set_alias_bad') : '';
+  };
+  const set = patch => { g.comment_alias = {...cur(), ...patch}; paint(); };
+  term.oninput = () => set({term: term.value.trim()});
+  heavy.oninput = () => set({heavy: heavy.value.split(/[,，、]/).map(x => x.trim()).filter(Boolean).slice(0, 3)});
+  row(t('set_alias'), swCtl(() => !!cur().on, v => set({on: v})), t('set_alias_d'));
+  box = row(t('set_alias_term'), null, t('set_alias_term_d')); box.classList.add('col', 'al-row');
+  box.append(term, heavy, note);
+  paint();
 }
 // 面板里自己的 card / row（voiceCard 用同样的签名）
 function rowsIn(host) {

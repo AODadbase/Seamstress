@@ -78,6 +78,18 @@ FACTS = ("has_carry", "role_jungle", "role_laner", "role_in_lane") + tuple(f"{h}
 DIM_FACT_RE = re.compile(r"^(hi|lo):")
 CARRY_GAP = 6.0                        # "明显高于全场平均"：内部分（显示约 0.8）
 PLACEHOLDERS = ("k", "d", "a", "kda", "share", "kp", "cs", "dead", "tshare", "cc", "min", "dmgk", "heal")
+# 服务器自定义代称（2027-01-01，`comment_alias`）：句子池里一组单独的句子（trigger = "alias"，requires 里带 "alias"），
+# 只在这一局配了代称时才可能用（`apply_alias`），平时的选句永远挑不到。占位符 {代称} = 那个词，{英雄} = 这个人的英雄名
+# （按语言）；这两个占位符只许出现在这一组。alias:heavy = 他用的是加重英雄之一；alias:bard = 加重英雄里有巴德、他就在玩巴德；
+# alias:feed = 他这局确实「送」（feed 触发词成立：「死得比兵还密」要它）。
+ALIAS_TRIGGER = "alias"
+ALIAS_FACTS = ("alias", "alias:heavy", "alias:bard", "alias:feed")
+ALIAS_PH = ("代称", "英雄")
+# 能用代称的「真毛病」（后段里打得不差只是垫底的 decent_but_last 不算）；斗魂：输 = 下半区出局，赢 = 被带着走
+ALIAS_WEAK = {"sr": frozenset({"feed", "no_damage", "lane_lost", "invisible", "afk_like", "useless_tank"}),
+              "aram": frozenset({"feed", "no_damage", "invisible", "afk_like", "useless_tank"}),
+              "arena": {"loss": frozenset({"arena_early_out"}), "win": frozenset({"arena_passenger"})}}
+ALIAS_RATE = 0.5                       # 有人够格时，这一局用代称的概率（按对局定种子；一半的局照常，不然每局都是同一个梗）
 _PH_RE = re.compile(r"\{(\w*)\}")
 # 池文件读不到 / 全坏（不该发生）时的保底：每档一句，保证战报照出
 FALLBACK = (
@@ -106,6 +118,11 @@ def valid_line(o) -> str:
             return f"missing {k}"
     if o["mode"] not in MODES or o["band"] not in BANDS or o["result"] not in RESULTS:
         return "bad mode / band / result"
+    req = o.get("requires", [])
+    if not isinstance(req, list):
+        return "bad requires"
+    if o["trigger"] == ALIAS_TRIGGER or any(r in ALIAS_FACTS for r in req):
+        return _valid_alias(o, req)
     if TRIGGER_BAND.get(o["trigger"]) != o["band"]:
         return "trigger does not belong to this band"
     if o["trigger"] in SR_ONLY and o["mode"] != "sr":
@@ -114,10 +131,34 @@ def valid_line(o) -> str:
         return "arena-only trigger outside arena"
     if any(ph not in PLACEHOLDERS for lg in ("zh", "en") for ph in _PH_RE.findall(o[lg])):
         return "unknown placeholder"
-    req = o.get("requires", [])
-    if not isinstance(req, list) or any(r not in FACTS for r in req):
+    if any(r not in FACTS for r in req):
         return "bad requires"
     return ""
+
+
+def _valid_alias(o: dict, req: list) -> str:
+    """代称那一组：trigger = alias、只在后段、requires 里有 alias；中英两句都得有 {代称}；{英雄} 只在加重那一档。"""
+    if o["trigger"] != ALIAS_TRIGGER or "alias" not in req:
+        return "alias lines need trigger alias + requires alias"
+    if o["band"] != "bottom":
+        return "alias lines are bottom band only"
+    if any(r not in FACTS and r not in ALIAS_FACTS for r in req):
+        return "bad requires"
+    if "alias:bard" in req and "alias:heavy" not in req:
+        return "bard line must be heavy"
+    for lg in ("zh", "en"):
+        phs = _PH_RE.findall(o[lg])
+        if any(ph not in PLACEHOLDERS + ALIAS_PH for ph in phs):
+            return "unknown placeholder"
+        if phs.count("代称") != 1:
+            return "alias line needs exactly one {代称}"
+        if "英雄" in phs and "alias:heavy" not in req:
+            return "{英雄} only in the heavy tier"
+    return ""
+
+
+def is_alias(line: dict) -> bool:
+    return line.get("trigger") == ALIAS_TRIGGER
 
 
 def pool_path() -> str:
@@ -136,7 +177,7 @@ def load_pool(path: str | None = None) -> list:
     except OSError:
         key = (path, 0)
     if key not in _pool_cache:
-        lines, seen = [], set()
+        lines, alias, seen = [], [], set()
         try:
             with open(path, encoding="utf-8") as f:
                 raw = json.load(f)
@@ -146,13 +187,21 @@ def load_pool(path: str | None = None) -> list:
                     log.warning("短评池里的一条不合格，已跳过：%s（%s）", (o or {}).get("id") if isinstance(o, dict) else o, why or "duplicate id")
                     continue
                 seen.add(o["id"])
-                lines.append(dict({k: o[k].strip() for k in ("id", "mode", "band", "result", "trigger", "zh", "en")},
-                                  requires=list(o.get("requires") or [])))
+                (alias if is_alias(o) else lines).append(dict({k: o[k].strip() for k in ("id", "mode", "band", "result", "trigger", "zh", "en")},
+                                                              requires=list(o.get("requires") or [])))
         except (OSError, ValueError) as e:
             log.warning("短评池读不到（%s），用保底句子", e)
         _pool_cache.clear()
         _pool_cache[key] = lines or [dict(o) for o in FALLBACK]
+        _pool_cache[("alias",) + key] = alias
     return _pool_cache[key]
+
+
+def alias_pool(path: str | None = None) -> list:
+    """句子池里代称那一组（`load_pool` 不返回它们：平时的选句永远挑不到）。"""
+    path = path or pool_path()
+    load_pool(path)
+    return next((v for k, v in _pool_cache.items() if k[0] == "alias"), [])
 
 
 def usable(line: dict, profile: str, result: str) -> bool:
@@ -510,6 +559,193 @@ def render(line: dict, c: dict, lang: str) -> str:
         return ""
 
 
+# ---------------------------------------------------------------- 服务器自定义代称（2027-01-01）
+def alias_weak(c: dict) -> bool:
+    """这个人够不够格被说「打得像 {代称}」：后段、而且有一个真毛病（ALIAS_WEAK；斗魂按输赢分）。"""
+    if c.get("band") != "bottom" or c.get("afk") or not c.get("rated", True):
+        return False
+    prof = c.get("profile") or "sr"
+    weak = ALIAS_WEAK.get(prof, ALIAS_WEAK["sr"])
+    if isinstance(weak, dict):
+        weak = weak["win" if c.get("win") else "loss"]
+    return bool(set(c.get("triggers") or ()) & weak)
+
+
+def alias_facts(p, c: dict, alias: dict) -> set:
+    from . import comment_alias as CA
+    out = {"alias"}
+    if CA.is_heavy(p, alias):
+        out.add("alias:heavy")
+        if CA.is_bard(p) and CA.heavy_bard(alias):
+            out.add("alias:bard")
+    if "feed" in (c.get("triggers") or ()):
+        out.add("alias:feed")
+    return out
+
+
+def render_alias(line: dict, c: dict, lang: str, term: str, champ: dict) -> str:
+    """代称句 → 成品（{代称} = 词，{英雄} = 这门语言的英雄名；填不了 → ""）。长度在填好以后查（`alias_line`）。"""
+    s = line["zh" if lang == "zh" else "en"]
+    hero = str((champ or {}).get(lang) or "")
+    if "{英雄}" in s and not hero:
+        return ""
+    try:
+        return s.format(**_values(c), **{"代称": term, "英雄": hero})
+    except (KeyError, IndexError, ValueError):
+        return ""
+
+
+def alias_line(p, c: dict, alias: dict, game_id, chan: dict | None = None) -> tuple:
+    """给这个人挑一句代称句 → (句子, {"zh", "en"}) / (None, None)。加重英雄 → 先在加重那一档里挑（巴德那句只给巴德），
+    一句都放不下再退回普通档。中英两句都得在填好以后 ≤ MAX_LEN；放不下的句子跳过。"""
+    from . import comment_alias as CA
+    facts = alias_facts(p, c, alias) | set(c.get("facts") or ()) | place_facts(c)
+    prof, result = c.get("profile") or "sr", "win" if c.get("win") else "loss"
+    champ = CA.champ_names(p)
+    rng = random.Random(f"{game_id}|{c.get('key')}|alias")
+    chan = chan or {}
+    ok = []
+    for ln in alias_pool():
+        if not usable(ln, prof, result) or not set(ln.get("requires") or ()) <= facts:
+            continue
+        got = {lg: render_alias(ln, c, lg, alias["term"], champ) for lg in ("zh", "en")}
+        if all(0 < len(got[lg]) <= MAX_LEN[lg] for lg in ("zh", "en")):
+            ok.append((ln, got))
+    heavy = [x for x in ok if "alias:heavy" in x[0]["requires"]]
+    cands = heavy or ok
+    if not cands:
+        return None, None
+    ws = [weight(ln, chan, False) for ln, _g in cands]
+    x = rng.random() * sum(ws)
+    for (ln, got), w in zip(cands, ws):
+        x -= w
+        if x < 0:
+            return ln, got
+    return cands[-1]
+
+
+def alias_gate(rep) -> bool:
+    """这一局用不用代称（ALIAS_RATE，按对局定种子）：句子池和 AI 提示词同一个开关，重画同一局结果不变。"""
+    return random.Random(f"alias|{getattr(rep, 'game_id', '')}").random() < ALIAS_RATE
+
+
+def mark_alias(state: dict, ctxs: list) -> None:
+    """meta 里记下每个人够不够格被说代称（alias_ok = `alias_weak`）：AI 那一路按它查（打得不差只是垫底的人不许用）。"""
+    meta = state.setdefault("meta", {})
+    for p, c in ctxs:
+        meta[p.key] = dict(meta.get(p.key) or {}, alias_ok=alias_weak(c))
+
+
+def apply_alias(rep, state: dict, ctxs: list, alias: dict | None, chan: dict | None = None) -> str:
+    """一局最多一句代称句：够格的人（`alias_weak`）里先挑用加重英雄的，再挑分最低的，换掉他池里那一句。
+    `alias_gate` 开着的局才用。原来那一句留在 state["pre_alias"]（语音只念它、官方机器人的服务器发它）。
+    → 换了谁（玩家 key）/ ""。词不进日志。"""
+    if not alias or not ctxs or not state.get("zh") or not state.get("en"):
+        return ""
+    mark_alias(state, ctxs)
+    if not alias_gate(rep):
+        return ""
+    from . import comment_alias as CA
+    cands = [(p, c) for p, c in ctxs if alias_weak(c) and p.key in state["zh"] and p.key in state["en"]]
+    cands.sort(key=lambda pc: (not CA.is_heavy(pc[0], alias), pc[1]["total"], -int(pc[1].get("pos", 0))))
+    for p, c in cands:
+        ln, got = alias_line(p, c, alias, getattr(rep, "game_id", ""), chan)
+        if ln is None:
+            continue
+        ids = state.get("ids") if isinstance(state.get("ids"), dict) else {}
+        state["pre_alias"] = {"key": p.key, "zh": state["zh"][p.key], "en": state["en"][p.key], "id": ids.get(p.key, "")}
+        state["zh"][p.key], state["en"][p.key] = got["zh"], got["en"]
+        if isinstance(state.get("ids"), dict):
+            state["ids"][p.key] = ln["id"]
+        state["alias"] = p.key
+        log.info("短评代称：这一局用了一次（%s）", "加重" if "alias:heavy" in ln["requires"] else "普通")
+        return p.key
+    return ""
+
+
+def _copy_state(st: dict) -> dict:
+    return {k: ({kk: (dict(vv) if isinstance(vv, dict) else vv) for kk, vv in v.items()} if isinstance(v, dict) else v)
+            for k, v in st.items()}
+
+
+def with_alias(rep, alias) -> object:
+    """云端：同一局发到几个服务器，只有配了代称的那个服务器的战报里换句（rep 的浅拷贝 + 短评的拷贝；原来那一局不动、不记历史）。
+    没配 / 不合格 / 这一局没有可换的 → 原样返回 rep。"""
+    import copy
+    from . import comment_alias as CA
+    alias = CA.clean(alias)
+    st = getattr(rep, "comments", None)
+    if not alias or not isinstance(st, dict) or not st.get("zh") or not st.get("en") or st.get("alias"):
+        return rep
+    try:
+        ps = eligible(rep)
+        ctxs = [(p, player_context(p, rep)) for p in ps]
+        new = _copy_state(st)
+        if not apply_alias(rep, new, ctxs, alias):
+            return rep
+    except Exception:
+        log.warning("短评代称出错，这个服务器的战报照常", exc_info=True)
+        return rep
+    out = copy.copy(rep)
+    out.comments = new
+    out.comment_alias = alias
+    return out
+
+
+def without_alias(rep) -> object:
+    """这一局换过代称句 → 浅拷贝，换回原来那一句（官方机器人的服务器 / 不许用本机代称的地方）；没换过 → rep 本身。"""
+    import copy
+    st = getattr(rep, "comments", None)
+    if not isinstance(st, dict) or not st.get("alias"):
+        return rep
+    new = _copy_state(st)
+    pre, k = new.pop("pre_alias", None) or {}, new.pop("alias")
+    for lg in ("zh", "en"):
+        if isinstance(new.get(lg), dict):
+            if pre.get("key") == k and pre.get(lg):
+                new[lg][k] = pre[lg]
+            else:
+                new[lg].pop(k, None)                      # 没有原句可换（不该发生）：这个人这局不带短评，也不带代称
+    if isinstance(new.get("ids"), dict):
+        if pre.get("id"):
+            new["ids"][k] = pre["id"]
+        else:
+            new["ids"].pop(k, None)
+    out = copy.copy(rep)
+    out.comments = new
+    out.comment_alias = None
+    return out
+
+
+def for_discord(rep, g: dict | None) -> object:
+    """发到 Discord 之前：官方机器人（Link 模式）的服务器不许用本机代称 → `without_alias`；其余原样。"""
+    from . import comment_alias as CA
+    return rep if CA.discord_allowed(g) else without_alias(rep)
+
+
+def voice_line(rep, p, lang: str) -> str:
+    """语音念的那一句：这个人这局拿了代称句 → 念原来那一句（语音永远不念代称）；原句没有 → ""。"""
+    st = getattr(rep, "comments", None) or {}
+    k = getattr(p, "key", p)
+    if st.get("alias") and st.get("alias") == k:
+        pre = st.get("pre_alias") or {}
+        return str(pre.get(lang) or "").strip() if pre.get("key") == k else ""
+    line = str((st.get(lang) or {}).get(k) or "").strip()
+    from . import comment_alias as CA
+    a = CA.of_rep(rep)
+    return "" if a and CA.mentions(line, a["term"]) else line
+
+
+def voice_line_id(rep, p) -> str:
+    """语音素材里这个人的句子 id（同 `voice_line`：代称句换回原来那一句的 id）。"""
+    st = getattr(rep, "comments", None) or {}
+    k = getattr(p, "key", p)
+    if st.get("alias") and st.get("alias") == k:
+        pre = st.get("pre_alias") or {}
+        return str(pre.get("id") or "") if pre.get("key") == k else ""
+    return str((st.get("ids") or {}).get(k) or "")
+
+
 # ---------------------------------------------------------------- 最近用过的句子（本机）
 CHANNEL_KEEP = 200                     # 频道历史留这么多局（桌面端）：这些局重画时直接沿用当时挑的那一句
 SALT_KEY = "salt:"                     # 每个安装自己的随机盐。盐默认和数据存在同一个文件：别人拿不到这个文件就没法把散列对上
@@ -733,7 +969,7 @@ def _before(rows: list, gid: str, gid_of) -> list:
 
 
 def ids_of_pool() -> set:
-    return {ln["id"] for ln in load_pool()} | {ln["id"] for ln in FALLBACK}
+    return {ln["id"] for ln in load_pool()} | {ln["id"] for ln in alias_pool()} | {ln["id"] for ln in FALLBACK}
 
 
 def scope_of(rep) -> list:
@@ -1003,6 +1239,8 @@ def _fill(rep, tone: str, state: dict) -> None:
             state["ids"] = dict(g.get("picked") or {})          # 句子池里的 id（模型出的句子没有）
     state["by"] = by                     # 实际出句的 provider（只进读屏替代文字的前缀与日志；可见文字里不署名）
     state["meta"] = {p.key: {"band": c["band"], "trigger": c["trigger"]} for p, c in ctxs}
+    from . import comment_alias as CA
+    apply_alias(rep, state, ctxs, CA.of_rep(rep), chan)      # 配了代称（这台电脑的设置）：最多换一个人的句子
     have = min(len(state["zh"]), len(state["en"]))
     state["status"] = "ok" if have >= len(ps) else ("partial" if have else "failed")
     state["at"] = time.time()

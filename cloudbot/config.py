@@ -112,10 +112,13 @@ class Config:
             out.append("RELAY_URL（要以 https:// 开头）")
         return out
 
-    def report_settings(self, channel_id: str) -> dict:
+    def report_settings(self, channel_id: str, alias=None) -> dict:
         """交给 seamstress.discord_bot.bundle / post_info 的"设置"：自带机器人模式（Authorization: Bot <官方 token>），
-        频道 = 语音频道 id（发到它自带的文字聊天），中转 = RELAY_URL。没有名人堂 / SS币：这两段关掉。"""
-        return {"discord_mode": "bot", "discord_bot_token": self.discord_token, "discord_channel_id": str(channel_id),
+        频道 = 语音频道 id（发到它自带的文字聊天），中转 = RELAY_URL。没有名人堂 / SS币：这两段关掉。
+        alias = 这个频道所在服务器的 /代称（中转的 alias 字段，`CloudBot.guild_alias` 读）→ comment_alias（再校验一遍；
+        不合格 / 没配 = None，短评照常）。只给这个服务器的频道用。"""
+        from seamstress import comment_alias
+        return {"comment_alias": comment_alias.clean(alias),"discord_mode": "bot", "discord_bot_token": self.discord_token, "discord_channel_id": str(channel_id),
                 "relay_mode": "custom", "party_relay": self.relay_url, "language": self.language,
                 "discord_radar": True, "discord_coins": False, "fame_announce": False, "discord_comments": True,
                 "discord_card_layout": "wide", "commentary_provider": "template",

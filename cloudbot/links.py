@@ -32,6 +32,7 @@ class LinkCache:
         self.clock, self.ttl = clock, ttl
         self.cache: dict = {}                # guild → (到期时刻, {user_id: rec})
         self.settings: dict = {}             # guild → 中转最后一次给的服务器设置
+        self.settings_at: dict = {}          # guild → 最后一次从中转拿到设置的时刻（clock）
         self.lock = threading.Lock()
         self.off_file = off_file
         self.off: set = self._load_off()     # 关着语音的服务器（上一次已知值，落盘）
@@ -42,6 +43,16 @@ class LinkCache:
         gid = str(guild_id)
         self.get(gid)
         with self.lock:
+            return dict(self.settings.get(gid) or {})
+
+    def fresh_settings(self, guild_id, max_age: float = 300.0) -> dict | None:
+        """这个服务器的设置，只要最近 max_age 秒内真从中转拿到过（/代称 用：中转连不上太久就当没配，不拿旧的词发）；否则 None。"""
+        gid = str(guild_id)
+        self.get(gid)
+        with self.lock:
+            at = self.settings_at.get(gid)
+            if at is None or self.clock() - at > max_age:
+                return None
             return dict(self.settings.get(gid) or {})
 
     def voice_on(self, guild_id) -> bool:
@@ -58,6 +69,7 @@ class LinkCache:
         off = isinstance(v, dict) and v.get("on") is False
         with self.lock:
             self.settings[gid] = st
+            self.settings_at[gid] = self.clock()
             was = gid in self.off
             if off == was:
                 return

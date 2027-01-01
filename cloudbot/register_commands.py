@@ -1,4 +1,5 @@
-"""注册官方 Seamstress 机器人的斜杠命令：/绑定 /link（riot_id、region 两个可选项）、/解绑 /unlink、/连接软件 /connect、/最近对战 /recent。
+"""注册官方 Seamstress 机器人的斜杠命令：/绑定 /link（riot_id、region 两个可选项）、/解绑 /unlink、/连接软件 /connect、/最近对战 /recent、
+/语音 /voice、/代称 /nickname（后两个只有「管理服务器」的人看得到）。
 
 命令由中转处理（官方应用的交互端点 = <官方中转>/discord/interactions，见 relay/src/index.js 的 slashCommand）；这里告诉 Discord
 "有这几个命令"，并且 env 里有 RELAY_URL 时顺手把官方应用的交互端点（Interactions Endpoint URL）指到中转——没指过去的话
@@ -94,6 +95,34 @@ def _voice_options(zh: bool) -> list:
     ]
 
 
+def _alias_options(zh: bool) -> list:
+    """/代称 /nickname 的子命令：设置（词 + 最多 3 个加重英雄）/ 查看 / 关闭 / 试一句。子命令名在中文命令里直接写中文，
+    英文命令里用英文名 + name_localizations（中转两种都认）；选项名两边一样（term / hero1–3），中文界面显示本地化的名字。"""
+    def d(zh_text, en_text, tw_text):
+        return {"description": zh_text} if zh else {"description": en_text, "description_localizations": {"zh-CN": zh_text, "zh-TW": tw_text}}
+
+    def n(en_name, zh_name, tw_name):
+        return {"name": zh_name} if zh else {"name": en_name, "name_localizations": {"zh-CN": zh_name, "zh-TW": tw_name}}
+
+    def opt(name, zh_name, tw_name, required, *desc, max_length):
+        o = {"type": 3, "name": name, "required": required, "max_length": max_length, **d(*desc)}
+        o["name_localizations"] = {"zh-CN": zh_name, "zh-TW": tw_name}
+        return o
+    heroes = [opt(f"hero{i}", f"加重英雄{i}", f"加重英雄{i}", False, "用这个英雄打差了说得更重（英雄名，例如 Bard）",
+                  "Champion that gets the heavier lines when played badly (e.g. Bard)", "用這個英雄打差了說得更重（英雄名，例如 Bard）",
+                  max_length=24) for i in (1, 2, 3)]
+    return [
+        {"type": 1, **n("set", "设置", "設定"), **d("设一个代称：后段数据确实差的人会被说「打得像 它」，一局最多一次",
+                                                   "Set a nickname: a bottom player with bad stats may be told they played like it (once a game at most)",
+                                                   "設一個代稱：後段數據確實差的人會被說「打得像 它」，一局最多一次"),
+         "options": [opt("term", "词", "詞", True, "1–8 个字：汉字、字母、数字、_ 或 -", "1–8 characters: letters, CJK, digits, _ or -",
+                         "1–8 個字：漢字、字母、數字、_ 或 -", max_length=8)] + heroes},
+        {"type": 1, **n("view", "查看", "查看"), **d("看现在的代称和加重英雄", "Show the current nickname and heavy champions", "看現在的代稱和加重英雄")},
+        {"type": 1, **n("off", "关闭", "關閉"), **d("关掉代称", "Turn the nickname off", "關掉代稱")},
+        {"type": 1, **n("try", "试一句", "試一句"), **d("给你看一句示例（只有你看得到）", "Show a sample line (only you can see it)", "給你看一句示例（只有你看得到）")},
+    ]
+
+
 def commands(max_count: int = 30) -> list:
     return [
         {"name": "link", "type": 1, "description": "Link your Riot ID so match reports are posted automatically",
@@ -128,6 +157,12 @@ def commands(max_count: int = 30) -> list:
          "options": _voice_options(False), "default_member_permissions": MANAGE_GUILD, **GUILD_ONLY},
         {"name": "语音", "type": 1, "description": "开关这个服务器的语音播报、设每日 AI 语音上限",
          "options": _voice_options(True), "default_member_permissions": MANAGE_GUILD, **GUILD_ONLY},
+        # 2027-01-01：服务器自定义代称（「打得菜」的圈内说法；中转存、云端读，只进这个服务器的短评）
+        {"name": "nickname", "type": 1, "description": "Set this server's in-group word for \"played badly\" used in short comments",
+         "description_localizations": {"zh-CN": "设这个服务器的自定义代称（短评里「打得菜」的说法）", "zh-TW": "設這個伺服器的自訂代稱（短評裡「打得菜」的說法）"},
+         "options": _alias_options(False), "default_member_permissions": MANAGE_GUILD, **GUILD_ONLY},
+        {"name": "代称", "type": 1, "description": "设这个服务器的自定义代称（短评里「打得菜」的说法）",
+         "options": _alias_options(True), "default_member_permissions": MANAGE_GUILD, **GUILD_ONLY},
     ]
 
 

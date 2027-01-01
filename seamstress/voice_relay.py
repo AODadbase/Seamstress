@@ -112,7 +112,7 @@ def pack(rep, why: list | None = None) -> dict | None:
     """一局 → 结构化包；这一局不需要（斗魂 / 没评分 / 重开 / 示例）或打不出来 → None。
     why（可选）：没打出来时往里放一个原因码（日志用，2026-12-28：以前全部静默）：sample / arena / <eligible 的原因> / team / no_mvp /
     no_id / invalid / error。"""
-    from . import broadcast, postgame as P, voice_script as V
+    from . import broadcast, commentary as C, postgame as P, voice_script as V
     def no(code):
         if why is not None:
             why.append(code)
@@ -148,7 +148,7 @@ def pack(rep, why: list | None = None) -> dict | None:
             bt = str(getattr(p, "btitle", "") or "")
             out.append({"u": u, "r": i + 1, "m": 1 if p is cs["mvp"] else 0,
                         "b": band if band in BANDS else "", "t": trig if TRIG_RE.match(trig) else "",
-                        "c": _id(ids.get(p.key)), "h": bt if ID_RE.match(bt) and broadcast.lookup(bt) is not None else ""})
+                        "c": _id(C.voice_line_id(rep, p) if cm.get("alias") else ids.get(p.key)), "h": bt if ID_RE.match(bt) and broadcast.lookup(bt) is not None else ""})
         tc = getattr(rep, "team_comment", None) or {}
         d = {"v": VERSION, "w": 1 if rep.win else 0,
              "tc": _id(tc.get("id")) if not rep.win else "", "p": out}

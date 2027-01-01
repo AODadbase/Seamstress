@@ -21,6 +21,7 @@ a = Analysis(
            (os.path.join(ROOT, "seamstress", "roast_titles.json"), "seamstress"),
            (os.path.join(ROOT, "seamstress", "team_roast.json"), "seamstress"),
            (os.path.join(ROOT, "seamstress", "champ_classes.json"), "seamstress"),
+           (os.path.join(ROOT, "seamstress", "champ_names.json"), "seamstress"),   # 代称：加重英雄按 id 认
            (os.path.join(ROOT, "seamstress", "voice_lines.json"), "seamstress"),
            (os.path.join(ROOT, "packaging", "licenses", "VOICE-THIRD-PARTY.txt"), "licenses"),
            (os.path.join(ROOT, "relay", "src"), "relay/src")],
