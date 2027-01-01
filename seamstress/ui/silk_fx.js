@@ -261,7 +261,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   //   眉标也整条硬切：pr6i 初版还让「字没换、只是居中挪了」的段滑过去，截图里换了字的「峡谷」已在新位置、没换字的「正在播放」还在旧位置附近，两段叠在一起；
   //   而三段的字都没换时排版不会挪——滑动没有能成立的情形，拿掉。
   // 这里只剩一件事：lite 档全局的颜色 / 透明度过渡（index.html :where(html[data-motion=lite]) *）会把「暂停中歌名的灰 → 白」这类按状态换的颜色
-  //   按真实时间拖 150ms——提交时先在没有过渡下结算掉，字的颜色也是硬切。只在会换字的提交（STAGE.fx.hold 认出来的）上做。
+  //   按真实时间拖 150ms——提交时先在没有过渡下结算掉，字的颜色也是硬切。只在会换字的提交（STAGE.fx.pre 认出来的）上做。
   let SNAP = false;
   const units = () => { const e = ST.el; return [e.grp, e.kk, e.ord, e.name, e.song, e.msg]; };
   function swapFx() {
@@ -272,10 +272,10 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     FX.n.swap = (FX.n.swap || 0) + 1;
   }
 
-  // 提交前（stage.js commit 调）：pr6d 起从不欠着提交（返回 false）——只在这里认出「换场景 / 换歌」，并在提交改写画布之前把这一帧的旧丝带拍成淡影
-  STAGE.fx.hold = (m, p) => {
+  // 提交前（stage.js commit 调）：认出「换场景 / 换歌」，并在提交改写画布之前把这一帧的旧丝带拍下来
+  STAGE.fx.pre = (m, p) => {
     PRE = null; NAME0 = null;
-    if (!FX.on || !silk() || lvl() === 'off' || !shown()) return false;
+    if (!FX.on || !silk() || lvl() === 'off' || !shown()) return;
     if (p.playing && m.playing && p.playing !== m.playing) PRE = 'scene';
     else if (p.playing && m.playing === p.playing && p.track && m.track && p.track !== m.track) PRE = 'song';
     NAME0 = PRE === 'scene' ? ST.el.name.textContent : null;          // pr6j：按下换场景时大字换没换字（见 1b.）
@@ -283,7 +283,6 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     if (PRE && lvl() === 'full') outlineOn();
     // pr6i：换场景 / 换歌 / 开始放 / 继续——标题区的字要换：提交后在没有过渡下结算一次（见 7.，字连颜色一起硬切）
     if (PRE || (!p.playing && m.playing) || (p.playing && m.playing === p.playing && p.paused && !m.paused)) SNAP = true;
-    return false;
   };
 
   // ---------- 6. 开始放歌（没在放 → 放）/ 继续（暂停 → 放）：起线 / 打结（MOTION-DESIGN §3 A2、A2b，§5.3） ----------
@@ -326,7 +325,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
       if (full && start) gClear();
     }});
   }
-  // 提交之后（stage.js commit 末尾调）：换场景 / 换歌（提交前在 STAGE.fx.hold 认出来的）、开始放 / 继续
+  // 提交之后（stage.js commit 末尾调）：换场景 / 换歌（提交前在 STAGE.fx.pre 认出来的）、开始放 / 继续
   STAGE.fx.commit = (m, p) => {
     const pre = PRE; PRE = null;
     if (!p || !m) { SNAP = false; return; }
@@ -339,10 +338,6 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     if (on && go && p.playing === m.playing && p.paused) return playFx(false, m, p);
     if (MO.TL.live('play') && !go) MO.TL.finish('play');          // 起线 / 打结中途又暂停、停了：直接终态（暂停本身这一版瞬时）
   };
-
-  // 中途再操作（LANDING-PLAN §5.1）：pr6d 起不再欠着提交，这里只剩防御（别的外观 / 旧路径若还欠着，先做完）
-  const flush = () => { if (STAGE.holding()) { MO.TL.finish('scene'); MO.TL.finish('song'); STAGE.release(); } };
-  addEventListener('keydown', ev => { if (ST.el && ST.el.root.contains(ev.target)) flush(); }, true);
 
   // ---------- 4. 按下：扎一针 ----------
   // pr6c：按下那一帧就沉到底——卡片下沉 3px、缩到 .98，布面一块 --stage-hi 压痕（.sx-pat），旗顶一道 3px 亮青平针（.sx-pin）从落点往两边 .5 → 1；
@@ -418,7 +413,6 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   }
   addEventListener('pointerdown', ev => {
     if (!ST.el || !ST.el.root.contains(ev.target)) return;
-    flush();
     if (ev.button !== 0 || !FX.on || !silk()) return;
     const b = ev.target.closest(PRESS); if (!b || b.disabled || !ST.el.root.contains(b)) return;
     MO.TL.finish('release');
@@ -530,7 +524,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     if (ev.detail && ev.detail.page === 'music' && W.NAV && ['click', 'fade'].includes(NAV.lastTier)) cardsIn(NAV.lastEnter === 'cut' ? 0 : D().enterPageDelay);
     else if (!(ev.detail && ev.detail.page === 'music')) finishAll();   // 离开配乐页：进行中的直接终态
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { finishAll(); flush(); } });   // 窗口隐藏：进行中的动画直接终态（§3.5）
+  document.addEventListener('visibilitychange', () => { if (document.hidden) finishAll(); });   // 窗口隐藏：进行中的动画直接终态（§3.5）
 
   // ---------- 3. 节拍：播放头线结挂进 index.html 的 beatEls ----------
   STAGE.beatEls = () => (FX.on && silk() ? [ST.el.ph] : []);
@@ -538,9 +532,9 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   if (lk) {
     const mount = lk.mount, unmount = lk.unmount;
     lk.mount = el => { mount(el); if (typeof W.markActive === 'function') markActive(); };
-    lk.unmount = el => { finishAll(); flush(); unmount(el); if (typeof W.markActive === 'function') markActive(); };
+    lk.unmount = el => { finishAll(); unmount(el); if (typeof W.markActive === 'function') markActive(); };
     if (silk() && typeof W.markActive === 'function') markActive();
   }
-  STAGE.fx.finishAll = () => { finishAll(); flush(); };
+  STAGE.fx.finishAll = finishAll;
 }
 }

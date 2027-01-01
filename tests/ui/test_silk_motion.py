@@ -1,12 +1,12 @@
 """round9 PR-6：丝绸动效（LANDING-PLAN §5.2 / §7 PR-6；MOTION-DESIGN §2、§5.1、§5.3、§5.8、§5.10；功能表 A11 / A16 / C3 / C10）。
 
-① 冻结时钟（__moManual / __moAdv 逐帧推）full / lite / off：换场景、换歌——第一帧不闪（事件里写出的那一帧是旧字压暗、不是终态，也不是空白），
+① 冻结时钟（__moManual / __moAdv 逐帧推）full / lite / off：换场景、换歌——第一帧不闪（事件里写出的那一帧不是终态，也不是空白），
    逐帧从不新旧并存、字最暗只到 .3；最后一帧和「同一状态从头静态建出来」逐像素一致（行内样式、针、门控、垂旗交接类名全部清回去）；
 ② 真实时间：共享时钟每帧步长 ∈ [0, 50]ms，换场景 / 换歌没有一帧直接跳到终点；
 ③ lite：没有装饰帧（不写 transform、没有针、丝带门控不动、--beat 不写），放歌时 rAF ≤ 12 次 / 秒；
 ④ 空闲：换场景 + 暂停之后 3 秒，MO.activeCount() = 0、getAnimations() 里没有 running；
-⑤ 中途再点（压暗中 / 提亮中再换场景）、动画中切语言、动画中改窗口大小：落定后各处是同一套数据、不透明度 1、没有残留；
-另：总开关关掉 = 静态换字（不压暗、立刻提交）；按下试听 / 舞台按钮的「扎一针」（C3）；回到配乐页卡片逐张挂上（C10）；节拍（A11）只在 full。"""
+⑤ 中途再点（提亮中 / 针还在走时再换场景）、动画中切语言、动画中改窗口大小：落定后各处是同一套数据、不透明度 1、没有残留；
+另：总开关关掉 = 静态换字；按下试听 / 舞台按钮的「扎一针」（C3）；回到配乐页卡片逐张挂上（C10）；节拍（A11）只在 full。"""
 import io
 import os
 import re
@@ -46,7 +46,7 @@ PROBE = """() => { const q = s => document.querySelector(s), e = STAGE._ST.el, o
     gh: document.querySelectorAll('.sx-gh').length, ghop: Math.max(0, ...[...document.querySelectorAll('.sx-gh')].map(g => +getComputedStyle(g).opacity)),
     ttf: [e.name, e.song, e.msg].map(n => n.style.transform).join(''),
     nd: document.querySelectorAll('.sx-nd:not(.sx-ndf)').length, was: document.querySelectorAll('.sx-was').length, card: pc, stage: e.st.dataset.scene,
-    base: MO.G.base, front: MO.G.front, ghost: !!MO.G.ghost, dim: MO.G.dim == null ? 1 : MO.G.dim, live: MO.TL.live(), hold: STAGE.holding(), chip: q('#phase').textContent,
+    base: MO.G.base, front: MO.G.front, ghost: !!MO.G.ghost, dim: MO.G.dim == null ? 1 : MO.G.dim, live: MO.TL.live(), chip: q('#phase').textContent,
     hl: [...document.querySelectorAll('#lkr .lg-card[data-state=playing]')].filter(c => +getComputedStyle(c, '::after').opacity > .5).length,
     vis: [...document.querySelectorAll('#lkr .lg-card')].filter(c => (c.dataset.state === 'playing' || c.classList.contains('sx-was')) && +getComputedStyle(c, '::after').opacity > .1).length,
     fl: [...document.querySelectorAll('#lkr .lg-card')].filter(c => { if (c.dataset.state !== 'playing' && !c.classList.contains('sx-was')) return false;
@@ -133,13 +133,13 @@ def test_frozen_clock_first_frame_and_last_frame(env, lv, what):
     else:
         # pr6d（评审 landing-pr6c-motion 必修 1：数据到了还压暗 80ms 才换）：数据到的那一帧就是新的那一套（不欠提交），没跳到终态。
         # pr6i（PM 12-31 终裁 1，替换 pr6g 的淡影 + .3 起提亮）：字在数据帧硬切——新字这一帧就满亮、在终位（不写行内透明度 / transform），旧字一点不留（没有 .sx-gh）
-        assert not f0["hold"] and f0["title"] == new_title and f0["name"] == new_name and f0["card"] == ("dragon" if what == "scene" else "lobby"), f0
+        assert f0["title"] == new_title and f0["name"] == new_name and f0["card"] == ("dragon" if what == "scene" else "lobby"), f0
         assert f0["nop"] == "" and f0["sop"] == "" and f0["eop"] == "" and f0["ttf"] == "" and f0["gh"] == 0 and f0["cop"] >= .999, f0
         fr = step_until_done(S)
         assert fr and not fr[-1]["live"] and len(fr) * 16 <= (650 if lv == "full" else 260), len(fr)
         for x in [f0] + fr:
             # 一套数据：舞台、卡片同一个场景，而且从数据到的那一帧起全是新的（没有一帧欠着提交）
-            assert x["card"] == x["stage"] and not x["hold"], x
+            assert x["card"] == x["stage"], x
             assert x["title"] == new_title and x["card"] == ("dragon" if what == "scene" else "lobby"), x
             assert x["nop"] == "" and x["sop"] == "" and x["eop"] == "" and x["ttf"] == "" and x["gh"] == 0 and x["cop"] >= .999, x   # pr6i：字任何一帧都是满亮的新字
             # 画出来的就是时间轴写的那个值：没有 CSS 过渡再拖一遍（lite 档全局有透明度过渡，时间轴写值时要压掉）
@@ -157,13 +157,13 @@ def test_frozen_clock_first_frame_and_last_frame(env, lv, what):
             assert x["fl"] <= 1 and x["hl"] <= 1 and x["was"] <= (1 if what == "scene" else 0), x
         assert fr[-1]["was"] == 0
     end = S.js(PROBE)
-    assert end["name"] == new_name and end["title"] == new_title and not end["hold"], end
+    assert end["name"] == new_name and end["title"] == new_title, end
     assert (end["nop"], end["sop"], end["eop"], end["stf"], end["nd"], end["was"], end["hi"], end["fold"], end["ctf"], end["th"], end["gh"]) == ("", "", "", "", 0, 0, 0, "|", "", 0, 0), end
     assert [end["base"], end["front"], end["ghost"], end["dim"]] == [1, 1, False, 1]
     assert end["cop"] >= .999, end                       # 收尾那一刻画出来的就是终态：没有 lite 的全局过渡再从最后一帧淡一遍
     # 新场景的播放列表（第几首 / 下一首）是换场景后另取的：等它回来、再走完一次轮询，再拍「动画最后一帧」和静态参照
     n = len(SK.SONGS["dragon" if what == "scene" else "lobby"])
-    S.P.p.wait_for_function("(n) => { const m = STAGE._ST.last; return !!m.ord && m.ord.n === n && !MO.TL.live() && !STAGE.holding(); }", arg=n)
+    S.P.p.wait_for_function("(n) => { const m = STAGE._ST.last; return !!m.ord && m.ord.n === n && !MO.TL.live(); }", arg=n)
     S.polls(1)
     S.js(STATIC)
     a = png(S)
@@ -174,7 +174,7 @@ def test_frozen_clock_first_frame_and_last_frame(env, lv, what):
         nn = len(SK.SONGS[cur["playing"]])
         S.P.p.wait_for_function("([t, n]) => { const m = STAGE._ST.last; return m.track === t && !!m.ord && m.ord.n === n; }", arg=[want["title"], nn])
     S.polls(1)
-    assert S.js("() => [MO.TL.live(), STAGE.holding()]") == [False, False]
+    assert S.js("() => MO.TL.live()") is False
     S.js(STATIC)
     b = png(S)
     n, mx, box = diff_px(a, b)
@@ -255,12 +255,12 @@ SETTLED = """() => { const e = STAGE._ST.el, m = STAGE._ST.last, op = n => { let
     now: pc[0] ? pc[0].querySelector('.lg-now').textContent : '', ops: [e.name, e.song, e.eb].map(op).map(v => +v.toFixed(3)),
     left: document.querySelectorAll('.sx-nd, .sx-was, .sx-eye, .sx-pin, .sx-th, .sx-pat, .sx-ring').length + [...document.querySelectorAll('#lkr [style]')].filter(n => /opacity|transform|--sx-hi/.test(n.getAttribute('style'))
       && !n.matches('.st-tp, .st-ph, .st-pp, .st-cvp, .lg-name, .st-title, .lg-now, .st-name')).length + document.querySelectorAll('#lkr [style*="--sx-fs"]').length,
-    nst: [e.name, e.song, e.eb].map(n => n.style.opacity + n.style.transform).join(''), g: [MO.G.base, MO.G.front], hold: STAGE.holding(), live: MO.TL.live(), lang: document.documentElement.lang}; }"""
+    nst: [e.name, e.song, e.eb].map(n => n.style.opacity + n.style.transform).join(''), g: [MO.G.base, MO.G.front], live: MO.TL.live(), lang: document.documentElement.lang}; }"""
 
 
 def settled(S, scene, track=None):
     S.wait_scene(scene, track=track)
-    S.P.p.wait_for_function("() => !MO.TL.live() && !STAGE.holding()")
+    S.P.p.wait_for_function("() => !MO.TL.live()")
     r = S.js(SETTLED)
     assert r["name"] == r["want"] and r["card"] == scene and r["now"] == r["title"] == r["track"], r
     assert r["ops"] == [1, 1, 1] and r["left"] == 0 and r["nst"] == "" and r["g"] == [1, 1], r
@@ -274,10 +274,10 @@ def test_click_again_mid_animation(env, at):
     to_scene(S, "dragon", "full")
     S.js("(ms) => __moAdv(ms, 16)", at)
     S.cur.update(playing="rift", song="rift-0", paused=False)
-    S.P.p.wait_for_function("() => MUSIC._S.playing === 'rift'")      # 这次轮询处理完（压暗中到的 = 记下欠着；提亮中到的 = 旧的跳终态、新的开始压暗）
-    # 中途按下舞台上的按钮：压暗还欠着的那次提交先做完（LANDING-PLAN §5.1）
+    S.P.p.wait_for_function("() => MUSIC._S.playing === 'rift'")      # 这次轮询处理完（数据到的那一帧就提交：旧的跳终态、新的从头播）
+    assert S.js("() => STAGE._ST.last.playing") == "rift"
+    # 中途按下舞台上的按钮
     S.P.p.dispatch_event("#st-sw", "pointerdown", {"button": 0, "clientX": 1, "clientY": 1})
-    assert S.js("() => STAGE.holding()") is False and S.js("() => STAGE._ST.last.playing") == "rift"
     S.P.p.dispatch_event("#st-sw", "pointerup")
     S.js("() => __moAdv(2000, 16)")                   # pr6d：按「换一首」开始等回话，这里后端不换歌 → --d-hold 后退回原样（也要走完）
     settled(S, "rift")
@@ -287,7 +287,7 @@ def test_click_again_mid_animation(env, at):
 def test_language_change_mid_animation(env):
     S = frozen(env, "full")
     to_scene(S, "dragon", "full")
-    S.js("() => __moAdv(40, 16)")                          # 压暗中切语言：欠着的提交里就是英文
+    S.js("() => __moAdv(40, 16)")                          # 提亮中切语言
     S.js("() => setLang('en')")
     S.js("() => __moAdv(160, 16)")                         # 提亮中又切回中文
     S.js("() => setLang('zh')")
@@ -322,10 +322,10 @@ def test_master_switch_falls_back_to_static_swap(env):
     S.cur.update(playing="dragon", song="dragon-0", paused=False)
     S.P.p.wait_for_function("() => STAGE._ST.last.playing === 'dragon'")
     r = S.js(PROBE)
-    assert r["name"] == "小龙" and not r["live"] and not r["hold"] and r["nop"] == "" and r["nd"] == 0, r
+    assert r["name"] == "小龙" and not r["live"] and r["nop"] == "" and r["nd"] == 0, r
     S.cur["song"] = "dragon-1"
     S.P.p.wait_for_function("() => STAGE._ST.last.track === 'Kiln'")
-    assert S.js("() => [MO.TL.live(), STAGE.holding(), SILKFX.n.scene, SILKFX.n.song]") == [False, False, 0, 0]
+    assert S.js("() => [MO.TL.live(), SILKFX.n.scene, SILKFX.n.song]") == [False, 0, 0]
     S.close()
 
 
@@ -467,7 +467,7 @@ def _settle_frozen(S, kind, keys):
     """冻结时钟每 4ms 推一步，返回「从时间轴原点 t0（= 输入时刻 − 1 帧，比输入早，偏严）到所有文字面透明度 ≥ .99」的毫秒数。"""
     log = S.js("(k) => __moLog.filter(l => l.kind === k).slice(-1)[0]", kind)
     for _ in range(200):
-        r = S.js("""(ks) => { const e = STAGE._ST.el; return {now: MO.now(), ok: !STAGE.holding() && ks.every(k => { const v = e[k].style.opacity; return v === '' || +v >= .99; })}; }""", keys)
+        r = S.js("""(ks) => { const e = STAGE._ST.el; return {now: MO.now(), ok: ks.every(k => { const v = e[k].style.opacity; return v === '' || +v >= .99; })}; }""", keys)
         if r["ok"]:
             return r["now"] - log["t0"]
         S.js("() => __moAdv(4, 4)")
@@ -484,11 +484,11 @@ def test_scene_settle_within_200ms_frozen(env):
 
 # 真实时间：MutationObserver 记「写出 ≥ .99 的那一帧」（时间轴在共享时钟的 rAF 里写，这一帧随后就画），起点 = 轮询带回新场景、提交那一刻
 REAL_SETTLE = """(to) => new Promise(res => { const e = STAGE._ST.el; let t0 = null, out = null;
-  const h0 = STAGE.fx.hold; STAGE.fx.hold = function (m, p) { const r = h0.apply(this, arguments); if (t0 == null && m && p && m.playing !== p.playing) t0 = performance.now(); return r; };   // 起点 = 数据到、提交的那一刻（pr6d 起不再欠着提交）
-  const mo = new MutationObserver(() => { if (t0 == null || out != null || STAGE.holding() || e.name.textContent !== sceneName(to)) return;
+  const h0 = STAGE.fx.pre; STAGE.fx.pre = function (m, p) { if (t0 == null && m && p && m.playing !== p.playing) t0 = performance.now(); return h0.apply(this, arguments); };   // 起点 = 数据到、提交的那一刻
+  const mo = new MutationObserver(() => { if (t0 == null || out != null || e.name.textContent !== sceneName(to)) return;
     if ([e.name, e.song, e.eb].every(n => n.style.opacity === '' || +n.style.opacity >= .99)) out = performance.now() - t0; });
   for (const n of [e.name, e.song, e.eb]) mo.observe(n, {attributes: true, attributeFilter: ['style'], childList: true, subtree: true, characterData: true});
-  const g = () => { if (out != null || (t0 != null && performance.now() - t0 > 1500)) { mo.disconnect(); STAGE.fx.hold = h0; res(out); } else requestAnimationFrame(g); };
+  const g = () => { if (out != null || (t0 != null && performance.now() - t0 > 1500)) { mo.disconnect(); STAGE.fx.pre = h0; res(out); } else requestAnimationFrame(g); };
   requestAnimationFrame(g); })"""
 
 
@@ -787,9 +787,8 @@ def test_one_flag_and_wave_never_leads_title(env, lv, what):
     assert all(b >= a - 1e-6 for a, b in zip(fm, fm[1:])) and fm[-1] >= .999, fm   # 新旗只往上缝，最后整面在
     if lv == "lite":
         assert min(fm) >= .4, fm                                                     # lite 没有 scale：新旗从 .5 起，任何一帧都看得见一面
-    swap = next(i for i, x in enumerate(fr) if not x["hold"])
     if lv == "full" and what != "song":
-        assert fr[swap]["ctfn"].startswith("translateY"), fr[swap]           # 新旗：提交那一帧已经在抬（不再晚 80ms）
+        assert fr[0]["ctfn"].startswith("translateY"), fr[swap]           # 新旗：提交那一帧已经在抬（不再晚 80ms）
     S.close()
 
 
@@ -813,7 +812,7 @@ def test_old_wave_stays_as_ghost_and_stitch_within_300ms(env, what):
     hs, t_commit, t_done = [], None, None
     for _ in range(60):
         x = S.js(PROBE)
-        if t_commit is None and not x["hold"]:
+        if t_commit is None:                                           # 第一帧就是提交那一帧（数据到的那一帧就提交）
             t_commit = x["t"]
         if t_commit is not None and t_done is None and x["front"] >= 1:
             t_done = x["t"]
@@ -904,11 +903,9 @@ def test_flag_has_no_separate_delay(env):
     to_scene(S, "dragon", "full")
     fr = []
     for _ in range(30):
-        fr.append(S.js("() => { const c = document.querySelector('#lg-dragon'); return {hold: STAGE.holding(), hi: c.style.getPropertyValue('--sx-hi'), tf: c.style.transform}; }"))
+        fr.append(S.js("() => { const c = document.querySelector('#lg-dragon'); return {hi: c.style.getPropertyValue('--sx-hi'), tf: c.style.transform}; }"))
         S.js("() => __moAdv(8, 8)")
-    i = next(k for k, x in enumerate(fr) if not x["hold"])
-    assert fr[i]["hi"] and .6 <= float(fr[i]["hi"]) < 1 and fr[i]["tf"].startswith("translateY"), fr[i]
-    assert all(x["hi"] == "" and x["tf"] == "" for x in fr[:i]), fr[:i]
+    assert fr[0]["hi"] and .6 <= float(fr[0]["hi"]) < 1 and fr[0]["tf"].startswith("translateY"), fr[0]   # 提交那一帧（fr[0]）就在抬
     S.close()
 
 
@@ -920,7 +917,7 @@ FREEZE_POS = ("() => { window.__flowHold = true; window.__moManual = true; docum
               " MUSIC.onState = function (s) { if (s && s.song === 'lobby-1') { if (t1 == null) t1 = performance.now(); s = Object.assign({}, s, {pos: (performance.now() - t1) / 1000}); }"
               " return o.call(this, s); }; }")
 SONGP = """() => { const e = STAGE._ST.el, m = STAGE._ST.last, c = m && e.cards[m.playing]; return {title: e.title.textContent, tp: e.tp.textContent,
-  rem: c ? c.rem.textContent : '', x: e.ph._x, k: e.pp.style.getPropertyValue('--st-k'), hold: STAGE.holding(), live: MO.TL.live()}; }"""
+  rem: c ? c.rem.textContent : '', x: e.ph._x, k: e.pp.style.getPropertyValue('--st-k'), live: MO.TL.live()}; }"""
 
 
 @pytest.mark.parametrize("lv", ["full", "lite"])
@@ -942,14 +939,10 @@ def test_song_change_progress_commits_with_title_and_never_runs_backwards(env, l
         fr.append(S.js(SONGP))
         if not fr[-1]["live"]:
             break
-    for x in fr:
-        if x["hold"]:                                            # 压暗中：旧的一套（旧标题 + 旧进度）
-            assert x["title"] == "Night Harbor" and sec(x["tp"]) >= 30, x
-        else:                                                    # 提交之后：新的一套，进度从新歌的位置起（新歌按真实时间往前走了一点；0:30 在 172px）
-            p = sec(x["tp"])
-            assert x["title"] == "Paper Lanterns" and p <= 4 and x["rem"] == "还剩 3:%02d" % (20 - p) and x["x"] <= 30 and float(x["k"]) <= .025, x
-    new = [x for x in fr if not x["hold"]]
-    assert new and all(b["x"] >= a["x"] for a, b in zip(new, new[1:])), [x["x"] for x in new]
+    for x in fr:                                                 # 从提交那一帧（fr[0]）起：新的一套，进度从新歌的位置起（新歌按真实时间往前走了一点；0:30 在 172px）
+        p = sec(x["tp"])
+        assert x["title"] == "Paper Lanterns" and p <= 4 and x["rem"] == "还剩 3:%02d" % (20 - p) and x["x"] <= 30 and float(x["k"]) <= .025, x
+    assert all(b["x"] >= a["x"] for a, b in zip(fr, fr[1:])), [x["x"] for x in fr]
     S.close()
 
 
@@ -1018,7 +1011,7 @@ def test_entry_one_page_at_a_time_and_needle_leaves(env, lv):
 FLAGP = """() => { const o = {};
   for (const c of document.querySelectorAll('#lkr .lg-card:is([data-state=playing], .sx-was)')) { const cs = getComputedStyle(c, '::after'), s = cs.scale && cs.scale !== 'none' ? cs.scale.split(' ').map(Number) : [1, 1];
     o[c.dataset.scene] = +cs.opacity * s[0] * (s.length > 1 ? s[1] : s[0]); }
-  return {p: o, hold: STAGE.holding(), live: MO.TL.live()}; }"""
+  return {p: o, live: MO.TL.live()}; }"""
 
 
 @pytest.mark.parametrize("what", ["scene", "click", "play"])
@@ -1050,7 +1043,6 @@ def test_flag_handover_is_sewn_not_a_hard_jump(env, what):
         # 旧旗在提交那一帧整面收掉——从提交那一帧（fr[0]）起就不在了；「不是一帧硬跳」只看新旗（它跟着针缝上）
         old = [x["p"].get("lobby", 0) for x in fr]
         assert all(v == 0 for v in old), old
-        assert not any(x["hold"] for x in fr), fr
     assert S.js("() => document.querySelectorAll('#lkr [style*=\"--sx-fs\"], .sx-ndf').length") == 0
     S.close()
 
@@ -1059,7 +1051,7 @@ def test_flag_handover_is_sewn_not_a_hard_jump(env, what):
 # ---------------- pr6d（评审 ui-critic/reviews/landing-pr6c-motion.md：门槛 4/5 没过）----------------
 # 0 = pointerdown；后端回话（数据到）由测试放行（DEFER），冻结时钟每帧 16ms。
 PEND_P = """() => { const e = STAGE._ST.el, m = STAGE._ST.last, o = n => n.style.opacity === '' ? 1 : +n.style.opacity, v = s => { const n = document.querySelector(s); return n ? +getComputedStyle(n).opacity : 0; };
-  return {last: [m.playing, m.track, m.state], title: e.title.textContent, name: e.name.textContent, hold: STAGE.holding(), nop: o(e.name), sop: o(e.song), eop: Math.min(...[e.eb, e.grp, e.kk, e.ord].map(o)),
+  return {last: [m.playing, m.track, m.state], title: e.title.textContent, name: e.name.textContent, nop: o(e.name), sop: o(e.song), eop: Math.min(...[e.eb, e.grp, e.kk, e.ord].map(o)),
     pat: v('.sx-pat'), pin: v('.sx-pin'), ring: v('.sx-ring'), live: MO.TL.live(), pend: MO.TL.live('pend'), t: MO.now(), gh: document.querySelectorAll('.sx-gh').length}; }"""
 ACT = {"song": ("lobby", "#st-sw", "scene_jump", "sop"), "scene": ("lobby", "#lg-dragon .lg-act", "test", "nop"), "play": ("", "#st-pp", "test", "eop")}
 
@@ -1080,7 +1072,7 @@ def _press_and_hold(S, sel, api, release=96, data=150):
     S.P.p.wait_for_function("() => !!window.__defer")
     k0 = pre[-1]["last"]
     S.js("() => { const f = __defer; window.__defer = null; f(); }")
-    S.P.p.wait_for_function("(k) => JSON.stringify(STAGE._ST.last && [STAGE._ST.last.playing, STAGE._ST.last.track, STAGE._ST.last.state]) !== JSON.stringify(k) || STAGE.holding()", arg=k0)
+    S.P.p.wait_for_function("(k) => JSON.stringify(STAGE._ST.last && [STAGE._ST.last.playing, STAGE._ST.last.track, STAGE._ST.last.state]) !== JSON.stringify(k)", arg=k0)
     return pre, S.js(PEND_P)
 
 
@@ -1093,9 +1085,9 @@ def test_data_commits_the_frame_it_arrives(env, lv, what):
     playing, sel, api, k = ACT[what]
     S = frozen(env, lv, playing=playing)
     pre, f = _press_and_hold(S, sel, api)
-    assert all(x["last"] == pre[0]["last"] and not x["hold"] for x in pre), pre        # 数据到之前：一份都没提交（旧的一套）
+    assert all(x["last"] == pre[0]["last"] for x in pre), pre        # 数据到之前：一份都没提交（旧的一套）
     assert all(x[k] == 1 for x in pre), [x[k] for x in pre]                            # pr6e：等回话不压舞台上的字
-    assert not f["hold"] and f["last"] != pre[-1]["last"], f                          # 数据到的那一帧就是新的一套
+    assert f["last"] != pre[-1]["last"], f                          # 数据到的那一帧就是新的一套
     assert f[k] == 1 and f["nop"] == 1 and f["sop"] == 1 and f["eop"] == 1 and f["gh"] == 0, f   # pr6i：新字提交帧就满亮，没有旧字的淡影
     fr = [f]
     for _ in range(40):
@@ -1118,7 +1110,7 @@ def test_system_change_commits_immediately(env, what):
     S.P.p.wait_for_function("(k) => MO.TL.live(k)", arg=what)
     f = S.js(PEND_P)
     k = "nop" if what == "scene" else "sop"
-    assert not f["hold"] and f["title"] == ("Ember Run" if what == "scene" else "Paper Lanterns") and f[k] == 1 and f["gh"] == 0, f
+    assert f["title"] == ("Ember Run" if what == "scene" else "Paper Lanterns") and f[k] == 1 and f["gh"] == 0, f
     log = S.js("(k) => __moLog.filter(l => l.kind === k).slice(-1)[0]", what)
     assert log["input"] - log["t0"] <= 17, log                                         # 时间轴的原点就是数据到的那一刻（没有先压暗的一段）
     S.close()
@@ -1525,24 +1517,24 @@ def test_play_and_resume_flip_on_reply(env, lv, what):
 
 
 # ---------------- 海报不受丝绸动效影响（PR 182 海报静态合进 main 之后，rebase 加的守门） ----------------
-# 每一帧要看的：丝绸动效在舞台 / 卡片 / 舞台按钮上能留下的一切痕迹（.sx-* 元素、行内透明度 / transform / --sx-hi、压暗欠着的提交、
+# 每一帧要看的：丝绸动效在舞台 / 卡片 / 舞台按钮上能留下的一切痕迹（.sx-* 元素、行内透明度 / transform / --sx-hi、
 # 波形门控 MO.G（pr6j 加 lo / x：换歌的轮廓与变形）、大字的行内 clip-path（pr6j 按下换场景的大字进场）、节拍元素、动效计数）。海报下这些必须一直是静止值（播放头 #st-ph 的 transform 是进度写的，不在这里查；节拍元素 = 空就不会写 --beat）
 POSTER_FX = """() => { const e = STAGE._ST.el, n = SILKFX.n, G = MO.G;
   const els = [e.eb, e.grp, e.kk, e.ord, e.name, e.song, e.sk, e.title, e.meta, e.msg, e.pp, e.sw, ...document.querySelectorAll('#lkr .lg-card, #lkr .lg-act')];
   return {sx: document.querySelectorAll('[class*="sx-"]').length, inl: els.filter(x => x.style.opacity !== '' || x.style.transform !== '' || x.style.clipPath !== '' || x.style.getPropertyValue('--sx-hi') !== '').map(x => x.id || x.className),
-    hold: STAGE.holding(), live: ['pend', 'scene', 'song', 'play', 'entry', 'press', 'eye', 'flash', 'release', 'wait', 'waitEnd'].filter(k => MO.TL.live(k)), fx: Object.values(n).reduce((a, b) => a + b, 0), g: [G.base, G.front, !!G.ghost, G.dim == null ? 1 : G.dim, G.swell == null ? 1 : G.swell, G.lo || 0, G.x == null ? 1 : G.x],
+    live: ['pend', 'scene', 'song', 'play', 'entry', 'press', 'eye', 'flash', 'release', 'wait', 'waitEnd'].filter(k => MO.TL.live(k)), fx: Object.values(n).reduce((a, b) => a + b, 0), g: [G.base, G.front, !!G.ghost, G.dim == null ? 1 : G.dim, G.swell == null ? 1 : G.swell, G.lo || 0, G.x == null ? 1 : G.x],
     beat: STAGE.beatEls().length, enter: NAV.enterMode('music', 'click'), reply: SILKFX.replyFirst(), look: LOOK.cur()}; }"""
 
 
 @pytest.mark.parametrize("lv", ["full", "lite"])
 def test_poster_untouched_by_silk_fx(env, lv):
     """silk_fx.js 只在丝绸下起作用：海报（PR 182 的静态外观）里换场景（试听钮）、换歌、按下卡片 / 舞台按钮、暂停 / 继续、切页回来，
-    冻结时钟逐帧都没有任何丝绸动效的痕迹，舞台的提交不被压暗欠着，波形门控一直是静止值。"""
+    冻结时钟逐帧都没有任何丝绸动效的痕迹，波形门控一直是静止值。"""
     S = SK.Stage(env, look="poster", motion=lv)
     S.js(FREEZE)
     rest = S.js(POSTER_FX)
     assert rest["look"] == "poster" and rest["g"][0] == 1 and rest["g"][1] in (0, 1), rest
-    want = dict(rest, sx=0, inl=[], hold=False, live=[], fx=0, beat=0, enter="", reply=False)
+    want = dict(rest, sx=0, inl=[], live=[], fx=0, beat=0, enter="", reply=False)
     assert rest == want, rest
     seen = []
 

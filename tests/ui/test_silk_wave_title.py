@@ -5,7 +5,7 @@
 ② press 大标题硬切太平（5/5）：PM 放开这一条，只给按下换来的新大字——数据帧起屏上只有新字这一个节点（没有旧字、没有两套字），
    跟着缝旗的方向从左往右擦入（clip-path 右沿 + translateX），单调、第 3 帧以内回到静态；其它字照旧数据帧硬切。lite / off：数据帧就是静态。
 
-测试自己喂状态（轮询停住：OWN + STALL_POLL，同 test_stage_hold），共享时钟冻结（__moManual / __moAdv）逐帧推，每帧先按同一虚拟时间补一次
+测试自己喂状态（轮询停住：OWN + STALL_POLL，同 test_c_motion），共享时钟冻结（__moManual / __moAdv）逐帧推，每帧先按同一虚拟时间补一次
 index.html 那一个 rAF（MUSIC.tick），再推时钟。波形量的是两层画布（未播放 #st-cv + 已播放 .st-cvp，后者按 CSS clip-path 只算播放头左边）合成后的 alpha。"""
 import os
 import sys

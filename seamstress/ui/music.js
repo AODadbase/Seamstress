@@ -259,7 +259,7 @@ function waveFit() {               // 尺寸 / DPR 变了才重设画布（重�
   return true;
 }
 function waveSeed() {              // 每柱自己的噪声频率 / 相位 / 高频抖动节奏；按歌名 + 场景播种，换歌才变
-  // round9 pr6b（评审硬问题 3「波形比标题先换」）：新外观下按舞台已经提交的那一份播种（STAGE.waveId），换场景 / 换歌压暗还欠着提交时波形还是旧歌，和大字同一帧换
+  // round9 pr6b（评审硬问题 3「波形比标题先换」）：新外观下按舞台已经提交的那一份播种（STAGE.waveId），和大字同一帧换
   const sid = W.STAGE && W.STAGE.waveId && stageOn() ? W.STAGE.waveId() : null;
   const key = (sid != null ? sid : (S.track || '') + '|' + (S.playing || '')) + '|' + WV.n;
   if (key === WV.seed) return;

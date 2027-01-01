@@ -84,7 +84,7 @@ function model() {
 // ---------- 结构（只建一次；卡片按场景表重建） ----------
 // nameW / waveW：大字盒和波形盒的宽，ResizeObserver 记下（提交时不读布局）；tw：三个时间标签的宽，只在文字长度变了时量
 const ST = {el: null, built: '', lastScene: '', k: NaN, liveAt: -1e9, fit: {key: '', r: null}, tw: {key: '', w: 0, w0: 0, w1: 0}, hid: [], commits: 0, last: null,
-  nameW: 0, waveW: 0, waveH: 0, ms: 0, fitMs: 0, popKey: '', load: {ph: 'ok', at: 0, seq: 0, t: 0, n: 0, ever: false}, pop: '', hold: null, chip: '', skipKey: '', wid: null};
+  nameW: 0, waveW: 0, waveH: 0, ms: 0, fitMs: 0, popKey: '', load: {ph: 'ok', at: 0, seq: 0, t: 0, n: 0, ever: false}, pop: '', skipKey: '', wid: null};
 // round9 PR-5：场景表读取（index.html loadMoments 报告）。还没读到过任何一次时：前 400ms 什么都不说（大多数时候已经回来了），
 // 之后歌名行写「正在读歌单… 最多再等 N 秒」，N 从 6 每秒减 1（round7 BUG 2：倒数要真的在走）；等满 6 秒还没回来 = 读不出（可以重试）。
 // 已经读到过（换语言、设场景后的重读）不再出读取中：屏上的旧数据照样能用；重读失败才出「读不出」+ 重试。计时只用 setTimeout，结束就停（不是装饰循环）
@@ -311,21 +311,15 @@ function cardStatus(c, m) {
   const k = tr('kind_' + mm.type);
   return mm.type === 'playlist' && mm.count ? [k + ' · ', tr('songs_n', {n: mm.count})] : mm.label ? [k + ' · ', mm.label] : ['', k];
 }
-function commit(released) {
+function commit() {
   const e = build(); if (!e) return;
   const m = model();
-  // round9 PR-6（LANDING-PLAN §5.2）：换场景 / 换歌时动效先把舞台上的旧字压暗（--d-instant），再在同一帧里整份提交（STAGE.release）。
-  // 压暗期间到的提交（轮询、换语言、改窗口）只记下「还欠一次」，舞台、卡片、顶栏芯片都还是旧的那一套（屏上永远只有一套数据，round7 F-5）；
-  // 芯片是轮询先写的，这里按上次提交的字写回去（同一个任务里，不会有一帧露出新字）。动效关掉（silk_fx.js 的总开关 / 不在）= 不压暗，照旧立刻提交
-  ST.seen = W.MUSIC && MUSIC.waveId ? MUSIC.waveId() : null;         // 这次状态 commit 已经看过（欠着也算）：progress 不替没看过的那首先写位置
-  if (ST.hold) { holdChip(); return null; }
+  // 每次都当场整份提交（屏上永远只有一套数据，round7 F-5；pr6d 起不再压暗欠着提交）。动效在提交前要做的事（认出换场景 / 换歌、拍下旧丝带）挂 STAGE.fx.pre
+  ST.seen = W.MUSIC && MUSIC.waveId ? MUSIC.waveId() : null;         // 这次状态 commit 已经看过：progress 不替没看过的那首先写位置
   const prev = ST.last;
-  if (prev && !released && STAGE.fx.hold) {
-    let h = false; try { h = STAGE.fx.hold(m, prev); } catch (err) { console.error(err); }
-    if (h) { ST.hold = {at: performance.now()}; holdChip(); return null; }
-  }
+  if (prev && STAGE.fx.pre) try { STAGE.fx.pre(m, prev); } catch (err) { console.error(err); }
   ST.last = m;
-  // pr6b（评审硬问题 3）：波形按这一次提交的歌播种（music.js waveSeed 读 STAGE.waveId）——压暗欠着提交时还是旧歌的波形，和大字同一帧换
+  // pr6b（评审硬问题 3）：波形按这一次提交的歌播种（music.js waveSeed 读 STAGE.waveId）——和大字同一帧换
   if (W.MUSIC && MUSIC.waveId) { const wid = MUSIC.waveId(); if (wid !== ST.wid) { ST.wid = wid; if (MUSIC.waveReseed) MUSIC.waveReseed(); } }
   buildCards(m);
   const name = m.state === 'empty' ? tr('st_empty') : sceneName(m.scene);
@@ -430,7 +424,6 @@ function commit(released) {
   }
   // 顶栏芯片：轮询已经写过以后（有字），同一帧里再按同一个值对齐一次，不留旧阶段；轮询还没回来过就不替它先写
   const ph = $('#phase'); if (ph && ph.textContent && typeof phaseText === 'function') setT(ph, phaseText());
-  ST.chip = ph ? ph.textContent : '';
   ST.commits++;
   ST.ms = performance.now() - t0;
   fitText();                                                           // 提交后量一次（只在文字 / 窗口 / 外观 / 语言变了时真量）：放不下先缩字
@@ -444,9 +437,6 @@ function commit(released) {
   if (STAGE.fx.commit) try { STAGE.fx.commit(m, prev); } catch (err) { console.error(err); }
   return nPlay;
 }
-function holdChip() { const ph = $('#phase'); if (ph && ST.chip && typeof phaseText === 'function') setT(ph, ST.chip); }
-// 压暗走完（或被打断、跳终态）：把欠着的那次提交做完。stage.js 自己不排任何计时：放开只由动效的时间轴（共享时钟）来调
-function release() { if (!ST.hold) return; ST.hold = null; commit(true); }
 
 // ---------- 进度、时间标签避让（MOTION-DESIGN §2 第 10 条，静态 PR 就要做） ----------
 // 播放头时间永远完整显示：丝绸以播放头为中心，海报在播放头右边 10px（右边放不下翻到左边）；钳在 [0, W − 标签宽]。
@@ -455,9 +445,9 @@ function release() { if (!ST.hold) return; ST.hold = null; commit(true); }
 const GAP = 8, KNOT = 8, POSTER_DX = 10;
 // how：'text' = 提交里只写字和读屏值（不读布局）；'place' = 提交之后摆位置（要量才量）；省略 = rAF 里逐帧跟进度
 function progress(now, how) {
-  const e = ST.el, m = ST.last; if (!e || !m || !m.playing || ST.hold) return;   // 压暗中：进度停在旧的那一套上（新歌的位置等提交了再写）
-  // MUSIC.onState 换了歌、还没调到 commit 的那一段（markPlaying → flowKick 同步补画一帧 → 这里）：MUSIC 的位置已经是新歌的，舞台还是旧的那一套——不写。
-  // 不提交时紧接着的 commit 会照新的写；commit 决定欠着时，原来这一下就把新歌的位置写进了旧的那一套（test_stage_hold：还剩 2:50 → 3:15、播放头跳到 0:05）
+  const e = ST.el, m = ST.last; if (!e || !m || !m.playing) return;
+  // MUSIC.onState 换了歌、还没调到 commit 的那一段（markPlaying → flowKick 同步补画一帧 → 这里）：MUSIC 的位置已经是新歌的，舞台还是旧的那一套——不写，
+  //   等 commit 照新的写（不然旧的那一套上会先写进新歌的位置：还剩 2:50 → 3:15、播放头跳到 0:05；test_stage_seen）
   if (W.MUSIC && MUSIC.waveId && MUSIC.waveId() !== ST.seen) return;
   let pos = W.MUSIC && MUSIC.curPos ? MUSIC.curPos(now) : 0; const dur = m.dur;
   // pr6c：换歌不再有「已播放的那段退回」的显示位置（评审 landing-pr6b-motion 必修 1：读起来像旧歌在倒带）——提交那一帧就是新歌的真位置
@@ -682,7 +672,7 @@ function onLook(v) {
     for (const k in STAGE.looks) if (STAGE.looks[k].unmount) try { STAGE.looks[k].unmount(ST.el); } catch (err) { console.error(err); }
     if (W.MUSIC && MUSIC.volMount) MUSIC.volMount(null);              // 音量组件还给经典主角条
     if (W.MUSIC && MUSIC._WV) MUSIC._WV.w = 0;                       // 音浪柱数还给经典：waveFit 下次按经典画布的宽度重设、重新播种
-    ST.el.root.remove(); ST.el = null; ST.skipKey = ''; ST.wid = null; ST.built = ''; ST.last = null; ST.hold = null; ST.fit.key = ''; ST.tw.key = '';
+    ST.el.root.remove(); ST.el = null; ST.skipKey = ''; ST.wid = null; ST.built = ''; ST.last = null; ST.fit.key = ''; ST.tw.key = '';
     for (const n of ST.hid.splice(0)) n.hidden = false;
     if (main && W.MUSIC) MUSIC.onCards();
   }
@@ -692,7 +682,7 @@ function onLook(v) {
 
 const STAGE = W.STAGE = {
   on: () => !!ST.el && !!look(),
-  commit: () => (STAGE.on() ? commit() : 0),                           // 注意：commit 有参数（released），这里不透传
+  commit: () => (STAGE.on() ? commit() : 0),
   onCards() { if (STAGE.on()) { ST.fit.key = ''; commit(); } },
   onLook,
   model, nextStop, fitTitle: t => (ST.el ? fitTitle(t) : null),
@@ -709,12 +699,11 @@ const STAGE = W.STAGE = {
     return [...ST.el.ctl.querySelectorAll('button')].find(b => !b.hidden && !b.disabled && b.getClientRects().length && !b.closest('[inert],[hidden]')) || null;
   },
   // 动效挂钩（MOTION-DESIGN §10：M-PR 才往这里挂；这一版全空 = 状态变化全部瞬时）
-  fx: {commit: null, hold: null},
-  release,                                                             // round9 PR-6：压暗走完，做欠着的那次提交
+  // pre(m, prev)：提交前（还是旧的那一套时）调；commit(m, prev)：提交之后调
+  fx: {commit: null, pre: null},
   repaint: now => { if (STAGE.on()) paint(!!now && !!(W.MUSIC && MUSIC.stageLive && MUSIC.stageLive())); },   // 动效改了音浪门控（MO.G）：补画一帧（逐帧画面在跑时由 rAF 画，这里不插帧）；
   // pr6j：now = true（换场景 / 换歌提交那一刻）逐帧画面在跑也当场按新歌画一帧——提交帧就是新丝带的轮廓，不等下一个 rAF（和共享时钟谁先跑不定）
   reprogress: () => { if (STAGE.on()) progress(performance.now()); },  // 动效改了显示位置：补摆一次播放头 / 已播放 / 时间标签
-  holding: () => !!ST.hold,
   waveId: () => (ST.el && ST.wid != null ? ST.wid : null),               // pr6b：波形播种用的「已提交的那首」（music.js waveSeed）
   draw: null,
   looks: {},                                                           // round9 PR-4：各外观的 {draw, mount, unmount}（silk.js 挂 silk）

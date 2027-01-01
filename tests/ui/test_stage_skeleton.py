@@ -6,7 +6,7 @@
 - 键盘顺序 = 眉标 → 播放控制 → 波形 → 各组卡片；#skip-play 指向 #stage 的播放控制；
 - 同一页连续 20 次换场景 + 2 次换一首（round7 qa/multi.py 的移植），5 个尺寸 × 两款外观：每次落定所有文字面不透明度 ≥ .99、
   fill:forwards 残留 0、恰好 1 张「正在放」、各处指向同一场景；逐帧没有新旧并存、新骨架上没有 CSS / WAAPI 动画
-  （round9 PR-6 起丝绸的动效走共享时钟的时间轴、只写行内透明度 / 位移，落定 = 时间轴走完；压暗期间舞台、卡片、芯片都还是旧的那一套）；
+  （round9 PR-6 起丝绸的动效走共享时钟的时间轴、只写行内透明度 / 位移，落定 = 时间轴走完）；
 - 动效底座 MO.TL / MO.G / __moLog 只有测试钩子；时间标签避让（§2 第 10 条）；新类名不撞名（qa I8）。"""
 import json
 import os
@@ -538,7 +538,7 @@ def test_multi_switch_same_page(env, look, w, h):
         P.p.wait_for_function("(w) => document.querySelector('#st-eb .st-ord').textContent === w",
                               arg=f"{SONGS[exp].index(track) + 1:02d} / {n:02d}" if n > 1 else "")
         P.p.wait_for_function("() => !document.getAnimations().some(a => a.playState === 'running' && isFinite(a.effect.getComputedTiming().endTime))")
-        P.p.wait_for_function("() => !MO.TL.live() && !STAGE.holding()")      # round9 PR-6：丝绸换场景 / 换歌的时间轴（共享时钟，不在 getAnimations 里）走完才算落定
+        P.p.wait_for_function("() => !MO.TL.live()")      # round9 PR-6：丝绸换场景 / 换歌的时间轴（共享时钟，不在 getAnimations 里）走完才算落定
         c = S.js(CHECK, reg)
         nm = S.js("(s) => sceneName(s)", exp)
         grp = S.js("(s) => t('grp_' + GROUPS.find(g => g.items.some(m => m.id === s)).group)", exp)
@@ -600,7 +600,7 @@ def test_commit_budget_under_1ms(env):
     """提交（同一任务里写完舞台 + 全部卡片 + 芯片 + 读屏标签，不读布局）的耗时：1920 下 300 次换场景 / 换歌，p95 ≤ 1ms。
     fitTitle 单独记（只在文字 / 宽度变了时量）。"""
     S = Stage(env, motion="full", w=1920, h=1080)
-    S.js("() => { if (window.SILKFX) SILKFX.on = false; }")             # round9 PR-6：量的是提交本身；换场景的压暗会把提交推迟到时间轴里（动效另测，test_silk_motion）
+    S.js("() => { if (window.SILKFX) SILKFX.on = false; }")             # round9 PR-6：量的是提交本身，不带动效（动效另测，test_silk_motion）
     r = S.js("""() => { const S = MUSIC._S, ids = ['lobby', 'champ_select', 'rift', 'dragon', 'victory', 'matchmaking'], ms = [], fit = [];
         for (let i = 0; i < 300; i++) { S.playing = ids[i % ids.length]; S.track = 'Song ' + i; S.paused = i % 7 === 0; STAGE.commit(); ms.push(STAGE._ST.ms); fit.push(STAGE._ST.fitMs); }
         const q = (a, p) => a.slice().sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * p))];
