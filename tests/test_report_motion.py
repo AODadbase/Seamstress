@@ -98,6 +98,12 @@ def _gif_blocks(data: bytes):
     return gct, lcts, loop
 
 
+def _pixels(im) -> list:
+    """逐像素的值（L → int，RGB → 元组），同 Image.getdata（Pillow 14 删掉）；Pillow ≥ 10 都能用。"""
+    raw, n = im.tobytes(), len(im.getbands())
+    return list(raw) if n == 1 else [tuple(raw[i:i + n]) for i in range(0, len(raw), n)]
+
+
 def _nz(im, t=0):
     return im.convert("L").point([255 if v > t else 0 for v in range(256)])
 
@@ -257,7 +263,7 @@ def _lab8(c):
 
 
 def _mean(im, box, idx):
-    d = im.crop(box).getdata()
+    d = _pixels(im.crop(box))
     n = len(idx)
     return tuple(sum(d[i][k] for i in idx) / n for k in range(3))
 
@@ -270,7 +276,7 @@ def test_identity_colours_hold_every_frame(rep, lang, worst):
     st = Image.open(io.BytesIO(png)).convert("RGB")
     sel = {}
     for name, (box, exps) in _elements(cv).items():
-        d = st.crop(box).getdata()
+        d = _pixels(st.crop(box))
         le = [_lab8(e) for e in exps]
         memo: dict = {}
 
@@ -430,7 +436,7 @@ def test_lose_block_is_hard_grey_down_right_and_face_stays_white(lang, worst):
     gm = Image.new("L", a.size, 0)
     grey = [0, 0]
     pts = []
-    for i, (pa, pb) in enumerate(zip(a.getdata(), b.getdata())):
+    for i, (pa, pb) in enumerate(zip(_pixels(a), _pixels(b))):
         if pa != pb and near(pa, 60):
             grey[0 if near(pa, 6) else 1] += 1
             if near(pa, 6):
@@ -496,10 +502,13 @@ def _sample(m, n):
 PUNCT = [("zh", False, None, [(875, 261, 905, 292), (1106, 162, 1127, 194)]),     # 原型 test6f 找到的同两块（，。）
          ("en", True, None, 3),                                                  # it. / you. 的句号、away, 的逗号
          ("zh", False, "输！！！", 3), ("zh", False, "？", 1), ("en", False, "?!", 2),
-         ("zh", False, "为什么？！答：不知道；算了。", 5)]
+         ("zh", False, "为什么？！答：不知道；算了。", 5),
+         # 连字符、间隔号顶边在行高 51 % 处（punct_low 0.45 以下才算标点：PR 189 第三轮审查的 K6 把它改成 0.6 没被发现）
+         ("zh", False, "他说·好-吧～", 2), ("en", False, "x - y · z ~ w", 2)]
 
 
-@pytest.mark.parametrize("lang,worst,roast,want", PUNCT, ids=["base-zh", "worst-en", "zh-bang", "zh-q", "en-qbang", "zh-mixed"])
+@pytest.mark.parametrize("lang,worst,roast,want", PUNCT, ids=["base-zh", "worst-en", "zh-bang", "zh-q", "en-qbang", "zh-mixed", "zh-dash-dot",
+                                                               "en-dash-dot"])
 def test_no_grey_under_punctuation(lang, worst, roast, want):
     """标点不挤灰块（规格 §3.2 的连通块规则：贴着行底、高宽都 < 0.31 行高的小块）：「，。, .」整块、「！？!?：;」下面那一点。
     只有标点会挤到的地方（别的字的灰块和字外扩 3 px 都不碰）这一帧一个灰像素都没有。"""
@@ -525,7 +534,7 @@ def test_no_grey_under_punctuation(lang, worst, roast, want):
     full.paste(only, mo.box[:2])
     full = full.crop((0, 0, fr.width, mo.ban_b))
     a, b = fr.crop((0, 0, fr.width, mo.ban_b)), frames[0].crop((0, 0, fr.width, mo.ban_b))
-    greyish = [i for i, (pa, pb, m) in enumerate(zip(a.getdata(), b.getdata(), full.getdata()))
+    greyish = [i for i, (pa, pb, m) in enumerate(zip(_pixels(a), _pixels(b), _pixels(full)))
                if m and pa != pb and max(abs(u - v) for u, v in zip(pa, GREY)) <= 40]
     assert not greyish, [(i % a.width, i // a.width) for i in greyish[:10]]
 
@@ -690,7 +699,7 @@ def test_identity_colours_hold_at_browser_sizes(rep, lang, worst):
         ref = st.resize((w, h), Image.LANCZOS)
         boxes = {n: (int(b[0] * k), int(b[1] * k), max(int(b[0] * k) + 1, round(b[2] * k)), max(int(b[1] * k) + 1, round(b[3] * k)))
                  for n, (b, _) in els.items()}
-        avg = lambda im, b: tuple(sum(c) / len(c) for c in zip(*im.crop(b).getdata()))   # noqa: E731
+        avg = lambda im, b: tuple(sum(c) / len(c) for c in zip(*_pixels(im.crop(b))))   # noqa: E731
         want = {n: _lab8(avg(ref, b)) for n, b in boxes.items()}
         for i, fr in enumerate(frames):
             sm = fr.resize((w, h), Image.LANCZOS)
@@ -1057,6 +1066,111 @@ def test_weak_slams_fall_back_to_the_pr1_gif(lang, worst, roast, edge, caplog):
     assert info["motion"] and "motion" not in g and g["loop_ms"] == C.MARK["lead_ms"] + C.MARK["frames"] * C.MARK["frame_ms"] + C.MARK["hold_ms"]
     assert _gif_blocks(info["motion"])[2] == 0
     assert any("块印太弱" in r.getMessage() for r in caplog.records)
+
+
+# ---------------------------------------------------------------- 静态卡里就离障碍不到 9 px：照 PR 1（规格 §3.2 的 9 px 不放宽）
+# PR 189 第三轮审查的两张反例：原来 need = min(9, 静止时的余量) 悄悄放宽到 5 / 1 px（第一张照样出了动效，改到的像素离障碍 5 px），
+# 低 need 还让粗一档的上界失效（第二张 solver 1.085、穷举 1.095）。clear0 钉 Linux 实测（K16：余量按没外扩的字量 → 7 / 2）。
+_TIGHT = [("zh", True, "ÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅ ggggggggggggggggggggg", 5), ("zh", False, "送ÅÅ。。QgÔÔÅQǕÂÔḮQÅÅḮÅÅjÊW。Ů", 0)]
+
+
+@pytest.mark.parametrize("lang,worst,roast,clear0", _TIGHT, ids=["aaa-ggg-capsule", "seed901-idx31"])
+def test_static_clearance_below_9_falls_back_to_the_pr1_gif(lang, worst, roast, clear0, monkeypatch, caplog):
+    """这一句（外扩 2 px 的抗锯齿边）在静态卡里离障碍就 < 9 px：不解几何，照 PR 1 出动图，和 SEAMSTRESS_REPORT_MOTION=0 逐字节相同，记日志。"""
+    import logging
+    caplog.set_level(logging.INFO, logger="seamstress.report_motion")
+    got = {}
+    real = M.Slam.__init__
+
+    def init(self, cv):
+        got["mo"] = self
+        real(self, cv)
+    monkeypatch.setattr(M.Slam, "__init__", init)
+    cv, info, png = MC.card("lose", lang, worst, roast=roast, cache=False)
+    mo = got["mo"]
+    assert cv.motion_obj is None and mo.need == 9 and mo.clear0 < 9 and mo.why == f"static clearance {mo.clear0} < 9"
+    assert not hasattr(mo, "smax") and mo.work == 0                       # 几何一步都没解
+    if PINNED:
+        assert mo.clear0 == clear0, mo.clear0
+    assert any("不到 9 px" in r.getMessage() for r in caplog.records)
+    # 独立量一遍：静态的字（alpha > 8）离障碍的欧氏距离 < 9 + 2.5 的像素对确实存在（逐像素，不用 grow）
+    ink = [(x + mo.box[0], y + mo.box[1]) for y in range(mo.A.height) for x in range(mo.A.width) if mo.A.getpixel((x, y)) > 8]
+    ob = mo.obs.load()
+    near = any(ob[x + dx, y + dy] for x, y in ink[::3] for dx in range(-11, 12) for dy in range(-11, 12)
+               if dx * dx + dy * dy < 11.5 ** 2 and 0 <= x + dx < mo.obs.width and 0 <= y + dy < mo.obs.height)
+    assert near
+    monkeypatch.setenv(M.MOTION_ENV, "0")
+    cv0, info0, png0 = MC.card("lose", lang, worst, roast=roast, cache=False)
+    assert png == png0 and info["motion"] == info0["motion"] and info["gif"] == info0["gif"]
+
+
+def test_coarse_radius_is_sound_for_every_r_the_solver_uses():
+    """粗一档半径 r / 3 − COARSE_R ≥ 1 格才只会放过（need 恒为 9 → r0 = 12 / 9）。不满足时 fits(coarse) 直接报错，不再偷偷 max(1, …)。"""
+    assert M.LOSE["clear"] == 9 and M.coarse_sound(9) and M.coarse_sound(12)
+    assert not any(M.coarse_sound(r) for r in range(1, 9))
+    cv, *_ = _got("lose", "zh", False)
+    mo = cv.motion_obj
+    assert mo.need == 9 and mo.r0 in (9, 12) and mo.clear0 == 9
+    P = next(mo.grid())[1]
+    with pytest.raises(AssertionError):
+        mo.fits(1.05, 1.05, P, r=5, coarse=True)
+
+
+def test_solve_lift_without_a_sound_coarse_bound_does_not_prune():
+    """守着的那条路：r0 的粗一档半径不到 1 格（上界不成立）→ 不剪枝（上界 = 封顶），结果和 fine-only 穷举相同。
+    这里的粗一档故意全错杀：剪枝的话一个支点都剩不下。"""
+    grid = [((i / 4, j / 2), (float(i), float(j))) for i in range(5) for j in range(3)]
+    best_P = grid[7][1]
+    fine = lambda P, s: s <= (1.12 if P == best_P else 1.04)              # noqa: E731
+    o = _solver_stub(grid, fine)
+
+    def fits(sx, sy, P, dy=0, r=None, coarse=False, o=o):
+        if coarse:
+            assert M.coarse_sound(o.r0 if r is None else r)
+            return False
+        return fine(P, round(sx, 6)) and (o.r0 if r is None else r) <= o.r0 + 8
+    o.fits = fits
+    o.r0 = 9
+    assert M.Slam.solve_lift(o) is None                                   # 粗一档成立时照它剪（这里它是错的，所以什么都不剩）
+    o.r0 = 5
+    best = M.Slam.solve_lift(o)
+    assert best == _exhaustive(o) and best[1] == best_P and o.fine_n == len(grid), (best, o.fine_n)
+
+
+# ---------------------------------------------------------------- 几何求解的工作量上限（确定性：数单位，不看钟）
+def test_work_budget_literal_and_reference_cards_are_far_below_it():
+    """WORK_MAX 是真句子池 304 张最多用量（3 157）的 1.4 倍；定稿样张远在下面；同一张卡每次数出来一样（不看钟）。"""
+    assert M.WORK_MAX == 4500
+    for lang, worst, want in (("zh", False, 301), ("en", True, 1030)):     # 钉 Linux 实测：量距离 + 合成都算进去
+        cv, *_ = MC.card("lose", lang, worst, cache=False)                 # 新出的卡：缓存里的卡被别的测试量过（出帧以后的量距离也记数）
+        mo = cv.motion_obj
+        assert 0 < mo.work < M.WORK_MAX // 4, mo.work
+        assert mo.work == want if PINNED else True, mo.work
+        assert MC.card("lose", lang, worst, cache=False)[0].motion_obj.work == mo.work
+
+
+@pytest.mark.parametrize("cap", [1, 150])
+def test_work_budget_exhausted_falls_back_to_the_pr1_gif(cap, monkeypatch, caplog):
+    """几何求解超过 WORK_MAX：这张卡照 PR 1 出动图（和 SEAMSTRESS_REPORT_MOTION=0 逐字节相同），记日志；不看钟，结果确定。"""
+    import logging
+    caplog.set_level(logging.INFO, logger="seamstress.report_motion")
+    monkeypatch.setattr(M, "WORK_MAX", cap)
+    cv, info, png = MC.card("lose", "zh", cache=False)
+    assert cv.motion_obj is None
+    assert any("工作量上限" in r.getMessage() and f"> {cap}" in r.getMessage() for r in caplog.records)
+    monkeypatch.setenv(M.MOTION_ENV, "0")
+    cv0, info0, png0 = MC.card("lose", "zh", cache=False)
+    assert png == png0 and info["motion"] == info0["motion"]
+
+
+def test_motion_render_has_no_pillow_deprecations():
+    """出动效的整条路（准备、解几何、出帧、编码）不用 Pillow 要废的接口（Image.getdata 在 Pillow 14 删掉）。"""
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        for rep in ("lose", "win"):
+            cv, info, png = MC.card(rep, "zh", roast="这把不是对面赢的，是你们送的。" if rep == "lose" else None, cache=False)
+            assert cv.motion_obj is not None and info["gif"].get("motion") == rep
 
 
 # PR 189 第二轮审查：这几张真句子池的卡原来解成 1.027 / 1.0 退回 PR 1，fine-only 穷举能到 1.10 / 1.13（钉住 Linux 实测）

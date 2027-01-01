@@ -19,9 +19,9 @@ hof-report-skins/refresh/motion-final-v6/MOTION.md）。只用 PIL。
 不做动效（照 PR 1 原样）：经典卡 / 总开关关着（SEAMSTRESS_REPORT_FLAG=0 = main 逐字节）、钻石画布（F["dia"]，包括五杀之王
 整卡）、没有全队一句话的负局、结果不是胜 / 负、SEAMSTRESS_REPORT_MOTION=0（只回滚动效）、出错（准备、出帧、编码都算）、
 负局块印解出来太弱（Slam.weak：抬手 < 1.08、灰块 < 12 px，或者既不压扁也不下沉；真句子池中英 × 有没有胶囊 304 张里 0 张，
-对抗文本 78 张里 4 张，都是灰块 < 12）、两档都超预算（照 PR 1 的动图也放不下才只发静态 PNG）。
+对抗文本 78 张里 4 张，都是灰块 < 12）、负局这一句在静态卡里离别的元素就不到 9 px（规格 §3.2 的 9 px 不放宽；真句子池 0 张）、几何求解超过工作量上限（WORK_MAX，数工作单位、不看钟；真句子池 0 张）、两档都超预算（照 PR 1 的动图也放不下才只发静态 PNG）。
 
-负局几何怎么退让（一句话太长、胶囊压在字上）：抬手 s 按「顶点 + 抬手两帧离障碍 ≥ need + 3、看得见的字不进胶囊」在支点网格上
+负局几何怎么退让（一句话太长、胶囊压在字上）：抬手 s 按「顶点 + 抬手两帧离障碍 ≥ 9 + 3（放不下再按 9）、看得见的字不进胶囊」在支点网格上
 解（粗一档给上界的分支定界，结果和全部支点按导出 px 穷举相同），再按 271 下刊头 ΔY ≤ 14 % 封顶（封顶后的 s 照样量过几何）；砸下先保 18 px 灰块、少沉一点（12 → 9 → 6 → 3 → 0），都不行再按原来的下沉减薄灰块。
 灰块变薄常常不是离障碍太近，而是刊头亮度：灰块帧（砸下 / 下沉 / 原位）也要 ≤ 14 %，字多、灰块面积大的卡先碰到这条。"""
 from __future__ import annotations
@@ -85,6 +85,11 @@ COARSE = 3                         # 解几何时先在 ÷ 3 的粗一档上筛�
 
 
 COARSE_R = 2                       # 粗一档量障碍时半径少算几格（「有墨就算」墨迹、障碍各多一圈 + 缩放取整）
+# （PR 189 第三轮审查：改成 3 出来的卡逐位相同，粗一档只用来剪枝，少算一格只是更乐观、剪得少；现在 3 会让 r = 9 那一遍的粗一档
+# 半径变成 0 格，coarse_sound 不让用，那一遍就不剪枝，结果照样相同，只是工作量（WORK_MAX 数的）多一些。留 2 是推得出来的安全值。）
+# 粗一档半径 r / COARSE − COARSE_R 必须 ≥ 1 格：更小时
+# max(1, …) 会把半径抬高，粗一档就可能错杀，上界不成立（第三轮审查：need 1 的卡解出 1.085、穷举 1.095）。
+# 现在 need 恒为 9（静态卡的余量 < 9 直接退 PR 1），r0 = 12 / 9 → 2 / 1 格；coarse_sound 守着，万一不满足就不剪枝。
 COARSE_N = 4                       # 粗一档的 s 二分几次（1 格 = 3 px，再细没有意义；导出 px 那一遍二分 8 次）
 # 粗一档的胶囊：整格在胶囊里的格再往里收几格。要收的量（粗格）：看得见的墨迹「有墨就算」最多外扩 (Q − 1) / Q 格、再被放大
 # ≤ s_cap 倍（≤ 0.77）+ 粗一档摆位取整 0.5 + 粗一档 BILINEAR 按 127 取的采样 0.5 + 导出 px 那一遍的取整和采样（2 × 0.5 px = 0.33 格）
@@ -92,7 +97,20 @@ COARSE_N = 4                       # 粗一档的 s 二分几次（1 格 = 3 px�
 # 实际不会凑齐：密扫（tests/test_report_motion 的不变量测试、压测脚本 200 张卡、15 万次粗拒，其中胶囊卡 13.8 万次）0 次错杀。粗一档只会放过、不会错杀是
 # solve_lift / drop 能剪枝的前提（剪掉的支点导出 px 也一定不更好）。
 KEEP_IN = 2
+# 几何求解的工作量上限（确定性：数工作单位，不看钟）。1 单位 = 一次导出 px 的摆放量距离（fits）或一次整帧合成（compose）。
+# 真句子池 304 张最多 3 157 单位（中位 445）；WORK_MAX 留 1.4 倍，池里没有一张碰到（逐字节同不限的时候）。超过就不做动效，
+# 照 PR 1 出动图（Slam.why = "work …"）。出帧（build）不计。
+WORK_MAX = 4500
 LADDER = (1.15, 1.125, 1.1, 1.075, 1.05, 1.025, 1.01)   # 抬手 s 先按这几档从大往小找第一个放得下的，再往上一档二分（放不放得下对 s 不单调）
+
+
+class WorkBudget(Exception):
+    """几何求解超过 WORK_MAX 工作单位。"""
+
+
+def coarse_sound(r: float) -> bool:
+    """粗一档半径 r / COARSE − COARSE_R ≥ 1 格：粗一档只会放过、不会错杀（上界成立）的前提。"""
+    return r / COARSE - COARSE_R >= 1
 
 
 def _pool(m):
@@ -232,7 +250,7 @@ def boxes_of(diff, gap: int = 24) -> list:
     w = diff.width
     col = diff.crop((0, bb[1], w, bb[3])).resize((1, bb[3] - bb[1]), Image.BOX)
     spans, y0, last = [], None, None
-    for i, v in enumerate(col.getdata()):
+    for i, v in enumerate(col.tobytes()):
         y = bb[1] + i
         if v:
             if y0 is None:
@@ -455,20 +473,33 @@ class Slam(Motion):
         for kb in self.keep:
             vis.paste(0, (kb[0] - self.box[0], kb[1] - self.box[1], kb[2] - self.box[0], kb[3] - self.box[1]))
         self.vis_m = vis
-        er = grow(_bin(self.A, 8), 2.5)                                # 这一句（外扩 2 px）离障碍多远：need = min(9, 静止时的余量)
+        self._g: dict = {}
+        self._last = None
+        self.work = 0
+        # 这一句（外扩 2 px：抗锯齿边，字一动这些像素就变）静止时离障碍多远。规格 §3.2：改到的像素离障碍 ≥ 9 px，
+        # 静态卡里就不到 9 px 的卡（字一挪开原位就改了）不做动效，照 PR 1（PR 189 第三轮审查：原来 need = min(9, 余量)
+        # 悄悄放宽到 5 px / 1 px，还让粗一档的上界失效）。clear0 = 1 … 9（9 = 够）；need 恒为 9。
+        er = grow(_bin(self.A, 8), 2.5)
         erf = Image.new("L", obs.size, 0)
         erf.paste(er, self.box[:2])
         self.need = LOSE["clear"]
-        while self.need > 1 and _hits(erf, grow(obs, self.need)):
-            self.need -= 1
+        self.clear0 = self.need
+        while self.clear0 > 0 and _hits(erf, self.grown(self.clear0)):
+            self.clear0 -= 1
         self.r0 = self.need + LOSE["pad"]
-        self._g: dict = {}
-        self._last = None
+        if self.clear0 < self.need:
+            self.why = f"static clearance {self.clear0} < {self.need}"
+            return
         self.y0 = head_y(self.static, self.v1_b)
-        self.solve()
+        try:
+            self.solve()
+        except WorkBudget:
+            self.why = f"work {self.work} > {WORK_MAX}"
+            return
         self.why = self.weak()
         if self.why:                                               # 太弱：不出帧（prepare 照 PR 1）
             return
+        self._built = True                                         # 出帧（build）的合成不算进几何求解的预算
         self.build()
         self.gif_colors = self.colors()
 
@@ -500,6 +531,12 @@ class Slam(Motion):
         return out, found
 
     # ---------------- 几何
+    def spend(self, n: int = 1) -> None:
+        """记工作量（导出 px 的一次量距离 / 一次整帧合成）；超过 WORK_MAX → WorkBudget（这张卡照 PR 1）。出帧阶段不限。"""
+        self.work += n
+        if self.work > WORK_MAX and not getattr(self, "_built", False):
+            raise WorkBudget(self.work)
+
     def grown(self, r: float):
         if r not in self._g:
             self._g[r] = grow(self.obs, r)
@@ -536,14 +573,17 @@ class Slam(Motion):
         if coarse:
             q = COARSE
             ink, vis, keep, box = self.ink_c, self.vis_c, self.keep_c, self.box_c
+            if not coarse_sound(r):                             # 守着：半径不到 1 格，粗一档可能错杀（调用方应该先看 coarse_sound）
+                raise AssertionError(f"coarse radius {r} / {q} - {COARSE_R} < 1")
             key = ("c", r)
             if key not in self._g:
-                self._g[key] = grow(self.obs_c, max(1.0, r / q - COARSE_R))
+                self._g[key] = grow(self.obs_c, r / q - COARSE_R)
             g = self._g[key]
             P, dy = (P[0] / q, P[1] / q), dy / q
         else:
             ink, vis, keep, box = self.ink_m, self.vis_m, self.keep_m, None
             g = self.grown(r)
+            self.spend()
         tk = (sx, sy, P, dy, coarse)                           # 同一个变换换几个 r 连着量（余量）：缩放后的墨迹 / 胶囊判定只算一次
         last = self._last
         if last is None or last[0] != tk:
@@ -642,7 +682,11 @@ class Slam(Motion):
         1.10–1.13 的支点，最好的那个排在粗一档第 62 名）。"""
         cap = LOSE["s_cap"]
         cand = []
+        sound = coarse_sound(self.r0)                              # need 恒为 9 → 一定成立；不成立就不剪枝（上界 = 封顶、余量 16）
         for i, (f, P) in enumerate(self.grid()):
+            if not sound:
+                cand.append(((cap, 16, -abs(f[0] - .5) - abs(f[1] - .5), -i), P))
+                continue
             ub = self.lift(P, cap, True, COARSE_N, bound=True)
             if ub <= 1.0 + 1e-3:                                   # 粗一档都抬不起来 ⇒ 导出 px 也抬不起来
                 continue
@@ -683,13 +727,16 @@ class Slam(Motion):
     def drop(self, land: int) -> None:
         """下沉 land px 的砸下 / 下沉两帧：压扁按表依次取第一个有支点放得下的；支点按规格的「底边支点」优先（网格最下一排
         先，再水平居中，同原型 solve_squash 的 key），这一排都放不下才往上一排找。每个支点先过粗一档（只会放过、不会错杀），
-        过了再按导出 px 验，按顺序第一个放得下的就是：结果和全按导出 px 逐个验逐位相同（PR 189 第二轮审查：原来只验粗一档
-        放过的前 12 个）。两帧各解加粗。"""
+        过了再按导出 px 验，按顺序第一个放得下的就是（PR 189 第二轮审查：原来只验粗一档放过的前 12 个）。两帧各解加粗。
+        已知的限制（只影响最优，不影响安全）：压扁 sy < 1 时粗一档按 BILINEAR 缩、再按 127 取，一格宽的细笔画可能被摊开到
+        相邻格里，粗一档偶尔会拒掉导出 px 其实放得下的支点（第三轮审查找到过）。这时选中的是顺序靠后的支点或者浅一档的压扁；
+        选中的那个一定按导出 px 量过，灰块帧还要过 block_ok（改到的像素 ≥ 9 px），出去的帧照样合规。"""
         self.land = land
         pts = sorted(self.grid(), key=lambda t: (-t[0][1], abs(t[0][0] - .5)))
         self.sq, self.sq_pivot = None, None
+        sound = coarse_sound(self.r0)
         for sq in LOSE["squash"]:
-            hit = next((P for f, P in pts if self.fits(sq[0], sq[1], P, land, coarse=True) and self.fits(sq[0], sq[1], P, land)), None)
+            hit = next((P for f, P in pts if (not sound or self.fits(sq[0], sq[1], P, land, coarse=True)) and self.fits(sq[0], sq[1], P, land)), None)
             if hit is not None:
                 self.sq, self.sq_pivot = sq, hit
                 break
@@ -788,6 +835,7 @@ class Slam(Motion):
         sy = sx if sy is None else sy
         if abs(sx - 1) < 1e-4 and abs(sy - 1) < 1e-4 and not dy and not bold and not block:
             return None
+        self.spend()
         P = self.pivot if P is None else P
         a, pos = self.placed(self.A, sx, sy, P, dy, Image.LANCZOS)
         n = int(block)
@@ -887,7 +935,12 @@ def prepare(cv):
         return None
     why = getattr(mo, "why", None)
     if why:
-        log.info("战报动效：块印太弱（%s），这张卡照原来的扫光出动图", why)
+        if why.startswith("static clearance"):
+            log.info("战报动效：静态卡里这一句离别的元素就不到 9 px（%s），这张卡照原来的扫光出动图", why)
+        elif why.startswith("work"):
+            log.info("战报动效：几何求解超过工作量上限（%s），这张卡照原来的扫光出动图", why)
+        else:
+            log.info("战报动效：块印太弱（%s），这张卡照原来的扫光出动图", why)
         return None
     return mo
 
