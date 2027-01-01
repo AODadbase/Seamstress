@@ -317,6 +317,7 @@ function commit(released) {
   // round9 PR-6（LANDING-PLAN §5.2）：换场景 / 换歌时动效先把舞台上的旧字压暗（--d-instant），再在同一帧里整份提交（STAGE.release）。
   // 压暗期间到的提交（轮询、换语言、改窗口）只记下「还欠一次」，舞台、卡片、顶栏芯片都还是旧的那一套（屏上永远只有一套数据，round7 F-5）；
   // 芯片是轮询先写的，这里按上次提交的字写回去（同一个任务里，不会有一帧露出新字）。动效关掉（silk_fx.js 的总开关 / 不在）= 不压暗，照旧立刻提交
+  ST.seen = W.MUSIC && MUSIC.waveId ? MUSIC.waveId() : null;         // 这次状态 commit 已经看过（欠着也算）：progress 不替没看过的那首先写位置
   if (ST.hold) { holdChip(); return null; }
   const prev = ST.last;
   if (prev && !released && STAGE.fx.hold) {
@@ -455,6 +456,9 @@ const GAP = 8, KNOT = 8, POSTER_DX = 10;
 // how：'text' = 提交里只写字和读屏值（不读布局）；'place' = 提交之后摆位置（要量才量）；省略 = rAF 里逐帧跟进度
 function progress(now, how) {
   const e = ST.el, m = ST.last; if (!e || !m || !m.playing || ST.hold) return;   // 压暗中：进度停在旧的那一套上（新歌的位置等提交了再写）
+  // MUSIC.onState 换了歌、还没调到 commit 的那一段（markPlaying → flowKick 同步补画一帧 → 这里）：MUSIC 的位置已经是新歌的，舞台还是旧的那一套——不写。
+  // 不提交时紧接着的 commit 会照新的写；commit 决定欠着时，原来这一下就把新歌的位置写进了旧的那一套（test_stage_hold：还剩 2:50 → 3:15、播放头跳到 0:05）
+  if (W.MUSIC && MUSIC.waveId && MUSIC.waveId() !== ST.seen) return;
   let pos = W.MUSIC && MUSIC.curPos ? MUSIC.curPos(now) : 0; const dur = m.dur;
   // pr6c：换歌不再有「已播放的那段退回」的显示位置（评审 landing-pr6b-motion 必修 1：读起来像旧歌在倒带）——提交那一帧就是新歌的真位置
   const txt = dur > 0 ? mmss(pos) : '';
