@@ -3459,8 +3459,9 @@ class PostGame:
                 if discord_bot.voice_target(g) == "" and g.get("discord_official_voice_first"):   # 「我所在的语音频道」还不知道你是谁
                     from . import config as config_mod
                     discord_bot.learn_voice_user(g, save=lambda d: config_mod.save_settings(self.cfg, d, None))
-                data = discord_bot.bundle(rep, g, self.hof.found(), dedup=auto, player_images=False)
-                ok, err, info = discord_bot.post_info(g, data, players=lambda: discord_bot.player_pack(rep, g))
+                dr = commentary.for_discord(rep, g)     # 官方机器人（Link 模式）：本机的代称不进这个服务器的战报，只认它自己的 /代称
+                data = discord_bot.bundle(dr, g, self.hof.found(), dedup=auto, player_images=False)
+                ok, err, info = discord_bot.post_info(g, data, players=lambda: discord_bot.player_pack(commentary.for_discord(rep, g), g))
             except Exception:
                 log.warning("Discord 机器人战报打包出错，改用 Webhook", exc_info=True)
                 ok, err, info = False, "bundle", {}
@@ -3472,7 +3473,7 @@ class PostGame:
                     rep.report_msg.update(bot=True, id=info["message_id"], key=info["key"], attachment="card", rev="base", v=info.get("v") or 3,
                                           channel=info.get("channel_id") or "")
                     if info.get("late"):
-                        discord_bot.upload_players_later(g, rep, info)
+                        discord_bot.upload_players_later(g, commentary.for_discord(rep, g), info)
                     if late:
                         self._edit_later(rep)
                 return True, ""
@@ -3544,7 +3545,8 @@ class PostGame:
         if not m.get("id") or m.get("rev") == "cm":
             return False, "no_message"
         if m.get("bot"):
-            ok, err = discord_bot.edit(g, rep, m)
+            from . import commentary
+            ok, err = discord_bot.edit(g, commentary.for_discord(rep, g), m)
         else:
             g = hook_general(g, m.get("hook", ""))
             lang = g.get("language", "zh")
@@ -3598,7 +3600,8 @@ class PostGame:
             return False, "bad_channel"
         if not discord_bot.configured(g):
             return False, "bad_settings"
-        rep = self.last or sample_report()
+        from . import commentary
+        rep = commentary.for_discord(self.last or sample_report(), g)
         ok, err, info = discord_bot.post_info(g, discord_bot.bundle(rep, g, self.hof.found(), player_images=False),
                                               players=lambda: discord_bot.player_pack(rep, g))
         if ok and info.get("late"):

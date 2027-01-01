@@ -858,7 +858,7 @@ def _strengths(p, dims: tuple, lang: str) -> tuple:
 def facts(rep, lang: str) -> list:
     """我们这一队（显示顺序）每个人能公开说的东西。call = 念得出来的名字（念不出来 → 英雄名）：
     不再给"某某的某某"，一个人光称呼就占掉六到九个字，模型只能每人补一个短语，念出来就是点名册。"""
-    from . import postgame as P, score8
+    from . import commentary as C, postgame as P, score8
     lg = "zh" if lang == "zh" else "en"
     prof = _profile(rep)
     dims = getattr(score8.PROFILES.get(prof), "dims", score8.DIMS)
@@ -869,7 +869,7 @@ def facts(rep, lang: str) -> list:
         champ = VS.champ_spoken(getattr(p, "champion", ""), lg, getattr(p, "champion_id", 0) or 0)
         good, weak = _strengths(p, dims, lg)
         t = VS._title(rep, p, lg)
-        c = str(((rep.comments or {}).get(lg) or {}).get(p.key) or "").strip()
+        c = C.voice_line(rep, p, lg)                  # 代称句不进语音稿（念原来那一句）
         call = VS.speakable(getattr(p, "name", ""), champ, lg) or champ or ("这位队友" if lg == "zh" else "a teammate")
         out.append({"call": call, "champ": champ, "kda": f"{p.kills}/{p.deaths}/{p.assists}", "tone": tone_of(rep, p),
                     "k": int(p.kills or 0), "d": int(p.deaths or 0), "a": int(p.assists or 0),

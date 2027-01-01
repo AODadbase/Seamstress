@@ -96,7 +96,7 @@ SYSTEM = (
 )
 # 服务器自定义代称（2027-01-01）：配了才加在 system 最后（没配 → 提示词一个字都不变，评测指纹不变）
 ALIAS_RULE = ("「{term}」在这个服务器里是「打得菜」的代称。只能用来比喻某人这局打得菜（「打得像 {term}」），"
-              "只用在数据确实差的人身上，整局最多用一次。{heavy}不要解释这个词。")
+              "只用在数据确实差的人身上，整局最多用一次。{heavy}不要解释这个词。只能用在这几位身上：{who}。")
 ALIAS_HEAVY = "用{champs}的人打差了可以说得更重。"
 TEAM_RULE = ("另外这局输了而且全队都打得差：再写一句冲着全队的吐槽（键 \"team\"，同样中英各一句；"
              "中文不超过 {zh} 个字，英文最多 {en_words} 个单词、不超过 {en} 个字符；规则同上，毒舌那一档）。\n")
@@ -161,9 +161,11 @@ def prompt(rep, rows: list, team: bool) -> tuple:
                            examples=AI._style_text(prof, "zh", tones, both=True),
                            team_rule=TEAM_RULE.format(zh=TEAM_PROMPT_LEN["zh"], en=TEAM_PROMPT_LEN["en"], en_words=_words(TEAM_PROMPT_LEN["en"])) if team else "",
                            team_key="，再加 \"team\": {\"zh\": \"…\", \"en\": \"…\"}" if team else "")
-    alias = CA.of_rep(rep)
+    alias = ai_alias(rep)
     if alias:
-        system += "\n" + alias_rule(alias)
+        ok = [r["id"] for r in rows if r["key"] in alias["ok"]]
+        if ok:
+            system += "\n" + alias_rule(alias, ok)
     place = VS._place_text(rep, "zh") if prof == "arena" else ""
     lines = [f"模式：{MODE_NAME.get(prof, MODE_NAME['sr'])}",
              f"结果：{'赢了' if rep.win else '输了'}" + (f"（小队第 {place} 名）" if place else ""),
@@ -184,16 +186,27 @@ def prompt(rep, rows: list, team: bool) -> tuple:
     return system, "\n".join(lines)
 
 
-def alias_rule(alias: dict) -> str:
-    heavy = "、".join(alias.get("heavy") or ())
-    return ALIAS_RULE.format(term=alias["term"], heavy=ALIAS_HEAVY.format(champs=heavy) if heavy else "")
+def ai_alias(rep) -> dict | None:
+    """AI 这一局能不能用代称 → {"term", "heavy", "ok": 够格的人的 key}；和句子池同一个开关（`commentary.alias_gate`），
+    而且得有人够格（meta 里的 alias_ok = `commentary.alias_weak`）。不能 → None（提示词不加那一段，指纹不变）。"""
+    alias = CA.of_rep(rep)
+    if not alias or not C.alias_gate(rep):
+        return None
+    meta = (getattr(rep, "comments", None) or {}).get("meta") or {}
+    ok = {k for k, m in meta.items() if (m or {}).get("alias_ok") and (m or {}).get("band") == "bottom"}
+    return dict(alias, ok=ok) if ok else None
+
+
+def alias_rule(alias: dict, who: list) -> str:
+    heavy = "、".join(n for n in (CA.display(c, "zh") for c in alias.get("heavy") or ()) if n)
+    return ALIAS_RULE.format(term=alias["term"], heavy=ALIAS_HEAVY.format(champs=heavy) if heavy else "", who="、".join(who))
 
 
 def _mask(s: str, term: str) -> str:
     """检查用：把代称换成占位（数字核对、事实、AI 腔、语言、模式词都不把这个词当成句子内容；英文句里的中文代称不算写了中文）。"""
     if not term or not s:
         return s
-    return re.sub(re.escape(term), "＿" * len(term), s, flags=re.I)
+    return CA.pattern(term).sub("＿" * len(term), s)
 
 
 # 带原因重写（PM 12-29：先在评测里量，每局多几个请求 / 多少耗时和花费，量完再定线上要不要）
@@ -216,6 +229,7 @@ _WHY = {"length": "太长：中文不超过 {zh} 个字，英文最多 {w} 个�
         "bad_json_part": "这一句的 JSON 写坏了读不出来，键和引号照格式写",
         "alias_twice": "代称这局已经有人用过了（整局最多一次），这句别再用",
         "alias_top": "这个人这局打得不差，不能用代称",
+        "alias_weak": "这个人这局没有真毛病（只是排在后面），不能用代称",
         "alias_team": "全队那一句不能用代称"}
 
 
@@ -498,12 +512,21 @@ def choose(d: dict, rows: list, check_row) -> tuple:
 def grade(d: dict, rows: list, stats: dict, prof: str, game, team: bool, alias: dict | None = None, bands: dict | None = None,
           holder: str = "") -> tuple:
     """一份回复 → (合格的 {key: {zh, en}}, 作废的 {编号: 原因}, 全队那句或 None)。全队那句作废记在 bad["team"]。
-    alias = 这一局的代称（配了才查）：bands = {key: top / bottom}；holder = 句子池已经给了代称句的人（没有 = ""）。"""
+    alias = 这一局 AI 能用的代称（`ai_alias`：{"term", "heavy", "ok": 够格的人}；None = 这局不许用）；bands = {key: top / bottom}；
+    holder = 句子池已经给了代称句的人（没有 = ""）。用在前段的人 → alias_top，后段但没有真毛病 → alias_weak（这两条按备选逐句查，
+    第一句不行还能用第二句）；整局第二次 → alias_twice。"""
     term = (alias or {}).get("term", "")
+    ok_keys = set((alias or {}).get("ok") or ())
 
     def check_row(row, c):
-        return pair(c, LEN, prof, row["name"], row["tone"], own=stats[row["key"]], team=list(stats.values()), game=game,
-                    alias_term=term)
+        got = pair(c, LEN, prof, row["name"], row["tone"], own=stats[row["key"]], team=list(stats.values()), game=game,
+                   alias_term=term)
+        if term and (CA.mentions(got["zh"], term) or CA.mentions(got["en"], term)):
+            if (bands or {}).get(row["key"]) != "bottom":
+                raise _Bad("alias_top")
+            if row["key"] not in ok_keys:
+                raise _Bad("alias_weak")
+        return got
     good, bad, meta = choose(d, rows, check_row)
     if term:
         id_of = {row["key"]: row["id"] for row in rows}
@@ -689,7 +712,7 @@ def _apply(rep, g: dict, usage, timeout: float, history: bool = True) -> str:
     by_key = {p.key: p for p in ps}
     stats = {row["key"]: stat_player(by_key[row["key"]], row) for row in rows}
     game = ai_facts.of(rep, prof)
-    alias = CA.of_rep(rep)
+    alias = ai_alias(rep)
     bands = {k: (m or {}).get("band", "") for k, m in (st.get("meta") or {}).items()}
     holder = str(st.get("alias") or "")
     gk = dict(alias=alias, bands=bands, holder=holder)
@@ -712,18 +735,27 @@ def _apply(rep, g: dict, usage, timeout: float, history: bool = True) -> str:
             log.info("AI 短评：重写没拿到（%s），作废的几位用句子池", e.detail)
     if bad:
         log.info("AI 短评：%d 句不合格，这几个人用句子池（%s）", len(bad), ", ".join(sorted(set(bad.values()))))
+    before = {k: (st["zh"].get(k), st["en"].get(k), (st.get("ids") or {}).get(k, "")) for k in good}
     for k, got in good.items():
         st["zh"][k] = got["zh"]
         st["en"][k] = got["en"]
         by_key[k].comment = got["zh"]
-    if alias:                                           # 现在是谁带着代称（句子池那句被换掉了 → 看 AI 有没有用）
-        who = [k for k, got in good.items() if CA.mentions(got["zh"], alias["term"]) or CA.mentions(got["en"], alias["term"])]
+    if alias or holder:                                 # 现在是谁带着代称（句子池那句被换掉了 → 看 AI 有没有用）；语音念的原句跟着换
+        term = (alias or CA.of_rep(rep) or {}).get("term", "")
+        who = [k for k, got in good.items() if term and (CA.mentions(got["zh"], term) or CA.mentions(got["en"], term))]
         if holder and holder not in good:
-            who = [holder]
+            who = [holder]                              # 池里那句代称句留着：原句照旧
+        elif who:
+            zh0, en0, id0 = before[who[0]]
+            if who[0] == holder:                        # AI 给同一个人又写了代称句：原句还是池里代称句之前那一句
+                pass
+            else:
+                st["pre_alias"] = {"key": who[0], "zh": zh0, "en": en0, "id": id0}
         if who:
             st["alias"] = who[0]
         else:
             st.pop("alias", None)
+            st.pop("pre_alias", None)
     done = list(good)
     team_ok = False
     if team and team_got:

@@ -242,7 +242,9 @@ def cast(rep) -> dict:
 
 
 def _comment(rep, p, lang: str) -> str:
-    return str(((rep.comments or {}).get(lang) or {}).get(p.key) or "").strip()
+    """念的那一句 = 他那一行的短评；拿了代称句的人念原来那一句（语音永远不念代称，`commentary.voice_line`）。"""
+    from . import commentary as _C
+    return _C.voice_line(rep, p, lang)
 
 
 def _band(rep, p) -> str:

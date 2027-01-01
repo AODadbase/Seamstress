@@ -842,9 +842,9 @@ class CloudBot:
         return code
 
     def guild_alias(self, guild_id):
-        """这个服务器的 /代称（中转的 alias 字段，和绑定表一起缓存）。读不到 / 没配 / 不合格 → None（短评照常）。
+        """这个服务器的 /代称（中转的 alias 字段，和绑定表一起缓存）。读不到 / 没配 / 不合格 / 最近 5 分钟没从中转拿到过 → None（短评照常）。
         在线程池里调（可能要等一次绑定表请求）。词不进日志。"""
-        fn = getattr(self.links, "guild_settings", None)
+        fn = getattr(self.links, "fresh_settings", None)      # 只认最近 5 分钟内真从中转拿到的（中转连不上太久 = 没有代称）
         if fn is None or not str(guild_id or "").isdigit():
             return None
         try:

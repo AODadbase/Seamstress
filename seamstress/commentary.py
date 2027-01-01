@@ -624,12 +624,26 @@ def alias_line(p, c: dict, alias: dict, game_id, chan: dict | None = None) -> tu
     return cands[-1]
 
 
+def alias_gate(rep) -> bool:
+    """这一局用不用代称（ALIAS_RATE，按对局定种子）：句子池和 AI 提示词同一个开关，重画同一局结果不变。"""
+    return random.Random(f"alias|{getattr(rep, 'game_id', '')}").random() < ALIAS_RATE
+
+
+def mark_alias(state: dict, ctxs: list) -> None:
+    """meta 里记下每个人够不够格被说代称（alias_ok = `alias_weak`）：AI 那一路按它查（打得不差只是垫底的人不许用）。"""
+    meta = state.setdefault("meta", {})
+    for p, c in ctxs:
+        meta[p.key] = dict(meta.get(p.key) or {}, alias_ok=alias_weak(c))
+
+
 def apply_alias(rep, state: dict, ctxs: list, alias: dict | None, chan: dict | None = None) -> str:
     """一局最多一句代称句：够格的人（`alias_weak`）里先挑用加重英雄的，再挑分最低的，换掉他池里那一句。
-    ALIAS_RATE 的局才用（按对局定种子，重画同一局结果不变）。→ 换了谁（玩家 key）/ ""。词不进日志。"""
+    `alias_gate` 开着的局才用。原来那一句留在 state["pre_alias"]（语音只念它、官方机器人的服务器发它）。
+    → 换了谁（玩家 key）/ ""。词不进日志。"""
     if not alias or not ctxs or not state.get("zh") or not state.get("en"):
         return ""
-    if random.Random(f"alias|{getattr(rep, 'game_id', '')}").random() >= ALIAS_RATE:
+    mark_alias(state, ctxs)
+    if not alias_gate(rep):
         return ""
     from . import comment_alias as CA
     cands = [(p, c) for p, c in ctxs if alias_weak(c) and p.key in state["zh"] and p.key in state["en"]]
@@ -638,6 +652,8 @@ def apply_alias(rep, state: dict, ctxs: list, alias: dict | None, chan: dict | N
         ln, got = alias_line(p, c, alias, getattr(rep, "game_id", ""), chan)
         if ln is None:
             continue
+        ids = state.get("ids") if isinstance(state.get("ids"), dict) else {}
+        state["pre_alias"] = {"key": p.key, "zh": state["zh"][p.key], "en": state["en"][p.key], "id": ids.get(p.key, "")}
         state["zh"][p.key], state["en"][p.key] = got["zh"], got["en"]
         if isinstance(state.get("ids"), dict):
             state["ids"][p.key] = ln["id"]
@@ -645,6 +661,11 @@ def apply_alias(rep, state: dict, ctxs: list, alias: dict | None, chan: dict | N
         log.info("短评代称：这一局用了一次（%s）", "加重" if "alias:heavy" in ln["requires"] else "普通")
         return p.key
     return ""
+
+
+def _copy_state(st: dict) -> dict:
+    return {k: ({kk: (dict(vv) if isinstance(vv, dict) else vv) for kk, vv in v.items()} if isinstance(v, dict) else v)
+            for k, v in st.items()}
 
 
 def with_alias(rep, alias) -> object:
@@ -659,7 +680,7 @@ def with_alias(rep, alias) -> object:
     try:
         ps = eligible(rep)
         ctxs = [(p, player_context(p, rep)) for p in ps]
-        new = {k: (dict(v) if isinstance(v, dict) else v) for k, v in st.items()}
+        new = _copy_state(st)
         if not apply_alias(rep, new, ctxs, alias):
             return rep
     except Exception:
@@ -669,6 +690,60 @@ def with_alias(rep, alias) -> object:
     out.comments = new
     out.comment_alias = alias
     return out
+
+
+def without_alias(rep) -> object:
+    """这一局换过代称句 → 浅拷贝，换回原来那一句（官方机器人的服务器 / 不许用本机代称的地方）；没换过 → rep 本身。"""
+    import copy
+    st = getattr(rep, "comments", None)
+    if not isinstance(st, dict) or not st.get("alias"):
+        return rep
+    new = _copy_state(st)
+    pre, k = new.pop("pre_alias", None) or {}, new.pop("alias")
+    for lg in ("zh", "en"):
+        if isinstance(new.get(lg), dict):
+            if pre.get("key") == k and pre.get(lg):
+                new[lg][k] = pre[lg]
+            else:
+                new[lg].pop(k, None)                      # 没有原句可换（不该发生）：这个人这局不带短评，也不带代称
+    if isinstance(new.get("ids"), dict):
+        if pre.get("id"):
+            new["ids"][k] = pre["id"]
+        else:
+            new["ids"].pop(k, None)
+    out = copy.copy(rep)
+    out.comments = new
+    out.comment_alias = None
+    return out
+
+
+def for_discord(rep, g: dict | None) -> object:
+    """发到 Discord 之前：官方机器人（Link 模式）的服务器不许用本机代称 → `without_alias`；其余原样。"""
+    from . import comment_alias as CA
+    return rep if CA.discord_allowed(g) else without_alias(rep)
+
+
+def voice_line(rep, p, lang: str) -> str:
+    """语音念的那一句：这个人这局拿了代称句 → 念原来那一句（语音永远不念代称）；原句没有 → ""。"""
+    st = getattr(rep, "comments", None) or {}
+    k = getattr(p, "key", p)
+    if st.get("alias") and st.get("alias") == k:
+        pre = st.get("pre_alias") or {}
+        return str(pre.get(lang) or "").strip() if pre.get("key") == k else ""
+    line = str((st.get(lang) or {}).get(k) or "").strip()
+    from . import comment_alias as CA
+    a = CA.of_rep(rep)
+    return "" if a and CA.mentions(line, a["term"]) else line
+
+
+def voice_line_id(rep, p) -> str:
+    """语音素材里这个人的句子 id（同 `voice_line`：代称句换回原来那一句的 id）。"""
+    st = getattr(rep, "comments", None) or {}
+    k = getattr(p, "key", p)
+    if st.get("alias") and st.get("alias") == k:
+        pre = st.get("pre_alias") or {}
+        return str(pre.get("id") or "") if pre.get("key") == k else ""
+    return str((st.get("ids") or {}).get(k) or "")
 
 
 # ---------------------------------------------------------------- 最近用过的句子（本机）
