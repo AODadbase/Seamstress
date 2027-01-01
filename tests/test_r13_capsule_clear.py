@@ -345,6 +345,10 @@ PINS = [
 
 @pytest.mark.parametrize("lang,tid,s,want", PINS)
 def test_pinned_layouts(lang, tid, s, want):
+    """逐项钉死只在量它的环境（test_report_diamond.MAIN_ENV：Linux + 钉住的 Pillow / FreeType）上比：Windows / macOS 的字形栅格差一两 px，
+    挨着胶囊的那一句可能落到下一档字号（macOS 上英文最坏样张是 21u，同样两行、同样顶齐）。别的环境照样跑上面那些量像素的测试。"""
+    if H.environment() != TD.MAIN_ENV:
+        pytest.skip(f"排法是在 {TD.MAIN_ENV} 上量的，现在是 {H.environment()}")
     g = geo(lang, tid)
     fit = RF.roast_layout(g["ty"], s, lang, g["x0"], g["x1"], g["top"], g["bottom"], RF.R8["roast_u"], g["keep"])
     assert (fit["lines"], fit["u"], fit["anchor"]) == want
