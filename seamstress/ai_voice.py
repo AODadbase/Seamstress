@@ -342,7 +342,7 @@ def shared_usage(path: str) -> "Usage":
 
 
 class Usage:
-    """{"days": {"YYYY-MM-DD": {"games", "preview", "tok_in", "tok_out", "chars", "reports"}}}，按本机日期，最多留 KEEP_DAYS 天。
+    """{"days": {"YYYY-MM-DD": {"games", "preview", "tok_in", "tok_out", "chars", "reports"}}}（chars = Azure 计费字符，汉字 × 2，见 `billable_chars`），按本机日期，最多留 KEEP_DAYS 天。
     kind：game = 一局 AI 语音；report = 一局 AI 战报短评（`ai_comments`，各记各的字段）；preview = 试听 / 测试。
     game 和 report **共用一个每日上限**（`ai_daily_cap`：两者加起来不超过它）；preview 另有 PREVIEW_CAP。
     today 可注入（测试换日）。读写失败都不影响播报：读不到当 0，写不了只记日志。
@@ -1099,6 +1099,17 @@ def ai_test_text(lang: str, s: dict, deadline: float | None = None, on_tokens=No
     return clean(r["text"], lg, VS.MAX_S, cut=r.get("cut", False))
 
 
+# Azure 按「计费字符」收费：汉字（含日文汉字、韩文汉字）一个算 2 个，其余（字母、数字、标点、空格）一个算 1 个；
+# 只算要念的文字，不算 SSML 标签。2027-01-01 前一律按 len(text) 记，中文台词少记了一半（PM 01-01 拆独立 PR 修）。
+_BILL_2X_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0002fa1f]")
+
+
+def billable_chars(text) -> int:
+    """这段文字 Azure 要收多少计费字符（汉字 × 2）。"""
+    t = str(text or "")
+    return len(t) + len(_BILL_2X_RE.findall(t))
+
+
 def ai_clip(text: str, lang: str, s: dict, volume: float = 1.0, deadline: float | None = None, on_chars=None):
     """Azure 念 → tts.Clip（48 kHz 双声道）。念出来超过 MAX_S → 语速加快再合成一次；还超 → AIError。"""
     vid = voice_for(s, lang)
@@ -1107,14 +1118,14 @@ def ai_clip(text: str, lang: str, s: dict, volume: float = 1.0, deadline: float 
     voice = tts.Voice(vid, vid, "-".join(vid.split("-")[:2]), "azure")
     wav = azure_tts(s, text, vid, deadline)
     if on_chars is not None:
-        on_chars(len(text))
+        on_chars(billable_chars(text))
     pcm = tts.to_pcm48(wav, volume)
     clip = tts.Clip(pcm, max(0.0, tts.pcm_seconds(pcm) - tts.LEAD_S - tts.TAIL_S), voice, text)
     if clip.seconds > VS.MAX_S:
         rate = f"+{min(40, int((clip.seconds / VS.MAX_S - 1) * 100) + 8)}%"
         wav = azure_tts(s, text, vid, deadline, rate=rate)
         if on_chars is not None:
-            on_chars(len(text))
+            on_chars(billable_chars(text))
         pcm = tts.to_pcm48(wav, volume)
         clip = tts.Clip(pcm, max(0.0, tts.pcm_seconds(pcm) - tts.LEAD_S - tts.TAIL_S), voice, text)
         if clip.seconds > VS.MAX_S + 1.0:
