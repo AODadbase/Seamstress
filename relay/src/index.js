@@ -36,13 +36,14 @@ export default {
     }
     // 云端机器人：Riot ID 绑定（OAuth / 斜杠命令）与绑定表（见下面"云端机器人"一段）
     if (url.pathname === "/link/start" || url.pathname === "/link/callback" || url.pathname === "/cloud/links" || url.pathname === "/cloud/jobs"
-        || url.pathname === "/cloud/voice_report") {
+        || url.pathname === "/cloud/voice_report" || url.pathname === "/cloud/voice_quota") {
       if (!env.DISCORD) return jres({error: "discord_not_enabled"}, 501);
       if (url.pathname === "/cloud/jobs") return cloudJobs(req, env);
       if (url.pathname === "/cloud/voice_report" && req.method === "GET") return cloudVoiceReport(req, env, url);
       if (url.pathname === "/link/start" && req.method === "GET") return linkStart(env, url);
       if (url.pathname === "/link/callback" && req.method === "GET") return linkCallback(env, url);
       if (url.pathname === "/cloud/links" && req.method === "GET") return cloudLinks(req, env, url);
+      if (url.pathname === "/cloud/voice_quota" && req.method === "POST") return cloudVoiceQuota(req, env);
       return jres({error: "not_found"}, 404);
     }
     const m = url.pathname.match(/^\/room\/([a-f0-9]{16,64})$/);
@@ -2108,7 +2109,88 @@ async function cloudLinks(req, env, url) {
   const all = r.ok ? ((await r.json().catch(() => ({}))).links || {}) : {};
   const links = Object.entries(all).filter(([u]) => !only || u === only)
     .map(([user_id, x]) => ({user_id, riot_id: x.riot_id, puuid: x.puuid, region: x.region, via: x.via, t: x.t}));
-  return jres({ok: true, guild, links});
+  const g = await guildSettings(env, guild).catch(() => null);      // 服务器设置（读不到就不带：云端用上一次的）
+  return jres(Object.assign({ok: true, guild, links}, g ? {settings: g.settings} : {}));
+}
+
+// ---- 服务器设置（2027-01-01）："gs:<服务器>" 实例里一份 {字段: 值}，各命令只改自己的字段（/gset 在实例里串行）。
+// /语音（/voice）：voice = {on, t}、voice_cap = {n, t}；/代称 之后加 alias。云端从 /cloud/links 的 settings 拿到（和绑定表一起缓存 60 秒）。
+// 日志只写字段名、开 / 关和服务器号的散列，不写值、不写人。
+const GS_FIELD_RE = /^[a-z_]{1,16}$/;
+const GS_VALUE_MAX = 2048;
+const VOICE_CAP_MIN = 1, VOICE_CAP_MAX = 200;
+const RL_GS_GUILD = {limit: 20, ms: 60 * 60 * 1000};          // 每个服务器每小时最多改 20 次设置
+const P_MANAGE_GUILD = 1n << 5n;
+const utcDay = () => new Date(Date.now()).toISOString().slice(0, 10);    // 每日上限按 UTC 日期：北京时间早上 8 点重置（和云端服务器的 AI_DAILY_CAP 一样，GCE 默认 UTC）
+
+export async function guildSettings(env, guild) {
+  const r = await storeCall(env, "gs:" + guild, "/gget");
+  if (!r.ok) return null;
+  const j = await r.json().catch(() => null);
+  return j && typeof j.settings === "object" ? j : null;
+}
+
+export async function setGuildSetting(env, guild, field, value) {
+  const r = await storeCall(env, "gs:" + guild, "/gset", {field, value: value === undefined ? null : value});
+  return r.ok;
+}
+
+function canManage(d) {
+  let mine = 0n;
+  try { mine = BigInt(String((d.member || {}).permissions || "0")); } catch (e) { mine = 0n; }
+  return Boolean((mine & P_ADMIN) || (mine & P_MANAGE_GUILD));
+}
+
+async function guildTag(guild) {                               // 日志里的服务器：散列前 8 位
+  return (await sha256Hex("gs|" + guild)).slice(0, 8);
+}
+
+// POST /cloud/voice_quota {guild}（云端机器人）：这个服务器这一局能不能写 AI 语音稿。能 → 今天记一条。
+// → {ok: true, used, cap} | {ok: false, off: true} | {ok: false, used, cap}（到了上限：云端改念经典台词）
+async function cloudVoiceQuota(req, env) {
+  const bad = await cloudAuth(req, env);
+  if (bad) return bad;
+  const j = await req.json().catch(() => ({}));
+  const guild = String((j || {}).guild || "");
+  if (!SNOWFLAKE_RE.test(guild)) return jres({error: "bad_guild"}, 400);
+  const r = await storeCall(env, "gs:" + guild, "/gquota", {});
+  return r.ok ? jres(await r.json()) : jres({error: "unknown"}, 502);
+}
+
+async function voiceCommand(d, env, guild, user) {
+  if (!canManage(d)) return say(d, "只有能管理这个服务器的人才能改语音播报。", "Only people who can manage this server can change voice announcements.");
+  const action = optOf(d, "action").toLowerCase();
+  if (!["on", "off", "status", "cap", "nocap"].includes(action)) return say(d, "动作只能选开、关、状态、上限或取消上限。", "Pick on, off, status, cap or nocap.");
+  const reset = ["每天北京时间早上 8 点重置", "resets daily at 00:00 UTC"];
+  if (action === "status") {
+    const g = await guildSettings(env, guild);
+    if (!g) return say(d, "暂时读不到设置，请稍后再试。", "Can't read the settings right now. Try again later.");
+    const v = g.settings.voice, c = g.settings.voice_cap;
+    const on = !(v && v.on === false), cap = c && Number.isInteger(c.n) ? c.n : 0;
+    const zh = `语音播报：${on ? (v ? "开" : "开（默认）") : "关"}。今天 AI 语音已用 ${g.used} 条，上限 ${cap ? cap + " 条" : "不限"}（${reset[0]}）。`;
+    const en = `Voice announcements: ${on ? (v ? "on" : "on (default)") : "off"}. AI voice used today: ${g.used}, limit ${cap || "none"} (${reset[1]}).`;
+    return say(d, zh, en);
+  }
+  let cnt = 0;
+  if (action === "cap") {
+    const raw = optOf(d, "count");
+    cnt = Number(raw);
+    if (raw === "" || !Number.isInteger(cnt) || cnt < VOICE_CAP_MIN || cnt > VOICE_CAP_MAX)
+      return say(d, `上限要在 ${VOICE_CAP_MIN} 到 ${VOICE_CAP_MAX} 条之间。`, `The limit must be between ${VOICE_CAP_MIN} and ${VOICE_CAP_MAX}.`);
+  }
+  const lim = await linkLimits(env, [["guild", "rl:gsg:" + guild, RL_GS_GUILD, user]]);
+  if (lim) return sayLimited(d, lim);
+  const t = Date.now();
+  const [field, value] = action === "on" ? ["voice", {on: true, t}] : action === "off" ? ["voice", {on: false, t}]
+                       : action === "cap" ? ["voice_cap", {n: cnt, t}] : ["voice_cap", null];
+  if (!(await setGuildSetting(env, guild, field, value))) return say(d, "没存上，请稍后再试。", "Couldn't save that. Try again later.");
+  console.log(`服务器设置：${await guildTag(guild)} ${field} → ${action}`);
+  if (action === "on") return say(d, "已打开。下一局起机器人会进语音念（最多 1 分钟后生效）。", "Turned on. From the next game the bot will speak in voice (within a minute).");
+  if (action === "off") return say(d, "已关闭。文字战报照发，机器人不再进语音，也不再花 AI 额度写语音稿（最多 1 分钟后生效）。",
+                                   "Turned off. Text reports still post; the bot won't join voice or spend AI quota on voice lines (within a minute).");
+  if (action === "cap") return say(d, `已设上限：每天最多 ${cnt} 条 AI 语音，超过的念经典台词（${reset[0]}）。`,
+                                   `Limit set: at most ${cnt} AI voice lines a day; after that it reads the classic lines (${reset[1]}).`);
+  return say(d, "已取消上限。", "Limit removed.");
 }
 
 // GET /cloud/voice_report?guild=…&match=…（云端机器人，方案甲）：取一次即删；没有 / 过期 → 404
@@ -2155,6 +2237,7 @@ async function slashCommand(d, env, url, ctx) {
   }
   if (name === "connect" || name === "连接软件") return connectCommand(d, env, guild, user, ctx);
   if (name === "recent" || name === "最近对战") return recentCommand(d, env, guild, user);
+  if (name === "voice" || name === "语音") return voiceCommand(d, env, guild, user);
   if (name !== "link" && name !== "绑定") return say(d, "—", "—");
   if (!linkOn(env)) return say(d, "这个中转没有开启 Riot 绑定。", "Riot linking is not enabled on this relay.");
   const rid = optOf(d, "riot_id").trim();
@@ -2743,6 +2826,39 @@ export class DiscordStore {
       });
       const s = await st.get("state");
       return s && Date.now() - s.ts < STATE_TTL_MS ? jres(s) : jres({error: "unknown"}, 404);
+    }
+    if (p === "/gset" && body) {                       // 服务器设置（"gs:<服务器>" 实例，2027-01-01）：只改一个字段，读-改-写串行，几个命令不会互相覆盖
+      return this.serial(async () => {
+        const field = String(body.field || "");
+        if (!GS_FIELD_RE.test(field)) return jres({error: "bad"}, 400);
+        const all = (await st.get("gs")) || {};
+        if (body.value === null || body.value === undefined) delete all[field];
+        else {
+          let raw;
+          try { raw = JSON.stringify(body.value); } catch (e) { return jres({error: "bad"}, 400); }
+          if (raw.length > GS_VALUE_MAX) return jres({error: "too_big"}, 413);
+          all[field] = body.value;
+        }
+        await st.put("gs", all);
+        return jres({ok: true});
+      });
+    }
+    if (p === "/gget") {                               // 服务器设置 + 今天用了几条 AI 语音（"q"：{day: UTC 日期, n}）
+      const all = (await st.get("gs")) || {}, q = (await st.get("q")) || {};
+      return jres({settings: all, used: q.day === utcDay() ? Number(q.n) || 0 : 0});
+    }
+    if (p === "/gquota" && body) {                     // 云端要写一条 AI 语音稿之前：关着 / 到了上限 → 不记；否则今天 +1。串行：并发两局不会都挤进最后一条
+      return this.serial(async () => {
+        const all = (await st.get("gs")) || {};
+        const v = all.voice, c = all.voice_cap;
+        if (v && v.on === false) return jres({ok: false, off: true});
+        const cap = c && Number.isInteger(c.n) ? c.n : 0, day = utcDay();
+        const q = (await st.get("q")) || {};
+        const used = q.day === day ? Number(q.n) || 0 : 0;
+        if (cap > 0 && used >= cap) return jres({ok: false, used, cap});
+        await st.put("q", {day, n: used + 1});
+        return jres({ok: true, used: used + 1, cap});
+      });
     }
     if (p === "/ulinks") {                             // 云端机器人："lk:<服务器>" 实例：{用户 id: 绑定记录}（永久，解绑即删）
       const all = (await st.get("links")) || {};

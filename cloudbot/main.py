@@ -59,7 +59,10 @@ _log_outcome = outcome                 # _speak 里同名的局部函数要调�
 
 
 # 「播报结果」里 ok / not_first / busy / no_permission / timeout / connect_failed / no_e2ee / play_failed / no_opus / error 之外的原因码
+VOICE_OFF_FILE = "voice_off.json"     # 关着语音的服务器（/语音 关），上一次已知值；权限 600，不进仓库、不进日志
+
 OUTCOME_CODES = {
+    "voice_off": "这个服务器用 /语音 关掉了语音播报（文字战报照发）",
     "no_listener": "对局结束时这一局绑定的人都不在机器人所在服务器的语音频道里",
     "riot_error": "Riot 连续 30 分钟出错（多半是密钥过期 / 没权限）",
     "no_data": "对局详情一直没出来",
@@ -167,7 +170,8 @@ class CloudBot:
             import discord as lib
         self.lib = lib
         self.riot = riot or riot_mod.RiotClient(cfg.riot_key, limiter=riot_mod.RateLimiter(cfg.riot_limits))
-        self.links = links or links_mod.LinkCache(cfg.relay_url, cfg.cloud_secret)
+        self.links = links or links_mod.LinkCache(cfg.relay_url, cfg.cloud_secret, off_file=os.path.join(
+            (os.environ.get("STATE_DIRECTORY") or os.environ.get("HOME") or "/tmp").split(":")[0], VOICE_OFF_FILE))
         self.machine = machine or presence.Machine(cfg.default_region, getattr(cfg, "voice_relay_queues", frozenset({2400})),
                                                    vr_on=bool(cfg.voice), fast=bool(getattr(cfg, "voice_fast", True)),
                                                    match_delays=getattr(cfg, "match_delays", ()) or None)
@@ -816,6 +820,12 @@ class CloudBot:
         """见 _speak。外面这层保证每次调用最多一行「播报结果」：emit=False（快速播报那一路，后面还有对局详情兜底）时
         只有念出来了（ok / not_first）才写；里面抛异常 → 写 error 再往外抛。"""
         box = {"done": False, "emit": emit, "path": path}
+        # 2027-01-01 /语音：总入口。关着的服务器在这里就停：不写 AI 稿、不合成、不认领、不进频道、不发「念不了改发文字」
+        if not await self.voice_on(guild_id):
+            log.info("对局 %s 不念：服务器 %s 关了语音播报", getattr(rep, "game_id", "?"), links_mod.guild_tag(guild_id))
+            if emit:
+                outcome("voice_off", getattr(rep, "queue_id", 0), path, end_ms)
+            return "voice_off"
         try:
             code = await self._speak(rep, guild_id, channel_id, users=users, end_ms=end_ms, classic=classic, skip_if=skip_if, box=box)
         except Exception:
@@ -825,6 +835,32 @@ class CloudBot:
         if not emit and code in ("ok", "not_first"):
             outcome(code, getattr(rep, "queue_id", 0), path, end_ms)
         return code
+
+    async def voice_on(self, guild_id) -> bool:
+        """这个服务器开着语音播报吗（/语音）。绑定表缓存里有就不等网络；出错当开（和以前一样）。"""
+        fn = getattr(self.links, "voice_on", None)
+        if fn is None:                                       # 测试里的假绑定表 / 旧接口：当开
+            return True
+        try:
+            return bool(await asyncio.get_running_loop().run_in_executor(self.work_pool, fn, guild_id))
+        except Exception:
+            log.warning("读不到语音开关，当开", exc_info=True)
+            return True
+
+    def voice_quota(self, guild_id) -> dict | None:
+        """要写 AI 语音稿之前问中转：这个服务器今天还能用吗（/语音 上限）。能 → 中转记一条。
+        → {"ok": True} | {"ok": False, "off": True} | {"ok": False, "used", "cap"}；中转连不上 / 旧中转 → None（照常写）。"""
+        import requests
+        relay, secret = str(self.cfg.relay_url or "").rstrip("/"), str(getattr(self.cfg, "cloud_secret", "") or "")
+        if not relay.startswith("https://") or not secret:
+            return None
+        try:
+            r = requests.post(relay + "/cloud/voice_quota", json={"guild": str(guild_id)}, timeout=4,
+                              headers={"Authorization": "Bearer " + secret})
+            j = r.json() if r.status_code == 200 else None
+        except (requests.RequestException, ValueError):
+            return None
+        return j if isinstance(j, dict) and "ok" in j else None
 
     async def _speak(self, rep, guild_id, channel_id, users=None, end_ms=None, classic=False, skip_if=None, box=None) -> str:
         """语音播报：用这条常驻网关连接进频道念完离开（voice.play_in）。同一服务器同一时间只播一个。
@@ -870,6 +906,16 @@ class CloudBot:
                 outcome("no_azure", q, path, end_ms)
                 return "no_voice"
             g = self.cfg.report_settings(channel_id)
+            if not classic and self.cfg.ai_on:
+                qt = await loop.run_in_executor(self.work_pool, self.voice_quota, guild_id)
+                if qt and qt.get("off"):                          # 缓存里还是开、中转已经关了：以中转为准
+                    log.info("对局 %s 不念：服务器 %s 关了语音播报", rep.game_id, links_mod.guild_tag(guild_id))
+                    outcome("voice_off", q, path, end_ms)
+                    return "voice_off"
+                if qt and not qt.get("ok"):
+                    log.info("对局 %s：服务器 %s 今天的 AI 语音到了上限，念经典台词（ai_fallback:guild_cap）",
+                             rep.game_id, links_mod.guild_tag(guild_id))
+                    classic = True
             try:
                 if classic:
                     script, clip = await loop.run_in_executor(self.work_pool, voice.classic_clip, g, rep)

@@ -226,7 +226,7 @@ sudo /opt/seamstress/cloudbot/register.sh
 看到这两行就好了：
 
 ```
-已注册：/link、/绑定、/unlink、/解绑、/connect、/连接软件、/recent、/最近对战、/download、/下载
+已注册：/link、/绑定、/unlink、/解绑、/connect、/连接软件、/recent、/最近对战、/download、/下载、/voice、/语音
 交互端点已设为 https://seamstress-relay.….workers.dev/discord/interactions
 ```
 
@@ -440,7 +440,25 @@ espeak-ng（服务器自带的系统声音）念中文基本听不懂。现在�
     伪造者要有本服务器的 Link key，内容只有名次和固定句子）。
 - systemd 没加 `MemoryDenyWriteExecute`：语音用到的 PyNaCl（cffi）和 ctypes 回调需要可写可执行的内存，加了会让语音播报失败。
 
+### 按服务器开关语音播报（`/语音`，2027-01-01）
+
+服务器管理员（有「管理服务器」权限）在 Discord 里用 `/语音 动作:关` 关掉这个服务器的语音播报，`/语音 动作:开` 再打开，
+`/语音 动作:状态` 看现在是开是关、今天 AI 语音用了几条。关着时文字战报照发，机器人不进语音、不写 AI 语音稿、不调语音合成，
+日志里这一局写 `播报结果：voice_off`。默认是开。
+
+`/语音 动作:上限 count:N`（1–200）：这个服务器每天最多 N 条 AI 语音，超过的念经典台词（不调 DeepSeek，照样进语音）。
+`/语音 动作:取消上限` 恢复不限。按 UTC 日期算，**每天北京时间早上 8 点重置**（和 `AI_DAILY_CAP` 同一个日界：GCE 虚拟机默认 UTC）。
+
+开关存在中转（`gs:<服务器>`），云端跟绑定表一起取，最多 1 分钟后生效。中转连不上时用上一次的；关着的服务器另存在
+`$STATE_DIRECTORY/voice_off.json`（权限 600，只有服务器号），重启后也不会又开始念。
+
 ## 修订记录
+
+- 2027-01-01 新增 `/语音`（`/voice`）：按服务器开关云端语音播报 + 每日 AI 语音上限。**上线顺序**（每一步单独做完都不会更差）：
+  1. 合并 PR；2. GitHub › Actions › **Deploy relay**（新中转多了命令处理、`/cloud/voice_quota` 和 `/cloud/links` 里的 `settings`，
+  旧云端不认这个字段，照旧念；没有新的机密、没有新的 Durable Object 迁移）；3. 服务器上 `sudo /opt/seamstress/cloudbot/update.sh`
+  （会重新注册命令，`/语音` 这时才出现）。**一定先中转后云端**：命令先注册、中转还是旧的，点了只会回"—"。
+  **回滚**：服务器上退回上一版再跑 `register.sh`（`/语音` 消失，全部照念），然后中转退回上一版；已经存下的 `gs:` 记录留着无害。
 
 - 2026-12-19 `/最近对战` 第二版（第一期）：`count` 场次（5–30，`RECENT_MAX`）、单双 / 灵活分开选、每局取时间线（评分和战报完全一致）、
   走势 + 八维合成图、分段回复、按场次分档冷却、`RECENT_BUDGET`。**部署顺序**：先云端（`update.sh`，会重新注册命令），再中转（Actions › Deploy relay）。

@@ -28,7 +28,11 @@ EXPECTED = {"oauth_start_redirects_with_connections_scope", "oauth_callback_link
             "connect_command_needs_send_rights_in_a_text_channel", "connect_command_code_is_claimed_once",
             # 2026-12-22：/连接软件 先回 type 5，waitUntil 里做完 PATCH（Discord 3 秒时限）
             "connect_command_replies_before_slow_discord", "connect_command_rate_limit_is_patched",
-            "connect_command_store_error_is_patched"}
+            "connect_command_store_error_is_patched",
+            # 2027-01-01：/语音 开关 + 每日上限，服务器设置（和 /代称 共用）
+            "voice_switch_off_on_and_status", "voice_switch_needs_manage_guild", "voice_cap_range_quota_and_status",
+            "voice_quota_is_atomic_under_concurrency", "guild_settings_fields_do_not_overwrite_each_other",
+            "voice_switch_is_rate_limited_per_guild", "old_cloud_ignores_settings_field"}
 
 
 @pytest.mark.skipif(not NODE, reason="no node")
