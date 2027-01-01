@@ -117,6 +117,21 @@ def test_azure_daily_chars_cap_counts_chinese_as_two(monkeypatch, tmp_path):
     assert calls == [] and bot.usage_file().day()["chars"] == before
 
 
+def test_azure_daily_chars_cap_boundary(monkeypatch, tmp_path):
+    """刚好等于上限还念，多 1 个计费字符就不念。"""
+    monkeypatch.setenv("STATE_DIRECTORY", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(AI, "ai_clip", lambda text, *a, **k: calls.append(text) or _clip("azure"))
+    for extra, ok in ((0, True), (1, False)):
+        bot = M.CloudBot(TM.cfg(VOICE="1", VOICE_AI="0", AZURE_DAILY_CHARS="1", **AZ), lib=TM.fake_lib(),
+                         riot=TM.FakeRiot(), links=TM.FakeLinks({}))
+        used = bot.usage_file().day()["chars"]
+        bot.cfg.azure_daily_chars = used + 600 - extra            # 300 个汉字 = 600：上限 = 已用 + 600（刚好）/ + 599（差 1）
+        g = bot.cfg.report_settings(str(TM.VC))
+        assert (bot.azure_clip(g, {"text": "字" * 300}) is not None) is ok, extra
+    assert len(calls) == 1
+
+
 def test_azure_failure_this_time_means_no_voice(monkeypatch, tmp_path, caplog):
     bot, rep, played, usage, _s = _speak_bot(monkeypatch, tmp_path, **AZ)
     monkeypatch.setattr(AI, "ai_clip", lambda *a, **k: (_ for _ in ()).throw(AI.AIError("timeout", "tts")))

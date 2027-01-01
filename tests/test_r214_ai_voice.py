@@ -779,8 +779,9 @@ def test_billable_chars_counts_chinese_characters_twice():
     assert AV.billable_chars("锤哥十八个助攻。") == 7 * 2 + 1
     assert AV.billable_chars("AOD 的 Jinx。") == 3 + 1 + 2 + 1 + 4 + 1
     assert AV.billable_chars(ZH_TEXT) > len(ZH_TEXT)
-    for ch in ("㐀", "丽", "𠀀", "漢"):                 # 扩展 A、兼容汉字、扩展 B、日文汉字：都是 2 个
-        assert AV.billable_chars(ch) == 2, ch
+    # 扩展 A、兼容汉字（U+F900「豈」，写成转义免得编辑器归一化成基本区）、扩展 B、日文汉字：都是 2 个
+    for ch in ("\u3400", "\uf900", "\ufa0e", "\U00020000", "漢"):
+        assert AV.billable_chars(ch) == 2, hex(ord(ch))
     for ch in ("あ", "ア", "한", "。", "，", "Ａ", "〇"):    # 假名、韩文、全角标点、全角字母：1 个
         assert AV.billable_chars(ch) == 1, ch
 
@@ -795,4 +796,14 @@ def test_ai_clip_reports_billable_chars_for_each_synthesis(monkeypatch):
     monkeypatch.setattr(AV.tts, "pcm_seconds", lambda pcm: next(secs) + AV.tts.LEAD_S + AV.tts.TAIL_S)
     s = AV.settings({"ai_azure_key": "k" * 32, "ai_azure_region": "eastus"})
     AV.ai_clip("锤哥十八个助攻。", "zh", s, on_chars=seen.append)
-    assert len(calls) == 2 and seen == [15, 15]
+    rate = calls[1]
+    assert len(calls) == 2 and rate.startswith("+")
+    # 第二次加速重念：<prosody rate='…'> 和 </prosody> 也计费（除了 <speak>、<voice>，SSML 标记都算）
+    assert seen == [15, 15 + len(f"<prosody rate='{rate}'>") + len("</prosody>")]
+
+
+def test_billable_tts_counts_escapes_and_prosody_but_not_speak_or_voice():
+    assert AV.billable_tts("A&B") == len("A&amp;B")
+    assert AV.billable_tts("锤哥", "+20%") == 4 + len("<prosody rate='+20%'>") + len("</prosody>")
+    whole = AV.ssml("锤哥", "zh-CN-YunxiNeural")
+    assert AV.billable_tts("锤哥") == 4 < AV.billable_chars(whole)      # <speak>、<voice> 不算
