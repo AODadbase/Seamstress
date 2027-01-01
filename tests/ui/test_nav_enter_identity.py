@@ -52,11 +52,22 @@ def main_nav():
     return s
 
 
+# 两页逐像素比，比的必须是「此刻的 DOM 画出来的样子」，不能掺进「这一页一路怎么局部重画过来」（ui_wait.repaint 上面那段同一个坑）。
+# Chromium 默认局部光栅（partial raster）：瓦片里只有失效的那块矩形重画，边上的抗锯齿和整块重画差几级；哪一帧、哪块矩形失效
+# 看两次截图之间真实时间里排了几次提交（切页时新屏每帧 scale(--reveal-scale → 1) / 剪口 clip-path 都在变），机器越忙差得越多——
+# 01-01 PR 192 CI：横扫回配乐页第 39 帧 21 级 433 个像素；本地 -n 4 + 压满 CPU 两页 DOM、属性、动画状态逐条相同时
+# 照样出过第 38 帧 13 级 899 个像素、快捷键去对局页第 23 帧 46 级 520 个像素。--disable-partial-raster：失效的瓦片整块重画，
+# 画出来只取决于当帧的显示列表。classic-full 同一负载下（6 组并跑 + 压满 CPU）交替实测：默认 6 次里 2 次超容差、6 次都有抖动帧；
+# 加上以后 6 次都是 277 帧逐字节相同（负载轻一些时另跑 3 次，各有一帧 2 级 5 个像素，在容差里）。
+# 只加在这条对照测试的浏览器上（别的测试照默认光栅，和用户的 Chromium / WebView 一样）
+RASTER_ARGS = ["--disable-partial-raster"]
+
+
 @pytest.fixture(scope="module")
 def env():
     srv, port = E.serve()
     with pw_api.sync_playwright() as pw:
-        b = E.launch(pw)
+        b = E.launch(pw, args=RASTER_ARGS)
         yield b, port
         b.close()
     srv.terminate()
@@ -115,7 +126,8 @@ SEQ = [
 
 
 # 两次分别载入的页面之间有光栅化抖动：同一份代码开两页（两边都是现在的 nav.js）同样走这一串，本地实测个别帧会不一样——
-# 横扫回配乐页第 40 / 55 / 59 帧 ≤ 3 级（一次 430 个像素）、lite 中途反向那一帧 5 级 21 个像素（散在整屏、没有动画在跑，纯光栅），
+# 横扫回配乐页第 40 / 55 / 59 帧 ≤ 3 级（一次 430 个像素）、lite 中途反向那一帧 5 级 21 个像素（散在整屏、没有动画在跑，纯光栅；
+# 主要来源是局部光栅，见 RASTER_ARGS——关掉以后 full 下这些帧实测逐字节相同；容差照旧留着），
 # 顶栏 backdrop-filter 一带偶发 1 级整片（test_stage_skeleton.py::test_classic_has_no_stage_and_is_pixel_identical 记过同类）。
 # 判据沿用 PM 裁定 ⑤ 的那一组像素容差（test_silk_motion.NOISE_*，不另立）：一帧里差 > NOISE_DIFF 级的像素 ≤ NOISE_PX 个、最大差 ≤ NOISE_LV 级，
 # 否则算「不同」，不同的帧必须是 0。抖动的帧另外记在 jitter 里、逐字节相同的帧另外数出来，写进报告。
