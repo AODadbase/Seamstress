@@ -2,7 +2,7 @@
 //   0. 等回话（pr6d；pr6e 收窄）：会换数据的按下（试听钮 / 换一首 / 播放键）在 pointerdown 那一帧起，只在被点的那张卡 / 那个按钮上等：按下留下的压痕 / 平针 / 平针圈
 //      松手后不撤、收紧着等；舞台上的字、丝带、旧旗都不动（pr6e：不再整台压暗）。数据一到（轮询处理的那一个任务里）同一帧整份提交——不再欠着提交。
 //   1. 换场景（§5.1）：数据到的那一帧整份提交（旗、波形、字一起换）→ 字的交接见 7.（pr6g；PM 裁定 ②：落定 ≤ 200ms）；
-//      针从波形左端起，--d-base（≤ 300ms）--ease-sew 领着新丝带提亮（pr6j：丝带一直满亮满高，形状 --d-fast 从旧变新，数据帧起描一道新形状的低亮度轮廓；MO.G.lo / x），再淡出（--d-exit-bar）；
+//      针从波形左端起，--d-base（≤ 300ms）--ease-sew 领着新丝带提亮（pr6j：丝带一直满亮满高，形状 --d-fast 从旧变新；pr6k：不再描新形状的预告轮廓，屏上只有变形中的这一条；MO.G.lo / x），再淡出（--d-exit-bar）；
 //      大字下面一道平针 scaleX 缝过去（--d-fast）再淡出（--d-fold）；旧旗在提交那一帧整面收掉（pr6e：提交前一点不动），新旗跟着针往右缝出来、同一帧抬起 8px（--d-pop --ease-pop）——
 //      任何一帧最多一面旗看得见；两侧幕布最里那条褶线 translateX 收一下再放（8px，--d-cloth --ease-in-out，只动 transform）。
 //   2. 同场景换歌：数据到的那一帧换字（pr6i：硬切，不上移、不提亮）；波形同 1 由针缝出来；已播放的那段和标题同一次提交直接写成新歌的位置（pr6c）。
@@ -65,16 +65,21 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     return s;
   }
 
-  // 针走一趟（换场景 / 换歌共用，pr6b）：提交那一帧从波形左端起针，--d-base（≤ 300ms，评审硬问题 4）--ease-sew 领着新丝带提亮，pr6j：丝带一直满亮满高（形状 --d-fast 从旧变新 + 新形状的低亮度轮廓，见 outlineOn），针只管针后提亮；
+  // 针走一趟（换场景 / 换歌共用，pr6b）：提交那一帧从波形左端起针，--d-base（≤ 300ms，评审硬问题 4）--ease-sew 领着新丝带提亮，pr6j：丝带一直满亮满高（形状 --d-fast 从旧变新，见 morphOn），针只管针后提亮（pr6k：最后 35% 的路上淡到静止亮度，music.js SWEEP_OUT）；
   // 走完 --d-exit-bar 淡出。手缝：上下穿布 ±3.5px、±12°，5 个半针
+  // pr6k（评审 landing-pr6j-motion 遗留 ④，两轮 3/5：扫光走完那一帧亮的那段一下没了，333–467ms 丝带读成「暗了一截、拖尾」）：
+  //   换场景 / 换歌（变形中，G.lo）针后那段提亮的透明度乘 G.hl——针走的最后 40%（--d-base 的 40% ≈ 88ms，5 帧）匀速淡到 0。按时间不按针的位置：
+  //   --ease-sew 收尾时针几乎不动，按位置淡会挤在两三帧里
+  const SWEEP_OUT = .4;
   function stitchSegs(segs, nodes, t0, ease) {
     const e = ST.el, d = D(), G = MO.G, nd = needle(e.wave); nodes.push(nd);
-    if (G.lo) segs.push({t: t0, d: d.fast, e: E.sew, fn: k => { if (G.lo) { G.x = k; STAGE.repaint(); } }});   // pr6j：旧形状 → 新形状、轮廓细边退掉（--ease-sew 慢起，一帧 ≤ .35，见 outlineOn）
+    if (G.lo) segs.push({t: t0, d: d.fast, e: E.sew, fn: k => { if (G.lo) { G.x = k; STAGE.repaint(); } }});   // pr6j：旧形状 → 新形状（--ease-sew 慢起，一帧 ≤ .35，见 morphOn）
     segs.push(
       {t: t0, d: d.base, e: ease || E.sew, fn: (k, r) => {
         const ww = ST.waveW || 1, x = k * (ww + 40);
         G.front = k >= 1 ? 1 : x / ww;
-        if (k >= 1) { G.base = 1; G.lo = 0; G.x = 1; G.ghost = null; }
+        if (G.lo) G.hl = Math.max(0, Math.min(1, (1 - r) / SWEEP_OUT));  // pr6k 遗留 ④：针后提亮在最后 SWEEP_OUT 的时间里匀速淡到 0，走完那一帧 = 静止亮度
+        if (k >= 1) { G.base = 1; G.lo = 0; G.x = 1; G.hl = 1; G.ghost = null; }
         const bob = -3.5 * Math.abs(Math.sin(r * Math.PI * 5.5)), ang = -12 * Math.cos(r * Math.PI * 5.5);
         op(nd, 1); tf(nd, `translate(${Math.min(ww, x).toFixed(1)}px,${bob.toFixed(2)}px) rotate(${ang.toFixed(1)}deg)`);
         STAGE.repaint();
@@ -83,9 +88,10 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   }
   // 提交前：把这一帧的旧丝带拍下来（ghost），门控切到「针从左端起」。pr6j（评审 landing-pr6i-motion 第 1 条，5/5：数据帧波形塌成一条平线闪一帧）：
   //   丝带不再在针前面收成 0 高、也不再退成 .6 的淡影——一直是满亮、满高的一条，形状 --d-fast --ease-sew 从旧丝带变成新丝带（MO.G.x 0 → 1）；
-  //   提交那一帧起另描一道新丝带的轮廓细边（提亮色，MUSIC.ribbonLo = .3 起、跟着 x 退掉）：新形状数据帧就看得见。针照旧从左端走 --d-base，只负责针后那段提亮
-  const outlineOn = () => { const G = MO.G; G.ghost = W.MUSIC && MUSIC.ribbonSnap ? MUSIC.ribbonSnap() : null; G.lo = (W.MUSIC && MUSIC.ribbonLo) || .3; G.x = 0; G.base = 0; G.front = 0; G.dim = 1; };
-  const gClear = () => { const G = MO.G; G.base = 1; G.front = 1; G.dim = 1; G.lo = 0; G.x = 1; G.ghost = null; G.swell = 1; STAGE.repaint(); };
+  //   针照旧从左端走 --d-base，只负责针后那段提亮。
+  // pr6k（评审 landing-pr6j-motion song，5/5 读成「第二条波形」）：pr6j 数据帧起另描的那道新形状 .3 轮廓拿掉——G.lo 只是「变形中」的开关（1），屏上任何一帧只有一条丝带
+  const morphOn = () => { const G = MO.G; G.ghost = W.MUSIC && MUSIC.ribbonSnap ? MUSIC.ribbonSnap() : null; G.lo = 1; G.x = 0; G.hl = 1; G.base = 0; G.front = 0; G.dim = 1; };
+  const gClear = () => { const G = MO.G; G.base = 1; G.front = 1; G.dim = 1; G.lo = 0; G.x = 1; G.hl = 1; G.ghost = null; G.swell = 1; STAGE.repaint(); };
   // 大字下面缝一道（pr6b，评审「变暗 → 换字 → 变亮是普通网页」）：提交那一帧，一道 --mist 平针（虚线 6 / 4）从字的左端 scaleX 0 → 1（--d-fast --ease-out，和提亮同长），
   // 然后 --d-fold 淡出。量一次字的文字框（提交后、不在提交里），只写 transform / opacity
   function titleThread(nodes) {
@@ -144,14 +150,21 @@ if (ON && W.STAGE && W.MO && MO.TL) {
         if (P.taken) return;
         const M = P.marks; op(M.pin, 1 - k); op(M.pat, .7 * (1 - k)); op(M.ring, .9 * (1 - k)); op(M.fl, FL_HOLD * (1 - k));
         if (P.hold) P.hold.put(1 - k);                                   // 沉着等的那张 / 那颗跟着回位
+        if (P.old) hi(P.old, OLD_HI + (1 - OLD_HI) * k);                  // pr6k：降了一档的旧旗跟着回满
       }},
-    ], {onEnd: () => { if (PEND === P) PEND = null; if (!P.taken) { markNodes(P.marks).forEach(n => n.remove()); unhold(P); } }});
+    ], {onEnd: () => { if (PEND === P) PEND = null; if (!P.taken) { markNodes(P.marks).forEach(n => n.remove()); unhold(P); oldBack(P); } }});
     return P;
   }
   const unhold = P => { const H = P && P.hold; if (H) { P.hold = null; H.put(0); H.tg.style.transformOrigin = ''; } };
+  // pr6k（评审 landing-pr6j-motion 遗留 ③，两轮 4/5：press 0–133ms 旧卡的实心旗和新卡按下的亮边同时在，两处都像「正在放」）：
+  //   按下换场景的那张卡（pointerdown 那一帧，亮边出现的同一帧），正在放的旧旗降一档到 OLD_HI（只改透明度 --sx-hi：形状、位置、字都不动——
+  //   pr6e 必修 2 管的「旧高亮往右缩、和字脱开」不会出现），一直留到提交：提交那一帧旧旗照旧整面收掉；--d-hold 没回话 = 跟着标记 --d-exit-bar 回满。
+  //   一帧变化 1 → .65 = .35（图形的上限）。full / lite 一样（只有透明度）
+  const OLD_HI = .65;
+  const oldBack = P => { if (P && P.old) { P.old.style.removeProperty('--sx-hi'); P.old = null; } };
   function dropPend() { if (PEND) MO.TL.finish('pend'); }
   // 数据到了（提交的那个任务里）：把等回话收下来（按下留下的标记）；没有 = null
-  function takePend() { const P = PEND; if (!P) return null; P.taken = true; PEND = null; MO.TL.finish('pend'); return P; }
+  function takePend() { const P = PEND; if (!P) return null; P.taken = true; PEND = null; MO.TL.finish('pend'); oldBack(P); return P; }
   // 交接：标记 --d-fast 交给新状态（压痕淡掉、平针圈往按钮里收着淡掉；旗顶平针：sewPin = 由缝新旗的针吃进去，否则淡掉）
   function handoff(P, segs, nodes, sewPin) {
     if (!P) return;
@@ -170,22 +183,37 @@ if (ON && W.STAGE && W.MO && MO.TL) {
 
   // ---------- 1b. 按下换场景：新大字有方向地进场（pr6j，PM 01-01 裁定；评审 landing-pr6i-motion 第 2 条，5/5：press 大标题硬切没有分量） ----------
   // PM 放开「字一律硬切」的这一条，只给 press 的大字（e.name）：数据帧起屏上只有新字这一个节点（旧字这一帧就没了，不留副本、不叠化），
-  //   新字跟着新旗的缝线方向从左往右擦入——clip-path 的右沿从字的左端扫到右端、字同时从左边 24px 滑到位，--d-snip（60ms）匀速：
-  //   数据帧（首帧规则 lead 一帧，k ≈ .28）起每帧露出多 ≈ 28%，第 3 帧清回静态（行内 clip-path / transform 都拿掉）。titleThread 先量字（不带位移），再开始写。
+  //   新字跟着新旗的缝线方向从左往右擦入，字同时从左边 TITLE_DX 滑到位；第 3 帧以内清回静态（行内样式全部拿掉）。titleThread 先量字（不带位移），再开始写。
   //   其他字（眉标、歌名行、说明）照旧数据帧硬切；lite / off / 系统换场景（没有按下）不进场。
+  // pr6k（评审 landing-pr6j-motion press，150ms 第一帧只露出「小」的一撇 4/5、硬裁切边竖着切过字 5/5、blue-white 投影被切 1/5）：
+  //   ① 数据帧就露出一半、且至少整个第一个字（英文等首字很窄的名字按一半算）——不再从一撇开始；之后 --d-snip 匀速露完，帧 0 / 1 / 2 ≈ 50% / 69% / 88%，帧 3 静态；
+  //   ② 前沿不再是 clip-path 的硬边，改成 TITLE_FEATHER（10px）羽化的遮罩（mask-image 线性渐变，-webkit- 同写）。pr6j 试过遮罩、Chromium 把投影裁成一个方框：
+  //      遮罩只画在盒子里（mask-clip 没有 no-clip），而投影（filter: drop-shadow，先于遮罩）伸出盒子上下。进场这几帧给大字上下各加 TITLE_PAD 的内边距、
+  //      同样大小的负外边距抵掉（排版、字的位置不动），背景渐变按原来的盒子铺（background-size / position），盒子就把投影整个包进来：投影跟着字一起羽化，不再被切
   let NAME0 = null;
-  const TITLE_DX = 24;
-  // 擦入的前沿用 clip-path（只有右沿在走；上下、左边放宽一整个盒子，大字的投影 filter: drop-shadow 不被框住）。试过羽化遮罩（mask-image + mask-clip: no-clip）：
-  //   Chromium 里遮罩照样裁在盒子上，投影被切出一个方框（蓝白主题很明显），不用
+  const TITLE_DX = 24, TITLE_FEATHER = 10, TITLE_PAD = 96, TITLE_PROPS = ['transform', 'mask-image', '-webkit-mask-image', 'padding-top', 'padding-bottom', 'margin-top', 'margin-bottom', 'background-size', 'background-position'];
+  const titleClear = n => TITLE_PROPS.forEach(p => n.style.removeProperty(p));
   function titleIn(segs) {
     const n = ST.el.name, rg = document.createRange(); rg.selectNodeContents(n);
     const r = rg.getBoundingClientRect(), b = n.getBoundingClientRect(); if (!(r.width > 0)) return;
-    const l = r.left - b.left, tw = r.width, bw = b.width;
-    const clear = () => { n.style.removeProperty('clip-path'); n.style.removeProperty('transform'); };
-    segs.push({t: 0, d: D().snip, fn: (k, q) => {                      // 匀速擦入：帧 0 / 1 / 2 露出 ≈ 28% / 56% / 84%，帧 3 到静态（收尾看原始进度 q，不看缓动后的值）
-      if (q >= 1) return clear();
-      n.style.clipPath = `inset(-100% ${Math.max(0, bw - l - k * tw).toFixed(1)}px -100% -100%)`;
-      n.style.transform = `translateX(${(-TITLE_DX * (1 - k)).toFixed(2)}px)`;
+    const l = r.left - b.left, tw = r.width, t = n.firstChild;
+    let g1 = 0;                                                        // 第一个字的右沿（相对字的左端）
+    if (t && t.nodeType === 3 && t.data) { const r1 = document.createRange(); r1.setStart(t, 0); r1.setEnd(t, [...t.data][0].length); g1 = r1.getBoundingClientRect().right - r.left; }
+    const a0 = Math.min(tw, Math.max(.5 * tw, g1));
+    const cs = getComputedStyle(n), px = v => parseFloat(v) || 0, P = TITLE_PAD, pt = px(cs.paddingTop), pb = px(cs.paddingBottom), mt = px(cs.marginTop), mb = px(cs.marginBottom);
+    const sz = `${b.width - px(cs.borderLeftWidth) - px(cs.borderRightWidth)}px ${b.height - px(cs.borderTopWidth) - px(cs.borderBottomWidth)}px`;   // 原来的内边距盒（背景渐变的铺法）
+    let q0 = null;
+    segs.push({t: 0, d: D().snip, fn: (k, q) => {                      // 匀速：第一次写（数据帧，首帧规则）就是起点 a0，之后按原始进度走完（收尾看原始进度 q）
+      if (q >= 1) return titleClear(n);
+      if (q0 == null) {
+        q0 = q;
+        Object.assign(n.style, {paddingTop: `${pt + P}px`, paddingBottom: `${pb + P}px`, marginTop: `${mt - P}px`, marginBottom: `${mb - P}px`,
+          backgroundSize: sz, backgroundPosition: `0 ${P}px`});
+      }
+      // 羽化压在前沿以内（a − 羽化 → a）：帧 0 的前沿正好落在第一个字的右沿，羽化落在字间空里，不带出第二个字的一条边
+      const u = q0 >= 1 ? 1 : Math.max(0, (q - q0) / (1 - q0)), a = a0 + (tw - a0) * u, x = l + a, m = `linear-gradient(90deg,#000 ${(x - TITLE_FEATHER).toFixed(1)}px,transparent ${x.toFixed(1)}px)`;
+      n.style.maskImage = m; n.style.webkitMaskImage = m;
+      n.style.transform = `translateX(${(-TITLE_DX * (1 - a / tw)).toFixed(2)}px)`;
     }});
   }
 
@@ -231,7 +259,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
       stitchSegs(segs, nodes, 0);
     }
     MO.TL('scene', segs, {nodes, onEnd: () => {
-      e.name.style.removeProperty('clip-path'); e.name.style.removeProperty('transform');
+      titleClear(e.name);
       folds.forEach(f => f.removeAttribute('transform'));
       for (const c of [oldC, newC]) if (c) { c.style.removeProperty('--sx-hi'); flagClear(c); }
       tf(newC, '');
@@ -280,7 +308,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     else if (p.playing && m.playing === p.playing && p.track && m.track && p.track !== m.track) PRE = 'song';
     NAME0 = PRE === 'scene' ? ST.el.name.textContent : null;          // pr6j：按下换场景时大字换没换字（见 1b.）
     if (PRE) MO.TL.finish('entry');                                   // 进场的针还在缝丝带：先到终态（它收尾时会把门控复位），再拍淡影
-    if (PRE && lvl() === 'full') outlineOn();
+    if (PRE && lvl() === 'full') morphOn();
     // pr6i：换场景 / 换歌 / 开始放 / 继续——标题区的字要换：提交后在没有过渡下结算一次（见 7.，字连颜色一起硬切）
     if (PRE || (!p.playing && m.playing) || (p.playing && m.playing === p.playing && p.paused && !m.paused)) SNAP = true;
   };
@@ -331,7 +359,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     if (!p || !m) { SNAP = false; return; }
     const on = FX.on && silk() && lvl() !== 'off' && shown();
     if (on) swapFx(); else SNAP = false;
-    if (on && pre === 'scene') { sceneFx(p, m); if (MO.G.lo) STAGE.repaint(true); return; }   // pr6j：提交帧当场画新丝带的轮廓（见 outlineOn）
+    if (on && pre === 'scene') { sceneFx(p, m); if (MO.G.lo) STAGE.repaint(true); return; }   // pr6j：提交帧当场按门控画一帧（变形的起点 = 旧形状，见 morphOn）
     if (on && pre === 'song') { songFx(); if (MO.G.lo) STAGE.repaint(true); return; }
     const go = !!m.playing && !m.paused;
     if (on && go && !p.playing) return playFx(true, m, p);
@@ -362,6 +390,12 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     else n.classList.add('sx-flc');
     return n;
   }
+  // pr6k 遗留 ③：按下换场景（等回话的 kind = 'scene'）那一帧，正在放的旧旗降一档（见 OLD_HI）
+  function oldDim(P) {
+    if (!P || P.kind !== 'scene' || !ST.last || !ST.last.playing) return;
+    const c = (ST.el.cards[ST.last.playing] || {}).c; if (!c || c.dataset.state !== 'playing') return;
+    P.old = c; hi(c, OLD_HI);
+  }
   const mk = (cls, host) => { const n = document.createElement('i'); n.className = cls; n.setAttribute('aria-hidden', 'true'); n.style.opacity = '0'; host.append(n); return n; };
   function press(b, ev) {
     const L = lvl(), d = D(); if (L === 'off') return;
@@ -373,6 +407,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     if (L === 'lite') {                                                   // lite：只有透明度——被按的元素轻闪一下 + 亮边 1 → 0（不缩放）；会换数据的：亮边 1 → FL_HOLD 留到提交（pr6h）
       MO.TL('press', [{t: 0, d: d.instant, fn: k => op(tg, 1 - .25 * Math.sin(Math.PI * k))}], {onEnd: () => op(tg, '')});
       const P = kind ? pend(kind, {fl}) : null;
+      oldDim(P);
       MO.TL('flash', [{t: 0, d: d.fast, fn: k => { if (!(P && P.taken)) op(fl, P ? 1 - (1 - FL_HOLD) * k * k : 1 - k * k); }}], {nodes: P ? [] : [fl], lead: 0});
       down = null; return;
     }
@@ -388,6 +423,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     const s0 = card ? S_CARD : b.classList.contains('st-pp') ? S_PP : S_BTN, dy = card ? DY_CARD : DY_BTN;
     const put = k => tf(tg, k <= 0 ? '' : `translateY(${(dy * k).toFixed(2)}px) scale(${(1 - (1 - s0) * k).toFixed(4)})`);
     const P = kind ? pend(kind, {pin, pat, ring, fl}) : null;
+    oldDim(P);
     down = {tg, put, v: 1, pin, pat, ring, card, P};
     put(1); op(pat, .9); op(ring, .9);                                                               // 当帧沉到底、压痕 / 平针圈就在
     MO.TL('press', [{t: 0, d: d.instant, e: E.out, fn: k => { if (pin && !(P && P.taken)) { op(pin, 1); tf(pin, `scaleX(${(.5 + .5 * k).toFixed(4)})`); } }}]);
