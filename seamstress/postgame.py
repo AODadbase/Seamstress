@@ -3371,6 +3371,11 @@ class PostGame:
             commentary.set_provider(str(self.cfg.general.get("commentary_provider") or "template"))
         except Exception:
             log.debug("设置评价 provider 失败", exc_info=True)
+        try:                                   # 自定义代称（设置 › 战报；只在这台电脑上）：句子池和 AI 短评都读 rep.comment_alias
+            from . import comment_alias
+            rep.comment_alias = comment_alias.clean(self.cfg.general.get(comment_alias.SETTING))
+        except Exception:
+            rep.comment_alias = None
         assign_titles(rep)
         try:                                   # 2.2.x：AI 写的每人短评（设置开着 + 有 DeepSeek 密钥）；最多等 ai_comments.TIMEOUT_S，失败用句子池
             from . import ai_comments

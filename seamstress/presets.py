@@ -73,6 +73,7 @@ EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hoo
            # R214：AI 语音（key 是机密，绝不进预设；版本 / 区域 / 声音 / 上限也是这台电脑的选择）
            "voice_engine_mode", "ai_deepseek_key", "ai_azure_key", "ai_azure_region", "ai_azure_voice", "ai_daily_cap",
            "report_ai_comments",         # AI 战报短评：要这台电脑上的 DeepSeek 密钥，跟着密钥走
+           "comment_alias",              # 自定义代称：圈内的说法，只存这台电脑的设置文件，不跟预设分享出去
            "fame_cloud",                 # 2.5.0 离线称号：上不上传是这台电脑 / 这个人的隐私选择，不跟预设走
            "music_volume_ext",           # 2.4.1 外部播放器音量：和这台电脑上网易云在音量合成器里的音量相乘，是本机的设置
            # WS3：团战时刻显示开关 + 迁移标记 + Discord 机器人（token 等是机密，绝不进预设）
