@@ -1111,8 +1111,11 @@ CARD_CLEAR = r"""() => [...document.querySelectorAll('#lgroups .lg-card')].map(c
 def test_card_names_clear_of_fold_and_button(env, real, w, h, lang):
     """评审 pr7d 1（5/5，连续三轮）：长卡名压到右上折角或播放钮（ja「ファーストブラッド」「エルダードラゴン」「ピック / ロード」、en「Draft / Loading」）。
     5 个尺寸 × 中 / 英 / 日 / 西 / 韩 × 三套主题 × 15 块：名字的每个字框到折角三角形 ≥ FOLD_CLEAR、到圆钮 ≥ BTN_CLEAR、到关掉的空心圈 ≥ RING_CLEAR，名字不省略。
-    PR-8b（评审 pr8a 2，日文 5/5 仍说贴着）：折角 / 圆钮 4 → 8px；1280 档圆钮 28 → 24（--act 跟块高走），720 档名字到圆钮那一格 7 → 8px。
-    反例追加：名字右外边距改回 PR-8a 的 --fd − 5px（1280 非中文）→ 量得出折角 < 8；1280 圆钮放回 28px → 量得出 < 8；720 列距放回 7px → 量得出 < 8。
+    PR-8b（评审 pr8a 2，日文 5/5 仍说贴着）：折角 / 圆钮 4 → 8px；720 档名字到圆钮那一格 7 → 8px。
+    PR-8c（评审 pr8b：1280 圆钮缩到 24 选旧版 ink 4/5、蓝白 5/5）：圆钮回到 28（test_card_button_28），8px 改由「内容区矮于 740 时下内边距 .10 → .08」
+    + fitText 把所有卡名一起缩到离圆钮 ≥ 8（looks.poster.actClear）保证。
+    反例追加：名字右外边距改回 PR-8a 的 --fd − 5px（1280 非中文）→ 量得出折角 < 8；1280 下内边距放回 .10 → 量得出 < 8（五种语言）；
+    1280 关掉 actClear → 量得出 < 8（中 / 英 / 韩；日 / 西光靠内边距就够）；720 列距放回 7px → 量得出 < 8。
     ≥ 1200 档：名字右边留出整个折角的宽 + 4px（原来只留 .35 折角，最宽的名字伸进折角下面），名字行往上收、块的上下内边距收一点（原来名字行 + 圆钮比块高，圆钮顶进名字行）。
     反例（1280）：名字右边距改回 .35 折角 → 量得出压折角（中文名字短、列宽有富余，这一条只在别的语言）；块内边距 / 名字上边距改回原来的 → 量得出顶圆钮（五种语言）。"""
     S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
@@ -1136,15 +1139,26 @@ def test_card_names_clear_of_fold_and_button(env, real, w, h, lang):
     if (w, h) == (1280, 800):
         S.js("() => { const s = document.createElement('style'); s.id = 'mc'; document.head.append(s); }")
         if lang != "zh":
+            # 折角这两条反例量的是名字右边留多少：先关掉圆钮避让的一起缩字（韩文缩到 14.5px 以后最宽的名字碰不到折角，反例就量不出东西），量完再打开
+            S.js("() => { STAGE.looks.poster.actClear = 0; STAGE._FIT.key = ''; STAGE.commit(); }")
             S.js("() => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-name{max-width:calc(100% - var(--fd) * .35)!important;margin-right:calc(var(--fd) * .35)!important}'; }")
             _frame(S)
             assert min(x["fold"] for x in S.js(CARD_CLEAR)) < FOLD_CLEAR, "反例：右边只留 .35 折角应该量得出压折角"
             S.js("() => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-name{max-width:calc(100% - var(--fd) + 5px)!important;margin-right:calc(var(--fd) - 5px)!important}'; }")
             _frame(S)
             assert min(x["fold"] for x in S.js(CARD_CLEAR)) < FOLD_CLEAR, "反例：PR-8a 的折角宽 + 5px 应该量得出 < 8"
-        S.js("() => { document.getElementById('mc').textContent = 'html[data-look=poster] .lkr{--act:28px!important}'; }")
+            S.js("() => { document.getElementById('mc').textContent = ''; STAGE.looks.poster.actClear = 8; STAGE._FIT.key = ''; STAGE.commit(); }")
+        S.js("() => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-card{padding-bottom:calc(var(--tile-h) * .1)!important}'; }")
         _frame(S)
-        assert min(d for x in S.js(CARD_CLEAR) for k, d in x["slots"] if k == "btn") < BTN_CLEAR, "反例：1280 圆钮放回 28px 应该量得出 < 8"
+        assert min(d for x in S.js(CARD_CLEAR) for k, d in x["slots"] if k == "btn") < BTN_CLEAR, "反例：下内边距放回 .10（PR-8b）应该量得出 < 8"
+        S.js("() => { document.getElementById('mc').textContent = ''; }")
+        if lang in ("zh", "en", "ko"):                                   # 日 / 西光靠下内边距就够（7.2 → 8.6），另外三种语言要 fitText 一起缩卡名
+            S.js("() => { STAGE.looks.poster.actClear = 0; STAGE._FIT.key = ''; STAGE.commit(); }")
+            _frame(S)
+            assert min(d for x in S.js(CARD_CLEAR) for k, d in x["slots"] if k == "btn") < BTN_CLEAR, "反例：关掉 fitText 的圆钮避让（actClear）应该量得出 < 8"
+            S.js("() => { STAGE.looks.poster.actClear = 8; STAGE._FIT.key = ''; STAGE.commit(); }")
+            _frame(S)
+            assert min(d for x in S.js(CARD_CLEAR) for k, d in x["slots"] if k == "btn") >= BTN_CLEAR
         S.js("""() => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-card{padding-top:calc(var(--tile-h) * .14)!important;padding-bottom:calc(var(--tile-h) * .12)!important}'
           + ' html[data-look=poster] #lgroups .lg-name{margin-top:calc(var(--fd) * .2)!important}'; }""")
         _frame(S)
@@ -1154,6 +1168,31 @@ def test_card_names_clear_of_fold_and_button(env, real, w, h, lang):
         S.js("() => { const s = document.createElement('style'); s.id = 'mc'; s.textContent = 'html[data-look=poster] #lgroups .lg-card{column-gap:7px!important}'; document.head.append(s); }")
         _frame(S)
         assert min(d for x in S.js(CARD_CLEAR) for k, d in x["slots"] if k == "btn") < BTN_CLEAR, "反例：720 列距放回 7px 应该量得出 < 8"
+        S.js("() => document.getElementById('mc').remove()")
+    assert S.P.errs == []
+    S.close()
+
+
+ACT_PX = 28             # ≥ 1200 档卡片圆钮的边长（PR-8c：评审 pr8b 选旧版，1280 不再缩到 24）
+ACT_SIZE = r"""() => [...document.querySelectorAll('#lgroups .lg-card:not([data-state=empty]) .lg-act')].filter(a => !a.hidden && a.offsetWidth > 0)
+  .map(a => { const r = a.getBoundingClientRect(); return [a.closest('.lg-card').dataset.scene, Math.round(r.width * 100) / 100, Math.round(r.height * 100) / 100]; })"""
+
+
+@pytest.mark.parametrize("w,h", [(1280, 800), (1440, 900), (1920, 1080)])
+@pytest.mark.parametrize("lang", ["zh", "ja", "en"])
+def test_card_button_28(env, real, w, h, lang):
+    """评审 pr8b（ink 4/5、蓝白 5/5 选旧版）：PR-8b 为了名字到圆钮 ≥ 8px 把 1280 的圆钮缩到 24，评委说偏小、要 ≥ 28。
+    ≥ 1200 三个尺寸 × 中 / 日 / 英：每块的试听 / 暂停圆钮都是 ACT_PX × ACT_PX（8px 间距另由 test_card_names_clear_of_fold_and_button 管）。
+    反例（1280）：换回 PR-8b 的 --act = clamp(24, 块高 − 45.5, 28) → 量得出 < 28。"""
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
+    S.polls(2)
+    _frame(S)
+    r = S.js(ACT_SIZE)
+    assert len(r) >= 12 and all(x[1] == ACT_PX and x[2] == ACT_PX for x in r), r
+    if w == 1280:
+        S.js("() => { const s = document.createElement('style'); s.id = 'mc'; s.textContent = 'html[data-look=poster] .lkr{--act:clamp(24px,calc(var(--tile-h) - 45.5px),28px)!important}'; document.head.append(s); }")
+        _frame(S)
+        assert min(x[1] for x in S.js(ACT_SIZE)) < ACT_PX, "反例：PR-8b 的 clamp 应该量得出 1280 圆钮 < 28"
         S.js("() => document.getElementById('mc').remove()")
     assert S.P.errs == []
     S.close()

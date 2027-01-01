@@ -529,6 +529,7 @@ function fitText() {
     const inner = right - r.left - parseFloat(cs.paddingLeft);
     return {over: far - right, inner};
   };
+  const nb = names.map(x => parseFloat(getComputedStyle(x).fontSize));   // 缩之前的字号（两步共用的下限按它算）
   let o = names.length ? lgOver() : {over: 0};
   if (o.over > .5 && pn && !pn.hidden) { pn.closest('.lg-card').classList.add('lg-norem'); o = lgOver(); }   // 先收掉垂旗上的「还剩」（舞台上有时间读数），再缩名字
   if (o.over > .5) {                                                   // 二分找最大的缩放比（6 轮，每轮写一次字号、量一次）
@@ -551,8 +552,36 @@ function fitText() {
     if (cw > 0 && sw > cw) { const b = parseFloat(getComputedStyle(e.meta).fontSize), f = Math.floor(b * cw / sw * 2) / 2; if (f >= mm) out.push([e.meta, f]); else m2 = true; }
   }
   for (const [x, f] of out) x.style.fontSize = f + 'px';
+  actClear(names, nb, floor);
   if (clip) e.title.classList.add('st-clip');
   if (m2) e.meta.classList.add('st-m2');
+}
+// PR-8c（评审 pr8b：1280 圆钮要回到 28px）：外观设了 looks[外观].actClear = N 时，卡名每个字的字框到自己那块的圆钮 ≥ N px（竖着叠在块里：名字一行在上、圆钮贴底）。
+// 不够就所有卡名一起按同一个比例缩（同上面整行放不下的缩法，字号一致），二分找最大的比例，最小到同一条 floor；缩到底还不够就停在 floor（测试量得出）。
+// 只在 fitText 的 key 变了时走；每轮写一次字号、量一次（逐字 Range，同 test_poster_static 的量法）
+function actClear(names, nb, floor) {
+  const need = (STAGE.looks[look()] || {}).actClear; if (!(need > 0) || !names.length) return;
+  const gap = () => {
+    let m = Infinity;
+    for (const n of names) {
+      const c = n.closest('.lg-card'), a = c && c.querySelector('.lg-act'); if (!a || a.hidden || c.dataset.state === 'empty') continue;
+      const q = a.getBoundingClientRect(); if (!(q.width > 0)) continue;
+      const tw = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t;
+      while ((t = tw.nextNode())) for (let i = 0; i < t.length; i++) {
+        if (/\s/.test(t.data[i])) continue;
+        const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, i + 1); const p = rg.getBoundingClientRect(); if (!(p.width > 0)) continue;
+        const dx = Math.max(q.left - p.right, p.left - q.right, 0), dy = Math.max(q.top - p.bottom, p.top - q.bottom, 0);
+        m = Math.min(m, (dx > 0 || dy > 0) ? Math.hypot(dx, dy) : -1);
+      }
+    }
+    return m;
+  };
+  if (gap() >= need) return;
+  const cur = names.map(x => parseFloat(getComputedStyle(x).fontSize));
+  const put = f => names.forEach((x, j) => { x.style.fontSize = Math.max(floor(nb[j]), Math.floor(cur[j] * f * 2) / 2) + 'px'; });
+  let lo = .5, hi = 1;
+  for (let i = 0; i < 6; i++) { const mid = (lo + hi) / 2; put(mid); if (gap() >= need) lo = mid; else hi = mid; }
+  put(lo);
 }
 // 外观的「已播放」那一层（丝绸 .st-cvp，silk.js 挂在 ST.el.cvp）：右边裁到播放头那个 px。hx < 0 = 没有进度（不知道总长）→ 整条算已播放（同画法里的 ind）
 function clipPlayed(e, hx, W0) {
