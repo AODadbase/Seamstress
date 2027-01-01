@@ -1506,8 +1506,10 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES, plain=None):
                 data, info = report_motion.gif(cv, mo, budget)
                 if data is not None:
                     return data, info
-                # 两档都超预算：不直接只发静态 PNG，照 PR 1 出动图（下面；它自己也按预算掉档，放不下才是静态 PNG）
-                log.info("战报动效两档都超预算（%s B）：这张卡照原来的扫光出动图", (info or {}).get("bytes"))
+                # 两档都超预算 / 墙钟超了（report_motion 记过日志）：不直接只发静态 PNG，照 PR 1 出动图（下面；它自己也按预算掉档，
+                # 放不下才是静态 PNG）
+                if not (info or {}).get("wall"):
+                    log.info("战报动效两档都超预算（%s B）：这张卡照原来的扫光出动图", (info or {}).get("bytes"))
             except Exception:                                  # 出帧 / 编码出错：不丢动图，这张卡照 PR 1 出（下面）
                 log.warning("战报动效出图出错：这张卡照原来的扫光出动图", exc_info=True)
     order = []

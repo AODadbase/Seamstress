@@ -161,6 +161,9 @@ def _no_ops_switch_env(monkeypatch):
     monkeypatch.delenv("SEAMSTRESS_REPORT_FLAG", raising=False)
     monkeypatch.delenv("SEAMSTRESS_RADAR_SPIN", raising=False)
     monkeypatch.delenv("SEAMSTRESS_REPORT_MOTION", raising=False)
+    # 战报动效的墙钟上限（report_motion.WALL_S，线上默认开着）：测试里关掉，慢 runner / 机器忙时不会随机退回 PR 1；
+    # 测墙钟的测试（test_report_motion 里 wall_*）自己 delenv / 换假钟
+    monkeypatch.setenv("SEAMSTRESS_REPORT_MOTION_WALL", "off")
 
 
 @pytest.fixture

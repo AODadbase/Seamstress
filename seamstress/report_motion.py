@@ -19,7 +19,8 @@ hof-report-skins/refresh/motion-final-v6/MOTION.md）。只用 PIL。
 不做动效（照 PR 1 原样）：经典卡 / 总开关关着（SEAMSTRESS_REPORT_FLAG=0 = main 逐字节）、钻石画布（F["dia"]，包括五杀之王
 整卡）、没有全队一句话的负局、结果不是胜 / 负、SEAMSTRESS_REPORT_MOTION=0（只回滚动效）、出错（准备、出帧、编码都算）、
 负局块印解出来太弱（Slam.weak：抬手 < 1.08、灰块 < 12 px，或者既不压扁也不下沉；真句子池中英 × 有没有胶囊 304 张里 0 张，
-对抗文本 78 张里 4 张，都是灰块 < 12）、负局这一句在静态卡里离别的元素就不到 9 px（规格 §3.2 的 9 px 不放宽；真句子池 0 张）、几何求解超过工作量上限（WORK_MAX，数工作单位、不看钟；真句子池 0 张）、两档都超预算（照 PR 1 的动图也放不下才只发静态 PNG）。
+对抗文本 78 张里 4 张，都是灰块 < 12）、负局这一句在静态卡里离别的元素就不到 9 px（规格 §3.2 的 9 px 不放宽；真句子池 0 张）、几何求解超过工作量上限（WORK_MAX，数工作单位、不看钟；真句子池 0 张）、动效这一段（准备 + 解几何 + 出帧 + 编码）墙钟超过
+WALL_S 秒（SEAMSTRESS_REPORT_MOTION_WALL 可改、0 / off 关；不确定，只是兜底）、两档都超预算（照 PR 1 的动图也放不下才只发静态 PNG）。
 
 负局几何怎么退让（一句话太长、胶囊压在字上）：抬手 s 按「顶点 + 抬手两帧离障碍 ≥ 9 + 3（放不下再按 9）、看得见的字不进胶囊」在支点网格上
 解（粗一档给上界的分支定界，结果和全部支点按导出 px 穷举相同），再按 271 下刊头 ΔY ≤ 14 % 封顶（封顶后的 s 照样量过几何）；砸下先保 18 px 灰块、少沉一点（12 → 9 → 6 → 3 → 0），都不行再按原来的下沉减薄灰块。
@@ -28,6 +29,8 @@ from __future__ import annotations
 
 import logging
 import math
+import os
+import time
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
@@ -98,15 +101,46 @@ COARSE_N = 4                       # 粗一档的 s 二分几次（1 格 = 3 px�
 # solve_lift / drop 能剪枝的前提（剪掉的支点导出 px 也一定不更好）。
 KEEP_IN = 2
 # 几何求解的工作量上限（确定性：数工作单位，不看钟）。1 单位 = 一次导出 px 的摆放量距离（fits）或一次整帧合成（compose）。
-# 真句子池 304 张最多 3 157 单位（中位 445，Linux）；Windows / macOS 光栅化差一两 px，同一张卡能多数 35 %（英文最坏样张
-# 1 030 → 1 395），所以 WORK_MAX 留 1.9 倍，池里没有一张碰到（逐字节同不限的时候）。超过就不做动效，照 PR 1 出动图
-# （Slam.why = "work …"）。出帧（build）不计。
+# 真句子池 304 张最多 3 681 单位（几何求解 3 673，中位 370，Linux；PR 193 一句话让开胶囊以前 3 157）；Windows / macOS 光栅化差
+# 一两 px，同一张卡能多数 35 %（4 969 也还在下面），所以 WORK_MAX 留 1.6 倍，池里没有一张碰到（逐字节同不限的时候）。超过就不做
+# 动效，照 PR 1 出动图（Slam.why = "work …"）。上限只管几何求解：出帧（build）的合成照样记进 self.work（上面的 3 681 / 测试钉的数都含出帧），
+# 但出帧阶段超过上限不报错（self._built 之后 spend 不再抛 WorkBudget）；self.work_solve = 解完几何那一刻的数，拿来和 WORK_MAX 比。
 WORK_MAX = 6000
+# 墙钟上限（秒）：动效这一段（Motion 开始准备 → 解几何 → 出帧 → 编码 GIF）从开始算超过 WALL_S 就不发动效，照 PR 1 出动图
+# （PR 183 的扫光 + 停留），记日志。和 WORK_MAX 并存：WORK_MAX 确定、只数几何求解；墙钟不确定（机器忙就慢），兜住出帧、编码和
+# 机器本身慢这些 WORK_MAX 数不到的。检查点：每次 spend（量距离 / 合成）、胜局每一帧、每一档出帧前、准备完、每次编码完
+# （编码完超了也不发，规则是「整段 ≤ WALL_S 才发」）。PM：p95 超过 6 秒就退回。实测（开发沙盒，4 核 Xeon 2.1 GHz，一次一张）：
+# 真句子池 304 张负局动效这一段均值 3.04 s、p95 5.36 s、最长 9.17 s，14 张（都是带胶囊的）会超 6 秒退回；胜局最长 3.91 s。
+# 云上机器人那台机器没量。
+# 运维开关 SEAMSTRESS_REPORT_MOTION_WALL = 秒数（小数可以）；0 / off / false / no = 不限；没设或认不出 = WALL_S。
+WALL_S = 6.0
+WALL_ENV = "SEAMSTRESS_REPORT_MOTION_WALL"
+_clock = time.monotonic            # 测试换成假钟
 LADDER = (1.15, 1.125, 1.1, 1.075, 1.05, 1.025, 1.01)   # 抬手 s 先按这几档从大往小找第一个放得下的，再往上一档二分（放不放得下对 s 不单调）
 
 
 class WorkBudget(Exception):
     """几何求解超过 WORK_MAX 工作单位。"""
+
+
+class WallBudget(Exception):
+    """动效这一段的墙钟超过 wall_s() 秒。"""
+
+
+def wall_s() -> float | None:
+    """这张卡的墙钟上限（秒；None = 不限）：SEAMSTRESS_REPORT_MOTION_WALL 设了正数就用它，0 / off / false / no → 不限，
+    没设或认不出 → WALL_S（WALL_S 也可以是 None / 0 = 不限）。"""
+    v = os.environ.get(WALL_ENV)
+    if v is not None:
+        if C.env_switch(WALL_ENV) is False:
+            return None
+        try:
+            x = float(v.strip())
+        except ValueError:
+            x = None
+        if x is not None and math.isfinite(x):
+            return x if x > 0 else None
+    return WALL_S if WALL_S and WALL_S > 0 else None
 
 
 def coarse_sound(r: float) -> bool:
@@ -283,6 +317,8 @@ class Motion:
 
     def __init__(self, cv):
         from . import report_flag as RF
+        self.t0 = _clock()
+        self.wall = wall_s()
         self.RF = RF
         self.cv = cv
         self.F = F = cv.flag
@@ -301,19 +337,25 @@ class Motion:
         inner.paste(255, (CLIP + 3, CLIP + 3, self.W - CLIP_R - 24, self.ban_b))
         self.stray = _count(ImageChops.multiply(fixed, inner))   # 别处对不上 = 重画不忠实（织唛框里的除外，见下）
         tag = getattr(cv, "skin_tag", None)
-        if tag:
-            x0, y0, x1, y1 = tag["box"]
-            fixed.paste(255, (round(x0 * U) - FIX_PAD, round(y0 * U) - FIX_PAD, round(x1 * U) + FIX_PAD, round((y1 + 2) * U) + FIX_PAD))
         self.keep = [] if not tag else [(round(tag["box"][0] * U) - FIX_PAD, round(tag["box"][1] * U) - FIX_PAD,
                                          round(tag["box"][2] * U) + FIX_PAD, round((tag["box"][3] + 2) * U) + FIX_PAD)]
-        for kb in self.keep:
-            self.stray -= _count(ImageChops.multiply(fixed.crop(kb), inner.crop(kb)))
+        for kb in self.keep:                                       # 织唛框里对不上的不算（先减、再把整框记成后画的：原来先涂满
+            self.stray -= _count(ImageChops.multiply(fixed.crop(kb), inner.crop(kb)))   # 再减，减掉整框面积，胶囊卡 stray < 0）
+            fixed.paste(255, kb)
         self.fixed = fixed
         self.fixed_px = _count(fixed.crop(self.region))
         m = Image.new("L", (self.W, rest.height), 0)              # 能改的地方 = 内框 ∧ 不是后画的
         m.paste(255, self.region)
         self.live = ImageChops.subtract(m, fixed)
         self.gif_colors: list = []
+
+    def elapsed(self) -> float:
+        return _clock() - self.t0
+
+    def check_wall(self) -> None:
+        """墙钟超过 self.wall 秒 → WallBudget（这张卡照 PR 1）。正好等于不算超。"""
+        if self.wall is not None and self.elapsed() > self.wall:
+            raise WallBudget(f"wall {self.elapsed():.2f} s > {self.wall:g} s")
 
     def export(self, strip, x0: int = 0, x1: int | None = None):
         """画布那一条（或它的 x0 … x1 画布列，偶数对齐）→ 导出尺寸 RGB（和 charts 出 PNG 同一种缩放）。"""
@@ -347,6 +389,7 @@ class Motion:
     def tier_seq(self, tier: int) -> list:
         """这一档的帧（第 1 档只在第 0 档放不下时才画）。"""
         if tier not in self.seq:
+            self.check_wall()
             self.seq[tier] = self.frames(tier)
             self.parts[tier] = [patches_of(self.static, fr) if fr is not None else [] for fr, _d in self.seq[tier]]
         return self.seq[tier]
@@ -389,6 +432,7 @@ class Push(Motion):
     def frame(self, lead, dx: int):
         if lead is None and not dx:
             return None
+        self.check_wall()
         sweep = None if lead is None else ((lead - self.lead0) / U, WIN["band_a"])
         cv, k = self.cv, self.cv.k
         cols = [self.mx[0], self.mx[1] + SS * dx]
@@ -500,7 +544,8 @@ class Slam(Motion):
         self.why = self.weak()
         if self.why:                                               # 太弱：不出帧（prepare 照 PR 1）
             return
-        self._built = True                                         # 出帧（build）的合成不算进几何求解的预算
+        self.work_solve = self.work                                # 几何求解用了多少（和 WORK_MAX 比的就是它）
+        self._built = True                                         # 出帧（build）的合成照样记数，但不再因为 WORK_MAX 抛错
         self.build()
         self.gif_colors = self.colors()
 
@@ -533,10 +578,12 @@ class Slam(Motion):
 
     # ---------------- 几何
     def spend(self, n: int = 1) -> None:
-        """记工作量（导出 px 的一次量距离 / 一次整帧合成）；超过 WORK_MAX → WorkBudget（这张卡照 PR 1）。出帧阶段不限。"""
+        """记工作量（导出 px 的一次量距离 / 一次整帧合成）。几何求解阶段超过 WORK_MAX（正好等于不算超）→ WorkBudget（这张卡照
+        PR 1）；出帧阶段（self._built）照样记进 self.work，但不抛。墙钟每次都查（两个阶段都算，超了 → WallBudget）。"""
         self.work += n
         if self.work > WORK_MAX and not getattr(self, "_built", False):
             raise WorkBudget(self.work)
+        self.check_wall()
 
     def grown(self, r: float):
         if r not in self._g:
@@ -922,12 +969,16 @@ def applies(cv) -> str | None:
 
 
 def prepare(cv):
-    """→ Push / Slam | None。重画的那一条静止时对不上静态卡、几何解不出来、出错 → None（照 PR 1，记日志）。"""
+    """→ Push / Slam | None。重画的那一条静止时对不上静态卡、几何解不出来、墙钟超了、出错 → None（照 PR 1，记日志）。"""
     kind = applies(cv)
     if kind is None:
         return None
     try:
         mo = (Push if kind == "win" else Slam)(cv)
+        mo.check_wall()
+    except WallBudget as e:
+        log.info("战报动效：墙钟超过上限（%s），这张卡照原来的扫光出动图", e)
+        return None
     except Exception:
         log.warning("战报动效准备出错：这张卡照原来的扫光出动图", exc_info=True)
         return None
@@ -963,11 +1014,15 @@ def gif(cv, mo, budget: int):
             size = len(data) if data else 0
             info = {"frames": None, "loop_ms": sum(d for _e, _t, d in plan), "scale": C.SCALE, "plan": tier, "bytes": size,
                     "encodes": tier + 1, "motion": mo.kind, "loops": LOOPS}
+            mo.check_wall()                                        # 编码完超了也不发（整段 ≤ 上限才发）
             if data and size <= budget * DROP:
                 info["frames"] = getattr(Image.open(__import__("io").BytesIO(data)), "n_frames", 1)
                 return data, info
             log.info("战报动效第 %d 档 %d B 超过预算的 %d%%", tier, size, round(DROP * 100))
         return None, info
+    except WallBudget as e:
+        log.info("战报动效：墙钟超过上限（%s），这张卡照原来的扫光出动图", e)
+        return None, dict(info or {}, wall=str(e))
     finally:
         cv.motion_fx = None
         cv.gif_colors = prev
