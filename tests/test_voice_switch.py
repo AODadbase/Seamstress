@@ -202,7 +202,7 @@ def _ai_bot(monkeypatch, quota):
     monkeypatch.setattr(V, "classic_clip", lambda *a: (n.__setitem__("classic", n["classic"] + 1), ({"text": "hi", "skip": ""}, clip))[1])
     monkeypatch.setattr(D, "voice_claim", lambda *a, **k: True)
     asked = []
-    monkeypatch.setattr(bot, "voice_quota", lambda gid: asked.append(str(gid)) or quota)
+    monkeypatch.setattr(bot, "voice_quota", lambda gid, match="", peek=False: asked.append((str(gid), peek)) or quota)
     return bot, n, asked, log
 
 
@@ -210,7 +210,7 @@ def test_over_the_daily_cap_reads_classic_lines(monkeypatch, caplog):
     caplog.set_level(logging.INFO)
     bot, n, asked, log = _ai_bot(monkeypatch, {"ok": False, "used": 20, "cap": 20})
     CP._deliver(bot)
-    assert asked == [str(TM.G)] and n == {"cloud": 0, "classic": 1}
+    assert asked == [(str(TM.G), False)] and n == {"cloud": 0, "classic": 1}
     assert "ai_fallback:guild_cap" in caplog.text and VO.outcomes(caplog) == ["ok"]
 
 
@@ -228,11 +228,40 @@ def test_relay_says_off_before_the_cache_does(monkeypatch, caplog):
     assert n == {"cloud": 0, "classic": 0} and log == [] and VO.outcomes(caplog) == ["voice_off"]
 
 
-def test_quota_not_asked_when_ai_is_off(monkeypatch):
-    bot, n, asked, log = _ai_bot(monkeypatch, {"ok": True})
+def test_quota_only_peeks_when_ai_is_off(monkeypatch):
+    """不写 AI 稿（经典版）：只问开关、不记条数。"""
+    bot, n, asked, log = _ai_bot(monkeypatch, {"ok": False, "used": 5, "cap": 5})
     monkeypatch.setattr(type(bot.cfg), "ai_on", property(lambda self: False))
     CP._deliver(bot)
-    assert asked == []
+    assert asked == [(str(TM.G), True)]
+
+
+def test_relay_off_beats_the_no_azure_text(monkeypatch, caplog):
+    """第 1 轮 reviewer：缓存还说开、中转已经关了，又没配 Azure → 不发「念不了改发文字」，写 voice_off（不是 no_azure）。"""
+    caplog.set_level(logging.INFO)
+    bot, n, asked, log = _ai_bot(monkeypatch, {"ok": False, "off": True})
+    monkeypatch.setattr(type(bot.cfg), "silent", property(lambda self: True), raising=False)
+    sent = []
+    monkeypatch.setattr(bot, "text_later", lambda *a, **k: sent.append(1))
+    CP._deliver(bot)
+    assert sent == [] and VO.outcomes(caplog) == ["voice_off"] and asked == [(str(TM.G), True)]
+
+
+def test_held_text_is_not_sent_after_voice_was_turned_off(monkeypatch, caplog):
+    """第 1 轮 reviewer：快速通道没念成、留着的文字版，补发前管理员关了语音 → 不发。"""
+    caplog.set_level(logging.INFO)
+    bot, posted, log, claims = CP._bot(monkeypatch, M.POSTED)
+    bot.links = OffLinks()
+    ch = bot.client.get_guild(TM.G).get_channel(TM.VC)
+    sends = []
+
+    async def send(*a, **k):
+        sends.append(1)
+    ch.send = send
+    from cloudbot import adapter
+    rep = adapter.build_report(TM.FIX["match"], TM.FIX["timeline"], [TM.PA])
+    assert asyncio.run(bot.text_instead(rep, str(TM.G), ch, str(TM.VC), script={"text": "hi"})) is False
+    assert sends == [] and "关了语音播报" in caplog.text
 
 
 def test_voice_off_is_a_documented_outcome():

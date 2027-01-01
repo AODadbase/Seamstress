@@ -2119,9 +2119,10 @@ async function cloudLinks(req, env, url) {
 const GS_FIELD_RE = /^[a-z_]{1,16}$/;
 const GS_VALUE_MAX = 2048;
 const VOICE_CAP_MIN = 1, VOICE_CAP_MAX = 200;
+const GS_SEEN_MAX = 400;                                        // 一天里记过的局号最多留这么多（上限最大 200）
 const RL_GS_GUILD = {limit: 20, ms: 60 * 60 * 1000};          // 每个服务器每小时最多改 20 次设置
 const P_MANAGE_GUILD = 1n << 5n;
-const utcDay = () => new Date(Date.now()).toISOString().slice(0, 10);    // 每日上限按 UTC 日期：北京时间早上 8 点重置（和云端服务器的 AI_DAILY_CAP 一样，GCE 默认 UTC）
+const utcDay = () => new Date(Date.now()).toISOString().slice(0, 10);    // 每个服务器的上限固定按 UTC 日期（北京时间早上 8 点重置），和云端服务器本地时区无关
 
 export async function guildSettings(env, guild) {
   const r = await storeCall(env, "gs:" + guild, "/gget");
@@ -2153,7 +2154,8 @@ async function cloudVoiceQuota(req, env) {
   const j = await req.json().catch(() => ({}));
   const guild = String((j || {}).guild || "");
   if (!SNOWFLAKE_RE.test(guild)) return jres({error: "bad_guild"}, 400);
-  const r = await storeCall(env, "gs:" + guild, "/gquota", {});
+  const match = String((j || {}).match || "");
+  const r = await storeCall(env, "gs:" + guild, "/gquota", {match: MATCH_ID_RE.test(match) ? match : "", peek: (j || {}).peek === true});
   return r.ok ? jres(await r.json()) : jres({error: "unknown"}, 502);
 }
 
@@ -2854,9 +2856,11 @@ export class DiscordStore {
         if (v && v.on === false) return jres({ok: false, off: true});
         const cap = c && Number.isInteger(c.n) ? c.n : 0, day = utcDay();
         const q = (await st.get("q")) || {};
-        const used = q.day === day ? Number(q.n) || 0 : 0;
+        const used = q.day === day ? Number(q.n) || 0 : 0, seen = q.day === day && Array.isArray(q.seen) ? q.seen : [];
+        if (body.peek) return jres({ok: true, used, cap});                         // 只看开关，不记
+        if (body.match && seen.includes(body.match)) return jres({ok: true, used, cap});   // 这一局记过了（快速通道 / 另一个语音频道）
         if (cap > 0 && used >= cap) return jres({ok: false, used, cap});
-        await st.put("q", {day, n: used + 1});
+        await st.put("q", {day, n: used + 1, seen: body.match ? seen.concat([body.match]).slice(-GS_SEEN_MAX) : seen});
         return jres({ok: true, used: used + 1, cap});
       });
     }

@@ -765,6 +765,9 @@ class CloudBot:
         why：setup = 没配 Azure；failed = 配了但这次没念成（说法不同）。VOICE_TEXT=0 关掉。任何错误只记日志。→ 发出去了没有。"""
         if not getattr(self.cfg, "voice_text", True) or not hasattr(ch, "send"):
             return False
+        if not await self.voice_on(guild_id):              # /语音 关了（可能是留着的文字版，这期间管理员关的）：「念不了改发文字」也不发
+            log.info("对局 %s 的「念不了改发文字」不发：服务器 %s 关了语音播报", getattr(rep, "game_id", "?"), links_mod.guild_tag(guild_id))
+            return False
         from seamstress import discord_bot, voice_script as VS
         loop = asyncio.get_running_loop()
         try:
@@ -847,15 +850,16 @@ class CloudBot:
             log.warning("读不到语音开关，当开", exc_info=True)
             return True
 
-    def voice_quota(self, guild_id) -> dict | None:
-        """要写 AI 语音稿之前问中转：这个服务器今天还能用吗（/语音 上限）。能 → 中转记一条。
-        → {"ok": True} | {"ok": False, "off": True} | {"ok": False, "used", "cap"}；中转连不上 / 旧中转 → None（照常写）。"""
+    def voice_quota(self, guild_id, match: str = "", peek: bool = False) -> dict | None:
+        """进频道之前问中转（/语音）：关了没有；要写 AI 语音稿时（peek=False）顺便问今天还能不能用，能 → 中转记一条
+        （同一局只记一次：快速通道、对局详情、几个语音频道都算这一条）。peek=True 只看开关、不记。
+        → {"ok": True} | {"ok": False, "off": True} | {"ok": False, "used", "cap"}；中转连不上 / 旧中转 → None（照常）。"""
         import requests
         relay, secret = str(self.cfg.relay_url or "").rstrip("/"), str(getattr(self.cfg, "cloud_secret", "") or "")
         if not relay.startswith("https://") or not secret:
             return None
         try:
-            r = requests.post(relay + "/cloud/voice_quota", json={"guild": str(guild_id)}, timeout=4,
+            r = requests.post(relay + "/cloud/voice_quota", json={"guild": str(guild_id), "match": str(match or ""), "peek": bool(peek)}, timeout=4,
                               headers={"Authorization": "Bearer " + secret})
             j = r.json() if r.status_code == 200 else None
         except (requests.RequestException, ValueError):
@@ -899,6 +903,17 @@ class CloudBot:
                 log.info("对局 %s 不念（%s，结束后 %s 秒）", rep.game_id, why, late_s(end_ms))
                 outcome(why, q, path, end_ms)
                 return why
+            ai_next = not classic and self.cfg.ai_on and not getattr(self.cfg, "silent", False)
+            # 缓存还说开的时候，再问中转一次（它为准）：要写 AI 稿 → 顺便记一条；不写（经典版 / 没配 Azure）→ 只看开关、不记
+            qt = await loop.run_in_executor(self.work_pool, self.voice_quota, guild_id, adapter.match_id(rep), not ai_next)
+            if qt and qt.get("off"):
+                log.info("对局 %s 不念：服务器 %s 关了语音播报", rep.game_id, links_mod.guild_tag(guild_id))
+                outcome("voice_off", q, path, end_ms)
+                return "voice_off"
+            if ai_next and qt and not qt.get("ok"):
+                log.info("对局 %s：服务器 %s 今天的 AI 语音到了上限，念经典台词（ai_fallback:guild_cap）",
+                         rep.game_id, links_mod.guild_tag(guild_id))
+                classic = True
             if getattr(self.cfg, "silent", False):
                 # 只用听得懂的声音而没配 Azure：怎么合成都念不出来 → 合成前就不念（不白让 DeepSeek 写词、不占 AI 每日局数）
                 log.info("对局 %s 不念：没配 Azure，只用听得懂的声音（VOICE_CLEAR_ONLY）", rep.game_id)
@@ -906,16 +921,6 @@ class CloudBot:
                 outcome("no_azure", q, path, end_ms)
                 return "no_voice"
             g = self.cfg.report_settings(channel_id)
-            if not classic and self.cfg.ai_on:
-                qt = await loop.run_in_executor(self.work_pool, self.voice_quota, guild_id)
-                if qt and qt.get("off"):                          # 缓存里还是开、中转已经关了：以中转为准
-                    log.info("对局 %s 不念：服务器 %s 关了语音播报", rep.game_id, links_mod.guild_tag(guild_id))
-                    outcome("voice_off", q, path, end_ms)
-                    return "voice_off"
-                if qt and not qt.get("ok"):
-                    log.info("对局 %s：服务器 %s 今天的 AI 语音到了上限，念经典台词（ai_fallback:guild_cap）",
-                             rep.game_id, links_mod.guild_tag(guild_id))
-                    classic = True
             try:
                 if classic:
                     script, clip = await loop.run_in_executor(self.work_pool, voice.classic_clip, g, rep)
