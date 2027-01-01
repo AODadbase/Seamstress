@@ -609,7 +609,8 @@ function fameCloudRow(g, row) {
   return r;
 }
 // 自定义代称（2027-01-01）：一个「打得菜」的圈内说法，短评里后段数据确实差的人一局最多被说一次；加重英雄最多 3 个。
-// 和后端 comment_alias.term_problem 同一套字符规则（敏感词只在后端查：不合格的词存的时候就清掉）。默认关，只存这台电脑
+// 和后端 comment_alias.term_problem 同一套字符 / 长度规则（敏感词只在后端查：不合格的词存的时候就清掉；认不出的英雄也丢掉）。
+// 默认关，只存这台电脑；只进软件里的战报和自己的 Webhook / 自带机器人，官方机器人的服务器只认那个服务器的 /代称
 const ALIAS_RE = /^[A-Za-z0-9_\-\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]{1,8}$/, ALIAS_LETTER_RE = /[A-Za-z\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
 function aliasRow(g, row) {
   const cur = () => (g.comment_alias && typeof g.comment_alias === 'object') ? g.comment_alias : {on: false, term: '', heavy: []};
@@ -622,7 +623,9 @@ function aliasRow(g, row) {
   const paint = () => {
     const a = cur();
     if (box) box.hidden = !a.on;
-    note.textContent = !a.on ? '' : !a.term ? t('set_alias_empty') : !(ALIAS_RE.test(a.term) && ALIAS_LETTER_RE.test(a.term)) ? t('set_alias_bad') : '';
+    const n = [...a.term].length, cjk = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(a.term);
+    note.textContent = !a.on ? '' : !a.term ? t('set_alias_empty')
+      : !(ALIAS_RE.test(a.term) && ALIAS_LETTER_RE.test(a.term) && n >= 2 && (cjk || n >= 3)) ? t('set_alias_bad') : '';
   };
   const set = patch => { g.comment_alias = {...cur(), ...patch}; paint(); };
   term.oninput = () => set({term: term.value.trim()});

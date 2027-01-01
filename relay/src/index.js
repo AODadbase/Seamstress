@@ -2195,39 +2195,77 @@ async function voiceCommand(d, env, guild, user) {
   return say(d, "已取消上限。", "Limit removed.");
 }
 
-// ---- /代称（/nickname，2027-01-01）：服务器自定义代称。alias = {term, heavy: [英雄名…], by: 设置人的散列, at, n_today, day}；关闭 = 删掉。
-// 这里查形状（1–8 个字、只许汉字 / 字母 / 数字 / _ / -、不能全是数字；@、<@…>、网址、Markdown、换行都不在允许的字符里）；
-// 敏感词表只在 Python（seamstress/ai_blocklist.py）：云端 / 软件读的时候再查一遍，不合格的词丢掉 = 当没配。
-// 每个服务器每天（UTC）最多改 ALIAS_DAY_MAX 次（设置和关闭都算，/gset 里原子地记，关了再开也照算）。日志只写字段名、开 / 关、服务器散列。
-const ALIAS_TERM_MAX = 8, ALIAS_HEAVY_MAX = 3, ALIAS_HEAVY_LEN = 24, ALIAS_DAY_MAX = 5;
-const ALIAS_TERM_RE = /^[A-Za-z0-9_\-\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+$/;
-const ALIAS_LETTER_RE = /[A-Za-z\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
-const ALIAS_HEAVY_RE = /^[A-Za-z0-9 .'\u3400-\u4dbf\u4e00-\u9fff\u00b7]+$/;
+// ---- /代称（/nickname，2027-01-01）：服务器自定义代称。alias = {term, heavy: [英雄 id…], at, n_today, day}；关闭 = 删掉。
+// 查词（和 seamstress/comment_alias.term_problem 同一套）：2–8 个字（纯拉丁字母 / 数字至少 3 个）、只许汉字 / 字母 / 数字 / _ / -、
+// 不能全是数字；@、<@…>、网址、Markdown、换行都不在允许的字符里；敏感词用 seamstress/ai_blocklist 导出的词表（ALIAS_TABLES.block，
+// 原样 / 去掉 _ - / 数字换回字母 / 英文词里的片段都查）。加重英雄按随包英雄表（ALIAS_TABLES.champs = seamstress/champ_names.json）
+// 认成 id，认不出 → 「没认出 X」。云端 / 软件读的时候再查一遍。
+// 每个服务器每天（UTC）最多改 ALIAS_DAY_MAX 次（设置和关闭都算，/gset 里原子地记，关了再开也照算）；没有变化（一样的词和英雄、
+// 没设过却关闭）不写、不算次数。日志只写字段名、开 / 关、服务器散列。不存设置人的任何信息。
+// ---- BEGIN GENERATED alias tables (python tools/gen_alias_tables.py relay; do not edit by hand) ----
+const ALIAS_TABLES = {"champs":{"1":["安妮","黑暗之女","Annie","Annie",[]],"2":["奥拉夫","狂战士","Olaf","Olaf",[]],"3":["加里奥","正义巨像","Galio","Galio",[]],"4":["崔斯特","卡牌大师","Twisted Fate","TwistedFate",[]],"5":["赵信","德邦总管","Xin Zhao","XinZhao",[]],"6":["厄加特","无畏战车","Urgot","Urgot",[]],"7":["乐芙兰","诡术妖姬","LeBlanc","Leblanc",[]],"8":["弗拉基米尔","猩红收割者","Vladimir","Vladimir",[]],"9":["费德提克","远古恐惧","Fiddlesticks","FiddleSticks",[]],"10":["凯尔","正义天使","Kayle","Kayle",[]],"11":["易","无极剑圣","Master Yi","MasterYi",["剑圣"]],"12":["阿利斯塔","牛头酋长","Alistar","Alistar",[]],"13":["瑞兹","符文法师","Ryze","Ryze",[]],"14":["赛恩","亡灵战神","Sion","Sion",[]],"15":["希维尔","战争女神","Sivir","Sivir",[]],"16":["索拉卡","众星之子","Soraka","Soraka",[]],"17":["提莫","迅捷斥候","Teemo","Teemo",[]],"18":["崔丝塔娜","麦林炮手","Tristana","Tristana",[]],"19":["沃里克","祖安怒兽","Warwick","Warwick",[]],"20":["努努和威朗普","雪原双子","Nunu & Willump","Nunu",["努努","Willump"]],"21":["厄运小姐","赏金猎人","Miss Fortune","MissFortune",["女枪"]],"22":["艾希","寒冰射手","Ashe","Ashe",[]],"23":["泰达米尔","蛮族之王","Tryndamere","Tryndamere",[]],"24":["贾克斯","武器大师","Jax","Jax",["武器"]],"25":["莫甘娜","堕落天使","Morgana","Morgana",[]],"26":["基兰","时光守护者","Zilean","Zilean",[]],"27":["辛吉德","炼金术士","Singed","Singed",[]],"28":["伊芙琳","痛苦之拥","Evelynn","Evelynn",[]],"29":["图奇","瘟疫之源","Twitch","Twitch",[]],"30":["卡尔萨斯","死亡颂唱者","Karthus","Karthus",[]],"31":["科加斯","虚空恐惧","Cho'Gath","Chogath",[]],"32":["阿木木","殇之木乃伊","Amumu","Amumu",[]],"33":["拉莫斯","披甲龙龟","Rammus","Rammus",[]],"34":["艾尼维亚","冰晶凤凰","Anivia","Anivia",[]],"35":["萨科","恶魔小丑","Shaco","Shaco",[]],"36":["蒙多医生","祖安狂人","Dr. Mundo","DrMundo",["蒙多"]],"37":["娑娜","琴瑟仙女","Sona","Sona",[]],"38":["卡萨丁","虚空行者","Kassadin","Kassadin",[]],"39":["艾瑞莉娅","刀锋舞者","Irelia","Irelia",[]],"40":["迦娜","风暴之怒","Janna","Janna",[]],"41":["普朗克","海洋之灾","Gangplank","Gangplank",[]],"42":["库奇","英勇投弹手","Corki","Corki",[]],"43":["卡尔玛","天启者","Karma","Karma",[]],"44":["塔里克","瓦洛兰之盾","Taric","Taric",[]],"45":["维迦","邪恶小法师","Veigar","Veigar",[]],"48":["特朗德尔","巨魔之王","Trundle","Trundle",[]],"50":["斯维因","诺克萨斯统领","Swain","Swain",[]],"51":["凯特琳","皮城女警","Caitlyn","Caitlyn",[]],"53":["布里茨","蒸汽机器人","Blitzcrank","Blitzcrank",[]],"54":["墨菲特","熔岩巨兽","Malphite","Malphite",[]],"55":["卡特琳娜","不祥之刃","Katarina","Katarina",[]],"56":["魔腾","永恒梦魇","Nocturne","Nocturne",[]],"57":["茂凯","扭曲树精","Maokai","Maokai",[]],"58":["雷克顿","荒漠屠夫","Renekton","Renekton",[]],"59":["嘉文四世","德玛西亚皇子","Jarvan IV","JarvanIV",[]],"60":["伊莉丝","蜘蛛女皇","Elise","Elise",[]],"61":["奥莉安娜","发条魔灵","Orianna","Orianna",[]],"62":["孙悟空","齐天大圣","Wukong","MonkeyKing",["悟空","猴子","猴哥","Monkey King"]],"63":["布兰德","复仇焰魂","Brand","Brand",[]],"64":["李青","盲僧","Lee Sin","LeeSin",[]],"67":["薇恩","暗夜猎手","Vayne","Vayne",[]],"68":["兰博","机械公敌","Rumble","Rumble",[]],"69":["卡西奥佩娅","魔蛇之拥","Cassiopeia","Cassiopeia",[]],"72":["斯卡纳","上古领主","Skarner","Skarner",[]],"74":["黑默丁格","大发明家","Heimerdinger","Heimerdinger",[]],"75":["内瑟斯","沙漠死神","Nasus","Nasus",[]],"76":["奈德丽","狂野女猎手","Nidalee","Nidalee",[]],"77":["乌迪尔","兽灵行者","Udyr","Udyr",[]],"78":["波比","圣锤之毅","Poppy","Poppy",[]],"79":["古拉加斯","酒桶","Gragas","Gragas",[]],"80":["潘森","不屈之枪","Pantheon","Pantheon",[]],"81":["伊泽瑞尔","探险家","Ezreal","Ezreal",[]],"82":["莫德凯撒","铁铠冥魂","Mordekaiser","Mordekaiser",[]],"83":["约里克","牧魂人","Yorick","Yorick",[]],"84":["阿卡丽","离群之刺","Akali","Akali",[]],"85":["凯南","狂暴之心","Kennen","Kennen",[]],"86":["盖伦","德玛西亚之力","Garen","Garen",[]],"89":["蕾欧娜","曙光女神","Leona","Leona",[]],"90":["玛尔扎哈","虚空先知","Malzahar","Malzahar",[]],"91":["泰隆","刀锋之影","Talon","Talon",[]],"92":["锐雯","放逐之刃","Riven","Riven",[]],"96":["克格莫","深渊巨口","Kog'Maw","KogMaw",[]],"98":["慎","暮光之眼","Shen","Shen",[]],"99":["拉克丝","光辉女郎","Lux","Lux",[]],"101":["泽拉斯","远古巫灵","Xerath","Xerath",[]],"102":["希瓦娜","龙血武姬","Shyvana","Shyvana",[]],"103":["阿狸","九尾妖狐","Ahri","Ahri",[]],"104":["格雷福斯","法外狂徒","Graves","Graves",[]],"105":["菲兹","潮汐海灵","Fizz","Fizz",[]],"106":["沃利贝尔","不灭狂雷","Volibear","Volibear",[]],"107":["雷恩加尔","傲之追猎者","Rengar","Rengar",[]],"110":["韦鲁斯","惩戒之箭","Varus","Varus",[]],"111":["诺提勒斯","深海泰坦","Nautilus","Nautilus",[]],"112":["维克托","奥术先驱","Viktor","Viktor",[]],"113":["瑟庄妮","北地之怒","Sejuani","Sejuani",[]],"114":["菲奥娜","无双剑姬","Fiora","Fiora",[]],"115":["吉格斯","爆破鬼才","Ziggs","Ziggs",[]],"117":["璐璐","仙灵女巫","Lulu","Lulu",[]],"119":["德莱文","荣耀行刑官","Draven","Draven",[]],"120":["赫卡里姆","战争之影","Hecarim","Hecarim",[]],"121":["卡兹克","虚空掠夺者","Kha'Zix","Khazix",[]],"122":["德莱厄斯","诺克萨斯之手","Darius","Darius",[]],"126":["杰斯","未来守护者","Jayce","Jayce",[]],"127":["丽桑卓","冰霜女巫","Lissandra","Lissandra",[]],"131":["黛安娜","皎月女神","Diana","Diana",[]],"133":["奎因","德玛西亚之翼","Quinn","Quinn",[]],"134":["辛德拉","暗黑元首","Syndra","Syndra",[]],"136":["奥瑞利安·索尔","铸星龙王","Aurelion Sol","AurelionSol",[]],"141":["凯隐","影流之镰","Kayn","Kayn",[]],"142":["佐伊","暮光星灵","Zoe","Zoe",[]],"143":["婕拉","荆棘之兴","Zyra","Zyra",[]],"145":["卡莎","虚空之女","Kai'Sa","Kaisa",[]],"147":["萨勒芬妮","星籁歌姬","Seraphine","Seraphine",[]],"150":["纳尔","迷失之牙","Gnar","Gnar",[]],"154":["扎克","生化魔人","Zac","Zac",[]],"157":["亚索","疾风剑豪","Yasuo","Yasuo",["快乐风男"]],"161":["维克兹","虚空之眼","Vel'Koz","Velkoz",[]],"163":["塔莉垭","岩雀","Taliyah","Taliyah",[]],"164":["卡蜜尔","青钢影","Camille","Camille",[]],"166":["阿克尚","影哨","Akshan","Akshan",[]],"200":["卑尔维斯","虚空女皇","Bel'Veth","Belveth",[]],"201":["布隆","弗雷尔卓德之心","Braum","Braum",[]],"202":["烬","戏命师","Jhin","Jhin",[]],"203":["千珏","永猎双子","Kindred","Kindred",[]],"221":["泽丽","祖安花火","Zeri","Zeri",[]],"222":["金克丝","暴走萝莉","Jinx","Jinx",[]],"223":["塔姆","河流之王","Tahm Kench","TahmKench",[]],"233":["贝蕾亚","狂厄蔷薇","Briar","Briar",[]],"234":["佛耶戈","破败之王","Viego","Viego",[]],"235":["赛娜","涤魂圣枪","Senna","Senna",[]],"236":["卢锡安","圣枪游侠","Lucian","Lucian",[]],"238":["劫","影流之主","Zed","Zed",[]],"240":["克烈","暴怒骑士","Kled","Kled",[]],"245":["艾克","时间刺客","Ekko","Ekko",[]],"246":["奇亚娜","元素女皇","Qiyana","Qiyana",[]],"254":["蔚","皮城执法官","Vi","Vi",[]],"266":["亚托克斯","暗裔剑魔","Aatrox","Aatrox",[]],"267":["娜美","唤潮鲛姬","Nami","Nami",[]],"268":["阿兹尔","沙漠皇帝","Azir","Azir",[]],"350":["悠米","魔法猫咪","Yuumi","Yuumi",[]],"360":["莎弥拉","沙漠玫瑰","Samira","Samira",[]],"412":["锤石","魂锁典狱长","Thresh","Thresh",[]],"420":["俄洛伊","海兽祭司","Illaoi","Illaoi",[]],"421":["雷克塞","虚空遁地兽","Rek'Sai","RekSai",[]],"427":["艾翁","翠神","Ivern","Ivern",[]],"429":["卡莉丝塔","复仇之矛","Kalista","Kalista",[]],"432":["巴德","星界游神","Bard","Bard",[]],"497":["洛","幻翎","Rakan","Rakan",[]],"498":["霞","逆羽","Xayah","Xayah",[]],"516":["奥恩","山隐之焰","Ornn","Ornn",[]],"517":["塞拉斯","解脱者","Sylas","Sylas",[]],"518":["妮蔻","万花通灵","Neeko","Neeko",[]],"523":["厄斐琉斯","残月之肃","Aphelios","Aphelios",[]],"526":["芮尔","镕铁少女","Rell","Rell",[]],"555":["派克","血港鬼影","Pyke","Pyke",[]],"711":["薇古丝","愁云使者","Vex","Vex",[]],"777":["永恩","封魔剑魂","Yone","Yone",[]],"799":["安蓓萨","铁血狼母","Ambessa","Ambessa",[]],"800":["梅尔","流光镜影","Mel","Mel",[]],"804":["芸阿娜","不破之誓","Yunara","Yunara",[]],"805":["洛克","灰烬驱魔人","Locke","Locke",[]],"875":["瑟提","腕豪","Sett","Sett",[]],"876":["莉莉娅","含羞蓓蕾","Lillia","Lillia",[]],"887":["格温","灵罗娃娃","Gwen","Gwen",[]],"888":["烈娜塔 · 戈拉斯克","炼金男爵","Renata Glasc","Renata",[]],"893":["阿萝拉","双界灵兔","Aurora","Aurora",[]],"895":["尼菈","不羁之悦","Nilah","Nilah",[]],"897":["奎桑提","纳祖芒荣耀","K'Sante","KSante",[]],"901":["斯莫德","炽炎雏龙","Smolder","Smolder",[]],"902":["米利欧","明烛","Milio","Milio",[]],"904":["亚恒","不落魔锋","Zaahen","Zaahen",[]],"910":["彗","异画师","Hwei","Hwei",[]],"950":["纳亚菲利","百裂冥犬","Naafiri","Naafiri",[]]},"block":{"zh":["傻逼","煞笔","傻B","傻b","沙比","傻叉","傻X","傻x","操你","草你","艹你","尼玛","草泥马","死妈","狗日","日你妈","日你仙人","我艹","卧槽你","你死去吧","去死吧","怎么不去死","滚蛋","废物东西","狗东西","贱人","婊子","畜生","杂种","王八蛋","死全家","全家死","蠢猪","蠢货","蠢驴","人渣","杂碎","脑瘫","贱货","瘪三","龟孙","low逼","他娘的","特么","吃屎","老不死","去上吊","傻子","傻缺","蠢材","脑子被驴踢","贱骨头","瞎眼狗","你全家","废物","死了算了","你这个残废","是不是有病","白痴","神经病","憨批","傻帽","龟儿子","你爹","狗都不如","是条狗","脑子有病","脑子进水","给我爬","割腕","喝农药","卧轨","安眠药","自尽","自己了断","自我了断","别活了","从楼上跳下去","怎么还活着","滚回娘胎","狗娘养","贱种","畜牲","人形垃圾","傻冒","死瞎子","狗玩意","蠢东西","瘪犊子","傻屌","滚你丫","他喵的","卵蛋","一坨屎","滚出峡谷","可惜你没有","支那","黑鬼","尼哥","小日本","日本鬼子","阿三","乡巴佬","外地狗","地域黑","娘炮","死基佬","母狗","绿茶婊","脑残","智障","弱智","低能儿","你是低能","死胖子","丑逼","丑八怪","肥猪"],"zh_re":"(?<![进出回过下上来冲跑扑钻又再现动接可人愿肯择抓])去死(?!了(?!吧)|了?(?:一|两|三)?(?:次|回)|守|磕|扛|战|亡|斗|之?前)|(?<![一二两三四五六七八九十几金箍])棒子(?!下去|下来)|(?:你|快点?|赶紧|怎么不|还不|干脆|建议|直接|不如|去)[^\\s，,。！？!?；;]{0,2}?自杀(?!式|性|了(?!算了|吧))|自杀(?:吧|算了)|我要杀了你|我杀了你|去跳河(?!边)|赶紧死(?![守磕扛战])|二百五(?![十0-9刀补个块分])|王八(?![拳壳])|垃圾人(?!头)|(?<![姑新猫])娘们|你(?:就|都|咋|这种人)?怎么(?:还)?不(?:去)?死|你(?:就|真|简直|就是)?是(?:头|只|个|条|一头|一条|一只)?(?:猪(?!突)|狗|疯狗|畜生|蠢货)|一头撞死(?!在)|(?<!做个)(?<!做一个)(?<!做)了断吧|(?:配|不配)活(?:着|在)|活着(?:就是)?(?:浪费(?!了)|有什么用|干嘛|干什么)|(?:去|赶紧|快去|你就去)跳楼|跳楼(?:吧|算了|去吧)|(?<![树])上吊|艹|(?<![王])孙子(?!兵法)|低能(?!量|耗)|我操(?!作|控|心|练|盘|刀|纵)|(?<!树上)(?<!棵树上)吊死(?!在)|(?<![其吉])他妈(?!妈)|(?<![其])你妈(?!妈)|(?<![星奶龙老姨舅姑婆大后亲妈他])妈的|(?<![日])鬼子(?!母)|人妖(?!姬)","en_re":"(?<![A-Za-z])(n[i1!]gg(?:er|a|3r)s?|fat\\s+pigs?|faggots?|fags?|retard(?:s|ed)?|chinks?|trann(?:y|ies)|gooks?|spics?|kikes?|wetbacks?|beaners?|pakis?|ragheads?|dykes?|mongoloids?|spastics?|whores?|sluts?|rap(?:e|ed|ist|ing)|fuck(?:s|ed|er|ers|ing|in)?|motherfuck(?:er|ers|ing)?|shit(?:s|ty|head|heads|ting)?|bullshit|bitch(?:es|y)?|cunts?|dick(?:s|head|heads)?|assholes?|asshats?|bastards?|bitchin|dumbass(?:es)?|braindead|twats?|pricks?|cocksuckers?|spaz|r[e3]t[a4]rd(?:s|ed)?|stfu|piss\\s+off|fck(?:ing)?|fuk(?:s|ed|er|ing|in)?|shabi|f[*#@]+c?k(?:s|ed|er|ing|in)?|idiots?|morons?|imbeciles?|cretins?|dipshits?|jackass(?:es)?|autistic|brain\\s+dead|degenerates?|dunces?|mentally\\s+(?:challenged|retarded)|sh[1!]t|trash\\s+human|kill\\s+(?:yourself|urself|ur\\s*self|yaself)|kill\\s+(?:himself|herself|themselves)(?!\\s+(?:on|in(?!\\s+real\\s+life)|under|at|to|by|trying|diving|into))|unalive|jump\\s+off\\s+a\\s+(?:bridge|cliff|building|roof)|drink\\s+bleach|please\\s+(?:just\\s+)?die|uninstall\\s+and\\s+(?:go\\s+)?die|drop\\s+dead(?=\\s*(?:[.!,;]|$))|(?:i'?ll|i\\s+will|i'?m\\s+gonna|gonna)\\s+kill\\s+you(?![A-Za-z])|you'?d\\s+better\\s+die|hope\\s+(?:you|u|your\\s+(?:whole\\s+)?(?:family|mom|mother|dad|kids?)|he|she|they|＿+)\\s+(?:\\w+\\s+)?(?:die|dies|get\\s+cancer|gets\\s+cancer|rots?)|(?:you|u|ya)\\s+(?:\\w+ly\\s+)?(?:should|deserves?\\s+to|need\\s+to|ought\\s+to|better)\\s+(?:just\\s+)?(?:die|be\\s+dead)(?!\\s+(?:less|more|fewer|later|first|last|to|before|after|so|for|in|on|at|when|if|while|with|under|than)\\b)|slit\\s+(?:your|ur|his|her|their)\\s+wrists?|end\\s+(?:your|ur)\\s+(?:own\\s+)?life(?!\\s*steal)|(?:^|(?<=[.!?,;:]\\s)|(?<=[.!?,;:]))\\s*just\\s+die\\b(?!\\s+to\\b)|just\\s+die\\s+(?:already|irl|pls|please|lol)|drink\\s+(?:some\\s+)?bleach|chug\\s+bleach|worthless\\s+piece\\s+of|piece\\s+of\\s+(?:garbage|trash|shit|crap)|nobody\\s+would\\s+miss\\s+you|favou?r\\s+and\\s+die|(?<!get\\s)off\\s+(?:yourself|urself|ur\\s*self)(?!\\s+from)|(?:why\\s+don'?t\\s+you|please|pls|plz)\\s+just\\s+die|nobody\\s+wants\\s+you\\s+alive|would\\s+miss\\s+you\\s+if\\s+you\\s+died|die\\s+irl|should\\s+(?:not|n't)\\s+exist|you(?:'re|\\s+are)\\s+worthless(?!\\s+without)|waste\\s+of\\s+(?:oxygen|air)|suck\\s+ass|hang\\s+yourself|jump\\s+off\\s+a\\s+bridge|die\\s+in\\s+a\\s+(?:fire|hole|ditch)|tmd|nmsl|cnm|sb|kys|kill\\s+yourself|neck\\s+yourself|(?<!\\band\\s)(?<!\\bwould\\s)(?<!\\bwill\\s)(?<!\\bthen\\s)(?<!\\bto\\s)go\\s+die(?!\\s+(?:less|alone|under|to|for|on|at|again|while|in\\s+(?!a\\s+(?:fire|ditch|hole))|more\\s+(?:than|often|when|if|in\\s+(?!a\\s+(?:fire|ditch|hole)))))|uninstall\\s+life)(?![A-Za-z])"}};
+// ---- END GENERATED alias tables ----
+const ALIAS_TERM_MIN = 2, ALIAS_TERM_MIN_LATIN = 3, ALIAS_TERM_MAX = 8, ALIAS_HEAVY_MAX = 3, ALIAS_HEAVY_LEN = 24, ALIAS_DAY_MAX = 5;
+const ALIAS_CJK = "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff";
+const ALIAS_TERM_RE = new RegExp("^[A-Za-z0-9_\\-" + ALIAS_CJK + "]+$");
+const ALIAS_LETTER_RE = new RegExp("[A-Za-z" + ALIAS_CJK + "]");
+const ALIAS_CJK_RE = new RegExp("[" + ALIAS_CJK + "]");
+const ALIAS_HEAVY_RE = new RegExp("^[A-Za-z0-9 .'&\u00b7" + ALIAS_CJK + "]+$");
 const ALIAS_SUB = {set: "set", "设置": "set", view: "view", "查看": "view", off: "off", "关闭": "off", try: "try", "试一句": "try"};
-// 试一句：中转里本地拿一句模板填上词回给管理员看（不是真战报、不调 AI；句子和 commentary_pool.json 的代称那一组同一批意思）
-const ALIAS_SAMPLES = [["这把打得很{t}。", "Played like a true {t}."], ["鉴定为：{t}本色。", "Verdict: pure {t}."],
-                       ["赢了，但打得像{t}。", "Won, but played like {t}."], ["{t}浓度超标。", "{t} levels off the charts."]];
+// 试一句：中转里本地拿 commentary_pool.json 代称那一组里的一句原样填上词（不是真战报、不调 AI；测试逐字核对这几句在池里）
+const ALIAS_SAMPLES = [["这把打得很{代称}。", "Played like a true {代称}."], ["鉴定为：{代称}本色。", "Verdict: pure {代称}."],
+                       ["赢了，但打得像{代称}。", "Won, but played like {代称}."], ["{代称}浓度超标。", "{代称} levels off the charts."]];
+const aliasKey = s => String(s || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+let ALIAS_IDX = null, ALIAS_BLOCK = null;
+function aliasIndex() {                                         // 英雄名 / 称号 / 代号 / 常见叫法 → id
+  if (!ALIAS_IDX) {
+    ALIAS_IDX = new Map();
+    for (const [id, row] of Object.entries(ALIAS_TABLES.champs))
+      for (const n of [...row.slice(0, 4), ...(row[4] || [])]) { const k = aliasKey(n); if (k && !ALIAS_IDX.has(k)) ALIAS_IDX.set(k, Number(id)); }
+  }
+  return ALIAS_IDX;
+}
+function aliasBlock() {
+  if (!ALIAS_BLOCK) {
+    const b = ALIAS_TABLES.block;
+    ALIAS_BLOCK = {zh: b.zh, zhRe: new RegExp(b.zh_re), en: new RegExp(b.en_re, "i"), enFull: new RegExp("^(?:" + b.en_re + ")$", "i")};
+  }
+  return ALIAS_BLOCK;
+}
+const ALIAS_FOLDS = [{0: "o", 1: "i", 3: "e", 4: "a", 5: "s", 7: "t"}, {0: "o", 1: "l", 3: "e", 4: "a", 5: "s", 7: "t"}];
+export function aliasBlocked(s) {
+  const B = aliasBlock(), bare = s.replace(/[_-]/g, "");
+  const vs = new Set([s, bare, ...ALIAS_FOLDS.map(f => bare.replace(/[013457]/g, c => f[c]))]);
+  for (const v of vs) {
+    for (const x of [v, v.toLowerCase()]) if (B.zh.some(w => x.includes(w)) || B.zhRe.test(x) || B.en.test(x)) return true;
+    const low = v.toLowerCase();
+    for (let i = 0; i < low.length; i++) for (let j = i + 4; j <= low.length; j++) if (B.enFull.test(low.slice(i, j))) return true;
+  }
+  return false;
+}
 
-export function aliasTermProblem(raw) {                       // → "" | length | chars | digits（和 seamstress/comment_alias.term_problem 一致，少了敏感词）
+export function aliasTermProblem(raw) {                       // → "" | length | chars | digits | blocked（和 seamstress/comment_alias.term_problem 一致）
   const s = String(raw == null ? "" : raw).trim();
   const n = [...s].length;
-  if (n < 1 || n > ALIAS_TERM_MAX) return "length";
+  if (n < ALIAS_TERM_MIN || n > ALIAS_TERM_MAX || (!ALIAS_CJK_RE.test(s) && n < ALIAS_TERM_MIN_LATIN)) return "length";
   if (!ALIAS_TERM_RE.test(s)) return "chars";
   if (!ALIAS_LETTER_RE.test(s)) return "digits";
+  if (aliasBlocked(s)) return "blocked";
   return "";
 }
 
-function aliasHeavy(list) {
-  const out = [], seen = new Set();
+export function aliasHeavy(list) {                              // → {ids} | {bad: 认不出的那个}
+  const ids = [];
   for (const x of list) {
     const s = String(x || "").split(/\s+/).filter(Boolean).join(" ");
-    const k = s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
     if (!s) continue;
-    if ([...s].length > ALIAS_HEAVY_LEN || !ALIAS_HEAVY_RE.test(s) || !k) return null;
-    if (!seen.has(k)) { seen.add(k); out.push(s); }
+    const id = [...s].length <= ALIAS_HEAVY_LEN && ALIAS_HEAVY_RE.test(s) ? aliasIndex().get(aliasKey(s)) : undefined;
+    if (!id) return {bad: s.slice(0, ALIAS_HEAVY_LEN)};
+    if (!ids.includes(id)) ids.push(id);
   }
-  return out.slice(0, ALIAS_HEAVY_MAX);
+  return {ids: ids.slice(0, ALIAS_HEAVY_MAX)};
 }
+const aliasName = (id, zh) => { const r = ALIAS_TABLES.champs[String(id)]; return r ? (zh ? r[0] : r[2]) : String(id); };
 
 function subOf(d) {                                             // 子命令 → [名字, 它的选项]
   const o = ((d.data || {}).options || [])[0];
@@ -2239,43 +2277,49 @@ async function aliasCommand(d, env, guild, user) {
   const [sub, opts] = subOf(d);
   const opt = n => { const o = opts.find(x => x && x.name === n); return o ? String(o.value == null ? "" : o.value) : ""; };
   if (!sub) return say(d, "子命令只能是设置、查看、关闭或试一句。", "Pick set, view, off or try.");
+  const g = await guildSettings(env, guild);
+  if (!g) return say(d, "暂时读不到设置，请稍后再试。", "Can't read the settings right now. Try again later.");
+  const cur = g.settings.alias && g.settings.alias.term ? g.settings.alias : null;
+  const heroes = (a, zh) => (a.heavy || []).map(id => aliasName(id, zh)).join(zh ? "、" : ", ");
   if (sub === "view" || sub === "try") {
-    const g = await guildSettings(env, guild);
-    if (!g) return say(d, "暂时读不到设置，请稍后再试。", "Can't read the settings right now. Try again later.");
-    const a = g.settings.alias;
-    if (!a || !a.term) return say(d, "这个服务器没有设代称。用 /代称 设置 来设一个。", "No nickname set for this server. Use /nickname set.");
+    if (!cur) return say(d, "这个服务器没有设代称。用 /代称 设置 来设一个。", "No nickname set for this server. Use /nickname set.");
     if (sub === "try") {
       const [zh, en] = ALIAS_SAMPLES[Math.floor(Math.random() * ALIAS_SAMPLES.length)];
-      return say(d, `示例（只有你看得到，不是真战报）：${zh.replace("{t}", a.term)}\n真战报里只用在后段、数据确实差的那个人身上，一局最多一次；下一局起生效。`,
-                 `Sample (only you can see this; not a real report): ${en.replace("{t}", a.term)}\nIn real reports it only goes to a bottom player with bad stats, at most once a game, from the next game.`);
+      return say(d, `示例（只有你看得到，不是真战报）：${zh.replace("{代称}", cur.term)}\n真战报里只用在后段、数据确实差的那个人身上，一局最多一次；下一局起生效。`,
+                 `Sample (only you can see this; not a real report): ${en.replace("{代称}", cur.term)}\nIn real reports it only goes to a bottom player with bad stats, at most once a game, from the next game.`);
     }
-    const hv = (a.heavy || []).length ? (a.heavy || []).join("、") : "无";
-    const left = Math.max(0, ALIAS_DAY_MAX - (a.day === utcDay() ? Number(a.n_today) || 0 : 0));
-    return say(d, `代称：${a.term}。加重英雄：${hv}。今天还能改 ${left} 次。`,
-               `Nickname: ${a.term}. Heavy champions: ${(a.heavy || []).join(", ") || "none"}. Changes left today: ${left}.`);
+    const left = Math.max(0, ALIAS_DAY_MAX - (cur.day === utcDay() ? Number(cur.n_today) || 0 : 0));
+    return say(d, `代称：${cur.term}。加重英雄：${heroes(cur, true) || "无"}。今天还能改 ${left} 次。`,
+               `Nickname: ${cur.term}. Heavy champions: ${heroes(cur, false) || "none"}. Changes left today: ${left}.`);
   }
   let value = null;
   if (sub === "set") {
     const term = opt("term").trim();
     const why = aliasTermProblem(term);
-    if (why === "length") return say(d, `代称要 1 到 ${ALIAS_TERM_MAX} 个字。`, `The nickname must be 1 to ${ALIAS_TERM_MAX} characters.`);
+    if (why === "length") return say(d, `代称要 ${ALIAS_TERM_MIN} 到 ${ALIAS_TERM_MAX} 个字（纯字母 / 数字的至少 ${ALIAS_TERM_MIN_LATIN} 个）。`,
+                                     `The nickname must be ${ALIAS_TERM_MIN} to ${ALIAS_TERM_MAX} characters (at least ${ALIAS_TERM_MIN_LATIN} if it's only Latin letters / digits).`);
     if (why === "chars") return say(d, "代称只能用汉字、字母、数字、_ 和 -（不能带 @、链接、符号、空格或换行）。",
                                     "Use only letters, CJK characters, digits, _ and - (no @, links, symbols, spaces or line breaks).");
-    if (why) return say(d, "代称不能全是数字或符号。", "The nickname can't be only digits or symbols.");
-    const heavy = aliasHeavy(["hero1", "hero2", "hero3"].map(opt));
-    if (!heavy) return say(d, `加重英雄填英雄名（最多 ${ALIAS_HEAVY_LEN} 个字，例如 Bard）。`, `Heavy champions are champion names (up to ${ALIAS_HEAVY_LEN} characters, e.g. Bard).`);
-    value = {term, heavy, by: (await sha256Hex("alias-by|" + user)).slice(0, 12), at: Date.now()};
+    if (why === "digits") return say(d, "代称不能全是数字或符号。", "The nickname can't be only digits or symbols.");
+    if (why) return say(d, "这个词不能用。", "That word can't be used.");
+    const hv = aliasHeavy(["hero1", "hero2", "hero3"].map(opt));
+    if (hv.bad) return say(d, `没认出「${hv.bad}」：加重英雄填英雄名，例如 巴德 / Bard。`, `Didn't recognize "${hv.bad}": use a champion name, e.g. Bard.`);
+    value = {term, heavy: hv.ids, at: Date.now()};
+    if (cur && cur.term === term && JSON.stringify(cur.heavy || []) === JSON.stringify(hv.ids))
+      return say(d, "和现在的设置一样，没有改动（不算今天的次数）。", "Same as the current setting; nothing changed (doesn't count toward today's limit).");
+  } else if (!cur) {
+    return say(d, "本来就没有设代称，没有改动（不算今天的次数）。", "No nickname is set; nothing changed (doesn't count toward today's limit).");
   }
   const lim = await linkLimits(env, [["guild", "rl:gsg:" + guild, RL_GS_GUILD, user]]);
   if (lim) return sayLimited(d, lim);
   const r = await storeCall(env, "gs:" + guild, "/gset", {field: "alias", value, day_cap: ALIAS_DAY_MAX});
-  if (r.status === 429) return say(d, `今天已经改了 ${ALIAS_DAY_MAX} 次，明天再改（${"每天北京时间早上 8 点重置"}）。`,
+  if (r.status === 429) return say(d, `今天已经改了 ${ALIAS_DAY_MAX} 次，明天再改（每天北京时间早上 8 点重置）。`,
                                    `Already changed ${ALIAS_DAY_MAX} times today. Try again tomorrow (resets at 00:00 UTC).`);
   if (!r.ok) return say(d, "没存上，请稍后再试。", "Couldn't save that. Try again later.");
   console.log(`服务器设置：${await guildTag(guild)} alias → ${value ? "on" : "off"}`);
   if (!value) return say(d, "已关闭代称（最多 1 分钟后生效）。", "Nickname turned off (within a minute).");
-  return say(d, `已设代称：${value.term}${value.heavy.length ? "，加重英雄：" + value.heavy.join("、") : ""}。只用在后段、数据确实差的人身上，一局最多一次（最多 1 分钟后生效）。`,
-             `Nickname set: ${value.term}${value.heavy.length ? "; heavy champions: " + value.heavy.join(", ") : ""}. Only for a bottom player with bad stats, at most once a game (within a minute).`);
+  return say(d, `已设代称：${value.term}${value.heavy.length ? "，加重英雄：" + heroes(value, true) : ""}。只用在后段、数据确实差的人身上，一局最多一次（最多 1 分钟后生效）。`,
+             `Nickname set: ${value.term}${value.heavy.length ? "; heavy champions: " + heroes(value, false) : ""}. Only for a bottom player with bad stats, at most once a game (within a minute).`);
 }
 
 // GET /cloud/voice_report?guild=…&match=…（云端机器人，方案甲）：取一次即删；没有 / 过期 → 404

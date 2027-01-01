@@ -780,15 +780,15 @@ await t("alias_set_view_try_off", logs(async out => {
   const env = ENV();
   let d = await asay(env, "查看");
   ok(d.flags === 64 && d.content.includes("没有设代称"), d.content);
-  d = await asay(env, "设置", {term: FAKE[0], hero1: "Bard", hero2: "bard", hero3: "Miss Fortune"});
-  ok(d.flags === 64 && d.content.startsWith("已设代称") && d.content.includes(FAKE[0]), d.content);
+  d = await asay(env, "设置", {term: FAKE[0], hero1: "巴德", hero2: "bard", hero3: "Miss Fortune"});
+  ok(d.flags === 64 && d.content.startsWith("已设代称") && d.content.includes(FAKE[0]) && d.content.includes("巴德、厄运小姐"), d.content);
   const a = await aliasOf(env);
-  ok(a.term === FAKE[0] && JSON.stringify(a.heavy) === JSON.stringify(["Bard", "Miss Fortune"]) && a.n_today === 1 && /^\d{4}-\d\d-\d\d$/.test(a.day)
-     && /^[0-9a-f]{12}$/.test(a.by) && a.by !== USER && typeof a.at === "number", JSON.stringify(a));
+  ok(a.term === FAKE[0] && JSON.stringify(a.heavy) === JSON.stringify([432, 21]) && a.n_today === 1 && /^\d{4}-\d\d-\d\d$/.test(a.day)
+     && !("by" in a) && typeof a.at === "number" && !JSON.stringify(a).includes(USER), JSON.stringify(a));
   const j = await (await links(env)).json();
   ok(j.settings.alias.term === FAKE[0], "cloud sees alias");
   d = await asay(env, "查看");
-  ok(d.content.includes(FAKE[0]) && d.content.includes("Bard") && d.content.includes("还能改 4 次"), d.content);
+  ok(d.content.includes(FAKE[0]) && d.content.includes("巴德") && d.content.includes("还能改 4 次"), d.content);
   d = await asay(env, "试一句");
   ok(d.flags === 64 && d.content.startsWith("示例") && d.content.includes(FAKE[0]), d.content);
   d = await asay(env, "关闭");
@@ -816,7 +816,8 @@ await t("alias_needs_manage_guild", async () => {
 
 await t("alias_term_validation", async () => {
   const env = ENV();
-  const bad = {length: ["", "   ", "一二三四五六七八九", "abcdefghi", "<@123456789012345678>"], chars: ["@甲", "<@1234>", "@here", "x.co/a", "www.x", "a:b", "a.b", "**甲**", "甲\n乙", "甲 乙", "`x`", "甲|乙"],
+  const bad = {length: ["", "   ", "甲", "ab", "a1", "一二三四五六七八九", "abcdefghi", "<@123456789012345678>"],
+               blocked: ["傻_逼", "傻-逼", "f_u_c_k", "fuk", "shabi", "sh4bi", "傻逼", "Fuckme"], chars: ["@甲", "<@1234>", "@here", "x.co/a", "www.x", "a:b", "a.b", "**甲**", "甲\n乙", "甲 乙", "`x`", "甲|乙"],
                digits: ["12345", "__--"]};
   for (const [why, xs] of Object.entries(bad)) for (const x of xs) {
     ok(mod.aliasTermProblem(x) === why, `${JSON.stringify(x)} → ${mod.aliasTermProblem(x)} (want ${why})`);
@@ -826,6 +827,8 @@ await t("alias_term_validation", async () => {
   for (const x of [...FAKE, FAKE[0] + FAKE[1] + "Zz", FAKE[0] + "_-1"]) ok(mod.aliasTermProblem(x) === "", x);
   ok(!(await aliasOf(env)), "nothing saved");
   ok(!(await asay(env, "设置", {term: FAKE[0], hero1: "<@1>"})).content.startsWith("已设代称"), "bad hero");
+  let d = await asay(env, "设置", {term: FAKE[0], hero1: "巴德", hero2: "Nobody Champ"});
+  ok(d.content.startsWith("没认出「Nobody Champ」"), d.content);
   ok(!(await asay(env, "设置", {term: FAKE[0], hero1: "x".repeat(25)})).content.startsWith("已设代称"), "long hero");
   ok(!(await aliasOf(env)), "nothing saved (heroes)");
 });
@@ -847,6 +850,31 @@ await t("alias_five_changes_a_day", async () => {
   now += 86400000;                                                  // 第二天（UTC）重新算
   ok((await asay(env, "设置", {term: FAKE[2]})).content.startsWith("已设代称"), "new day");
   ok((await aliasOf(env)).n_today === 1, "counter reset");
+});
+
+await t("alias_champion_names_resolve_to_ids", async () => {
+  const env = ENV();
+  const h = mod.aliasHeavy;
+  ok(JSON.stringify(h(["巴德", "星界游神", "BARD"]).ids) === "[432]", "bard");
+  ok(JSON.stringify(h(["亚索", "悟空", "猴子"]).ids) === "[157,62]", JSON.stringify(h(["亚索", "悟空", "猴子"])));
+  ok(JSON.stringify(h(["Nunu & Willump", "努努", "Kha'Zix", "MonkeyKing"]).ids) === "[20,121,62]", JSON.stringify(h(["Nunu & Willump", "努努", "Kha'Zix", "MonkeyKing"])));
+  ok(h(["Nobody"]).bad === "Nobody" && h(["巴德<"]).bad, "unknown");
+  await asay(env, "设置", {term: FAKE[1], hero1: "Nunu & Willump", hero2: "亚索", hero3: "悟空"});
+  ok(JSON.stringify((await aliasOf(env)).heavy) === "[20,157,62]", JSON.stringify(await aliasOf(env)));
+});
+
+await t("alias_no_op_does_not_count", async () => {
+  const env = ENV();
+  let d = await asay(env, "关闭");
+  ok(d.content.startsWith("本来就没有设代称"), d.content);
+  await asay(env, "设置", {term: FAKE[0], hero1: "巴德"});
+  for (let i = 0; i < 6; i++) {
+    d = await asay(env, "设置", {term: FAKE[0], hero1: "Bard"});            // 同一个词、同一个英雄（写法不同也一样）
+    ok(d.content.startsWith("和现在的设置一样"), d.content);
+  }
+  ok((await aliasOf(env)).n_today === 1 && (await asay(env, "查看")).content.includes("还能改 4 次"), "not counted");
+  ok((await asay(env, "设置", {term: FAKE[0], hero1: "亚索"})).content.startsWith("已设代称"), "heroes changed");
+  ok((await aliasOf(env)).n_today === 2, "counted");
 });
 
 await t("alias_does_not_touch_voice_settings", async () => {

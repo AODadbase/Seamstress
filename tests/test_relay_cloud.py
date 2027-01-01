@@ -35,7 +35,7 @@ EXPECTED = {"oauth_start_redirects_with_connections_scope", "oauth_callback_link
             "voice_switch_is_rate_limited_per_guild", "old_cloud_ignores_settings_field",
             # 2027-01-01：/代称（服务器自定义代称，alias 字段）
             "alias_set_view_try_off", "alias_needs_manage_guild", "alias_term_validation", "alias_five_changes_a_day",
-            "alias_does_not_touch_voice_settings"}
+            "alias_does_not_touch_voice_settings", "alias_champion_names_resolve_to_ids", "alias_no_op_does_not_count"}
 
 
 @pytest.mark.skipif(not NODE, reason="no node")
