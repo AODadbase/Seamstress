@@ -74,6 +74,7 @@ if (W.STAGE) {
     // 两行大字的高度上限：到「下一站」最多两行的顶上（.st-ns 的 top 是它底边的位置，往上长；fitTitle 在写下一站之前量，按最多两行留）；
     // 18 = 间距 6 + 西文下伸部分（行高 .92，g / y 伸出行盒）
     maxH: () => (P.el && P.el.ns ? P.el.ns.offsetTop - P.el.name.offsetTop - 2 * (P.el.nsk.offsetHeight || 20) - 18 : 0)}, nowAct: true, metaMin: 12, kicker: true, place,
+    actClear: 8,                                                       // 卡名字框到圆钮 ≥ 8px（stage.js fitText 一起缩卡名，PR-8c）
     draw: (d, o) => (W.MUSIC && MUSIC.stageDraw ? MUSIC.stageDraw(d, o) : false)};
   // 剪刀素材是异步读的（shears.js 的 fetch）：读到时海报已经挂着就补上；读不到 = 没有剪刀，其余照常
   if (W.SHEARS) W.SHEARS.then(sh => { P.sh = sh; if (STAGE.on() && LOOK.cur() === 'poster' && P.el) shears(P.el); }, () => {});
