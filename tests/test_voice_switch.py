@@ -267,3 +267,49 @@ def test_held_text_is_not_sent_after_voice_was_turned_off(monkeypatch, caplog):
 
 def test_voice_off_is_a_documented_outcome():
     assert "voice_off" in M.OUTCOME_CODES
+
+
+# ======================================================================= PM 变异复核补的
+def test_switch_read_error_means_on(monkeypatch, caplog):
+    """读开关抛异常 → 照常念（和以前一样），日志写「读不到语音开关，当开」。"""
+    caplog.set_level(logging.INFO)
+    bot, posted, log, claims = CP._bot(monkeypatch, M.POSTED)
+
+    class Broken(TM.FakeLinks):
+        def voice_on(self, guild):
+            raise RuntimeError("boom")
+    bot.links = Broken({})
+    monkeypatch.setattr(D, "voice_claim", lambda *a, **k: True)
+    CP._deliver(bot)
+    assert [e[0] for e in log] == ["join", "play", "leave"] and VO.outcomes(caplog) == ["ok"]
+    assert "读不到语音开关，当开" in caplog.text
+
+
+def test_quota_is_asked_with_this_games_match_id(monkeypatch):
+    """同一局只记一次靠的是局号：云端问中转时带的 match 就是这一局的局号（快速通道和对局详情一样）。"""
+    from cloudbot import adapter
+    bot, n, asked, log = _ai_bot(monkeypatch, {"ok": True})
+    got = []
+    monkeypatch.setattr(bot, "voice_quota", lambda gid, match="", peek=False: got.append(match) or {"ok": True})
+    CP._deliver(bot)
+    rep = adapter.build_report(TM.FIX["match"], TM.FIX["timeline"], [TM.PA])
+    assert got == [adapter.match_id(rep)] and got[0]
+
+
+def test_voice_quota_sends_match_and_logs_slow_requests(monkeypatch, caplog):
+    import requests
+    caplog.set_level(logging.INFO)
+    bot, *_ = CP._bot(monkeypatch, M.POSTED)
+    bot.voice_quota = M.CloudBot.voice_quota_real.__get__(bot)  # 用真的（conftest 默认换成了离线版）
+    sent = []
+    clock = [100.0]
+    monkeypatch.setattr(M.time, "monotonic", lambda: clock[0])
+
+    def post(url, json=None, timeout=None, headers=None):
+        sent.append(json)
+        clock[0] += 1.5
+        return FakeResp({"ok": True, "used": 1, "cap": 0})
+    monkeypatch.setattr(requests, "post", post)
+    assert bot.voice_quota(TM.G, "NA1_5300000001") == {"ok": True, "used": 1, "cap": 0}
+    assert sent == [{"guild": str(TM.G), "match": "NA1_5300000001", "peek": False}]
+    assert "问中转语音开关 / 上限用了 1.5 秒" in caplog.text and str(TM.G) not in caplog.text
