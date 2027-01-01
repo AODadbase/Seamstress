@@ -1020,7 +1020,8 @@ class CloudBot:
         spend = (lambda n: usage.add("", chars=n)) if usage is not None else None
         lang = "zh" if str(g.get("language") or "zh").startswith("zh") else "en"
         try:
-            return AI.ai_clip(text, lang, s, V.settings(g)["volume"], time.monotonic() + AI.TTS_TIMEOUT_S, on_chars=spend)
+            return AI.ai_clip(text, lang, s, V.settings(g)["volume"], time.monotonic() + AI.TTS_TIMEOUT_S, on_chars=spend,
+                              max_s=AI.max_s_of(script))         # v2 的 AI 稿按 AI_MAX_S（40 秒），不然被加速到 20 秒（reviewer 第 1 轮）
         except Exception as e:
             log.info("Azure 念经典版台词失败（%s）", e.__class__.__name__)
             return None

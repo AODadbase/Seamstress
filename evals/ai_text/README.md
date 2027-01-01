@@ -193,16 +193,16 @@ George 12-24：机器人念过一次「这把我方都没有英雄」。原因�
 
 - 指纹：`python tools/ai_eval.py fingerprint` 算 v2（默认）；v1 另算（`fingerprint(v1=True)`，和 v2 上线前逐字一样，测试钉死）。
 - 真跑：`live` 的语音每局走线上同一条路（写词 → 逐人核对 → 判定 → 只重写错的人 → 卡片补位 → 砍句），记 `meta`（每人第一遍的错、备选 / 重写 / 补位 / 砍了几句）和 `raw`（模型每次的原始回复）。
-  `--tts --tts-n 10`：只念 10 局，量 `ready_ms`（写词 + Azure 合成）和超过 40 秒加速重念的比例。
-- 新指标（summary 的 `totals.voice`）：`coverage`（念出去的局里每个人都有一行，含补位）/ `coverage_ai`（不含补位）、`coverage_first`、
-  `rewrite_games_rate`、`pool_fill_rate`、`alt_used`、`trim_rate`、`short_rate`、`speedup_rate`、`est_s_mean / est_s_p95`、`ready_ms_p50 / p95`、
+  `--tts --tts-n 10`：只念 10 局，量 `ready_ms`（写词 + 判定 + 重写 + Azure 合成）和超过 40 秒加速重念的比例。没念的局只记 `text_ms`（写词阶段），不进 `ready_ms`。
+- 新指标（summary 的 `totals.voice`）：`coverage`（念出去的局里每个人都有一行，含补位）/ `coverage_ai`（不含补位）、`coverage_first`（念出去的局里，换完备选、重写前每人都合格；分子分母都只数念出去的局）、
+  `rewrite_games_rate`、`pool_fill_rate`、`alt_used`、`trim_rate`、`short_rate`、`speedup_rate`、`est_s_mean / est_s_p95`、`ready_ms_p50 / p95`（只算念了的局）、`text_ms_p50 / p95`、`best_one_line_rate`（重写后最强只剩一句的局，只记不拦）、
   `tone_mismatch_first`、`rank_claim_bad_first`、`praise_worst_death_rate`、`tone_judge_mismatch`；只记不拦：`ai_ese_rate`、`copied_rate`。
-- 新门槛（v2 才查）：退回率 ≤ 15%、`coverage` ≥ 98%、`est_s_p95` ≤ 40、`ready_ms_p95` ≤ 15000、接口错误 ≤ 10%。
+- 新门槛（v2 才查）：退回率 ≤ 15%、`coverage` ≥ 98%、`est_s_p95` ≤ 40、`ready_ms_p95` ≤ 15000（只算带 TTS 念了的局；这次一局都没念就不查）、接口错误 ≤ 10%。
 - `judge-tone`：`judge_tone.json` 40 道褒贬题（中 24 英 16），量判定层「这句是夸还是损」的准确率；≥ 90% 以前 `TONE_JUDGE_LIVE` 关着（判定只记不拦）。
-- `harsh <run 目录>`：先让模型给 `harsh_calib.json` 的 22 条定标句打狠度，和人打的分差 ≤ 1 的至少 19 条才继续，给真跑的稿子逐句打分（只记不拦）。
+- `harsh <run 目录>`：先让模型给 `harsh_calib.json` 的 22 条定标句打狠度，和人打的分**完全一致**的至少 19 条（`agree_min`）才继续，给真跑的稿子逐句打分（只记不拦）。
 - `judge-replay` 默认用 v2 的判定提示词（按行 + 每人褒贬），`--v1` 用 v1 那一套。
 - 提示词里的示范句和定标句、样例不许有 4 个字以上的重合，也不许出现「菩萨」（`tests/test_ai_voice_v2.py` 钉死）。
-- 请求数：v2 语音每局最多 4 个，workflow 的 `MAX_REQUESTS` 提到 3200、超时 240 分钟；约 ¥3 一次。
+- 请求数和费用：v2 语音每局最多 4 个请求，workflow 的 `MAX_REQUESTS` 提到 3200、超时 240 分钟。费用按 600 局语音（20 题 × 中英 × 15）× 每局约 ¥0.012（写词约 2000 token 进、400 出，加判定，少数局重写）≈ ¥7.2，加短评、judge-replay、judge-tone、harsh 约 ¥1，**一次真跑约 ¥8**（不含 Azure）。
 
 ## 改了提示词或者换了模型怎么办
 

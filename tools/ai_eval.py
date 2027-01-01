@@ -51,7 +51,7 @@ GATE = {
     # AI 语音 v2（设计页 ai-voice-v2 §10）
     "voice_coverage_min": 0.98,   # 念出去的局里每个人都点到（模型自己写的或卡片补位）的比例
     "voice_est_s_p95_max": 40.0,  # 念出去的稿子估计时长 p95
-    "voice_ready_ms_p95_max": 15000,   # 从结算到开口（写词 + 判定 + 重写 + 再判定，带 --tts 时加 Azure 合成）p95
+    "voice_ready_ms_p95_max": 15000,   # 从结算到开口（写词 + 判定 + 重写 + 再判定 + Azure 合成）p95：只算带 --tts 念了的局
 }
 
 
@@ -394,11 +394,11 @@ def _voice_v2(s: dict, rep, row: dict, tts_on: bool, out_dir: str) -> None:
     finally:
         AI.deepseek_chat = real
     row.update(raw=raws, tok_in=toks[0], tok_out=toks[1], ms=int((time.monotonic() - t0) * 1000), v2=True)
-    row["ready_ms"] = row["ms"]
+    row["text_ms"] = row["ms"]                       # 写词阶段（没念的局只有这个；不进 ready_ms 门槛）
     if tts_on and row["result"]["verdict"] == "ok":
         t1 = time.monotonic()
         row["tts"] = _tts(s, row, out_dir, max_s=V2.AI_MAX_S)
-        row["ready_ms"] += int((time.monotonic() - t1) * 1000)
+        row["ready_ms"] = row["ms"] + int((time.monotonic() - t1) * 1000)
 
 
 def _semantic(s: dict, row: dict, deadline: float | None = None) -> None:
@@ -703,10 +703,9 @@ def voice_v2_metrics(rows: list) -> dict:
     games = [r for r in rows if not str((r.get("result") or {}).get("verdict", "")).startswith("error:")]
     ok = [r for r in games if (r.get("result") or {}).get("verdict") == "ok"]
     metas = [r["result"]["meta"] for r in ok]
-    n_games = len(games) or 1
     persons = sum(int(m.get("n") or 0) for m in metas) or 1
-    first = [m for m in metas]
-    cov_first = sum(1 for m in first if not [k for k, v in (m.get("after_alt_bad") or {}).items() if v != "sentences"])
+    # coverage_first：念出去的局里，第一遍（换完备选、重写前）每个人都有合格的一行；分子分母都只数念出去的局（reviewer 第 1 轮）
+    cov_first = sum(1 for m in metas if not [k for k, v in (m.get("after_alt_bad") or {}).items() if v != "sentences"])
     covered = sum(1 for r in ok if "someone_missing" not in (r["result"].get("flags") or []))
     est = [float(m.get("est_s") or 0) for m in metas]
     tts = [r["tts"] for r in ok if isinstance(r.get("tts"), dict) and "seconds" in r["tts"]]
@@ -719,10 +718,11 @@ def voice_v2_metrics(rows: list) -> dict:
             if x["tone"] == "praise" and x["key"] in ro["table"]["max"].get("deaths", ()) and x["id"] in tones:
                 praise_dead += 1
                 praise_dead_plus += tones[x["id"]] == "+"
-    ready = [int(r.get("ready_ms") or r.get("ms") or 0) for r in rows]
+    ready = [int(r["ready_ms"]) for r in ok if isinstance(r.get("tts"), dict) and r.get("ready_ms") is not None]
+    text_ms = [int(r.get("text_ms") or r.get("ms") or 0) for r in games]
     fb = [m.get("first_bad") or {} for m in metas]
     return {"v2": True, "games_ok": len(ok),
-            "coverage_first": round(cov_first / n_games, 4), "coverage": round(covered / len(ok), 4) if ok else 0.0,
+            "coverage_first": round(cov_first / len(ok), 4) if ok else 0.0, "coverage": round(covered / len(ok), 4) if ok else 0.0,
             "coverage_ai": round(sum(1 for m in metas if not m.get("pool")) / len(ok), 4) if ok else 0.0,
             "alt_used": sum(int(m.get("alt_used") or 0) for m in metas),
             "rewrite_games_rate": round(sum(1 for m in metas if m.get("rewrite")) / len(ok), 4) if ok else 0.0,
@@ -737,7 +737,9 @@ def voice_v2_metrics(rows: list) -> dict:
             "rank_claim_bad_first": round(sum(1 for d in fb for v in d.values() if v in RANK_WHY) / persons, 4),
             "praise_worst_death_rate": round(praise_dead_plus / praise_dead, 4) if praise_dead else None,
             "praise_worst_death_n": praise_dead,
-            "ready_ms_p50": _pct(ready, 50), "ready_ms_p95": _pct(ready, 95), "ready_ms_with_tts": len(tts),
+            "ready_ms_p50": _pct(ready, 50) if ready else None, "ready_ms_p95": _pct(ready, 95) if ready else None,
+            "ready_ms_with_tts": len(ready), "text_ms_p50": _pct(text_ms, 50), "text_ms_p95": _pct(text_ms, 95),
+            "best_one_line_rate": round(sum(1 for m in metas if m.get("best_one_line")) / len(ok), 4) if ok else 0.0,
             "ai_ese_rate": round(sum(1 for m in metas if m.get("ai_ese")) / len(ok), 4) if ok else 0.0,
             "copied_rate": round(sum(1 for m in metas if m.get("copied")) / len(ok), 4) if ok else 0.0,
             "first_bad_reasons": _count(v for d in fb for v in d.values())}
@@ -812,7 +814,7 @@ def gate_target(summary: dict, tg: str) -> list:
                 out.append(f"voice: 每个人都点到的局 {t.get('coverage', 0):.1%} < {GATE['voice_coverage_min']:.0%}")
             if t.get("est_s_p95", 0) > GATE["voice_est_s_p95_max"]:
                 out.append(f"voice: 稿子时长 p95 {t['est_s_p95']} 秒 > {GATE['voice_est_s_p95_max']:.0f} 秒")
-            if t.get("ready_ms_p95", 0) > GATE["voice_ready_ms_p95_max"]:
+            if t.get("ready_ms_p95") is not None and t["ready_ms_p95"] > GATE["voice_ready_ms_p95_max"]:   # 只有念了的局
                 out.append(f"voice: 结算到开口 p95 {t['ready_ms_p95']} ms > {GATE['voice_ready_ms_p95_max']} ms")
         return out
     r = t.get("player_fallback_rate", 1.0)

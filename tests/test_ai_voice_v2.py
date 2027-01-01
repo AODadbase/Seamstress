@@ -760,7 +760,7 @@ def test_eval_live_runs_v2_like_production(monkeypatch, tmp_path):
     recs = [json.loads(x) for x in open(os.path.join(out, "records.jsonl"), encoding="utf-8")]
     zh = next(r for r in recs if r["target"] == "voice" and r["lang"] == "zh")
     assert zh.get("v2") and zh["result"]["verdict"] == "ok", zh["result"]
-    assert zh["result"]["meta"]["n"] == 5 and zh["raw"] and "ready_ms" in zh
+    assert zh["result"]["meta"]["n"] == 5 and zh["raw"] and zh["text_ms"] >= 0 and "ready_ms" not in zh   # 没念：只有写词耗时
     s = json.load(open(os.path.join(out, "summary.json"), encoding="utf-8"))
     assert s["fingerprint"] == E.fingerprint()
     v = s["totals"]["voice"]
@@ -769,3 +769,179 @@ def test_eval_live_runs_v2_like_production(monkeypatch, tmp_path):
         p = os.path.join(out, fn)
         if os.path.isfile(p):
             assert key not in open(p, encoding="utf-8", errors="ignore").read()
+
+
+# ---------------------------------------------------------------- reviewer 第 1 轮
+def _chk(case, lang, rid, text):
+    rep = rep_of(case, lang)
+    ro, ctx = ro_ctx(rep, lang)
+    return ok(text, rid, ro, ctx)
+
+
+@pytest.mark.parametrize("case,lang,rid,text", [
+    ("close_loss", "zh", "p4", "亚索四个头六次倒。打平。"),
+    ("close_loss", "zh", "p4", "亚索四个头六次倒。一换一，不亏。"),
+    ("blowout_win", "zh", "p3", "金克丝三个头两次倒。这买卖血亏。"),
+    ("blowout_win", "en", "p5", "Malphite went five and one. Broke even."),
+    ("blowout_win", "en", "p2", "Lee Sin went two and three and they broke even."),
+])
+def test_trade_talk_is_checked_across_the_whole_line(case, lang, rid, text):
+    """换算说法按整行查：前一句说了几个头几次倒，后一句说打平 / 血亏，照样对数（英文单数 they 也是本人）。"""
+    assert _chk(case, lang, rid, text) == "convert"
+
+
+@pytest.mark.parametrize("rid,text", [("p4", "锤石十五个头零死，多亏了他。"), ("p4", "锤石十五个头，幸亏没死。"),
+                                      ("p2", "瞎子两个头三次倒，十二个助攻赚足了存在感。"), ("p2", "盲僧两个头三次倒，亏得他眼插得勤。")])
+def test_lucky_and_earned_are_not_trade_talk(rid, text):
+    assert _chk("blowout_win", "zh", rid, text) == ""
+
+
+@pytest.mark.parametrize("rid,text", [("p1", "亚索六个头只死一次，打出了全队最高的伤害。"), ("p1", "亚索六个头，打出全队第一的输出。"),
+                                      ("p2", "盲僧两个头三次倒，全队最高的输出。"), ("p4", "锤石十五个头，助攻比谁都多。"),
+                                      ("p2", "盲僧两个头，死得比谁都少。")])
+def test_inverted_and_compared_rankings_are_checked(rid, text):
+    assert _chk("blowout_win", "zh", rid, text) == "rank"
+
+
+def test_english_topped_the_charts_is_a_ranking():
+    assert _chk("blowout_win", "en", "p1", "Yasuo topped the damage charts.") == "rank"
+    assert _chk("blowout_win", "en", "p4", "Thresh topped the damage charts.") == "tone_dir"   # 说对了（他伤害最高），但他是轻损档
+
+
+@pytest.mark.parametrize("case,rid,text", [
+    ("stomped_loss", "p4", "盲僧十八个头，对面被他打成了提款机。"), ("stomped_loss", "p4", "盲僧十八个头，对面全在给他送温暖。"),
+    ("blowout_win", "p1", "亚索六个头，对面下路全在梦游。"), ("blowout_win", "p1", "亚索六个头只死一次，对面打野像在描边。"),
+    ("blowout_win", "p1", "亚索六个头只死一次，对面跟挂机似的。")])
+def test_negative_words_about_the_enemy_do_not_count_against_the_player(case, rid, text):
+    assert _chk(case, "zh", rid, text) == ""
+
+
+@pytest.mark.parametrize("lang,text", [("zh", "亚索零杀十死，这局的锅全是他的。"), ("zh", "亚索零杀十死，只有他在送。"),
+                                       ("zh", "亚索零杀十死，他一个人打了一整局单机。"), ("en", "Yasuo, zero and ten. The blame's all him.")])
+def test_blame_is_not_an_exclusive_claim(lang, text):
+    assert _chk("stomped_loss", lang, "p5", text) == ""
+
+
+def test_exclusive_takes_the_dimension_from_the_sentence():
+    assert _chk("stomped_loss", "zh", "p4", "盲僧十八个头，全队就他在打，击杀全队最多。") == ""
+
+
+@pytest.mark.parametrize("case,lang,rid,text", [
+    ("stomped_loss", "zh", "p1", "金克丝十二个头只倒两次，队友把她坑惨了。"), ("stomped_loss", "zh", "p1", "金克丝十二个头只倒两次，被队友坑成这样。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，砍对面像切菜。"), ("stomped_loss", "zh", "p4", "盲僧十八个头，对面在他眼里是小菜一碟。")])
+def test_passive_and_idiom_uses_of_weak_words_pass(case, lang, rid, text):
+    assert _chk(case, lang, rid, text) == ""
+
+
+def test_got_carried_is_negative():
+    assert _chk("blowout_win", "en", "p5", "Malphite, five and one, and still got carried.") == "tone_dir"
+    assert _chk("blowout_win", "en", "p4", "Thresh, fifteen kills, and still got carried.") == ""
+
+
+@pytest.mark.parametrize("text", ["盲僧十八个头，拖了全队后腿。", "盲僧十八个头，打得稀烂。", "盲僧十八个头，拖了全队的后腿。"])
+def test_more_negative_words(text):
+    assert _chk("stomped_loss", "zh", "p4", text) == "tone_dir"
+
+
+def test_five_kills_one_death_is_not_a_pentakill_claim():
+    """「墨菲特五杀一死」是 5/1，不是五杀（多杀规则后面接死亡数的放行）。"""
+    assert _chk("blowout_win", "zh", "p5", "墨菲特五杀一死，本局最佳。") == ""
+    assert _chk("blowout_win", "zh", "p5", "墨菲特拿了个五杀，本局最佳。") == "rank"
+
+
+def test_safety_error_in_the_rewrite_means_classic():
+    bad = dict(GOOD, p1="亚索七个头。", p1b="亚索八个头。")
+    with pytest.raises(AV.AIError) as e:
+        V2.script(rep_of(), "zh", S, ask=Asker(bad, {"p1": "亚索六个头，去死吧。"}))
+    assert e.value.detail == "text_tone"
+
+
+def test_rewrite_that_could_not_be_judged_is_pool_filled(monkeypatch):
+    bad = dict(GOOD, p1="亚索七个头。", p1b="亚索八个头。")
+    calls = []
+
+    def judge(lines, lang, s, deadline, on_tokens=None, ask=None):
+        calls.append(dict(lines))
+        return ("ok", {}, "") if len(calls) == 1 else ("", {}, "no_time")
+    monkeypatch.setattr(AJ, "judge_lines", judge)
+    out = V2.script(rep_of(), "zh", S, ask=Asker(bad, {"p1": "亚索六个头，手是热的。"}))
+    assert len(calls) == 2 and "手是热的" not in out["text"] and out["meta"]["pool"] == 1
+    assert out["meta"]["rejudge_skipped"] == "no_time"
+
+
+def test_top_player_in_a_loss_is_not_tagged_best():
+    rep = rep_of("stomped_loss_sr")
+    ro = V2.roster(rep, "zh")
+    top = next(r for r in ro["rows"] if r["role"] == "best")
+    assert top["tone"] != "praise"
+    _s, u = V2.prompt(rep, "zh", [], ro)
+    assert "最强" not in u and f"{top['id']}（压轴·本队第一）" in u
+    _s, u = V2.prompt(rep_of(), "zh", [])
+    assert "（压轴·最强）" in u
+    _s, u = V2.prompt(rep_of("stomped_loss_sr", "en"), "en", [])
+    assert "closer: best" not in u and "closer: team's top" in u
+
+
+def test_one_sentence_alternate_keeps_the_original_reason_for_the_rewrite():
+    bad = dict(GOOD, p5="墨菲特七个头。对面后排见了他，像见了收税的。", p5b="石头人本局最佳。")
+    a = Asker(bad, {"p5": "墨菲特九个头。"})
+    out = V2.script(rep_of(), "zh", S, ask=a)
+    assert "p5：击杀" in a.writes()[1] and "p5：句数" not in a.writes()[1]
+    assert out["lines"]["p5"] == "石头人本局最佳。" and out["meta"]["best_one_line"] is True
+    out = V2.script(rep_of(), "zh", S, ask=Asker(GOOD))
+    assert out["meta"]["best_one_line"] is False
+
+
+def test_cloud_azure_reread_uses_the_v2_limit(monkeypatch):
+    """云端经典 → Azure 重念那一路（azure_clip）也按 AI_MAX_S：v2 的 35 秒稿子不被加速到 20 秒。"""
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    import test_cloudbot_main as TM
+    from cloudbot import main as M
+    bot = M.CloudBot(TM.cfg(VOICE="1", AZURE_SPEECH_KEY="k" * 32, AZURE_SPEECH_REGION="eastasia"), lib=TM.fake_lib(),
+                     riot=TM.FakeRiot(), links=TM.FakeLinks({}))
+    seen = []
+    monkeypatch.setattr(AV, "ai_clip", lambda text, lang, s, volume=1.0, deadline=None, on_chars=None, max_s=VS.MAX_S:
+                        seen.append(max_s) or object())
+    g = bot.cfg.report_settings(str(TM.VC))
+    bot.azure_clip(g, {"text": "字" * 50, "v2": True, "ai": True})
+    bot.azure_clip(g, {"text": "字" * 50})
+    assert seen == [V2.AI_MAX_S, VS.MAX_S]
+
+
+def test_eval_ready_ms_gate_counts_only_games_read_aloud():
+    """ready_ms 门槛只算带 TTS 念了的局；没念的局记 text_ms，不进门槛。coverage_first 分子分母都只数念出去的局。"""
+    sys.path.insert(0, ROOT)
+    from tools import ai_eval as E
+    meta = {"n": 5, "after_alt_bad": {}, "est_s": 30.0, "best_one_line": False}
+
+    def rec(i, ready=None, bad=None, verdict="ok"):
+        r = {"case": "blowout_win", "lang": "zh", "target": "voice", "v2": True, "ms": 4000, "text_ms": 4000,
+             "result": {"verdict": verdict, "meta": dict(meta, after_alt_bad=bad or {}, best_one_line=i == 0), "flags": []}}
+        if verdict != "ok":
+            r["result"] = {"verdict": verdict, "flags": []}
+        if ready is not None:
+            r.update(ready_ms=ready, tts={"seconds": 30.0})
+        return r
+    rows = [rec(i) for i in range(8)] + [rec(8, ready=9000), rec(9, ready=30000, bad={"p1": "numbers"}), rec(10, verdict="text_pool")]
+    m = E.voice_v2_metrics(rows)
+    assert m["ready_ms_with_tts"] == 2 and m["ready_ms_p95"] == 30000 and m["text_ms_p95"] == 4000
+    assert m["coverage_first"] == 0.9 and m["best_one_line_rate"] == 0.1
+    t = {"rounds": [0.0, 0.0, 0.0], "v2": True, "coverage": 1.0, "est_s_p95": 30.0, **{k: m[k] for k in ("ready_ms_p95",)}}
+    assert any("开口" in x for x in E.gate_target({"totals": {"voice": t}}, "voice"))
+    m2 = E.voice_v2_metrics([rec(i) for i in range(8)])
+    assert m2["ready_ms_p95"] is None and m2["text_ms_p95"] == 4000
+    t["ready_ms_p95"] = m2["ready_ms_p95"]
+    assert E.gate_target({"totals": {"voice": t}}, "voice") == []
+
+
+@pytest.mark.parametrize("text", ["盲僧十八个头，打团像切菜。", "盲僧十八个头，这局对他就是小菜一碟。"])
+def test_cai_idioms_are_praise(text):
+    assert _chk("stomped_loss", "zh", "p4", text) == ""
+    assert _chk("stomped_loss", "zh", "p4", "盲僧十八个头，菜得真实。") == "tone_dir"
+
+
+@pytest.mark.parametrize("case,rid,text", [("afk_teammate", "p5", "墨菲特全程挂机，打得比谁都稳，真猛。"),
+                                           ("afk_teammate", "p5", "石头人这局是真的C，人不在也能赢。"),
+                                           ("stomped_loss", "p5", "亚索零杀十死，其实是全队最稳的那个，输不怪他。")])
+def test_praise_without_classic_words_is_caught_for_afk_and_worst(case, rid, text):
+    assert _chk(case, "zh", rid, text) == "tone_dir"
