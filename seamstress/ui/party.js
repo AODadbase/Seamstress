@@ -1246,7 +1246,7 @@ css.textContent = `
 .pt-mkt.chalk .pt-stakes,.pt-mkt.chalk .pt-pool,.pt-mkt.chalk .pt-mine{display:none}
 .pt-mhd{display:flex;align-items:center;gap:8px;min-width:0}
 .pt-mhd b{font:var(--fw-semibold) var(--fs-lg)/1.3 var(--sans);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pt-glyph{flex:none;width:18px;height:18px;color:var(--silver)}
+.pt-glyph{flex:none;width:18px;height:18px;color:var(--silver);will-change:transform}   /* 自己一层：切页第 0 帧整页重画时，这个 512 视框缩到 18px 的字形不跟着页面图块重新光栅化（不然随机落进两种抗锯齿，最大差 13 级；只取整位置不够）。测试 test_party_page.py::test_market_glyph_is_its_own_layer */
 .m-both .pt-glyph{color:var(--gold)}
 .pt-mkt.chalk .pt-glyph{color:var(--chalk)}
 .pt-ltag{position:absolute;right:8px;top:-8px;font-size:var(--fs-xs);line-height:1;color:var(--silver);background:var(--surface-3)}
