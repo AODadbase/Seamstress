@@ -279,7 +279,7 @@ If you are not in a voice channel on a server the bot is in, nothing happens. Re
 **Settings → Report / Overlay → Post-game voice → Voice version** switches between two versions:
 
 - **Classic** (the default): pool lines read by your computer's own voice, free and offline.
-- **AI** has DeepSeek write a fresh line-up and an Azure neural voice read it. You enter your own keys. They stay on your computer and never go into the installer or the logs. Calls are billed to your own accounts at a few cents per game, and Azure's free tier covers 500K characters a month.
+- **AI** has DeepSeek write a fresh line-up and an Azure neural voice read it. You enter your own keys. They stay on your computer and never go into the installer or the logs. Calls are billed to your own accounts at a few cents per game, and Azure's free tier covers 500K billable characters a month (each Chinese character counts as 2).
 
 The AI version has a **Daily limit** (games): 30 by default, 0 = no limit. The settings page shows today's usage and an approximate cost. If anything goes wrong, that game falls back to Classic automatically: a missing or wrong key, a timeout, an exhausted quota or the daily limit. With only a DeepSeek key, your system voice reads the AI text.
 
