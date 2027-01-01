@@ -271,3 +271,40 @@ KNOWN_MISS_ZH = ["对面的猴子一棍子打穿", "对面的机器人又钩中�
 def test_known_misses_are_accepted_to_avoid_false_blocks(t):
     """宁可漏（PM 12-30）：「对面的 + 普通词外号 + 又 / 都 / 一棍子」和骂人句式分不开，不拦。"""
     assert not blocked(t, "zh"), t
+
+
+def test_lineup_short_name_does_not_erase_a_longer_foreign_name():
+    """PM 01-01：本局有洛（Rakan，单字名），先抹「洛」会把阵容外的「俄洛伊」「瓦洛兰之盾」抹坏、查不出来。"""
+    k = dict(ours=("Rakan", "Yasuo", "Thresh", "Jinx", "Malphite"), theirs=("Ahri", "Soraka", "Zed", "Lux", "Darius"))
+    assert blocked("俄洛伊这把十杀两死，伤害全队最高。", "zh", **k)
+    assert blocked("瓦洛兰之盾站得很稳。", "zh", **k)
+    assert not blocked("洛这把开团开得好。", "zh", **k)
+
+
+def test_every_lineup_name_inside_a_longer_foreign_name_is_still_caught():
+    """全表扫一遍：阵容里任何一个英雄的名字（强 / 弱，含单字名劫、蔚、洛、霞、烬）只要被阵容外某个英雄的强名字包含，
+    那个强名字照样拦得住。表里有这种包含关系的对数也钉住，名表更新多出新的就会看到。"""
+    t = A.table()
+    base = ["Thresh", "Jinx", "Malphite", "Ahri", "Soraka", "Zed", "Lux", "Darius"]
+    pairs = []
+    for lg in ("zh", "en"):
+        for x in t:
+            mine = [m for m in sum(A._names(x, lg), ()) if m]
+            for y in t:
+                if y == x:
+                    continue
+                for big in A._names(y, lg)[0]:
+                    if any(m != big and m in big for m in mine):
+                        pairs.append((lg, x, y, big))
+                        allowed = frozenset([x] + [b for b in base if b not in (x, y)][:7])
+                        line = f"{big}这把打得很好。" if lg == "zh" else f"{big} played well."
+                        assert A.foreign(line, lg, allowed), (lg, x, y, big)
+    assert len(pairs) >= 7, pairs
+
+
+def test_latin_nickname_in_chinese_needs_letter_boundaries():
+    """中文句子里的英文外号（VN = 薇恩）前后不能是字母：「OVN」「VNC」不算，「对面VN」算。"""
+    k = dict(ours=("Yasuo", "Quinn", "Thresh", "Jinx", "Malphite"), theirs=("Ahri", "Soraka", "Zed", "Lux", "Darius"))
+    assert blocked("对面VN这把打得很凶。", "zh", **k)
+    assert not blocked("这波OVN的信号不太好。", "zh", **k)
+    assert not blocked("连上VNC看了一眼回放。", "zh", **k)

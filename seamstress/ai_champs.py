@@ -192,6 +192,26 @@ def _pat(nm: str, lang: str, weak: bool):
     return re.compile(_EN_PRE + e + "|" + e + _EN_POST) if weak else re.compile(e)
 
 
+def _mask_lineup(s: str, lg: str, allowed, t) -> str:
+    """把本局英雄的名字抹成空格；但落在阵容外某个更长名字里面的那一处不抹（本局有洛 Rakan 时，「俄洛伊」「瓦洛兰之盾」里的洛留着，
+    不然阵容外的俄洛伊就查不出来了，PM 01-01）。"""
+    mine = sorted({nm for a in allowed for nm in sum(_names(a, lg), ()) if nm}, key=len, reverse=True)
+    if not mine:
+        return s
+    others = None
+    for nm in mine:
+        if nm not in s:
+            continue
+        if others is None:                              # 句子里真有本局的名字才去取全表（省时间）
+            others = {x for a in t if a not in allowed for x in sum(_names(a, lg), ()) if x}
+        longer = [x for x in others if len(x) > len(nm) and nm in x and x in s]
+        keep = [(m.start(), m.end()) for x in longer for m in re.finditer(re.escape(x), s)]
+        rx = re.escape(nm) if lg == "zh" else r"\b" + re.escape(nm) + r"\b"
+        s = re.sub(rx, lambda m: m.group(0) if any(a0 <= m.start() and m.end() <= b0 for a0, b0 in keep)
+                   else " " * len(m.group(0)), s)
+    return s
+
+
 def foreign(text: str, lang: str, allowed: frozenset, names: frozenset = frozenset()) -> str:
     """台词里提到的、不在 allowed 里的英雄 → 代号（第一个）；没有 → ""。allowed 为空（认不出阵容）→ 不查。
     names = 这局所有人的名字（小写）：名字里就带这个词的不算。"""
@@ -202,10 +222,7 @@ def foreign(text: str, lang: str, allowed: frozenset, names: frozenset = frozens
     s = _norm(text)
     if lg == "zh":
         s = _PLAIN_ZH.sub(lambda m: " " * len(m.group(0)), s)
-    for a in allowed:                                   # 先抹掉本局英雄的名字
-        st, wk = _names(a, lg)
-        for nm in sorted(st + wk, key=len, reverse=True):
-            s = s.replace(nm, " " * len(nm)) if lg == "zh" else re.sub(r"\b" + re.escape(nm) + r"\b", " " * len(nm), s)
+    s = _mask_lineup(s, lg, allowed, t)                 # 先抹掉本局英雄的名字（不抹坏阵容外更长的名字）
     low_names = tuple(names)
     for a in t:
         if a in allowed:
