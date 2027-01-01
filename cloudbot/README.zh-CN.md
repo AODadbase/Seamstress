@@ -346,10 +346,14 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 
 espeak-ng（服务器自带的系统声音）念中文基本听不懂。现在本来要用它念的台词（海克斯大乱斗、AI 当日额度用完、AI 出错）一律改用 Azure 念；
 **服务器没配 Azure → 云端完全不念，只发文字**（启动日志会写一条 WARNING「没配 Azure，云端不会念，只发文字」；只配了 DeepSeek 也一样，而且不会白让它写词）；Azure 这一次失败（超时 10 秒以内放弃）也是只发文字，文字战报不受影响。
-- 字数：经典台词一局约 80 字（最长约 120）。Azure 免费档（F0）每月 50 万字，`AZURE_DAILY_CHARS`（默认 15000，约每天 150 局）
-  给这一路设了每天上限，到了日志写一条 WARNING「Azure 今天已经念了 N 字，到了 AZURE_DAILY_CHARS 的上限」，当天其余对局只发文字。
-  AI 版本身受 `AI_DAILY_CAP`（默认 30 局）限制，一局 AI 台词约 60–100 字；两路加起来一天约 1.8 万字，一个月约 54 万字，
-  压线的话把 `AZURE_DAILY_CHARS` 调到 12000。
+- 字数（2027-01-01 起按 **计费字符** 记，和 Azure 账单同一口径）：Azure 把一个汉字算 **2 个**计费字符，字母、数字、标点、空格算 1 个。
+  以前用量文件按「一个字算 1 个」记，中文台词少记了一半；升级后同样的局数，`ai_usage.json` 里的 `chars` 会变成以前的约 2 倍，这是改对了，不是多念了。
+  经典台词一局约 80 字 ≈ 160 计费字符（最长约 240）。Azure 免费档（F0）每月 50 万计费字符，超了当月剩下的时间念不了（不扣钱）。
+  `AZURE_DAILY_CHARS`（默认 15000 计费字符，约每天 90 局中文经典台词）给这一路设了每天上限，到了日志写一条 WARNING
+  「Azure 今天已经念了 N 计费字符，到了 AZURE_DAILY_CHARS 的上限」，当天其余对局只发文字。
+  AI 版本身受 `AI_DAILY_CAP`（默认 30 局）限制，一局 AI 台词约 60–100 字 ≈ 120–200 计费字符。
+  两路都用满：每天约 1.5 万 + 0.6 万 = 2.1 万计费字符，一个月约 63 万，超过免费档；实际用量以 Azure 门户 Speech 资源「指标」里的
+  「已合成字符数」（Synthesized Characters）为准。要压在免费档里，`AZURE_DAILY_CHARS` 调到 10000 左右，或者换付费档。
 - 写 `VOICE_CLEAR_ONLY=0` 回到以前（没有 Azure 时用 espeak-ng 念）。
   启动日志写 AI 版、但每局都是 `ai_fallback:no_key`：密钥格式不对（多了空格 / 引号），重新粘一次。
 - 可选：`AZURE_VOICE=zh-CN-XiaoxiaoNeural`（换声音；只能用声音白名单 `seamstress/ai_voice.py` 的 `VOICE_WHITELIST` 里的：

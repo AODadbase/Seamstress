@@ -1009,8 +1009,8 @@ class CloudBot:
                 used = int(usage.day().get("chars", 0) or 0)
             except Exception:
                 used = 0
-            if used + len(text) > cap:
-                log.warning("Azure 今天已经念了 %d 字，到了 AZURE_DAILY_CHARS=%d 的上限：经典台词这一局不念", used, cap)
+            if used + AI.billable_chars(text) > cap:               # 计费字符：汉字 × 2（和用量文件同一口径）
+                log.warning("Azure 今天已经念了 %d 计费字符，到了 AZURE_DAILY_CHARS=%d 的上限：经典台词这一局不念", used, cap)
                 return None
         spend = (lambda n: usage.add("", chars=n)) if usage is not None else None
         lang = "zh" if str(g.get("language") or "zh").startswith("zh") else "en"

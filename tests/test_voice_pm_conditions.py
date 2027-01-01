@@ -88,19 +88,32 @@ def test_silent_flag():
 def test_voice_ai_off_counts_and_caps_azure_chars_with_the_real_usage_file(monkeypatch, tmp_path):
     """PM 1：VOICE_AI=0 + Azure 时 AZURE_DAILY_CHARS 也要生效、也要记数（不替换 ai_usage / usage_file）。"""
     monkeypatch.setenv("STATE_DIRECTORY", str(tmp_path))
-    bot = M.CloudBot(TM.cfg(VOICE="1", VOICE_AI="0", AZURE_DAILY_CHARS="500", **AZ), lib=TM.fake_lib(), riot=TM.FakeRiot(),
+    bot = M.CloudBot(TM.cfg(VOICE="1", VOICE_AI="0", AZURE_DAILY_CHARS="700", **AZ), lib=TM.fake_lib(), riot=TM.FakeRiot(),
                      links=TM.FakeLinks({}))
     calls = []
 
     def ai_clip(text, lang, s, volume=1.0, deadline=None, on_chars=None):
         calls.append(len(text))
-        on_chars(len(text))
+        on_chars(AI.billable_chars(text))                  # 和真的 ai_clip 同一口径：汉字 × 2
         return _clip("azure")
     monkeypatch.setattr(AI, "ai_clip", ai_clip)
     g = bot.cfg.report_settings(str(TM.VC))
+    # 300 个汉字 = 600 计费字符：第一次 600 ≤ 700 念；第二次 600 + 600 > 700 不念（按 len 算是 300 + 300 ≤ 700，会多念一次）
     got = [bot.azure_clip(g, {"text": "字" * 300}) is not None for _ in range(3)]
     assert got == [True, False, False] and calls == [300]
-    assert bot.usage_file().day()["chars"] == 300
+    assert bot.usage_file().day()["chars"] == 600
+
+
+def test_azure_daily_chars_cap_counts_chinese_as_two(monkeypatch, tmp_path):
+    """上限按计费字符查：300 个汉字 = 600，上限 500 → 一次都不念（按 len 算是 300 ≤ 500，会念出去、超 Azure 额度）。"""
+    monkeypatch.setenv("STATE_DIRECTORY", str(tmp_path))
+    bot = M.CloudBot(TM.cfg(VOICE="1", VOICE_AI="0", AZURE_DAILY_CHARS="500", **AZ), lib=TM.fake_lib(), riot=TM.FakeRiot(),
+                     links=TM.FakeLinks({}))
+    calls = []
+    monkeypatch.setattr(AI, "ai_clip", lambda text, *a, **k: calls.append(text) or _clip("azure"))
+    g = bot.cfg.report_settings(str(TM.VC))
+    assert bot.azure_clip(g, {"text": "字" * 300}) is None
+    assert calls == [] and bot.usage_file().day()["chars"] == 0
 
 
 def test_azure_failure_this_time_means_no_voice(monkeypatch, tmp_path, caplog):

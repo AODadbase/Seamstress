@@ -204,7 +204,7 @@ def test_ai_full_path(http, usage, tmp_path):
     assert vc.lib.log[-4:][1][0] == "play"
     d = usage.day()
     assert len(http.of("judge")) == 1                   # 语义判定也是一次 DeepSeek 请求，用量照算（假 HTTP 两次都回 900 / 120）
-    assert d == {"games": 1, "preview": 0, "tok_in": 1800, "tok_out": 240, "chars": len(ZH_TEXT), "reports": 0}
+    assert d == {"games": 1, "preview": 0, "tok_in": 1800, "tok_out": 240, "chars": AV.billable_chars(ZH_TEXT), "reports": 0}
     st = vc.status()["ai"]
     assert st["used_today"] == 1 and st["est_cny_today"] > 0 and st["text_ready"] and st["tts_ready"]
     assert st["voice"] == "zh-CN-YunxiNeural" and st["last_fallback"] is None
@@ -770,3 +770,25 @@ def test_settings_status_says_when_the_saved_voice_was_replaced(usage):
     """存档里是白名单外的声音 → 设置页状态带 voice_replaced（设置页靠它显示「已换成默认声音」）。"""
     assert cast(ai_general(ai_azure_voice="zh-CN-XiaoshuangNeural"), usage).ai_status()["voice_replaced"] is True
     assert cast(ai_general(ai_azure_voice="zh-CN-YunjianNeural"), usage).ai_status()["voice_replaced"] is False
+
+
+def test_billable_chars_counts_chinese_characters_twice():
+    """Azure 账单：汉字一个算 2 个计费字符，其余（字母、数字、标点、空格）算 1 个（PM 01-01：以前按 len 记，中文少记一半）。"""
+    assert AV.billable_chars("") == 0 and AV.billable_chars(None) == 0
+    assert AV.billable_chars("Hi, Jinx!") == 9
+    assert AV.billable_chars("锤哥十八个助攻。") == 7 * 2 + 1
+    assert AV.billable_chars("AOD 的 Jinx。") == 3 + 1 + 2 + 1 + 4 + 1
+    assert AV.billable_chars(ZH_TEXT) > len(ZH_TEXT)
+
+
+def test_ai_clip_reports_billable_chars_for_each_synthesis(monkeypatch):
+    """ai_clip 每合成一次就按计费字符记一次：念超时长加快语速重念的那次也算（Azure 两次都收钱）。"""
+    import types
+    seen, calls = [], []
+    monkeypatch.setattr(AV, "azure_tts", lambda s, text, vid, deadline=None, rate="": calls.append(rate) or b"wav")
+    monkeypatch.setattr(AV.tts, "to_pcm48", lambda wav, vol: b"pcm")
+    secs = iter([AV.VS.MAX_S + 5, AV.VS.MAX_S - 1])
+    monkeypatch.setattr(AV.tts, "pcm_seconds", lambda pcm: next(secs) + AV.tts.LEAD_S + AV.tts.TAIL_S)
+    s = AV.settings({"ai_azure_key": "k" * 32, "ai_azure_region": "eastus"})
+    AV.ai_clip("锤哥十八个助攻。", "zh", s, on_chars=seen.append)
+    assert len(calls) == 2 and seen == [15, 15]
