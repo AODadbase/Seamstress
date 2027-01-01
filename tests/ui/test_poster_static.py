@@ -20,6 +20,7 @@
 - PR-8a 静态修复（ui-critic/reviews/landing-pr7d-sxs.md 1、2）：卡片名逐字字框到右上折角 ≥ 4px、到圆钮 / 关掉的空心圈 ≥ 4px（5 个尺寸 × 五种语言 × 三套主题）；
   场景大字字形像素到眉标（「客户端」组标签 +「正在播放」）≥ 8px（同一矩阵 × 大厅 / BP 载入 / 远古龙）。
 - PR-8b（ui-critic/reviews/landing-pr8a-sxs.md 1、2）：卡片名到折角 / 圆钮 4 → 8px（空心圈仍 ≥ 4px）；1440 / 1920 卡片名字框顶到块顶布边 ≥ 4px（1440 zh 卡名上移的回归）。
+- PR-8d（评审 pr8c）：场景大字字形像素到眉标 8 → 1440 ≥ 16px、其余按舞台高等比（960 10.4 / 1280 13.7 / 1920 20.1；720 仍 8），大字到「下一站」字形 ≥ 10px。
 每个量法都带一次「故意弄坏」的反例（剪刀挪进歌名、主题换回深蓝、大字盒放宽），证明它量得出来。"""
 import io
 import json
@@ -1081,7 +1082,11 @@ def test_volume_slider_inline_below_1100(env, real, w, h, lang):
 FOLD_CLEAR = 8          # 卡片名的每个字框到右上折角（翻过来的那半块）≥ 8px（PR-8b：原来 4，评审 pr8a 2「5px 肉眼等于贴着」）
 BTN_CLEAR = 8           # 卡片名的每个字框到右下圆钮 ≥ 8px（PR-8b：原来 4）
 RING_CLEAR = 4          # 卡片名的每个字框到关掉那块状态前的空心圈 ≥ 4px（不变：960 档它就是名字下面那一行状态的行首，跟名字隔的是行距）
-KICKER_CLEAR = 8        # 场景大字的字形像素到眉标（组标签「客户端」+「正在播放」）≥ 8px
+# 场景大字的字形像素到眉标（组标签「客户端」+「正在播放」）。PR-8d（评审 pr8c 5/5「大」顶组标签还是挤）：1440 ≥ 16px，别的尺寸按舞台高等比
+# （16 × 舞台高 / 1440 档舞台高 519.4，下限仍是 PR-8a 的 8px）：720 舞台 204 → 8（等比 6.3，不放松）/ 960 舞台 337.2 → 10.4 / 1280 舞台 445 → 13.7 / 1440 → 16 / 1920 舞台 653.4 → 20.1
+KICKER_CLEAR = {720: 8, 960: 10.4, 1280: 13.7, 1440: 16, 1920: 20.1}
+KICKER_STAGE_H = {720: 204, 960: 337.2, 1280: 445, 1440: 519.4, 1920: 653.4}
+NS_CLEAR = 10           # 场景大字字形像素到「下一站」字形像素 ≥ 10px（PR-8d 只挪眉标，大字 / 下一站不动；现状最小 12px = 960 es BP 载入两行）
 LANGS5 = ["zh", "en", "ja", "es", "ko"]
 
 # 每块：名字逐字的字框（Range，一个字一个框，不是整段的盒子）、折角三角形所在的方块（块右上 --fd × --fd：左下半块是翻过来的折角、右上半块被裁掉；
@@ -1239,12 +1244,16 @@ def test_card_names_not_cramped_to_top(env, real, w, h, lang):
 EB_RECT = "() => { const r = document.querySelector('#st-eb').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }"
 
 
-def _ink_gap_to_eb(S):
+def _name_mask(S):
+    m = _mask(S, "() => { document.querySelector('#st-name').style.color = 'transparent'; }", "() => { document.querySelector('#st-name').style.color = ''; }")
+    assert m.sum() > 500, m.sum()                                       # 大字真的画出来了
+    return m
+
+
+def _ink_gap_to_eb(S, m=None):
     """场景大字的字形像素（字色设成透明前后两张截图的差）到眉标盒（组标签实底 +「正在播放」）的最近距离。"""
     import numpy as np
-    m = _mask(S, "() => { document.querySelector('#st-name').style.color = 'transparent'; }", "() => { document.querySelector('#st-name').style.color = ''; }")
-    ys, xs = np.nonzero(m)
-    assert len(xs) > 500, len(xs)                                       # 大字真的画出来了
+    ys, xs = np.nonzero(_name_mask(S) if m is None else m)
     l, t, r, b = S.js(EB_RECT)
     assert r - l > 40 and b - t >= 20, (l, t, r, b)                     # 眉标真的在
     dx = np.maximum(np.maximum(l - (xs + 1), xs - r), 0)
@@ -1252,30 +1261,52 @@ def _ink_gap_to_eb(S):
     return float(np.hypot(dx, dy).min())
 
 
+def _ink_gap_to_ns(S, m):
+    """场景大字字形像素到「下一站」一行（.st-ns，三段都算）字形像素的最近距离。"""
+    from scipy import ndimage
+    n = _mask(S, "() => { document.querySelector('#st-ns').style.color = 'transparent'; for (const e of document.querySelectorAll('#st-ns *')) e.style.color = 'transparent'; }",
+              "() => { document.querySelector('#st-ns').style.color = ''; for (const e of document.querySelectorAll('#st-ns *')) e.style.color = ''; }")
+    assert n.sum() > 100, n.sum()                                       # 下一站真的画出来了
+    return float(ndimage.distance_transform_edt(~m)[n].min())
+
+
 @pytest.mark.parametrize("w,h", SIZES)
 @pytest.mark.parametrize("lang", LANGS5)
 def test_scene_name_clear_of_kicker(env, real, w, h, lang):
-    """评审 pr7d 2（5/5，连续两轮）：中文「大厅」的「大」顶到「客户端」组标签（960 / 1280 / 1440 zh，ink 1280 最重）。
-    5 个尺寸 × 五种语言 × 三套主题 × 大厅 / BP 载入 / 远古龙（短名字最大字号、长名字缩字 / 两行）：大字字形像素到眉标盒 ≥ KICKER_CLEAR。
-    眉标的 top 取 min(原来的位置, 大字盒顶 − 眉标高 30 − 14px)（960 档 − 12px）：只往上让，大字、色块、下一站都不动。
-    反例（1280 zh）：眉标放回原来的 6.25cqh → 量得出 < KICKER_CLEAR。"""
+    """评审 pr7d 2（5/5，连续两轮）：中文「大厅」的「大」顶到「客户端」组标签（960 / 1280 / 1440 zh，ink 1280 最重）；评审 pr8c（5/5）：1440 只隔 ~10px 还是挤。
+    5 个尺寸 × 五种语言 × 三套主题 × 大厅 / BP 载入 / 远古龙（短名字最大字号、长名字缩字 / 两行）：大字字形像素到眉标盒 ≥ KICKER_CLEAR[w]（1440 = 16，其余按舞台高等比），
+    大字字形到「下一站」字形 ≥ NS_CLEAR（大字不许为了躲眉标往下压）。
+    眉标的 top 取 min(原来的位置, 大字盒顶 − 眉标高 30 − 2.8cqh)（960 档 − 2.6cqh；720 档定在花边下面 16px 不动）：只往上让，大字、色块、下一站都不动。
+    反例：1280 zh 眉标放回原来的 6.25cqh、1440 zh 放回 PR-8a 的 − 14px、960 zh 放回 PR-8a 的 − 12px → 量得出 < KICKER_CLEAR；大字往下挪到顶下一站 → 量得出 < NS_CLEAR。"""
     S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
     S.polls(2)
-    got = []
+    assert abs(S.js("() => document.querySelector('#stage').getBoundingClientRect().height") - KICKER_STAGE_H[w]) < 3     # 门槛按这个舞台高算的（en / es 顶栏高 2px，门槛差 < .1px）
+    thr = KICKER_CLEAR[w]
+    got, ns = [], []
     for sc in ("lobby", "champ_select", "elder_dragon"):
         if sc != "lobby":
             SZ._goto(S, sc)
         for th in THEMES:
             _theme(S, th)
             _frame(S)
-            got.append((sc, th, round(_ink_gap_to_eb(S), 1)))
-    assert min(g for _, _, g in got) >= KICKER_CLEAR, sorted(got, key=lambda x: x[2])[:4]
-    if (w, h, lang) == (1280, 800, "zh"):
+            m = _name_mask(S)
+            got.append((sc, th, round(_ink_gap_to_eb(S, m), 1)))
+            ns.append((sc, th, round(_ink_gap_to_ns(S, m), 1)))
+    assert min(g for _, _, g in got) >= thr, (thr, sorted(got, key=lambda x: x[2])[:4])
+    assert min(g for _, _, g in ns) >= NS_CLEAR, sorted(ns, key=lambda x: x[2])[:4]
+    old = {(1280, "zh"): "6.25cqh", (1440, "zh"): "min(6.25cqh, calc(11.7cqh - 30px - 14px))", (960, "zh"): "min(4.8cqh, calc(11.7cqh - 30px - 12px))"}.get((w, lang))
+    if old:
         SZ._goto(S, "lobby")
         _theme(S, "ink")
-        S.js("() => { document.querySelector('#st-eb').style.top = '6.25cqh'; }")
+        S.js("(v) => { document.querySelector('#st-eb').style.top = v; }", old)
         _frame(S)
-        assert _ink_gap_to_eb(S) < KICKER_CLEAR, "反例：眉标放回 6.25cqh 应该量得出顶到「大」"
+        assert _ink_gap_to_eb(S) < thr, "反例：眉标放回 " + old + " 应该量得出 < " + str(thr)
         S.js("() => { document.querySelector('#st-eb').style.top = ''; }")
+        _frame(S)
+        assert _ink_gap_to_eb(S) >= thr
+        S.js("() => { document.querySelector('#st-name').style.translate = '0 20px'; }")
+        _frame(S)
+        assert _ink_gap_to_ns(S, _name_mask(S)) < NS_CLEAR, "反例：大字往下挪 20px 应该量得出压到下一站"
+        S.js("() => { document.querySelector('#st-name').style.translate = ''; }")
     assert S.P.errs == []
     S.close()
