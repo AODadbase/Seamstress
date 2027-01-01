@@ -602,9 +602,8 @@ OUTCOMES = {
 
 @pytest.mark.parametrize("lang,tid", sorted(OUTCOMES, key=str))
 def test_pool_outcome_counts(lang, tid):
-    """逐项钉死（同 test_pinned_layouts，只在 MAIN_ENV 上比）：每种胶囊下池里的句子各落到哪一种结局。"""
-    if H.environment() != TD.MAIN_ENV:
-        pytest.skip(f"排法是在 {TD.MAIN_ENV} 上量的，现在是 {H.environment()}")
+    """逐项钉死（同 test_pinned_layouts，只在 MAIN_ENV 上比）：每种胶囊下池里的句子各落到哪一种结局。别的环境（字形栅格差一两 px）
+    只比总数和结局的种类，不跳过。"""
     if tid:
         assert tid in widest(lang) + ["hf_red_thread"]
     g = geo(lang, tid or "hf_red_thread")
@@ -614,15 +613,19 @@ def test_pool_outcome_counts(lang, tid):
         u0, lines0, _ = r13_fit(g, ln[lang], lang)
         o = outcome(fit, u0, len(lines0))
         got[o] = got.get(o, 0) + 1
-    assert got == OUTCOMES[(lang, tid)]
+    if H.environment() == TD.MAIN_ENV:
+        assert got == OUTCOMES[(lang, tid)]
+    else:
+        assert sum(got.values()) == len(_pool()) and set(got) <= {"default", "smaller", "lines", "moved"}, got
 
 
 @pytest.mark.parametrize("lang,tid,s,want", PINS)
 def test_pinned_layouts(lang, tid, s, want):
     """逐项钉死只在量它的环境（test_report_diamond.MAIN_ENV：Linux + 钉住的 Pillow / FreeType）上比：Windows / macOS 的字形栅格差一两 px，
-    挨着胶囊、离「全队」刚好够的那一句可能落到下一档字号或换一种摆法。别的环境照样跑上面那些量像素的测试。"""
-    if H.environment() != TD.MAIN_ENV:
-        pytest.skip(f"排法是在 {TD.MAIN_ENV} 上量的，现在是 {H.environment()}")
+    挨着胶囊、离「全队」刚好够的那一句可能落到下一档字号或换一种摆法。别的环境对这一句量全套规矩（不跳过）。"""
     g = geo(lang, tid)
     fit = layout(g, s, lang)
+    if H.environment() != TD.MAIN_ENV:                           # 别的环境不跳过：这一句照样量全套规矩（胶囊、「全队」、下限、不截断）
+        check_pool_fit(g, s, lang, fit, tid)
+        return
     assert (fit["lines"], fit["u"], fit["anchor"], bool(fit.get("moved"))) == want
