@@ -17,6 +17,8 @@
   之间不相碰、组线读得出来；720 顶栏左右安全边距 ≥ 24（光环不被切、最右芯片不贴边）。
 - PR-7c 评审修复（ui-critic/reviews/landing-pr7c-sxs.md）：音量控件（喇叭 / 填充 / 圆点）三套主题 × 5 个尺寸 × 三种语言对身后舞台像素 ≥ 3:1、不透明、
   不是禁用 / 静音的样子（蓝白填充改 --gwen-hi；静音在海报里也真的变灰）；海报 < 1100（960 / 720）音量滑轨常显一行，键盘 / 读屏 / 鼠标都能用。
+- PR-8a 静态修复（ui-critic/reviews/landing-pr7d-sxs.md 1、2）：卡片名逐字字框到右上折角 ≥ 4px、到圆钮 / 关掉的空心圈 ≥ 4px（5 个尺寸 × 五种语言 × 三套主题）；
+  场景大字字形像素到眉标（「客户端」组标签 +「正在播放」）≥ 8px（同一矩阵 × 大厅 / BP 载入 / 远古龙）。
 每个量法都带一次「故意弄坏」的反例（剪刀挪进歌名、主题换回深蓝、大字盒放宽），证明它量得出来。"""
 import io
 import json
@@ -1071,4 +1073,117 @@ def test_volume_slider_inline_below_1100(env, real, w, h, lang):
     _frame(S)
     r = S.js(G)
     assert int(r["now"]) >= 95 and r["act"] == "trk" and r["vis"] == "visible" and r["op"] == 1, r
+    S.close()
+
+
+# ---------------- PR-8a 静态修复（ui-critic/reviews/landing-pr7d-sxs.md 1、2 / pr7c 2：连续三轮） ----------------
+FOLD_CLEAR = 4          # 卡片名的每个字框到右上折角（翻过来的那半块）≥ 4px
+BTN_CLEAR = 4           # 卡片名的每个字框到右下圆钮 / 关掉的空心圈 ≥ 4px
+KICKER_CLEAR = 8        # 场景大字的字形像素到眉标（组标签「客户端」+「正在播放」）≥ 8px
+LANGS5 = ["zh", "en", "ja", "es", "ko"]
+
+# 每块：名字逐字的字框（Range，一个字一个框，不是整段的盒子）、折角三角形所在的方块（块右上 --fd × --fd：左下半块是翻过来的折角、右上半块被裁掉；
+# 字框都在它左边 / 下面，到方块的距离 = 到三角形的距离）、圆钮的盒子、关掉那块状态前的空心圈（::before，按 .lg-st 的 flex 排法算出它的盒子）
+CARD_CLEAR = r"""() => [...document.querySelectorAll('#lgroups .lg-card')].map(c => {
+  const n = c.querySelector('.lg-name'), a = c.querySelector('.lg-act'), st = c.querySelector('.lg-st'), cr = c.getBoundingClientRect();
+  const pr = document.createElement('i'); pr.style.cssText = 'position:absolute;width:var(--fd);height:0'; c.appendChild(pr); const fd = pr.getBoundingClientRect().width; pr.remove();
+  const B = r => ({l: r.left, t: r.top, r: r.right, b: r.bottom});
+  const dist = (p, q) => (p.l < q.r && q.l < p.r && p.t < q.b && q.t < p.b) ? -1 : Math.hypot(Math.max(q.l - p.r, p.l - q.r, 0), Math.max(q.t - p.b, p.t - q.b, 0));
+  const glyphs = [], tw = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t;
+  while ((t = tw.nextNode())) for (let i = 0; i < t.length; i++) { if (/\s/.test(t.data[i])) continue;
+    const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, i + 1); const r = rg.getBoundingClientRect(); if (r.width > 0) glyphs.push(B(r)); }
+  const sq = {l: cr.right - fd, t: cr.top, r: cr.right, b: cr.top + fd};
+  const ar = a.getBoundingClientRect(), slots = [];
+  if (!a.hidden && ar.width > 0 && c.dataset.state !== 'empty') slots.push(['btn', B(ar)]);
+  if (c.dataset.state === 'off') { const cs = getComputedStyle(st, '::before'), sr = st.getBoundingClientRect(), ss = getComputedStyle(st), w = parseFloat(cs.width), h = parseFloat(cs.height);
+    if (cs.content !== 'none' && w > 0) { const l = ss.justifyContent === 'center' ? sr.left + (sr.width - w) / 2 : sr.left + parseFloat(ss.paddingLeft), tp = sr.top + (sr.height - h) / 2;
+      slots.push(['ring', {l, t: tp, r: l + w, b: tp + h}]); } }
+  const min = q => Math.min(...glyphs.map(g => dist(g, q)));
+  return {sc: c.dataset.scene, t: n.textContent, n: glyphs.length, fd, fold: min(sq), slots: slots.map(([k, q]) => [k, min(q)]),
+          trunc: n.scrollWidth > n.clientWidth + 1};
+})"""
+
+
+@pytest.mark.parametrize("w,h", SIZES)
+@pytest.mark.parametrize("lang", LANGS5)
+def test_card_names_clear_of_fold_and_button(env, real, w, h, lang):
+    """评审 pr7d 1（5/5，连续三轮）：长卡名压到右上折角或播放钮（ja「ファーストブラッド」「エルダードラゴン」「ピック / ロード」、en「Draft / Loading」）。
+    5 个尺寸 × 中 / 英 / 日 / 西 / 韩 × 三套主题 × 15 块：名字的每个字框到折角三角形 ≥ FOLD_CLEAR、到圆钮 / 关掉的空心圈 ≥ BTN_CLEAR，名字不省略。
+    ≥ 1200 档：名字右边留出整个折角的宽 + 4px（原来只留 .35 折角，最宽的名字伸进折角下面），名字行往上收、块的上下内边距收一点（原来名字行 + 圆钮比块高，圆钮顶进名字行）。
+    反例（1280）：名字右边距改回 .35 折角 → 量得出压折角（中文名字短、列宽有富余，这一条只在别的语言）；块内边距 / 名字上边距改回原来的 → 量得出顶圆钮（五种语言）。"""
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
+    S.polls(2)
+    bad = []
+    for th in THEMES:
+        _theme(S, th)
+        _frame(S)
+        r = S.js(CARD_CLEAR)
+        assert len(r) == 15 and all(x["n"] > 0 and x["fd"] > 4 for x in r), r     # 15 块都量到了字框和折角
+        assert sum(1 for x in r for k, _ in x["slots"] if k == "btn") >= 12 and any(k == "ring" for x in r for k, _ in x["slots"]), r
+        for x in r:
+            if x["trunc"]:
+                bad.append((th, x["t"], "trunc"))
+            if x["fold"] < FOLD_CLEAR:
+                bad.append((th, x["t"], "fold", round(x["fold"], 2)))
+            for k, d in x["slots"]:
+                if d < BTN_CLEAR:
+                    bad.append((th, x["t"], k, round(d, 2)))
+    assert not bad, bad[:10]
+    if (w, h) == (1280, 800):
+        S.js("() => { const s = document.createElement('style'); s.id = 'mc'; document.head.append(s); }")
+        if lang != "zh":
+            S.js("() => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-name{max-width:calc(100% - var(--fd) * .35)!important;margin-right:calc(var(--fd) * .35)!important}'; }")
+            _frame(S)
+            assert min(x["fold"] for x in S.js(CARD_CLEAR)) < FOLD_CLEAR, "反例：右边只留 .35 折角应该量得出压折角"
+        S.js("""() => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-card{padding-top:calc(var(--tile-h) * .14)!important;padding-bottom:calc(var(--tile-h) * .12)!important}'
+          + ' html[data-look=poster] #lgroups .lg-name{margin-top:calc(var(--fd) * .2)!important}'; }""")
+        _frame(S)
+        assert min(d for x in S.js(CARD_CLEAR) for k, d in x["slots"] if k == "btn") < BTN_CLEAR, "反例：原来的内边距应该量得出顶圆钮"
+        S.js("() => document.getElementById('mc').remove()")
+    assert S.P.errs == []
+    S.close()
+
+
+EB_RECT = "() => { const r = document.querySelector('#st-eb').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }"
+
+
+def _ink_gap_to_eb(S):
+    """场景大字的字形像素（字色设成透明前后两张截图的差）到眉标盒（组标签实底 +「正在播放」）的最近距离。"""
+    import numpy as np
+    m = _mask(S, "() => { document.querySelector('#st-name').style.color = 'transparent'; }", "() => { document.querySelector('#st-name').style.color = ''; }")
+    ys, xs = np.nonzero(m)
+    assert len(xs) > 500, len(xs)                                       # 大字真的画出来了
+    l, t, r, b = S.js(EB_RECT)
+    assert r - l > 40 and b - t >= 20, (l, t, r, b)                     # 眉标真的在
+    dx = np.maximum(np.maximum(l - (xs + 1), xs - r), 0)
+    dy = np.maximum(np.maximum(t - (ys + 1), ys - b), 0)
+    return float(np.hypot(dx, dy).min())
+
+
+@pytest.mark.parametrize("w,h", SIZES)
+@pytest.mark.parametrize("lang", LANGS5)
+def test_scene_name_clear_of_kicker(env, real, w, h, lang):
+    """评审 pr7d 2（5/5，连续两轮）：中文「大厅」的「大」顶到「客户端」组标签（960 / 1280 / 1440 zh，ink 1280 最重）。
+    5 个尺寸 × 五种语言 × 三套主题 × 大厅 / BP 载入 / 远古龙（短名字最大字号、长名字缩字 / 两行）：大字字形像素到眉标盒 ≥ KICKER_CLEAR。
+    眉标的 top 取 min(原来的位置, 大字盒顶 − 眉标高 30 − 14px)（960 档 − 12px）：只往上让，大字、色块、下一站都不动。
+    反例（1280 zh）：眉标放回原来的 6.25cqh → 量得出 < KICKER_CLEAR。"""
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
+    S.polls(2)
+    got = []
+    for sc in ("lobby", "champ_select", "elder_dragon"):
+        if sc != "lobby":
+            SZ._goto(S, sc)
+        for th in THEMES:
+            _theme(S, th)
+            _frame(S)
+            got.append((sc, th, round(_ink_gap_to_eb(S), 1)))
+    assert min(g for _, _, g in got) >= KICKER_CLEAR, sorted(got, key=lambda x: x[2])[:4]
+    if (w, h, lang) == (1280, 800, "zh"):
+        SZ._goto(S, "lobby")
+        _theme(S, "ink")
+        S.js("() => { document.querySelector('#st-eb').style.top = '6.25cqh'; }")
+        _frame(S)
+        assert _ink_gap_to_eb(S) < KICKER_CLEAR, "反例：眉标放回 6.25cqh 应该量得出顶到「大」"
+        S.js("() => { document.querySelector('#st-eb').style.top = ''; }")
+    assert S.P.errs == []
     S.close()
