@@ -945,3 +945,69 @@ def test_cai_idioms_are_praise(text):
                                            ("stomped_loss", "p5", "亚索零杀十死，其实是全队最稳的那个，输不怪他。")])
 def test_praise_without_classic_words_is_caught_for_afk_and_worst(case, rid, text):
     assert _chk(case, "zh", rid, text) == "tone_dir"
+
+
+# ---------------------------------------------------------------- reviewer 第 2 轮
+@pytest.mark.parametrize("case,lang,rid,text", [
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，被对面当提款机。"), ("stomped_loss", "zh", "p4", "盲僧十八个头，对面都笑他菜。"),
+    ("blowout_win", "zh", "p5", "墨菲特五个头，对面说他在梦游。"), ("blowout_win", "zh", "p3", "金克丝三个头，对面的提款机。"),
+    ("blowout_win", "zh", "p2", "盲僧两个头，对面眼里就是个送温暖的。"), ("blowout_win", "en", "p5", "Malphite, five and one, free gold for the enemy.")])
+def test_negative_words_about_the_player_still_count_when_the_enemy_is_mentioned(case, lang, rid, text):
+    assert _chk(case, lang, rid, text) == "tone_dir"
+
+
+@pytest.mark.parametrize("case,rid,text", [
+    ("blowout_win", "p1", "亚索六个头，对面下路全在梦游。"), ("stomped_loss", "p4", "盲僧十八个头，对面下路被他打成提款机。"),
+    ("blowout_win", "p4", "锤石十五个头零死，对面血亏。"), ("stomped_loss", "p4", "盲僧十八个头，对面全在给他送温暖。")])
+def test_negative_words_whose_subject_is_the_enemy_are_cleared(case, rid, text):
+    assert _chk(case, "zh", rid, text) == ""
+
+
+def test_trade_talk_about_the_enemy_is_not_checked():
+    assert _chk("stomped_loss", "zh", "p5", "亚索零杀十死，对面赚麻了。") == ""
+
+
+@pytest.mark.parametrize("rid,text", [("p5", "墨菲特五个头，一个人背着全队。"), ("p5", "墨菲特五个头，一个人带着全队送对面回家。"),
+                                      ("p1", "亚索六个头，全队就他在拖着对面打。")])
+def test_single_char_carry_words_are_still_exclusive_claims(rid, text):
+    assert _chk("blowout_win", "zh", rid, text) == "exclusive"
+
+
+def test_blame_exclusions_still_pass_after_narrowing():
+    assert _chk("stomped_loss", "zh", "p2", "墨菲特十四次倒，全队就他在送。") == ""
+    assert _chk("stomped_loss", "zh", "p5", "亚索零杀十死，这局的锅全是他的。") == ""
+    assert _chk("stomped_loss", "zh", "p4", "盲僧十八个头，一个人带着全队杀穿对面。") == ""   # 击杀确实全队唯一第一
+
+
+@pytest.mark.parametrize("case,rid,text,want", [
+    ("stomped_loss", "p5", "亚索零杀十死，送得比谁都稳。", ""), ("stomped_loss", "p5", "亚索零杀十死，最稳的是他的复活读秒。", ""),
+    ("stomped_loss", "p5", "亚索十次上去十次白给，节奏最稳的提款机。", ""),
+    ("afk_teammate", "p5", "墨菲特全程挂机，这局最稳的就是他。", "tone_dir"), ("stomped_loss", "p5", "亚索零杀十死，真的C。", "tone_dir")])
+def test_stable_is_not_praise_inside_a_roast(case, rid, text, want):
+    assert _chk(case, "zh", rid, text) == want
+
+
+@pytest.mark.parametrize("case,rid,text", [("blowout_win", "p1", "亚索六个头，拿了第一个人头。"),
+                                           ("stomped_loss", "p1", "金克丝十二个头只倒两次，第一次阵亡都快结束了。")])
+def test_first_blood_and_first_death_are_not_rankings(case, rid, text):
+    assert _chk(case, "zh", rid, text) == ""
+
+
+@pytest.mark.parametrize("text", ["Lee Sin went two and three. They broke even.",
+                                  "Lee Sin went two and three. On the trade, they're in the green."])
+def test_singular_they_carries_over_to_the_next_sentence(text):
+    assert _chk("blowout_win", "en", "p2", text) == "convert"
+    assert _chk("blowout_win", "en", "p2", "Lee Sin went two and three, down a life. They still showed up.") == ""
+
+
+def test_small_chicken_and_non_adjacent_passive():
+    assert _chk("blowout_win", "zh", "p2", "盲僧两个头，小菜鸡一个。") == "tone_dir"
+    assert _chk("blowout_win", "zh", "p1", "亚索六个头，被对面打爆还在坑队友。") == "tone_dir"
+    assert _chk("blowout_win", "zh", "p3", "金克丝三个头，被队友坑了一整局。") == ""
+    assert _chk("blowout_win", "zh", "p4", "锤石十五个头零死，亏他还谦虚。") == ""
+
+
+def test_exclusive_dimension_named_elsewhere_in_the_sentence_wins_over_the_kill_count():
+    """排他小句里没维度：先取同一句里点到的维度（输出），没有才按「N 个头」算击杀。盲僧击杀唯一第一、伤害不是。"""
+    assert _chk("stomped_loss", "zh", "p4", "盲僧十八个头，输出也不少，全队就他在打。") == "exclusive"
+    assert _chk("stomped_loss", "zh", "p4", "盲僧十八个头，全队就他在打。") == ""
