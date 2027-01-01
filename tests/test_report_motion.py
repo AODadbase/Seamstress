@@ -543,21 +543,27 @@ def test_no_grey_under_punctuation(lang, worst, roast, want):
 SPEC_LOSE = {("zh", False): (1.137, (1.03, 0.88), 12, 18, (14.5, 9.8, 13.2, 12.0, 9.7, 6.6)),
              ("zh", True): (1.149, (1.03, 0.88), 12, 18, (14.2, 8.5, 11.5, 10.3, 8.3, 5.7)),
              ("en", True): (1.146, (1.04, 1.0), 0, 18, (12.1, 11.9, 10.4, 10.2, 7.8, 5.0))}
-# 实现量出来的（钉住）：smax 比原型低一点的两张是刊头亮度封顶（14 %）先到；原型的字层是从导出图抠的、比重画的略暗
-GOT_LOSE = {("zh", False): (1.129, (14.1, 10.5, 13.2, 12.6, 10.3, 7.3)),
-            ("zh", True): (1.139, (14.1, 9.2, 11.5, 11.0, 9.0, 6.4)),
-            ("en", True): (1.15, (13.9, 12.6, 11.1, 10.8, 8.4, 5.4))}
+# 实现量出来的（钉住）：(smax, (压扁, 下沉, 灰块), 刊头 ΔY)。smax 比原型低一点的两张是刊头亮度封顶（14 %）先到；原型的字层是从导出图
+# 抠的、比重画的略暗。英文最坏卡：PR 193（一句话让开织唛）以后这一句排成两行 23u 顶齐、整句在胶囊左边，版面和原型（28u 两行、
+# 胶囊压在第一行上 → 没有下沉、砸下 1.04 × 1.0）不同了，砸下 / 下沉照常（1.03 × 0.88、下沉 11），只有 smax 和 < 15 % 还和规格比。
+GOT_LOSE = {("zh", False): (1.129, ((1.03, 0.88), 12, 18), (14.1, 10.5, 13.2, 12.6, 10.3, 7.3)),
+            ("zh", True): (1.139, ((1.03, 0.88), 12, 18), (14.1, 9.2, 11.5, 11.0, 9.0, 6.4)),
+            ("en", True): (1.15, ((1.03, 0.88), 11, 18), (11.84, 9.7, 11.92, 11.15, 9.02, 5.94))}
+PROTO_LAYOUT = {("zh", False), ("zh", True)}                               # 版面和原型一样的样张（砸下 / 下沉 / 亮度逐拍和规格比）
 
 
 @pytest.mark.parametrize("lang,worst", list(SPEC_LOSE), ids=["base-zh", "worst-zh", "worst-en"])
 def test_lose_reference_cards_match_the_spec(lang, worst):
     """MOTION.md 的三张负局样张：smax 在规格 ± 0.01 以内（钉住实测值）、压扁 / 下沉 / 灰块深度和规格一样；抬手两帧按 ease
-    0.4 / 0.8；271 下刊头 ΔY 每一拍离钉住的值 ≤ 0.3 个点、离规格 ≤ 2 个点、都 < 15 %。英文最坏卡（胶囊压在第一行上）：
-    没有下沉、没有深压扁，砸下 = 1.04 × 1.0。"""
+    0.4 / 0.8；271 下刊头 ΔY 每一拍离钉住的值 ≤ 0.3 个点、离规格 ≤ 2 个点、都 < 15 %。英文最坏卡：PR 193 以后一句话让开了胶囊，
+    版面和原型不同（见 GOT_LOSE），压扁 / 下沉 / 刊头 ΔY 钉实现的值，只有 smax 和 < 15 % 还和规格比。"""
     cv, info, png, frames, durs = _got("lose", lang, worst)
     mo = cv.motion_obj
     smax, sq, land, n, lum_spec = SPEC_LOSE[lang, worst]
-    got_s, lum_got = GOT_LOSE[lang, worst]
+    got_s, got_geo, lum_got = GOT_LOSE[lang, worst]
+    proto = (lang, worst) in PROTO_LAYOUT
+    if proto:
+        assert got_geo == (sq, land, n)
     if not PINNED:
         assert abs(mo.smax - smax) <= 0.015 and mo.n >= 12 and mo.sq in M.LOSE["squash"] and 0 <= mo.land <= 12, (mo.smax, mo.sq, mo.land, mo.n)
         if lang == "zh":                                                   # 中文两张离障碍余量大（13–16 px），压扁 / 下沉 / 灰块各平台都是规格值
@@ -567,7 +573,8 @@ def test_lose_reference_cards_match_the_spec(lang, worst):
         assert max(_head_lum(f, hb) / y0 - 1 for f in frames) < 0.15
         return
     assert mo.smax == got_s and abs(mo.smax - smax) <= 0.0105, mo.smax
-    assert (mo.sq, mo.land, mo.n) == (sq, land, n)
+    assert (mo.sq, mo.land, mo.n) == got_geo, (mo.sq, mo.land, mo.n)
+    sq, land, n = got_geo
     s = mo.schedule(0)
     assert [round(p["sx"], 4) for p, _ in s[1:4]] == [round(1 + e * (got_s - 1), 4) for e in (0.4, 0.8, 1.0)]
     assert s[4][0]["sx"] == sq[0] and s[4][0]["sy"] == sq[1] and s[4][0]["dy"] == land and s[5][0]["dy"] == land
@@ -575,7 +582,7 @@ def test_lose_reference_cards_match_the_spec(lang, worst):
     y0 = _head_lum(frames[0], hb)
     lum = [(_head_lum(frames[i], hb) / y0 - 1) * 100 for i in range(3, 9)]
     assert all(abs(a - b) <= 0.3 for a, b in zip(lum, lum_got)), [round(v, 2) for v in lum]
-    assert all(abs(a - b) <= 2.0 for a, b in zip(lum, lum_spec)) and max(lum) < 15, [round(v, 2) for v in lum]
+    assert max(lum) < 15 and (not proto or all(abs(a - b) <= 2.0 for a, b in zip(lum, lum_spec))), [round(v, 2) for v in lum]
 
 
 # ---------------------------------------------------------------- 别的卡一个字节不变
@@ -767,8 +774,11 @@ _LONG_EN = "Nobody came to the fight, nobody pushed the tower, and twelve thousa
 
 
 _N11 = "团战没人来，推塔没人去，经济落后一万二，这把真的是集体送的。"
-_INV = [("zh", False, None), ("en", True, None), ("en", True, _LONG_EN), ("zh", True, _N11), ("en", True, "Every objective. No line, no wait.")]
-_INV_SLOW = [("zh", True, None), ("en", True, "Not one objective. Not a taste."), ("en", True, "Your lead became their highlight reel."),
+# 胶囊卡都要有粗拒（rejected > 0）。_LONG_EN 带胶囊原来在这里：PR 193 以后这一句排在胶囊左边，粗一档一次都不拒了，换成
+# 「Your lead became their highlight reel.」（真句子池那一句加了一个词，带胶囊：257 次粗拒，170 次是胶囊那一项拒的）
+_INV = [("zh", False, None), ("en", True, None), ("en", True, "Your lead became their highlight reel."), ("zh", True, _N11),
+        ("en", True, "Every objective. No line, no wait.")]
+_INV_SLOW = [("zh", True, None), ("en", True, "Not one objective. Not a taste."),
              ("zh", True, "这把不是对面赢的，是你们送的。" * 3), ("zh", True, "WWWWWWWWWWWWWWWWWWWWWWWW"), ("en", True, "W" * 60),
              ("en", True, "jjjjjjj ggggggg yyyyyy qqqqq pppp"), ("zh", True, "ÅÉÎ ąę 測試 テスト 테스트"), ("en", False, _LONG_EN),
              ("zh", False, "龙和先锋，对面全收，不用排队。")]
@@ -802,7 +812,7 @@ def _coarse_sound(lang, worst, roast, dense):
     return mo, rejected
 
 
-@pytest.mark.parametrize("lang,worst,roast", _INV, ids=["base-zh", "worst-en", "worst-en-long", "worst-zh-n11", "worst-en-objective"])
+@pytest.mark.parametrize("lang,worst,roast", _INV, ids=["base-zh", "worst-en", "worst-en-reel", "worst-zh-n11", "worst-en-objective"])
 def test_coarse_prefilter_never_rejects_what_fits(lang, worst, roast):
     """粗一档只会放过、不会错杀（solve_lift / drop 的剪枝靠它）。PR 189 第一轮审查：胶囊在粗一档按「有墨就算」取，英文最坏卡
     所有支点在 s = 1.001 就被拒；第二轮：胶囊往里只收 1 格不够（胶囊卡 147 / 138 841 次错杀，「团战没人来…」带胶囊 300 次），
@@ -999,11 +1009,11 @@ def test_lift_search_is_robust_to_non_monotone_fits():
 _R = "这把不是对面赢的，是你们送的。"
 _DEGRADED = [("zh", True, "别怪队友，队友也在怪你，大家都一样，下把再说吧。", dict(n=17, land=12)),
              ("en", False, "Before blaming, look at yourself.", dict(n=18, land=3)),
-             ("zh", True, "W" * 24, dict(land=0, n=18)),
+             ("zh", True, "W" * 24, dict(smax=1.099, land=12, n=18)),   # PR 193 之前胶囊压在这一行上：下沉 0；现在让开了
              ("zh", False, _R * 2, dict(n=10, land=12))]
 
 
-@pytest.mark.parametrize("lang,worst,roast,want", _DEGRADED, ids=["n17", "land3", "land0", "n10"])
+@pytest.mark.parametrize("lang,worst,roast,want", _DEGRADED, ids=["n17", "land3", "w24-capsule", "n10"])
 def test_degraded_cards_keep_the_geometry(lang, worst, roast, want, monkeypatch):
     """解几何退让过的卡（灰块 < 18、下沉 < 12 / 0）：先关掉退化下限，量帧——每帧改到的像素离障碍 ≥ 9 px、只在横幅里、
     尾帧 = 第 0 帧，时长 = 时间表（和前一帧相同的帧并掉）。"""
@@ -1139,10 +1149,10 @@ def test_solve_lift_without_a_sound_coarse_bound_does_not_prune():
 
 # ---------------------------------------------------------------- 几何求解的工作量上限（确定性：数单位，不看钟）
 def test_work_budget_literal_and_reference_cards_are_far_below_it():
-    """WORK_MAX 是真句子池 304 张最多用量（3 157，Linux）的 1.9 倍（Windows / macOS 同一张卡能多数 35 %）；定稿样张远在下面；
+    """WORK_MAX 是真句子池 304 张最多用量（3 681，Linux，PR 193 以后）的 1.6 倍（Windows / macOS 同一张卡能多数 35 %）；定稿样张远在下面；
     同一张卡每次数出来一样（不看钟）。"""
     assert M.WORK_MAX == 6000
-    for lang, worst, want in (("zh", False, 301), ("en", True, 1030)):     # 钉 Linux 实测：量距离 + 合成都算进去
+    for lang, worst, want in (("zh", False, 301), ("en", True, 619)):      # 钉 Linux 实测：量距离 + 合成都算进去（英文 PR 193 前 1 030）
         cv, *_ = MC.card("lose", lang, worst, cache=False)                 # 新出的卡：缓存里的卡被别的测试量过（出帧以后的量距离也记数）
         mo = cv.motion_obj
         assert 0 < mo.work < M.WORK_MAX // 3, mo.work
@@ -1175,7 +1185,8 @@ def test_motion_render_has_no_pillow_deprecations():
 
 
 # PR 189 第二轮审查：这几张真句子池的卡原来解成 1.027 / 1.0 退回 PR 1，fine-only 穷举能到 1.10 / 1.13（钉住 Linux 实测）
-_WAS_WEAK = [("zh", False, "龙和先锋，对面全收，不用排队。", 1.101), ("en", True, "Not one objective. Not a taste.", 1.131)]
+# （英文那张 PR 193 以后一句话让开了胶囊：1.131 → 1.15）
+_WAS_WEAK = [("zh", False, "龙和先锋，对面全收，不用排队。", 1.101), ("en", True, "Not one objective. Not a taste.", 1.15)]
 
 
 @pytest.mark.parametrize("lang,worst,roast,s", _WAS_WEAK, ids=["pool-zh-longhe", "pool-en-objective"])
@@ -1238,3 +1249,177 @@ def test_motion_gif_errors_fall_back_to_pr1(where, monkeypatch, caplog):
     assert _gif_blocks(info["motion"])[2] == 0
     assert getattr(cv, "motion_fx", None) is None and getattr(cv, "gif_colors", None) in (None, [], ())
     assert any("动效出图出错" in r.getMessage() for r in caplog.records)
+
+
+# ---------------------------------------------------------------- 重画对不上静态卡（STRAY_MAX）：照 PR 1 出动图
+# (胜 / 负, 最坏样张 = 带胶囊, 涂在重画那一条上的块：导出 px (x0, y0, x1, y1))。小块几个像素就该退（STRAY_MAX = 0）；大块 > 9 999 px。
+# 胶囊卡（worst）那两条原来抓不到：stray 先把整个织唛框记成后画的再减，减掉整框面积（-1 929 / -1 717），胶囊卡织唛框外差一千多
+# px 照样出动效。
+_STRAY = [("win", False, (300, 60, 302, 62)), ("lose", True, (300, 40, 302, 42)), ("win", True, (200, 40, 450, 90)),
+          ("lose", False, (200, 200, 450, 250))]
+
+
+@pytest.mark.parametrize("rep,worst,blot", _STRAY, ids=["win-base-2px", "lose-worst-2px", "win-worst-big", "lose-base-big"])
+def test_redraw_mismatch_falls_back_to_the_pr1_gif(rep, worst, blot, monkeypatch, caplog):
+    """重画的横幅（静止）和静态卡对不上：这张卡不做动效，GIF 照 PR 1（和 SEAMSTRESS_REPORT_MOTION=0 逐字节相同），记 warning。
+    对不上是造出来的（静止那一次 banner_strip 的结果上涂一块，静态卡本身不动），量对不上、和 STRAY_MAX 比的是真代码。"""
+    import logging
+    from PIL import ImageDraw
+    from seamstress import report_flag as RF
+    caplog.set_level(logging.INFO, logger="seamstress.report_motion")
+    real_strip, real_init, got = RF.banner_strip, M.Motion.__init__, {}
+
+    def strip(cv, rows, **kw):
+        out = real_strip(cv, rows, **kw)
+        if not kw:                                                         # 只动「静止重画」那一次（扫光 / 字层 / 底版不动）
+            out = out.copy()
+            ImageDraw.Draw(out).rectangle([v * C.SS for v in blot[:2]] + [v * C.SS - 1 for v in blot[2:]], fill=(255, 0, 255, 255))
+        return out
+
+    def init(self, cv):
+        got["mo"] = self
+        real_init(self, cv)
+    monkeypatch.setattr(RF, "banner_strip", strip)
+    monkeypatch.setattr(M.Motion, "__init__", init)
+    cv, info, png = MC.card(rep, "zh", worst, cache=False)
+    mo = got["mo"]
+    area = (blot[2] - blot[0]) * (blot[3] - blot[1])
+    assert cv.motion_obj is None and mo.stray >= area > M.STRAY_MAX, (mo.stray, area)
+    if area < 10:
+        assert mo.stray <= (blot[2] - blot[0] + 6) * (blot[3] - blot[1] + 6), mo.stray   # LANCZOS 2× 的支撑每边 3 px
+    else:
+        assert mo.stray > 9999
+    assert any("对不上" in r.getMessage() and f"（{mo.stray} px）" in r.getMessage() for r in caplog.records)
+    assert "motion" not in info["gif"] and _gif_blocks(info["motion"])[2] == 0
+    monkeypatch.setattr(RF, "banner_strip", real_strip)
+    monkeypatch.setenv(M.MOTION_ENV, "0")
+    cv0, info0, png0 = MC.card(rep, "zh", worst, cache=False)
+    assert png == png0 and info["motion"] == info0["motion"] and info["gif"] == info0["gif"]
+
+
+def test_unpatched_redraw_matches_the_static_card_exactly():
+    """对照：不涂的时候四张定稿样张（含胶囊卡）stray 正好 0（织唛框里的差异不算，也不会减成负数）。"""
+    for rep, lang, worst in CASES:
+        mo = MC.card(rep, lang, worst, cache=False)[0].motion_obj
+        assert mo is not None and mo.stray == 0, (rep, lang, worst, mo and mo.stray)
+
+
+# ---------------------------------------------------------------- WORK_MAX 的边界（> 不是 ≥）和出帧不抛
+def test_work_budget_boundary_is_exclusive_and_build_never_raises(monkeypatch, caplog):
+    """WORK_MAX 正好等于几何求解用掉的单位数（work_solve）：不算超，整套动效照出（和不限逐字节相同）；出帧的合成照样记进
+    self.work（超过 WORK_MAX），但不抛（self._built）。少 1：照 PR 1 出动图（和 SEAMSTRESS_REPORT_MOTION=0 逐字节相同），记日志。"""
+    import logging
+    caplog.set_level(logging.INFO, logger="seamstress.report_motion")
+    cv, info, png = MC.card("lose", "zh", cache=False)
+    mo = cv.motion_obj
+    ws = mo.work_solve
+    assert 0 < ws < mo.work, (ws, mo.work)                                 # 出帧的合成记进了 self.work
+    if PINNED:
+        assert (ws, mo.work) == (293, 301), (ws, mo.work)
+    monkeypatch.setattr(M, "WORK_MAX", ws)
+    cv1, info1, png1 = MC.card("lose", "zh", cache=False)
+    mo1 = cv1.motion_obj
+    assert mo1 is not None and mo1.work_solve == ws == M.WORK_MAX < mo1.work == mo.work and mo1._built
+    assert png1 == png and info1["motion"] == info["motion"] and info1["gif"] == info["gif"]
+    assert not any("工作量上限" in r.getMessage() or "准备出错" in r.getMessage() for r in caplog.records)
+    monkeypatch.setattr(M, "WORK_MAX", ws - 1)
+    cv2, info2, png2 = MC.card("lose", "zh", cache=False)
+    assert cv2.motion_obj is None
+    assert any("工作量上限" in r.getMessage() and f"work {ws} > {ws - 1}" in r.getMessage() for r in caplog.records)
+    monkeypatch.setenv(M.MOTION_ENV, "0")
+    cv0, info0, png0 = MC.card("lose", "zh", cache=False)
+    assert png2 == png0 and info2["motion"] == info0["motion"] and info2["gif"] == info0["gif"]
+
+
+# ---------------------------------------------------------------- 墙钟上限（WALL_S / SEAMSTRESS_REPORT_MOTION_WALL）
+class _Clock:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_wall_cap_default_on_and_env(monkeypatch):
+    """默认开着：6 秒；SEAMSTRESS_REPORT_MOTION_WALL = 秒数改、0 / off / 负数关、认不出的值用默认；WALL_S 常量关掉 = 不限。"""
+    monkeypatch.delenv(M.WALL_ENV, raising=False)
+    assert M.WALL_S == 6.0 and M.wall_s() == 6.0
+    for v, want in (("2.5", 2.5), (" 10 ", 10.0), ("0", None), ("off", None), ("No", None), ("-1", None),
+                    ("junk", 6.0), ("nan", 6.0), ("inf", 6.0), ("", 6.0)):
+        monkeypatch.setenv(M.WALL_ENV, v)
+        assert M.wall_s() == want, v
+    monkeypatch.delenv(M.WALL_ENV)
+    monkeypatch.setattr(M, "WALL_S", None)
+    assert M.wall_s() is None
+
+
+@pytest.mark.parametrize("rep,where", [("lose", "solve"), ("win", "frames"), ("lose", "encode"), ("win", "encode")])
+def test_wall_cap_exceeded_falls_back_to_the_pr1_gif(rep, where, monkeypatch, caplog):
+    """动效这一段墙钟超过上限（假钟：解几何 / 出帧 / 编码的时候钟跳过 6 秒）：GIF 照 PR 1（和 SEAMSTRESS_REPORT_MOTION=0
+    逐字节相同），记日志；正好 6 秒不算超，照出动效（和不限逐字节相同）。"""
+    import logging
+    caplog.set_level(logging.INFO)
+    monkeypatch.setenv(M.WALL_ENV, "off")
+    cv_ref, info_ref, png_ref = MC.card(rep, "zh", cache=False)            # 不限：整套动效
+    assert cv_ref.motion_obj is not None and info_ref["gif"].get("motion") == rep
+    monkeypatch.delenv(M.WALL_ENV)
+    clk = _Clock()
+    monkeypatch.setattr(M, "_clock", clk)
+    jump = {"to": 0.0}
+    got, real_init, real_put = {}, M.Motion.__init__, M.Motion.put
+
+    def init(self, cv):
+        got["mo"], got["put"] = self, 0
+        real_init(self, cv)
+
+    def put(self, *a, **k):
+        got["put"] += 1
+        return real_put(self, *a, **k)
+    monkeypatch.setattr(M.Motion, "__init__", init)
+    monkeypatch.setattr(M.Motion, "put", put)
+    if where == "solve":
+        real = M.Slam.solve
+
+        def hook(self, *a, **k):
+            clk.t = self.t0 + jump["to"]
+            return real(self, *a, **k)
+        monkeypatch.setattr(M.Slam, "solve", hook)
+    elif where == "frames":
+        real = M.Push.frames
+
+        def hook(self, *a, **k):
+            clk.t = self.t0 + jump["to"]
+            return real(self, *a, **k)
+        monkeypatch.setattr(M.Push, "frames", hook)
+    else:
+        real = C._gif_encode
+
+        def hook(cv, *a, **k):
+            out = real(cv, *a, **k)
+            if getattr(cv, "motion_fx", None) is not None:
+                clk.t = cv.motion_fx.t0 + jump["to"]
+            return out
+        monkeypatch.setattr(C, "_gif_encode", hook)
+    jump["to"] = 6.0                                                       # 正好等于上限：不算超
+    cv1, info1, png1 = MC.card(rep, "zh", cache=False)
+    assert cv1.motion_obj is not None and png1 == png_ref and info1["motion"] == info_ref["motion"]
+    assert not any("墙钟" in r.getMessage() for r in caplog.records)
+    jump["to"] = 6.01
+    cv2, info2, png2 = MC.card(rep, "zh", cache=False)
+    assert (cv2.motion_obj is None) == (where != "encode")                 # 编码完才超的：准备好了，但不发
+    if where == "solve":                                                   # 超了马上停：解几何的第一次 spend 就抛，一帧没出
+        assert got["mo"].work == 1 and got["put"] == 0 and not hasattr(got["mo"], "smax"), (got["mo"].work, got["put"])
+    elif where == "frames":                                                # 胜局第一帧出之前就停
+        assert got["put"] == 0, got["put"]
+    assert any("墙钟超过上限" in r.getMessage() and "> 6 s" in r.getMessage() for r in caplog.records)
+    assert not any("两档都超预算" in r.getMessage() or "出错" in r.getMessage() for r in caplog.records)
+    assert "motion" not in info2["gif"] and _gif_blocks(info2["motion"])[2] == 0
+    monkeypatch.setenv(M.WALL_ENV, "7")                                    # 环境变量改上限：7 秒内照出动效
+    cv3, info3, png3 = MC.card(rep, "zh", cache=False)
+    assert cv3.motion_obj is not None and info3["motion"] == info_ref["motion"]
+    monkeypatch.setenv(M.WALL_ENV, "off")
+    jump["to"] = 1e6
+    assert MC.card(rep, "zh", cache=False)[1]["motion"] == info_ref["motion"]
+    monkeypatch.setenv(M.MOTION_ENV, "0")
+    cv0, info0, png0 = MC.card(rep, "zh", cache=False)
+    assert png2 == png0 == png_ref and info2["motion"] == info0["motion"] and info2["gif"] == info0["gif"]
