@@ -1139,12 +1139,13 @@ def test_solve_lift_without_a_sound_coarse_bound_does_not_prune():
 
 # ---------------------------------------------------------------- 几何求解的工作量上限（确定性：数单位，不看钟）
 def test_work_budget_literal_and_reference_cards_are_far_below_it():
-    """WORK_MAX 是真句子池 304 张最多用量（3 157）的 1.4 倍；定稿样张远在下面；同一张卡每次数出来一样（不看钟）。"""
-    assert M.WORK_MAX == 4500
+    """WORK_MAX 是真句子池 304 张最多用量（3 157，Linux）的 1.9 倍（Windows / macOS 同一张卡能多数 35 %）；定稿样张远在下面；
+    同一张卡每次数出来一样（不看钟）。"""
+    assert M.WORK_MAX == 6000
     for lang, worst, want in (("zh", False, 301), ("en", True, 1030)):     # 钉 Linux 实测：量距离 + 合成都算进去
         cv, *_ = MC.card("lose", lang, worst, cache=False)                 # 新出的卡：缓存里的卡被别的测试量过（出帧以后的量距离也记数）
         mo = cv.motion_obj
-        assert 0 < mo.work < M.WORK_MAX // 4, mo.work
+        assert 0 < mo.work < M.WORK_MAX // 3, mo.work
         assert mo.work == want if PINNED else True, mo.work
         assert MC.card("lose", lang, worst, cache=False)[0].motion_obj.work == mo.work
 
