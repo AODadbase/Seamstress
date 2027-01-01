@@ -2,7 +2,7 @@
 
 A. 继续等后端回话才翻（pr6f 起）——回话 300ms 还没到：只在被按的播放键上出等待态（沿平针圈缝的针 / 平针圈），舞台不压暗、字形和状态不动；
    回话到了照常翻、等待态收掉；请求失败：等待态收掉、出错误提示、照旧暂停着（再按能再发）。后端回话由测试攥着（DEFER），时钟由测试推。
-B. 提交那一帧的大标题（pr6i，PM 12-31 终裁 1，替换 pr6g 的「标题区一帧 ≤ .35」）：「一帧 ≤ .35」只管图形（色块、丝带、卡片、亮度）；字一律在数据帧硬切——
+B. 提交那一帧的大标题（pr6i，PM 12-31 终裁 1，替换 pr6g 的「标题区一帧 ≤ .35」；pr6j：PM 01-01 只放开 press 的新大字，帧 0–3 有方向地擦入，见 test_silk_wave_title.py）：「一帧 ≤ .35」只管图形（色块、丝带、卡片、亮度）；字一律在数据帧硬切——
    数据帧之前只有旧字、数据帧起只有新字（大字、副标题、第几首、状态），任何一帧新旧不同在、没有旧字的副本（.sx-gh 淡影拿掉了），新字满亮、不缩放不位移；
    英文长场景名的字号（fitTitle）也在数据帧一步到位；眉标整条一起硬切（不滑：只滑没换字的段会和换了字的段叠在一起）。
    像素量法沿用 measure_e：区域里起点到终点灰度差 > 16 级的像素，每个像素这一帧走了全程的多少（夹到 0–1），取平均。整块一帧硬切 = 1.0。"""
@@ -70,6 +70,12 @@ TXT = """() => { const e = STAGE._ST.el, U = {name: e.name, song: e.song, ord: e
   out.gh = document.querySelectorAll('.sx-gh').length;
   return out; }"""
 TEXTK = ("name", "song", "ord", "kk", "grp", "msg")
+ENTRY_N = 4   # pr6j（PM 01-01 放开 press 大字）：full 档按下换场景时，新大字在数据帧起 ≤ 4 帧（帧 0–3）里从左往右擦入，细节见 test_silk_wave_title.py
+
+
+def _entry(lv, what, i, c):
+    """这一帧的大字在 pr6j 的进场里（只有 press、full；其它字、其它动作照旧硬切）"""
+    return what == "press" and lv == "full" and c <= i < c + ENTRY_N
 ACTS = {   # 起始在放的场景, 按的选择器（None = 系统自己换）, 攥住的接口, 数据到了的判据, 语言
     "press": ("lobby", "#lg-dragon .lg-act", "test", "() => STAGE._ST.last.playing === 'dragon'", "zh"),
     "scene": ("lobby", None, None, "() => STAGE._ST.last.playing === 'dragon'", "zh"),
@@ -150,7 +156,8 @@ def test_title_text_hard_cuts_on_data_frame(env, lv, what):
         ghosts = [o for o in x["others"] if o[2] or (i >= c and any(w in o[1] for w in gone))]
         assert x["gh"] == 0 and not ghosts, (i, ghosts)                 # 任何一帧都没有旧字的副本（数据帧起舞台里也没有第二份旧字）
         for k in TEXTK:
-            assert x[k + "_tf"] == "", (i, k, x[k + "_tf"])                # 不缩放、不位移（眉标也整条硬切，不滑）
+            if not (k == "name" and _entry(lv, what, i, c)):
+                assert x[k + "_tf"] == "", (i, k, x[k + "_tf"])            # 不缩放、不位移（眉标也整条硬切，不滑）；pr6j：press 的新大字在进场的帧 0–3 除外
             if i < c:
                 assert x[k] == t0[k] and x[k + "_o"] >= .999, (i, k, x[k], t0[k])          # 数据到之前：旧的一套，满亮
             elif k == "ord":
@@ -188,7 +195,12 @@ def test_title_commit_frame_no_ghost_and_box(env, lv, what):
         assert m.sum() > 200, m.sum()
         prog = [float(np.clip((sub(x) - p0)[m] / (p1 - p0)[m], 0, 1).mean()) for x in fr]
         assert all(v <= .03 for v in prog[:c]), [round(v, 3) for v in prog]
-        assert all(v >= .97 for v in prog[c:]), [round(v, 3) for v in prog]
+        if what == "press" and lv == "full":                            # pr6j：新大字帧 0–3 擦入（数据帧已露出大半、单调），之后在终点
+            ent = prog[c:c + ENTRY_N]
+            assert ent[0] >= .3 and all(b >= a - .02 for a, b in zip(ent, ent[1:])), [round(v, 3) for v in prog]
+            assert all(v >= .97 for v in prog[c + ENTRY_N:]), [round(v, 3) for v in prog]
+        else:
+            assert all(v >= .97 for v in prog[c:]), [round(v, 3) for v in prog]
     # ② 标题区整体
     js = _jumps(pre, fr, end)
     assert all(v <= .03 for v in js[:c]), [round(v, 3) for v in js]
@@ -199,7 +211,10 @@ def test_title_commit_frame_no_ghost_and_box(env, lv, what):
     for i, x in enumerate(nm):
         ref = nm[0] if i < c else nm[-1]
         assert abs(x["eff"] - ref["eff"]) <= .5 and abs(x["h"] - ref["h"]) <= 1 and abs(x["y"] - ref["y"]) <= 1, (i, x, ref)
-        assert abs(x["w"] - ref["w"]) <= 1 and abs(x["x"] - ref["x"]) <= 1, (i, x, ref)
+        if _entry(lv, what, i, c):                                      # pr6j：进场只往左错开（translateX ≤ 0），大小不变
+            assert abs(x["w"] - ref["w"]) <= 1 and ref["x"] - 30 <= x["x"] <= ref["x"] + 1, (i, x, ref)
+        else:
+            assert abs(x["w"] - ref["w"]) <= 1 and abs(x["x"] - ref["x"]) <= 1, (i, x, ref)
     if what == "scene_resize":
         assert eff[0] > eff[-1] + 20 and abs(eff[c] - eff[-1]) <= .5, eff   # 夹具真的缩了字，数据帧就是新字号
     else:

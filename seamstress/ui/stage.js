@@ -711,7 +711,8 @@ const STAGE = W.STAGE = {
   // 动效挂钩（MOTION-DESIGN §10：M-PR 才往这里挂；这一版全空 = 状态变化全部瞬时）
   fx: {commit: null, hold: null},
   release,                                                             // round9 PR-6：压暗走完，做欠着的那次提交
-  repaint: () => { if (STAGE.on()) paint(false); },                    // 动效改了音浪门控（MO.G）：补画一帧（逐帧画面在跑时由 rAF 画，这里不插帧）
+  repaint: now => { if (STAGE.on()) paint(!!now && !!(W.MUSIC && MUSIC.stageLive && MUSIC.stageLive())); },   // 动效改了音浪门控（MO.G）：补画一帧（逐帧画面在跑时由 rAF 画，这里不插帧）；
+  // pr6j：now = true（换场景 / 换歌提交那一刻）逐帧画面在跑也当场按新歌画一帧——提交帧就是新丝带的轮廓，不等下一个 rAF（和共享时钟谁先跑不定）
   reprogress: () => { if (STAGE.on()) progress(performance.now()); },  // 动效改了显示位置：补摆一次播放头 / 已播放 / 时间标签
   holding: () => !!ST.hold,
   waveId: () => (ST.el && ST.wid != null ? ST.wid : null),               // pr6b：波形播种用的「已提交的那首」（music.js waveSeed）
