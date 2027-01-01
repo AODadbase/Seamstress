@@ -1533,7 +1533,7 @@ def test_play_and_resume_flip_on_reply(env, lv, what):
 
 # ---------------- 海报不受丝绸动效影响（PR 182 海报静态合进 main 之后，rebase 加的守门） ----------------
 # 每一帧要看的：丝绸动效在舞台 / 卡片 / 舞台按钮上能留下的一切痕迹（.sx-* 元素、行内透明度 / transform / --sx-hi、
-# 波形门控 MO.G（pr6j 加 lo / x：换歌的轮廓与变形）、大字的行内 clip-path（pr6j 按下换场景的大字进场）、节拍元素、动效计数）。海报下这些必须一直是静止值（播放头 #st-ph 的 transform 是进度写的，不在这里查；节拍元素 = 空就不会写 --beat）
+# 波形门控 MO.G（pr6j 加 lo / x：换歌的轮廓与变形）、舞台元素的行内 clip-path / mask-image、节拍元素、动效计数）。海报下这些必须一直是静止值（播放头 #st-ph 的 transform 是进度写的，不在这里查；节拍元素 = 空就不会写 --beat）
 POSTER_FX = """() => { const e = STAGE._ST.el, n = SILKFX.n, G = MO.G;
   const els = [e.eb, e.grp, e.kk, e.ord, e.name, e.song, e.sk, e.title, e.meta, e.msg, e.pp, e.sw, ...document.querySelectorAll('#lkr .lg-card, #lkr .lg-act')];
   return {sx: document.querySelectorAll('[class*="sx-"]').length, inl: els.filter(x => x.style.opacity !== '' || x.style.transform !== '' || x.style.clipPath !== '' || x.style.maskImage !== '' || x.style.getPropertyValue('--sx-hi') !== '').map(x => x.id || x.className),
