@@ -858,12 +858,17 @@ class CloudBot:
         relay, secret = str(self.cfg.relay_url or "").rstrip("/"), str(getattr(self.cfg, "cloud_secret", "") or "")
         if not relay.startswith("https://") or not secret:
             return None
+        t0 = time.monotonic()
         try:
             r = requests.post(relay + "/cloud/voice_quota", json={"guild": str(guild_id), "match": str(match or ""), "peek": bool(peek)}, timeout=4,
                               headers={"Authorization": "Bearer " + secret})
             j = r.json() if r.status_code == 200 else None
         except (requests.RequestException, ValueError):
-            return None
+            j = None
+        finally:
+            took = time.monotonic() - t0
+            if took > 1.0:                                   # PM：每次开口前多了这一次请求，慢了记一行（不写服务器号）
+                log.info("问中转语音开关 / 上限用了 %.1f 秒（开口前）", took)
         return j if isinstance(j, dict) and "ok" in j else None
 
     async def _speak(self, rep, guild_id, channel_id, users=None, end_ms=None, classic=False, skip_if=None, box=None) -> str:
