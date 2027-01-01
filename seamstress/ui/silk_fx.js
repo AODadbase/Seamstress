@@ -2,7 +2,7 @@
 //   0. 等回话（pr6d；pr6e 收窄）：会换数据的按下（试听钮 / 换一首 / 播放键）在 pointerdown 那一帧起，只在被点的那张卡 / 那个按钮上等：按下留下的压痕 / 平针 / 平针圈
 //      松手后不撤、收紧着等；舞台上的字、丝带、旧旗都不动（pr6e：不再整台压暗）。数据一到（轮询处理的那一个任务里）同一帧整份提交——不再欠着提交。
 //   1. 换场景（§5.1）：数据到的那一帧整份提交（旗、波形、字一起换）→ 字的交接见 7.（pr6g；PM 裁定 ②：落定 ≤ 200ms）；
-//      针从波形左端起，--d-base（≤ 300ms）--ease-sew 领着新丝带长出来、经过的地方把旧丝带的淡影收掉（MO.G.ghost），再淡出（--d-exit-bar）；
+//      针从波形左端起，--d-base（≤ 300ms）--ease-sew 领着新丝带提亮（pr6j：丝带一直满亮满高，形状 --d-fast 从旧变新，数据帧起描一道新形状的低亮度轮廓；MO.G.lo / x），再淡出（--d-exit-bar）；
 //      大字下面一道平针 scaleX 缝过去（--d-fast）再淡出（--d-fold）；旧旗在提交那一帧整面收掉（pr6e：提交前一点不动），新旗跟着针往右缝出来、同一帧抬起 8px（--d-pop --ease-pop）——
 //      任何一帧最多一面旗看得见；两侧幕布最里那条褶线 translateX 收一下再放（8px，--d-cloth --ease-in-out，只动 transform）。
 //   2. 同场景换歌：数据到的那一帧换字（pr6i：硬切，不上移、不提亮）；波形同 1 由针缝出来；已播放的那段和标题同一次提交直接写成新歌的位置（pr6c）。
@@ -65,25 +65,27 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     return s;
   }
 
-  // 针走一趟（换场景 / 换歌共用，pr6b）：提交那一帧从波形左端起针，--d-base（≤ 300ms，评审硬问题 4）--ease-sew 领着新丝带长出来，针没走到的地方是旧丝带的淡影（MO.G.ghost）；
+  // 针走一趟（换场景 / 换歌共用，pr6b）：提交那一帧从波形左端起针，--d-base（≤ 300ms，评审硬问题 4）--ease-sew 领着新丝带提亮，pr6j：丝带一直满亮满高（形状 --d-fast 从旧变新 + 新形状的低亮度轮廓，见 outlineOn），针只管针后提亮；
   // 走完 --d-exit-bar 淡出。手缝：上下穿布 ±3.5px、±12°，5 个半针
   function stitchSegs(segs, nodes, t0, ease) {
     const e = ST.el, d = D(), G = MO.G, nd = needle(e.wave); nodes.push(nd);
+    if (G.lo) segs.push({t: t0, d: d.fast, e: E.sew, fn: k => { if (G.lo) { G.x = k; STAGE.repaint(); } }});   // pr6j：旧形状 → 新形状、轮廓细边退掉（--ease-sew 慢起，一帧 ≤ .35，见 outlineOn）
     segs.push(
       {t: t0, d: d.base, e: ease || E.sew, fn: (k, r) => {
         const ww = ST.waveW || 1, x = k * (ww + 40);
         G.front = k >= 1 ? 1 : x / ww;
-        if (k >= 1) { G.base = 1; G.ghost = null; }
+        if (k >= 1) { G.base = 1; G.lo = 0; G.x = 1; G.ghost = null; }
         const bob = -3.5 * Math.abs(Math.sin(r * Math.PI * 5.5)), ang = -12 * Math.cos(r * Math.PI * 5.5);
         op(nd, 1); tf(nd, `translate(${Math.min(ww, x).toFixed(1)}px,${bob.toFixed(2)}px) rotate(${ang.toFixed(1)}deg)`);
         STAGE.repaint();
       }},
       {t: t0 + d.base, d: d.exitBar, e: E.exit, fn: k => op(nd, 1 - k)});
   }
-  // 提交前：把这一帧的旧丝带拍下来当淡影，门控切到「针从左端起」（提交里那一次补画就已经是淡影 + 还没长出来的新丝带）
-  const ghostOn = () => { const G = MO.G; G.ghost = W.MUSIC && MUSIC.ribbonSnap ? MUSIC.ribbonSnap() : null; G.base = 0; G.front = 0; G.dim = 1; };
-  const gClear = () => { const G = MO.G; G.base = 1; G.front = 1; G.dim = 1; G.ghost = null; G.swell = 1; STAGE.repaint(); };
-  const GA = () => (W.MUSIC && MUSIC.ghostA) || .6;
+  // 提交前：把这一帧的旧丝带拍下来（ghost），门控切到「针从左端起」。pr6j（评审 landing-pr6i-motion 第 1 条，5/5：数据帧波形塌成一条平线闪一帧）：
+  //   丝带不再在针前面收成 0 高、也不再退成 .6 的淡影——一直是满亮、满高的一条，形状 --d-fast --ease-sew 从旧丝带变成新丝带（MO.G.x 0 → 1）；
+  //   提交那一帧起另描一道新丝带的轮廓细边（提亮色，MUSIC.ribbonLo = .3 起、跟着 x 退掉）：新形状数据帧就看得见。针照旧从左端走 --d-base，只负责针后那段提亮
+  const outlineOn = () => { const G = MO.G; G.ghost = W.MUSIC && MUSIC.ribbonSnap ? MUSIC.ribbonSnap() : null; G.lo = (W.MUSIC && MUSIC.ribbonLo) || .3; G.x = 0; G.base = 0; G.front = 0; G.dim = 1; };
+  const gClear = () => { const G = MO.G; G.base = 1; G.front = 1; G.dim = 1; G.lo = 0; G.x = 1; G.ghost = null; G.swell = 1; STAGE.repaint(); };
   // 大字下面缝一道（pr6b，评审「变暗 → 换字 → 变亮是普通网页」）：提交那一帧，一道 --mist 平针（虚线 6 / 4）从字的左端 scaleX 0 → 1（--d-fast --ease-out，和提亮同长），
   // 然后 --d-fold 淡出。量一次字的文字框（提交后、不在提交里），只写 transform / opacity
   function titleThread(nodes) {
@@ -166,6 +168,27 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     if (H) P.hold = null;
   }
 
+  // ---------- 1b. 按下换场景：新大字有方向地进场（pr6j，PM 01-01 裁定；评审 landing-pr6i-motion 第 2 条，5/5：press 大标题硬切没有分量） ----------
+  // PM 放开「字一律硬切」的这一条，只给 press 的大字（e.name）：数据帧起屏上只有新字这一个节点（旧字这一帧就没了，不留副本、不叠化），
+  //   新字跟着新旗的缝线方向从左往右擦入——clip-path 的右沿从字的左端扫到右端、字同时从左边 24px 滑到位，--d-snip（60ms）匀速：
+  //   数据帧（首帧规则 lead 一帧，k ≈ .28）起每帧露出多 ≈ 28%，第 3 帧清回静态（行内 clip-path / transform 都拿掉）。titleThread 先量字（不带位移），再开始写。
+  //   其他字（眉标、歌名行、说明）照旧数据帧硬切；lite / off / 系统换场景（没有按下）不进场。
+  let NAME0 = null;
+  const TITLE_DX = 24;
+  // 擦入的前沿用 clip-path（只有右沿在走；上下、左边放宽一整个盒子，大字的投影 filter: drop-shadow 不被框住）。试过羽化遮罩（mask-image + mask-clip: no-clip）：
+  //   Chromium 里遮罩照样裁在盒子上，投影被切出一个方框（蓝白主题很明显），不用
+  function titleIn(segs) {
+    const n = ST.el.name, rg = document.createRange(); rg.selectNodeContents(n);
+    const r = rg.getBoundingClientRect(), b = n.getBoundingClientRect(); if (!(r.width > 0)) return;
+    const l = r.left - b.left, tw = r.width, bw = b.width;
+    const clear = () => { n.style.removeProperty('clip-path'); n.style.removeProperty('transform'); };
+    segs.push({t: 0, d: D().snip, fn: (k, q) => {                      // 匀速擦入：帧 0 / 1 / 2 露出 ≈ 28% / 56% / 84%，帧 3 到静态（收尾看原始进度 q，不看缓动后的值）
+      if (q >= 1) return clear();
+      n.style.clipPath = `inset(-100% ${Math.max(0, bw - l - k * tw).toFixed(1)}px -100% -100%)`;
+      n.style.transform = `translateX(${(-TITLE_DX * (1 - k)).toFixed(2)}px)`;
+    }});
+  }
+
   // ---------- 1. 换场景 ----------
   // pr6b：屏上任何一帧只有一面「正在放」的旗；旧丝带不塌成平线（淡影 .6，针从左端缝出新丝带、经过的地方把淡影收掉，--d-base ≤ 300ms）；大字下面缝一道平针。
   // pr6d：数据到的那一帧就提交（不再压暗 80ms 再换）。
@@ -193,6 +216,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
       sewIn = flagIn(newC, nodes);
       if (sewPin) pin.style.transformOrigin = '100% 50%';
       th = titleThread(nodes);
+      if (P && NAME0 != null && NAME0 !== e.name.textContent) titleIn(segs);    // pr6j：只有按下换来的场景（press），大字换了字才进场
     }
     segs.push({t: 0, d: full ? d.fast : d.lite, e: full ? E.out : E.lin, fn: k => hi(newC, h0 + (1 - h0) * k)});
     let folds = [];
@@ -207,6 +231,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
       stitchSegs(segs, nodes, 0);
     }
     MO.TL('scene', segs, {nodes, onEnd: () => {
+      e.name.style.removeProperty('clip-path'); e.name.style.removeProperty('transform');
       folds.forEach(f => f.removeAttribute('transform'));
       for (const c of [oldC, newC]) if (c) { c.style.removeProperty('--sx-hi'); flagClear(c); }
       tf(newC, '');
@@ -249,12 +274,13 @@ if (ON && W.STAGE && W.MO && MO.TL) {
 
   // 提交前（stage.js commit 调）：pr6d 起从不欠着提交（返回 false）——只在这里认出「换场景 / 换歌」，并在提交改写画布之前把这一帧的旧丝带拍成淡影
   STAGE.fx.hold = (m, p) => {
-    PRE = null;
+    PRE = null; NAME0 = null;
     if (!FX.on || !silk() || lvl() === 'off' || !shown()) return false;
     if (p.playing && m.playing && p.playing !== m.playing) PRE = 'scene';
     else if (p.playing && m.playing === p.playing && p.track && m.track && p.track !== m.track) PRE = 'song';
+    NAME0 = PRE === 'scene' ? ST.el.name.textContent : null;          // pr6j：按下换场景时大字换没换字（见 1b.）
     if (PRE) MO.TL.finish('entry');                                   // 进场的针还在缝丝带：先到终态（它收尾时会把门控复位），再拍淡影
-    if (PRE && lvl() === 'full') ghostOn();
+    if (PRE && lvl() === 'full') outlineOn();
     // pr6i：换场景 / 换歌 / 开始放 / 继续——标题区的字要换：提交后在没有过渡下结算一次（见 7.，字连颜色一起硬切）
     if (PRE || (!p.playing && m.playing) || (p.playing && m.playing === p.playing && p.paused && !m.paused)) SNAP = true;
     return false;
@@ -284,7 +310,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
       segs.push({t: 0, d: d.fast, e: E.pop, fn: k => e.ph.style.setProperty('--sx-k', (k0 + (1 - k0) * k).toFixed(3))},
         {t: 0, d: d.fast, e: E.sew, fn: k => sewIn(k)});                 // 旗透明度是 1（不淡入），scale 慢起（--ease-out 的第一帧就缝出近一半，读成一帧弹出）
       if (start) {
-        G.ghost = null; G.dim = 1; G.base = 0; G.front = 0; STAGE.repaint();
+        G.lo = 0; G.ghost = null; G.dim = 1; G.base = 0; G.front = 0; STAGE.repaint();
         stitchSegs(segs, nodes, 0, E.lin);                               // 起线的针匀速走：整条丝带都是新长的（没有淡影可收），--ease-sew 中段一帧缝出 1/4 条
       } else if (W.MUSIC && MUSIC.waveWake) {
         // pr6h 继续：丝带在提交这一帧就开始鼓起——柱高先推到活的（waveWake），画出来的高度由 swell 从平静帧 --d-fast --ease-out 缓出（提交帧走 ~1/3，3–4 帧到 90%）
@@ -306,8 +332,8 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     if (!p || !m) { SNAP = false; return; }
     const on = FX.on && silk() && lvl() !== 'off' && shown();
     if (on) swapFx(); else SNAP = false;
-    if (on && pre === 'scene') return sceneFx(p, m);
-    if (on && pre === 'song') return songFx();
+    if (on && pre === 'scene') { sceneFx(p, m); if (MO.G.lo) STAGE.repaint(true); return; }   // pr6j：提交帧当场画新丝带的轮廓（见 outlineOn）
+    if (on && pre === 'song') { songFx(); if (MO.G.lo) STAGE.repaint(true); return; }
     const go = !!m.playing && !m.paused;
     if (on && go && !p.playing) return playFx(true, m, p);
     if (on && go && p.playing === m.playing && p.paused) return playFx(false, m, p);

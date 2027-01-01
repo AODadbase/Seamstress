@@ -1526,11 +1526,11 @@ def test_play_and_resume_flip_on_reply(env, lv, what):
 
 # ---------------- 海报不受丝绸动效影响（PR 182 海报静态合进 main 之后，rebase 加的守门） ----------------
 # 每一帧要看的：丝绸动效在舞台 / 卡片 / 舞台按钮上能留下的一切痕迹（.sx-* 元素、行内透明度 / transform / --sx-hi、压暗欠着的提交、
-# 波形门控 MO.G、节拍元素、动效计数）。海报下这些必须一直是静止值（播放头 #st-ph 的 transform 是进度写的，不在这里查；节拍元素 = 空就不会写 --beat）
+# 波形门控 MO.G（pr6j 加 lo / x：换歌的轮廓与变形）、大字的行内 clip-path（pr6j 按下换场景的大字进场）、节拍元素、动效计数）。海报下这些必须一直是静止值（播放头 #st-ph 的 transform 是进度写的，不在这里查；节拍元素 = 空就不会写 --beat）
 POSTER_FX = """() => { const e = STAGE._ST.el, n = SILKFX.n, G = MO.G;
   const els = [e.eb, e.grp, e.kk, e.ord, e.name, e.song, e.sk, e.title, e.meta, e.msg, e.pp, e.sw, ...document.querySelectorAll('#lkr .lg-card, #lkr .lg-act')];
-  return {sx: document.querySelectorAll('[class*="sx-"]').length, inl: els.filter(x => x.style.opacity !== '' || x.style.transform !== '' || x.style.getPropertyValue('--sx-hi') !== '').map(x => x.id || x.className),
-    hold: STAGE.holding(), live: ['pend', 'scene', 'song', 'play', 'entry', 'press', 'eye', 'flash', 'release', 'wait', 'waitEnd'].filter(k => MO.TL.live(k)), fx: Object.values(n).reduce((a, b) => a + b, 0), g: [G.base, G.front, !!G.ghost, G.dim == null ? 1 : G.dim, G.swell == null ? 1 : G.swell],
+  return {sx: document.querySelectorAll('[class*="sx-"]').length, inl: els.filter(x => x.style.opacity !== '' || x.style.transform !== '' || x.style.clipPath !== '' || x.style.getPropertyValue('--sx-hi') !== '').map(x => x.id || x.className),
+    hold: STAGE.holding(), live: ['pend', 'scene', 'song', 'play', 'entry', 'press', 'eye', 'flash', 'release', 'wait', 'waitEnd'].filter(k => MO.TL.live(k)), fx: Object.values(n).reduce((a, b) => a + b, 0), g: [G.base, G.front, !!G.ghost, G.dim == null ? 1 : G.dim, G.swell == null ? 1 : G.swell, G.lo || 0, G.x == null ? 1 : G.x],
     beat: STAGE.beatEls().length, enter: NAV.enterMode('music', 'click'), reply: SILKFX.replyFirst(), look: LOOK.cur()}; }"""
 
 
