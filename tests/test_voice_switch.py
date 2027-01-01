@@ -90,7 +90,8 @@ def test_off_list_survives_a_restart_and_is_private(tmp_path):
     s.replies = [_links(False)]
     assert c.voice_on(FAKE_A) is False
     path = tmp_path / "voice_off.json"
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    if os.name != "nt":                                        # Windows 没有 POSIX 权限位（云端只跑在 Linux 上）
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     assert json.loads(path.read_text()) == {"off": [FAKE_A]}
     c2, s2, _ = _cache(tmp_path)                               # 重启，中转暂时连不上
     import requests
