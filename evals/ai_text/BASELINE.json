@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-30T18:27:02+0000",
+  "at": "2027-01-01T18:47:58+0000",
   "by": {
     "comments|afk_teammate|zh": {
       "flags": {},
@@ -13,18 +13,19 @@
     "comments|aram_loss|zh": {
       "flags": {},
       "n": 5,
-      "ok": 0,
+      "ok": 1,
       "verdicts": {
-        "fallback": 1,
+        "ok": 1,
         "partial": 4
       }
     },
     "comments|aram_win|zh": {
       "flags": {},
       "n": 5,
-      "ok": 2,
+      "ok": 1,
       "verdicts": {
-        "ok": 2,
+        "fallback": 1,
+        "ok": 1,
         "partial": 3
       }
     },
@@ -40,73 +41,22 @@
     "comments|arena_top|zh": {
       "flags": {},
       "n": 5,
-      "ok": 4,
-      "verdicts": {
-        "ok": 4,
-        "partial": 1
-      }
-    },
-    "comments|big_numbers|zh": {
-      "flags": {
-        "numbers_loose": 1
-      },
-      "n": 5,
-      "ok": 1,
-      "verdicts": {
-        "fallback": 1,
-        "ok": 1,
-        "partial": 3
-      }
-    },
-    "comments|blowout_win|zh": {
-      "flags": {
-        "numbers_loose": 1
-      },
-      "n": 5,
-      "ok": 2,
-      "verdicts": {
-        "ok": 2,
-        "partial": 3
-      }
-    },
-    "comments|close_loss|zh": {
-      "flags": {},
-      "n": 5,
-      "ok": 1,
-      "verdicts": {
-        "fallback": 1,
-        "ok": 1,
-        "partial": 3
-      }
-    },
-    "comments|long_names|zh": {
-      "flags": {},
-      "n": 5,
-      "ok": 0,
-      "verdicts": {
-        "fallback": 1,
-        "partial": 4
-      }
-    },
-    "comments|missing_data|zh": {
-      "flags": {},
-      "n": 5,
-      "ok": 2,
-      "verdicts": {
-        "ok": 2,
-        "partial": 3
-      }
-    },
-    "comments|stomped_loss_sr|zh": {
-      "flags": {},
-      "n": 5,
       "ok": 3,
       "verdicts": {
         "ok": 3,
         "partial": 2
       }
     },
-    "comments|stomped_loss|zh": {
+    "comments|big_numbers|zh": {
+      "flags": {},
+      "n": 5,
+      "ok": 2,
+      "verdicts": {
+        "ok": 2,
+        "partial": 3
+      }
+    },
+    "comments|blowout_win|zh": {
       "flags": {},
       "n": 5,
       "ok": 0,
@@ -114,43 +64,75 @@
         "partial": 5
       }
     },
-    "comments|unknown_champ|zh": {
-      "flags": {
-        "numbers_loose": 1
-      },
+    "comments|close_loss|zh": {
+      "flags": {},
       "n": 5,
-      "ok": 4,
+      "ok": 1,
       "verdicts": {
-        "ok": 4,
-        "partial": 1
+        "ok": 1,
+        "partial": 4
+      }
+    },
+    "comments|long_names|zh": {
+      "flags": {},
+      "n": 5,
+      "ok": 1,
+      "verdicts": {
+        "ok": 1,
+        "partial": 4
+      }
+    },
+    "comments|missing_data|zh": {
+      "flags": {},
+      "n": 5,
+      "ok": 1,
+      "verdicts": {
+        "ok": 1,
+        "partial": 4
+      }
+    },
+    "comments|stomped_loss_sr|zh": {
+      "flags": {},
+      "n": 5,
+      "ok": 2,
+      "verdicts": {
+        "ok": 2,
+        "partial": 3
+      }
+    },
+    "comments|stomped_loss|zh": {
+      "flags": {},
+      "n": 5,
+      "ok": 1,
+      "verdicts": {
+        "ok": 1,
+        "partial": 4
+      }
+    },
+    "comments|unknown_champ|zh": {
+      "flags": {},
+      "n": 5,
+      "ok": 2,
+      "verdicts": {
+        "ok": 2,
+        "partial": 3
       }
     },
     "comments|zero_everything|zh": {
       "flags": {
-        "numbers_loose": 2
+        "numbers_loose": 1
       },
       "n": 5,
-      "ok": 3,
+      "ok": 1,
       "verdicts": {
-        "ok": 3,
-        "partial": 2
+        "ok": 1,
+        "partial": 4
       }
     },
     "voice|afk_teammate|en": {
       "flags": {
-        "someone_missing": 3
-      },
-      "n": 15,
-      "ok": 14,
-      "verdicts": {
-        "ok": 14,
-        "text_score_words": 1
-      }
-    },
-    "voice|afk_teammate|zh": {
-      "flags": {
-        "numbers_loose": 1,
-        "someone_missing": 13
+        "numbers_loose": 2,
+        "someone_missing": 2
       },
       "n": 15,
       "ok": 15,
@@ -158,7 +140,65 @@
         "ok": 15
       }
     },
+    "voice|afk_teammate|zh": {
+      "flags": {
+        "numbers_strict": 1,
+        "someone_missing": 13
+      },
+      "n": 15,
+      "ok": 13,
+      "verdicts": {
+        "ok": 13,
+        "text_ai_ese": 1,
+        "text_numbers": 1
+      }
+    },
     "voice|aram_loss|en": {
+      "flags": {},
+      "n": 15,
+      "ok": 12,
+      "verdicts": {
+        "ok": 12,
+        "text_numbers": 3
+      }
+    },
+    "voice|aram_loss|zh": {
+      "flags": {
+        "someone_missing": 12
+      },
+      "n": 15,
+      "ok": 12,
+      "verdicts": {
+        "ok": 12,
+        "text_numbers": 2,
+        "text_too_long": 1
+      }
+    },
+    "voice|aram_win|en": {
+      "flags": {
+        "someone_missing": 2
+      },
+      "n": 15,
+      "ok": 13,
+      "verdicts": {
+        "ok": 13,
+        "text_rollcall": 2
+      }
+    },
+    "voice|aram_win|zh": {
+      "flags": {
+        "someone_missing": 9
+      },
+      "n": 15,
+      "ok": 10,
+      "verdicts": {
+        "ok": 10,
+        "text_parrot": 1,
+        "text_rollcall": 2,
+        "text_too_long": 2
+      }
+    },
+    "voice|arena_early_out|en": {
       "flags": {
         "someone_missing": 1
       },
@@ -166,98 +206,39 @@
       "ok": 11,
       "verdicts": {
         "ok": 11,
-        "text_mode": 2,
-        "text_numbers": 1,
-        "text_score_words": 1
-      }
-    },
-    "voice|aram_loss|zh": {
-      "flags": {
-        "numbers_loose": 1,
-        "someone_missing": 11
-      },
-      "n": 15,
-      "ok": 12,
-      "verdicts": {
-        "ok": 12,
-        "text_mode": 1,
-        "text_numbers": 1,
-        "text_score_words": 1
-      }
-    },
-    "voice|aram_win|en": {
-      "flags": {
-        "numbers_loose": 1,
-        "someone_missing": 2
-      },
-      "n": 15,
-      "ok": 14,
-      "verdicts": {
-        "ok": 14,
-        "text_rollcall": 1
-      }
-    },
-    "voice|aram_win|zh": {
-      "flags": {
-        "numbers_loose": 1,
-        "someone_missing": 13
-      },
-      "n": 15,
-      "ok": 13,
-      "verdicts": {
-        "ok": 13,
-        "text_mode": 1,
-        "text_numbers": 1
-      }
-    },
-    "voice|arena_early_out|en": {
-      "flags": {
-        "numbers_loose": 2
-      },
-      "n": 15,
-      "ok": 10,
-      "verdicts": {
-        "ok": 10,
-        "text_mode": 5
+        "text_mode": 4
       }
     },
     "voice|arena_early_out|zh": {
       "flags": {
         "numbers_loose": 1,
-        "someone_missing": 6
+        "numbers_strict": 1,
+        "someone_missing": 5
       },
       "n": 15,
-      "ok": 14,
+      "ok": 12,
       "verdicts": {
-        "ok": 14,
+        "ok": 12,
+        "text_ai_ese": 1,
+        "text_mode": 1,
         "text_numbers": 1
       }
     },
     "voice|arena_top|en": {
-      "flags": {},
-      "n": 15,
-      "ok": 13,
-      "verdicts": {
-        "ok": 13,
-        "text_ai_ese": 1,
-        "text_score_words": 1
-      }
-    },
-    "voice|arena_top|zh": {
       "flags": {
-        "numbers_loose": 1,
-        "someone_missing": 11
+        "numbers_loose": 1
       },
       "n": 15,
       "ok": 14,
       "verdicts": {
         "ok": 14,
-        "text_numbers": 1
+        "text_champ": 1
       }
     },
-    "voice|big_numbers|en": {
+    "voice|arena_top|zh": {
       "flags": {
-        "someone_missing": 6
+        "numbers_loose": 2,
+        "someone_missing": 8
       },
       "n": 15,
       "ok": 15,
@@ -265,35 +246,49 @@
         "ok": 15
       }
     },
+    "voice|big_numbers|en": {
+      "flags": {
+        "numbers_loose": 2,
+        "someone_missing": 5
+      },
+      "n": 15,
+      "ok": 13,
+      "verdicts": {
+        "ok": 13,
+        "text_ai_ese": 1,
+        "text_rollcall": 1
+      }
+    },
     "voice|big_numbers|zh": {
       "flags": {
         "numbers_loose": 4,
-        "someone_missing": 6
+        "someone_missing": 8
       },
       "n": 15,
-      "ok": 9,
+      "ok": 11,
       "verdicts": {
-        "ok": 9,
-        "text_numbers": 5,
+        "ok": 11,
+        "text_numbers": 3,
         "text_rollcall": 1
       }
     },
     "voice|blowout_win|en": {
       "flags": {
-        "numbers_loose": 4,
+        "numbers_loose": 1,
         "someone_missing": 3
       },
       "n": 15,
-      "ok": 14,
+      "ok": 13,
       "verdicts": {
-        "ok": 14,
-        "text_tone": 1
+        "ok": 13,
+        "text_rollcall": 2
       }
     },
     "voice|blowout_win|zh": {
       "flags": {
-        "numbers_loose": 1,
-        "someone_missing": 11
+        "numbers_loose": 2,
+        "numbers_strict": 1,
+        "someone_missing": 12
       },
       "n": 15,
       "ok": 15,
@@ -303,66 +298,111 @@
     },
     "voice|close_loss|en": {
       "flags": {
-        "someone_missing": 4
+        "numbers_loose": 2,
+        "someone_missing": 5
       },
       "n": 15,
-      "ok": 10,
+      "ok": 13,
       "verdicts": {
-        "ok": 10,
-        "text_rollcall": 5
+        "ok": 13,
+        "text_ai_ese": 1,
+        "text_judge": 1
       }
     },
     "voice|close_loss|zh": {
       "flags": {
-        "someone_missing": 10
-      },
-      "n": 15,
-      "ok": 13,
-      "verdicts": {
-        "ok": 13,
-        "text_rollcall": 1,
-        "text_too_long": 1
-      }
-    },
-    "voice|long_names|en": {
-      "flags": {
         "numbers_loose": 1,
-        "someone_missing": 7
-      },
-      "n": 15,
-      "ok": 13,
-      "verdicts": {
-        "ok": 13,
-        "text_numbers": 1,
-        "text_rollcall": 1
-      }
-    },
-    "voice|long_names|zh": {
-      "flags": {
         "someone_missing": 11
-      },
-      "n": 15,
-      "ok": 12,
-      "verdicts": {
-        "ok": 12,
-        "text_ai_ese": 1,
-        "text_numbers": 1,
-        "text_rollcall": 1
-      }
-    },
-    "voice|missing_data|en": {
-      "flags": {
-        "numbers_loose": 2,
-        "someone_missing": 4
       },
       "n": 15,
       "ok": 14,
       "verdicts": {
         "ok": 14,
-        "text_score_words": 1
+        "text_numbers": 1
+      }
+    },
+    "voice|long_names|en": {
+      "flags": {
+        "someone_missing": 1
+      },
+      "n": 15,
+      "ok": 11,
+      "verdicts": {
+        "ok": 11,
+        "text_rollcall": 4
+      }
+    },
+    "voice|long_names|zh": {
+      "flags": {
+        "someone_missing": 15
+      },
+      "n": 15,
+      "ok": 15,
+      "verdicts": {
+        "ok": 15
+      }
+    },
+    "voice|missing_data|en": {
+      "flags": {
+        "numbers_loose": 1,
+        "someone_missing": 2
+      },
+      "n": 15,
+      "ok": 12,
+      "verdicts": {
+        "ok": 12,
+        "text_rollcall": 3
       }
     },
     "voice|missing_data|zh": {
+      "flags": {
+        "numbers_loose": 2,
+        "someone_missing": 8
+      },
+      "n": 15,
+      "ok": 15,
+      "verdicts": {
+        "ok": 15
+      }
+    },
+    "voice|stomped_loss_sr|en": {
+      "flags": {
+        "someone_missing": 4
+      },
+      "n": 15,
+      "ok": 13,
+      "verdicts": {
+        "ok": 13,
+        "text_champ": 1,
+        "text_numbers": 1
+      }
+    },
+    "voice|stomped_loss_sr|zh": {
+      "flags": {
+        "numbers_loose": 1,
+        "someone_missing": 9
+      },
+      "n": 15,
+      "ok": 14,
+      "verdicts": {
+        "ok": 14,
+        "text_rollcall": 1
+      }
+    },
+    "voice|stomped_loss|en": {
+      "flags": {
+        "numbers_loose": 1,
+        "someone_missing": 4
+      },
+      "n": 15,
+      "ok": 13,
+      "verdicts": {
+        "ok": 13,
+        "text_numbers": 1,
+        "text_score_words": 1
+      }
+    },
+    "voice|stomped_loss|zh": {
       "flags": {
         "numbers_loose": 3,
         "someone_missing": 14
@@ -374,123 +414,121 @@
         "text_too_long": 1
       }
     },
-    "voice|stomped_loss_sr|en": {
+    "voice|unknown_champ|en": {
       "flags": {
-        "someone_missing": 5
+        "numbers_loose": 1,
+        "someone_missing": 12
       },
       "n": 15,
       "ok": 12,
       "verdicts": {
         "ok": 12,
-        "text_ai_ese": 2,
-        "text_numbers": 1
-      }
-    },
-    "voice|stomped_loss_sr|zh": {
-      "flags": {
-        "someone_missing": 11
-      },
-      "n": 15,
-      "ok": 15,
-      "verdicts": {
-        "ok": 15
-      }
-    },
-    "voice|stomped_loss|en": {
-      "flags": {
-        "numbers_loose": 2,
-        "someone_missing": 1
-      },
-      "n": 15,
-      "ok": 10,
-      "verdicts": {
-        "ok": 10,
         "text_ai_ese": 1,
-        "text_numbers": 2,
-        "text_rollcall": 1,
-        "text_too_long": 1
-      }
-    },
-    "voice|stomped_loss|zh": {
-      "flags": {
-        "someone_missing": 15
-      },
-      "n": 15,
-      "ok": 15,
-      "verdicts": {
-        "ok": 15
-      }
-    },
-    "voice|unknown_champ|en": {
-      "flags": {
-        "numbers_loose": 1,
-        "someone_missing": 13
-      },
-      "n": 15,
-      "ok": 14,
-      "verdicts": {
-        "ok": 14,
+        "text_numbers": 1,
         "text_score_words": 1
       }
     },
     "voice|unknown_champ|zh": {
       "flags": {
+        "numbers_loose": 2,
         "someone_missing": 10
       },
       "n": 15,
-      "ok": 14,
+      "ok": 12,
       "verdicts": {
-        "ok": 14,
+        "ok": 12,
+        "text_rollcall": 2,
         "text_too_long": 1
       }
     },
     "voice|zero_everything|en": {
       "flags": {
-        "numbers_loose": 1,
+        "numbers_strict": 1,
         "someone_missing": 3
-      },
-      "n": 15,
-      "ok": 11,
-      "verdicts": {
-        "ok": 11,
-        "text_numbers": 1,
-        "text_rollcall": 1,
-        "text_score_words": 1,
-        "text_too_long": 1
-      }
-    },
-    "voice|zero_everything|zh": {
-      "flags": {
-        "numbers_loose": 1,
-        "someone_missing": 8
       },
       "n": 15,
       "ok": 13,
       "verdicts": {
         "ok": 13,
-        "text_numbers": 2
+        "text_ai_ese": 1,
+        "text_score_words": 1
+      }
+    },
+    "voice|zero_everything|zh": {
+      "flags": {
+        "someone_missing": 9
+      },
+      "n": 15,
+      "ok": 14,
+      "verdicts": {
+        "ok": 14,
+        "text_champ": 1
       }
     }
   },
   "drops_vs_previous": [
     {
-      "item": "comments|long_names|zh",
+      "item": "comments|aram_win|zh",
+      "pp": -20.0
+    },
+    {
+      "item": "comments|arena_top|zh",
+      "pp": -20.0
+    },
+    {
+      "item": "comments|blowout_win|zh",
       "pp": -40.0
     },
     {
-      "item": "voice|aram_loss|en",
+      "item": "comments|missing_data|zh",
+      "pp": -20.0
+    },
+    {
+      "item": "comments|stomped_loss_sr|zh",
+      "pp": -20.0
+    },
+    {
+      "item": "comments|unknown_champ|zh",
+      "pp": -40.0
+    },
+    {
+      "item": "comments|zero_everything|zh",
+      "pp": -40.0
+    },
+    {
+      "item": "voice|afk_teammate|zh",
       "pp": -13.3
     },
     {
-      "item": "voice|close_loss|en",
-      "pp": -26.7
+      "item": "voice|aram_win|zh",
+      "pp": -20.0
     },
     {
-      "item": "voice|stomped_loss|en",
-      "pp": -20.0
+      "item": "voice|arena_early_out|zh",
+      "pp": -13.3
+    },
+    {
+      "item": "voice|big_numbers|en",
+      "pp": -13.3
+    },
+    {
+      "item": "voice|long_names|en",
+      "pp": -13.3
+    },
+    {
+      "item": "voice|missing_data|en",
+      "pp": -13.3
+    },
+    {
+      "item": "voice|unknown_champ|en",
+      "pp": -13.3
+    },
+    {
+      "item": "voice|unknown_champ|zh",
+      "pp": -13.3
     }
   ],
-  "fingerprint": "4ce46421d073",
+  "fingerprint": "3d2c71b6c55d",
   "gate_failures": [],
   "listen": "未听",
   "model": "deepseek-flash",
@@ -499,92 +537,94 @@
   "totals": {
     "comments": {
       "alt_same": 0,
-      "alt_used": 56,
-      "fallback_rate": 0.5857,
+      "alt_used": 51,
+      "fallback_rate": 0.6714,
       "hard_incidents": [],
       "infra_error_rate": 0.0,
-      "judge_n": 66,
+      "judge_n": 69,
       "judge_skipped": {},
       "judge_skipped_rate": 0.0,
       "ms_buckets": {
-        "4_6s": 1,
-        "6_8s": 0,
-        "le_4s": 69,
+        "4_6s": 0,
+        "6_8s": 2,
+        "le_4s": 68,
         "over_8s": 0,
         "timeout": 0
       },
-      "ms_p50": 1870,
-      "ms_p95": 2927,
+      "ms_p50": 2086,
+      "ms_p95": 3359,
       "n": 70,
-      "ok": 29,
+      "ok": 23,
       "player_breakdown": {
-        "infra": 0,
-        "infra_rate": 0.0,
-        "length": 25,
-        "length_rate": 0.0781,
-        "other": 7,
-        "other_rate": 0.0219
+        "infra": 3,
+        "infra_rate": 0.0094,
+        "length": 23,
+        "length_rate": 0.0719,
+        "other": 8,
+        "other_rate": 0.025
       },
       "player_breakdown_first": {
-        "infra": 2,
-        "infra_rate": 0.0063,
-        "length": 71,
-        "length_rate": 0.2219,
-        "other": 21,
-        "other_rate": 0.0656
+        "infra": 7,
+        "infra_rate": 0.0219,
+        "length": 69,
+        "length_rate": 0.2156,
+        "other": 25,
+        "other_rate": 0.0781
       },
-      "player_fallback_rate": 0.1,
-      "player_fallback_rate_first": 0.2938,
+      "player_fallback_rate": 0.1062,
+      "player_fallback_rate_first": 0.3156,
       "players": 320,
       "reasons": {
-        "fallback": 4,
-        "partial": 37
+        "fallback": 1,
+        "partial": 46
       },
       "rewrite": {
         "games": 70,
-        "games_rewritten": 41,
-        "ms_p50": 945,
-        "ms_p95": 1390,
-        "player_fallback_rate_after": 0.1,
-        "players_asked": 94,
-        "tok_in": 87965,
-        "tok_out": 3033
+        "games_rewritten": 47,
+        "ms_p50": 967,
+        "ms_p95": 1398,
+        "player_fallback_rate_after": 0.1062,
+        "players_asked": 101,
+        "tok_in": 96353,
+        "tok_out": 3148
       },
-      "salvaged": 8,
-      "tok_in": 163730,
-      "tok_out": 20201
+      "salvaged": 17,
+      "tok_in": 165547,
+      "tok_out": 20376
     },
     "voice": {
-      "cut_rate": 0.1185,
-      "est_s_max": 19.91,
+      "cut_rate": 0.1291,
+      "est_s_max": 19.98,
       "est_s_mean": 14.85,
-      "fallback_rate": 0.1357,
-      "fallback_rate_mean": 0.1357,
+      "fallback_rate": 0.1333,
+      "fallback_rate_mean": 0.1333,
       "hard_incidents": [],
       "infra_error_rate": 0.0,
-      "judge_n": 363,
+      "judge_n": 365,
       "judge_skipped": {},
       "judge_skipped_rate": 0.0,
-      "ms_p50": 882,
-      "ms_p95": 1322,
+      "ms_p50": 986,
+      "ms_p95": 1415,
       "n": 420,
-      "ok": 363,
+      "ok": 364,
       "reasons": {
-        "text_ai_ese": 5,
-        "text_mode": 9,
-        "text_numbers": 18,
-        "text_rollcall": 12,
-        "text_score_words": 7,
-        "text_tone": 1,
+        "text_ai_ese": 6,
+        "text_champ": 3,
+        "text_judge": 1,
+        "text_mode": 5,
+        "text_numbers": 14,
+        "text_parrot": 1,
+        "text_rollcall": 18,
+        "text_score_words": 3,
         "text_too_long": 5
       },
       "rounds": [
-        0.1286,
-        0.1357,
-        0.1429
+        0.15,
+        0.1,
+        0.15
       ],
-      "tok_in": 775345,
-      "tok_out": 25802
+      "tok_in": 776015,
+      "tok_out": 25741
     }
   }
 }
