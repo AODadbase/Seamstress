@@ -33,10 +33,11 @@ def test_pool_file_ships_and_every_entry_is_valid():
     assert isinstance(lines, list) and len(lines) >= 100
     bad = [(o.get("id") if isinstance(o, dict) else o, C.valid_line(o)) for o in lines if C.valid_line(o)]
     assert not bad, bad[:10]
-    assert len(C.load_pool(POOL)) == len(lines)                      # 加载时一条都没被跳过
+    # 加载时一条都没被跳过（代称那一组单独放在 alias_pool 里，平时的选句挑不到）
+    assert len(C.load_pool(POOL)) + len(C.alias_pool(POOL)) == len(lines)
     assert {o["mode"] for o in lines} <= set(C.MODES) and {o["band"] for o in lines} <= set(C.BANDS)
     assert {o["result"] for o in lines} <= set(C.RESULTS)
-    assert {o["trigger"] for o in lines} <= set(C.TOP_TRIGGERS + C.BOTTOM_TRIGGERS)
+    assert {o["trigger"] for o in lines} <= set(C.TOP_TRIGGERS + C.BOTTOM_TRIGGERS + (C.ALIAS_TRIGGER,))
     for spec in ("Seamstress_win.spec", "Seamstress_mac.spec"):       # 两个安装包都带上这个文件
         s = open(os.path.join(ROOT, "packaging", spec), encoding="utf-8").read()
         assert '"commentary_pool.json"), "seamstress")' in s, spec

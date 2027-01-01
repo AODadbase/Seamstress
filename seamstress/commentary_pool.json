@@ -6055,5 +6055,280 @@
   "trigger": "mediocre",
   "zh": "还差点意思，下把再来。",
   "en": "Not quite there. Go again."
+ },
+ {
+  "id": "any-bottom-alias-l01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "alias",
+  "zh": "这把打得很{代称}。",
+  "en": "Played like a true {代称}.",
+  "requires": [
+   "alias"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-l02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "alias",
+  "zh": "{代称}附体，队友替你道歉。",
+  "en": "{代称} mode on. Team apologizes.",
+  "requires": [
+   "alias"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-l03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "alias",
+  "zh": "死得比兵还密，像{代称}。",
+  "en": "Died more than minions. So {代称}.",
+  "requires": [
+   "alias",
+   "alias:feed"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-l04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "alias",
+  "zh": "鉴定为：{代称}本色。",
+  "en": "Verdict: pure {代称}.",
+  "requires": [
+   "alias"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-l05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "alias",
+  "zh": "这数据，{代称}看了都摇头。",
+  "en": "Stats so bad even {代称} winced.",
+  "requires": [
+   "alias"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-l06",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "alias",
+  "zh": "你这把{代称}含量拉满。",
+  "en": "Max {代称} content this game.",
+  "requires": [
+   "alias"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-w01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "alias",
+  "zh": "赢了，但打得像{代称}。",
+  "en": "Won, but played like {代称}.",
+  "requires": [
+   "alias"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-w02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "alias",
+  "zh": "队友带飞了一只{代称}。",
+  "en": "The team carried a {代称}.",
+  "requires": [
+   "alias"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-w03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "alias",
+  "zh": "赢是队友的，{代称}是你的。",
+  "en": "Win: theirs. {代称}: yours.",
+  "requires": [
+   "alias"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-w04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "alias",
+  "zh": "胜利掩盖不了{代称}味。",
+  "en": "A win can't hide the {代称}.",
+  "requires": [
+   "alias"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-w05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "alias",
+  "zh": "{代称}也能赢，谢谢队友。",
+  "en": "Even {代称} wins. Thank the team.",
+  "requires": [
+   "alias"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-w06",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "alias",
+  "zh": "{代称}一路被扛到终点。",
+  "en": "{代称}, hauled all the way home.",
+  "requires": [
+   "alias"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-a01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "alias",
+  "zh": "{代称}浓度超标。",
+  "en": "{代称} levels off the charts.",
+  "requires": [
+   "alias"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-hl01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "alias",
+  "zh": "{代称}玩{英雄}，菜中菜。",
+  "en": "{代称} on {英雄}. Rock bottom.",
+  "requires": [
+   "alias",
+   "alias:heavy"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-hl02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "alias",
+  "zh": "{英雄}在你手里成了{代称}。",
+  "en": "Your {英雄} turned into {代称}.",
+  "requires": [
+   "alias",
+   "alias:heavy"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-hl03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "alias",
+  "zh": "这把{英雄}，纯纯{代称}。",
+  "en": "This {英雄}? Pure {代称}.",
+  "requires": [
+   "alias",
+   "alias:heavy"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-hl04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "alias",
+  "zh": "满配{代称}：{英雄}版。",
+  "en": "Full {代称} kit: {英雄} edition.",
+  "requires": [
+   "alias",
+   "alias:heavy"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-hw01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "alias",
+  "zh": "赢了，{英雄}依旧{代称}。",
+  "en": "Won. Still a {代称} {英雄}.",
+  "requires": [
+   "alias",
+   "alias:heavy"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-hw02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "alias",
+  "zh": "躺赢的{英雄}{代称}。",
+  "en": "A free-win {英雄} {代称}.",
+  "requires": [
+   "alias",
+   "alias:heavy"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-hw03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "alias",
+  "zh": "队友扛着{代称}{英雄}赢了。",
+  "en": "Team hauled a {代称} {英雄} home.",
+  "requires": [
+   "alias",
+   "alias:heavy"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-hw04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "alias",
+  "zh": "洗不掉{英雄}的{代称}味。",
+  "en": "Can't wash the {代称} off {英雄}.",
+  "requires": [
+   "alias",
+   "alias:heavy"
+  ]
+ },
+ {
+  "id": "any-bottom-alias-hb01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "alias",
+  "zh": "铃铛没捡，{代称}捡满了。",
+  "en": "Skipped chimes, maxed {代称}.",
+  "requires": [
+   "alias",
+   "alias:heavy",
+   "alias:bard"
+  ]
  }
 ]
