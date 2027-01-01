@@ -19,6 +19,7 @@
   不是禁用 / 静音的样子（蓝白填充改 --gwen-hi；静音在海报里也真的变灰）；海报 < 1100（960 / 720）音量滑轨常显一行，键盘 / 读屏 / 鼠标都能用。
 - PR-8a 静态修复（ui-critic/reviews/landing-pr7d-sxs.md 1、2）：卡片名逐字字框到右上折角 ≥ 4px、到圆钮 / 关掉的空心圈 ≥ 4px（5 个尺寸 × 五种语言 × 三套主题）；
   场景大字字形像素到眉标（「客户端」组标签 +「正在播放」）≥ 8px（同一矩阵 × 大厅 / BP 载入 / 远古龙）。
+- PR-8b（ui-critic/reviews/landing-pr8a-sxs.md 1、2）：卡片名到折角 / 圆钮 4 → 8px（空心圈仍 ≥ 4px）；1440 / 1920 卡片名字框顶到块顶布边 ≥ 4px（1440 zh 卡名上移的回归）。
 每个量法都带一次「故意弄坏」的反例（剪刀挪进歌名、主题换回深蓝、大字盒放宽），证明它量得出来。"""
 import io
 import json
@@ -1077,8 +1078,9 @@ def test_volume_slider_inline_below_1100(env, real, w, h, lang):
 
 
 # ---------------- PR-8a 静态修复（ui-critic/reviews/landing-pr7d-sxs.md 1、2 / pr7c 2：连续三轮） ----------------
-FOLD_CLEAR = 4          # 卡片名的每个字框到右上折角（翻过来的那半块）≥ 4px
-BTN_CLEAR = 4           # 卡片名的每个字框到右下圆钮 / 关掉的空心圈 ≥ 4px
+FOLD_CLEAR = 8          # 卡片名的每个字框到右上折角（翻过来的那半块）≥ 8px（PR-8b：原来 4，评审 pr8a 2「5px 肉眼等于贴着」）
+BTN_CLEAR = 8           # 卡片名的每个字框到右下圆钮 ≥ 8px（PR-8b：原来 4）
+RING_CLEAR = 4          # 卡片名的每个字框到关掉那块状态前的空心圈 ≥ 4px（不变：960 档它就是名字下面那一行状态的行首，跟名字隔的是行距）
 KICKER_CLEAR = 8        # 场景大字的字形像素到眉标（组标签「客户端」+「正在播放」）≥ 8px
 LANGS5 = ["zh", "en", "ja", "es", "ko"]
 
@@ -1108,7 +1110,9 @@ CARD_CLEAR = r"""() => [...document.querySelectorAll('#lgroups .lg-card')].map(c
 @pytest.mark.parametrize("lang", LANGS5)
 def test_card_names_clear_of_fold_and_button(env, real, w, h, lang):
     """评审 pr7d 1（5/5，连续三轮）：长卡名压到右上折角或播放钮（ja「ファーストブラッド」「エルダードラゴン」「ピック / ロード」、en「Draft / Loading」）。
-    5 个尺寸 × 中 / 英 / 日 / 西 / 韩 × 三套主题 × 15 块：名字的每个字框到折角三角形 ≥ FOLD_CLEAR、到圆钮 / 关掉的空心圈 ≥ BTN_CLEAR，名字不省略。
+    5 个尺寸 × 中 / 英 / 日 / 西 / 韩 × 三套主题 × 15 块：名字的每个字框到折角三角形 ≥ FOLD_CLEAR、到圆钮 ≥ BTN_CLEAR、到关掉的空心圈 ≥ RING_CLEAR，名字不省略。
+    PR-8b（评审 pr8a 2，日文 5/5 仍说贴着）：折角 / 圆钮 4 → 8px；1280 档圆钮 28 → 24（--act 跟块高走），720 档名字到圆钮那一格 7 → 8px。
+    反例追加：名字右外边距改回 PR-8a 的 --fd − 5px（1280 非中文）→ 量得出折角 < 8；1280 圆钮放回 28px → 量得出 < 8；720 列距放回 7px → 量得出 < 8。
     ≥ 1200 档：名字右边留出整个折角的宽 + 4px（原来只留 .35 折角，最宽的名字伸进折角下面），名字行往上收、块的上下内边距收一点（原来名字行 + 圆钮比块高，圆钮顶进名字行）。
     反例（1280）：名字右边距改回 .35 折角 → 量得出压折角（中文名字短、列宽有富余，这一条只在别的语言）；块内边距 / 名字上边距改回原来的 → 量得出顶圆钮（五种语言）。"""
     S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
@@ -1126,7 +1130,7 @@ def test_card_names_clear_of_fold_and_button(env, real, w, h, lang):
             if x["fold"] < FOLD_CLEAR:
                 bad.append((th, x["t"], "fold", round(x["fold"], 2)))
             for k, d in x["slots"]:
-                if d < BTN_CLEAR:
+                if d < (BTN_CLEAR if k == "btn" else RING_CLEAR):
                     bad.append((th, x["t"], k, round(d, 2)))
     assert not bad, bad[:10]
     if (w, h) == (1280, 800):
@@ -1135,10 +1139,59 @@ def test_card_names_clear_of_fold_and_button(env, real, w, h, lang):
             S.js("() => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-name{max-width:calc(100% - var(--fd) * .35)!important;margin-right:calc(var(--fd) * .35)!important}'; }")
             _frame(S)
             assert min(x["fold"] for x in S.js(CARD_CLEAR)) < FOLD_CLEAR, "反例：右边只留 .35 折角应该量得出压折角"
+            S.js("() => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-name{max-width:calc(100% - var(--fd) + 5px)!important;margin-right:calc(var(--fd) - 5px)!important}'; }")
+            _frame(S)
+            assert min(x["fold"] for x in S.js(CARD_CLEAR)) < FOLD_CLEAR, "反例：PR-8a 的折角宽 + 5px 应该量得出 < 8"
+        S.js("() => { document.getElementById('mc').textContent = 'html[data-look=poster] .lkr{--act:28px!important}'; }")
+        _frame(S)
+        assert min(d for x in S.js(CARD_CLEAR) for k, d in x["slots"] if k == "btn") < BTN_CLEAR, "反例：1280 圆钮放回 28px 应该量得出 < 8"
         S.js("""() => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-card{padding-top:calc(var(--tile-h) * .14)!important;padding-bottom:calc(var(--tile-h) * .12)!important}'
           + ' html[data-look=poster] #lgroups .lg-name{margin-top:calc(var(--fd) * .2)!important}'; }""")
         _frame(S)
         assert min(d for x in S.js(CARD_CLEAR) for k, d in x["slots"] if k == "btn") < BTN_CLEAR, "反例：原来的内边距应该量得出顶圆钮"
+        S.js("() => document.getElementById('mc').remove()")
+    if (w, h) == (720, 450) and lang in ("en", "ja", "es"):            # 中 / 韩名字短，列宽有富余，这条反例只在长名字的语言
+        S.js("() => { const s = document.createElement('style'); s.id = 'mc'; s.textContent = 'html[data-look=poster] #lgroups .lg-card{column-gap:7px!important}'; document.head.append(s); }")
+        _frame(S)
+        assert min(d for x in S.js(CARD_CLEAR) for k, d in x["slots"] if k == "btn") < BTN_CLEAR, "反例：720 列距放回 7px 应该量得出 < 8"
+        S.js("() => document.getElementById('mc').remove()")
+    assert S.P.errs == []
+    S.close()
+
+
+# PR-8b（评审 pr8a 1，1440 zh 3/5 选旧版「卡名离卡顶更近、更挤」）：名字逐字字框的顶到块顶那条组色布边（::after 内缩 --bw + 高 .4 折角）的底
+NAME_TOP = r"""() => [...document.querySelectorAll('#lgroups .lg-card')].map(c => {
+  const n = c.querySelector('.lg-name'), cr = c.getBoundingClientRect();
+  const nob = getComputedStyle(c).getPropertyValue('--band').trim() === 'transparent';   // 正在放 / 关掉 / 没配歌：不画布边，只算描边
+  const pr = document.createElement('i'); pr.style.cssText = 'position:absolute;width:calc(' + (nob ? '' : 'var(--fd) * .4 + ') + 'var(--bw));height:0'; c.appendChild(pr); const band = pr.getBoundingClientRect().width; pr.remove();
+  let top = Infinity; const tw = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t;
+  while ((t = tw.nextNode())) for (let i = 0; i < t.length; i++) { if (/\s/.test(t.data[i])) continue;
+    const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, i + 1); const r = rg.getBoundingClientRect(); if (r.width > 0) top = Math.min(top, r.top); }
+  return {t: n.textContent, gap: top - cr.top - band};
+})"""
+NAME_BAND_CLEAR = 4     # ≥ 1440 档：名字字框顶到布边底 ≥ 4px（PR-8a 把名字行贴上内边距后 1440 只剩 ~1px；PR-8a 以前 ~6px）
+
+
+@pytest.mark.parametrize("w,h", [(1440, 900), (1920, 1080)])
+@pytest.mark.parametrize("lang", LANGS5)
+def test_card_names_not_cramped_to_top(env, real, w, h, lang):
+    """评审 pr8a 1（3/5 选旧版）：PR-8a 为了 1280 的圆钮把名字行贴上块的上内边距（去掉 .2 折角的下移、内边距 .14 → .12），1440 / 1920 跟着上移 ~5px，
+    名字几乎贴着块顶的组色布边。PR-8b：名字行的上外边距 = min(原来的 .02 块高 + .2 折角, 到圆钮的竖向余量)，1440 / 1920 回到（几乎）原来的位置。
+    1440 / 1920 × 五种语言 × 三套主题 × 15 块：名字字框顶到布边底 ≥ NAME_BAND_CLEAR。反例（1440）：上外边距改回 0（PR-8a）→ 量得出 < NAME_BAND_CLEAR。"""
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
+    S.polls(2)
+    got = []
+    for th in THEMES:
+        _theme(S, th)
+        _frame(S)
+        r = S.js(NAME_TOP)
+        assert len(r) == 15, r
+        got += [(th, x["t"], round(x["gap"], 2)) for x in r]
+    assert min(g for _, _, g in got) >= NAME_BAND_CLEAR, sorted(got, key=lambda x: x[2])[:4]
+    if w == 1440:
+        S.js("() => { const s = document.createElement('style'); s.id = 'mc'; s.textContent = 'html[data-look=poster] #lgroups .lg-name{margin-top:0!important}'; document.head.append(s); }")
+        _frame(S)
+        assert min(x["gap"] for x in S.js(NAME_TOP)) < NAME_BAND_CLEAR, "反例：PR-8a 的名字行贴上内边距应该量得出 < 4"
         S.js("() => document.getElementById('mc').remove()")
     assert S.P.errs == []
     S.close()
