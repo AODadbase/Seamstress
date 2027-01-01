@@ -1,7 +1,7 @@
 """PR-6（丝绸动效）对经典 / 海报切页零影响的证据（PM 2026-12-30：nav.js 加了 NAV.enterMode，要证明经典的切页逐像素、逐帧时序都没变）。
 
 做法：同一个页面开两次，一次用仓库里现在的 nav.js，一次把 nav.js 换成「去掉 PR-6 那几处改动」的版本（MAIN_HUNKS 逐条反向替换，每条必须正好命中一次；
-本地核对过：反向替换的结果和 main@da1573e 的 nav.js 逐字节相同，见 PR 正文）。冻结时钟（__moManual），每 16ms 推一帧、截整页，
+本地核对过：反向替换的结果和 main@74ef53c 的 nav.js 逐字节相同，见 PR 正文）。冻结时钟（__moManual），每 16ms 推一帧、截整页，
 依次走经典 / 海报下全部切页入口：启动后第一次点击（剪刀档）、之后的点击（点击档，先退后进）、快捷键（fade）、横扫（剪刀档）、
 先退后进中途反向（打断），full / lite / off 三档。两边每一帧必须逐像素相同（超出 PM 裁定 ⑤ 那组光栅噪声容差的帧 = 0，见 run_pair 上面的注释），
 每一段从开始到 NAV 不忙的帧数相同，
@@ -39,7 +39,7 @@ MAIN_HUNKS = [
      "function swapSwitch(from, to, opts, st) {"),
     ("const delay = cont ? 0 : seq ? out : D.enterPageDelay,", "const delay = cont ? 0 : D.enterPageDelay,"),
 ]
-# main@da1573e 的 nav.js（反向替换的结果应当和它逐字节相同；本地有 git 时核对，见 test_main_nav_reconstruction）
+# main@74ef53c 的 nav.js（反向替换的结果应当和它逐字节相同；本地有 git 时核对，见 test_main_nav_reconstruction）
 MAIN_NAV_SHA256 = "cdc913615c734738c03932a50686001583ab56155c83517b3fcf9de9c8905dc3"
 
 
@@ -174,11 +174,11 @@ def run_pair(A, B, limit=90):
 
 
 def test_main_nav_reconstruction():
-    """反向替换后不再有 PR-6 的钩子；仓库里有 main 的对象时，逐字节等于 main@da1573e 的 nav.js。"""
+    """反向替换后不再有 PR-6 的钩子；仓库里有 main 的对象时，逐字节等于 main@74ef53c 的 nav.js。"""
     s = main_nav()
     import subprocess
     try:
-        ref = subprocess.run(["git", "show", "da1573e:seamstress/ui/nav.js"], cwd=E.ROOT, capture_output=True, timeout=20)
+        ref = subprocess.run(["git", "show", "74ef53c:seamstress/ui/nav.js"], cwd=E.ROOT, capture_output=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
         ref = None
     if ref is not None and ref.returncode == 0:
