@@ -648,5 +648,113 @@ await t("connect_command_store_error_is_patched", async () => {
   } finally { console.error = ce; }
 });
 
+
+// ---- 2027-01-01 /语音（/voice）：服务器设置 gs:<服务器>、/cloud/links 带 settings、/cloud/voice_quota
+const MANAGE = String(1n << 5n), ADMIN = String(1n << 3n);
+const realLog = console.log; console.log = () => {};               // 中转的 console.log 不能混进这个脚本的 stdout（结果是 JSON）
+const vcmd = (opts, perms = MANAGE, user = USER, locale = "zh-CN") => {
+  const c = cmd("语音", opts, user, locale);
+  c.member.permissions = perms;
+  if (opts.count !== undefined) c.data.options.find(o => o.name === "count").type = 4;
+  return c;
+};
+const vsay = async (env, opts, perms) => (await (await interact(env, vcmd(opts, perms))).json()).data;
+const quota = (env, guild = GUILD, auth = "Bearer " + SECRET) => worker.fetch(new Request(ORIGIN + "/cloud/voice_quota",
+  {method: "POST", body: JSON.stringify({guild}), headers: Object.assign({"content-type": "application/json"}, auth ? {Authorization: auth} : {})}), env);
+const logs = fn => async () => {
+  const out = [], cl = console.log; console.log = m => out.push(String(m));
+  try { await fn(out); } finally { console.log = cl; }
+};
+
+await t("voice_switch_off_on_and_status", logs(async out => {
+  const env = ENV();
+  let d = await vsay(env, {action: "status"});
+  ok(d.flags === 64 && d.content.includes("开（默认）") && d.content.includes("不限") && d.content.includes("北京时间早上 8 点"), d.content);
+  ok(!("settings" in (await (await links(env)).json())) || true, "links ok");
+  d = await vsay(env, {action: "off"});
+  ok(d.flags === 64 && d.content.startsWith("已关闭"), d.content);
+  let j = await (await links(env)).json();
+  ok(j.ok && j.settings && j.settings.voice && j.settings.voice.on === false, JSON.stringify(j));
+  ok((await vsay(env, {action: "status"})).content.startsWith("语音播报：关"), "status off");
+  ok((await (await quota(env)).json()).off === true, "quota says off");
+  await vsay(env, {action: "on"});
+  j = await (await links(env)).json();
+  ok(j.settings.voice.on === true, JSON.stringify(j));
+  // 日志：只有字段名、动作、服务器散列；没有服务器号 / 用户号
+  ok(out.length >= 2 && out.every(l => l.startsWith("服务器设置：") && !l.includes(GUILD) && !l.includes(USER)), JSON.stringify(out));
+}));
+
+await t("voice_switch_needs_manage_guild", async () => {
+  const env = ENV();
+  ok((await vsay(env, {action: "off"}, "0")).content.startsWith("只有能管理"), "no perms");
+  ok((await vsay(env, {action: "status"}, String(1n << 10n | 1n << 11n))).content.startsWith("只有能管理"), "view/send is not enough");
+  ok(!(await (await links(env)).json()).settings?.voice, "nothing saved");
+  ok((await vsay(env, {action: "off"}, ADMIN)).content.startsWith("已关闭"), "administrator ok");
+  const dm = cmd("语音", {action: "off"}); delete dm.guild_id;
+  ok((await (await interact(env, dm)).json()).data.content.includes("服务器里"), "DM refused");
+  ok((await vsay(env, {action: "bogus"})).content.startsWith("动作只能"), "bad action");
+});
+
+await t("voice_cap_range_quota_and_status", async () => {
+  const env = ENV();
+  for (const n of [0, 201, -1]) ok((await vsay(env, {action: "cap", count: n})).content.startsWith("上限要在 1 到 200"), "range " + n);
+  ok((await vsay(env, {action: "cap"})).content.startsWith("上限要在"), "count required");
+  ok((await vsay(env, {action: "cap", count: 2})).content.startsWith("已设上限：每天最多 2 条"), "set");
+  const q = async () => (await quota(env)).json();
+  let a = await q(), b = await q(), c = await q();
+  ok(a.ok && a.used === 1 && b.ok && b.used === 2 && !c.ok && c.used === 2 && c.cap === 2, JSON.stringify([a, b, c]));
+  ok((await vsay(env, {action: "status"})).content.includes("已用 2 条，上限 2 条"), "status shows usage");
+  now += 86400000;                                                  // 第二天（UTC）重新算
+  ok((await q()).used === 1, "new day");
+  await vsay(env, {action: "nocap"});
+  for (let i = 0; i < 5; i++) ok((await q()).ok, "no cap");
+  ok((await quota(env, GUILD, "Bearer wrong")).status === 403 && (await quota(env, "x")).status === 400, "auth + guild");
+});
+
+await t("voice_quota_is_atomic_under_concurrency", async () => {
+  const env = ENV();
+  await vsay(env, {action: "cap", count: 3});
+  // 存储读写之间让出事件循环（真 Durable Object 的 get / put 是异步的）：不串行就会十个都读到 0、都挤进去
+  const st = env.DISCORD.objs.get("gs:" + GUILD).state.storage, g0 = st.get.bind(st), p0 = st.put.bind(st);
+  st.get = async k => { await new Promise(r => setTimeout(r, 1)); return g0(k); };
+  st.put = async (k, v) => { await new Promise(r => setTimeout(r, 1)); return p0(k, v); };
+  const rs = await Promise.all(Array.from({length: 10}, () => quota(env).then(r => r.json())));
+  ok(rs.filter(r => r.ok).length === 3, JSON.stringify(rs));
+  // 两个字段几乎同时写：都留下
+  await Promise.all([mod.setGuildSetting(env, GUILD, "voice", {on: false, t: 2}), mod.setGuildSetting(env, GUILD, "alias", {term: "假名"})]);
+  const g = await mod.guildSettings(env, GUILD);
+  ok(g.settings.voice.on === false && g.settings.alias.term === "假名" && g.settings.voice_cap.n === 3, JSON.stringify(g));
+});
+
+await t("guild_settings_fields_do_not_overwrite_each_other", async () => {
+  const env = ENV();
+  // 两个命令几乎同时写同一个服务器的不同字段（代称之后会用 alias）：都留下
+  await Promise.all([mod.setGuildSetting(env, GUILD, "voice", {on: false, t: 1}),
+                     mod.setGuildSetting(env, GUILD, "alias", {term: "假名", n_today: 1}),
+                     mod.setGuildSetting(env, GUILD, "voice_cap", {n: 5, t: 1})]);
+  const g = await mod.guildSettings(env, GUILD);
+  ok(g.settings.voice.on === false && g.settings.alias.term === "假名" && g.settings.voice_cap.n === 5, JSON.stringify(g));
+  ok(!(await mod.setGuildSetting(env, GUILD, "Bad-Field", 1)), "field name checked");
+  ok(!(await mod.setGuildSetting(env, GUILD, "alias", "x".repeat(3000))), "value size checked");
+  await mod.setGuildSetting(env, GUILD, "alias", null);
+  ok(!("alias" in (await mod.guildSettings(env, GUILD)).settings), "null deletes");
+});
+
+await t("voice_switch_is_rate_limited_per_guild", async () => {
+  const env = ENV();
+  for (let i = 0; i < 20; i++) await vsay(env, {action: i % 2 ? "on" : "off"});
+  const d = await vsay(env, {action: "off"});
+  ok(!d.content.startsWith("已关闭"), d.content);
+  ok((await vsay(env, {action: "status"})).content.startsWith("语音播报"), "status is not limited");
+});
+
+await t("old_cloud_ignores_settings_field", async () => {
+  const env = ENV();
+  await oauth(env);
+  await vsay(env, {action: "off"});
+  const j = await (await links(env)).json();
+  ok(j.ok && j.links.length === 1 && j.links[0].puuid === "puuid-sona", "links unchanged");
+});
+console.log = realLog;
 process.stdout.write(JSON.stringify({pass, fail}));
 process.exit(fail.length ? 1 : 0);

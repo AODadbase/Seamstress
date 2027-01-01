@@ -74,6 +74,26 @@ def _recent_options(zh: bool, max_count: int = 30) -> list:
     ]
 
 
+MANAGE_GUILD = str(1 << 5)      # default_member_permissions：只有「管理服务器」的人在命令列表里看得到（中转再验一次）
+
+
+def _voice_options(zh: bool) -> list:
+    """/语音 /voice：动作（开 / 关 / 状态 / 上限 / 取消上限）+ 上限条数（1–200，只在「上限」时用）。"""
+    def d(zh_text, en_text, tw_text):
+        return {"description": zh_text} if zh else {"description": en_text, "description_localizations": {"zh-CN": zh_text, "zh-TW": tw_text}}
+    return [
+        {"type": 3, "name": "action", "required": True, **d("开 / 关 / 看状态 / 设每日 AI 语音上限 / 取消上限",
+                                                             "On / off / status / set daily AI voice limit / remove limit",
+                                                             "開 / 關 / 看狀態 / 設每日 AI 語音上限 / 取消上限"),
+         "choices": [_choice(zh, "on", "开", "On", "開"), _choice(zh, "off", "关", "Off", "關"),
+                     _choice(zh, "status", "状态", "Status", "狀態"), _choice(zh, "cap", "上限", "Daily limit", "上限"),
+                     _choice(zh, "nocap", "取消上限", "Remove limit", "取消上限")]},
+        {"type": 4, "name": "count", "required": False, "min_value": 1, "max_value": 200,
+         **d("每天最多几条 AI 语音（只在「上限」时填），超过的念经典台词", "AI voice lines per day (for Daily limit); after that, classic lines",
+             "每天最多幾條 AI 語音（只在「上限」時填），超過的念經典台詞")},
+    ]
+
+
 def commands(max_count: int = 30) -> list:
     return [
         {"name": "link", "type": 1, "description": "Link your Riot ID so match reports are posted automatically",
@@ -102,6 +122,12 @@ def commands(max_count: int = 30) -> list:
          "description_localizations": {"zh-CN": "下载最新版 Seamstress（自动识别 Windows / Mac）", "zh-TW": "下載最新版 Seamstress（自動識別 Windows / Mac）"},
          **GUILD_ONLY},
         {"name": "下载", "type": 1, "description": "下载最新版 Seamstress（自动识别 Windows / Mac）", **GUILD_ONLY},
+        # 2027-01-01：管理员按服务器开关云端语音播报、设每日 AI 语音上限（中转存、云端读；关着文字战报照发）
+        {"name": "voice", "type": 1, "description": "Turn the bot's voice announcements on or off for this server",
+         "description_localizations": {"zh-CN": "开关这个服务器的语音播报、设每日 AI 语音上限", "zh-TW": "開關這個伺服器的語音播報、設每日 AI 語音上限"},
+         "options": _voice_options(False), "default_member_permissions": MANAGE_GUILD, **GUILD_ONLY},
+        {"name": "语音", "type": 1, "description": "开关这个服务器的语音播报、设每日 AI 语音上限",
+         "options": _voice_options(True), "default_member_permissions": MANAGE_GUILD, **GUILD_ONLY},
     ]
 
 

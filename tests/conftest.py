@@ -73,6 +73,8 @@ def _titles_offline(monkeypatch):
     def offline(self, pids):
         raise RuntimeError("tests run offline")
     monkeypatch.setattr(cloud_main.CloudBot, "_titles_get", offline)
+    # /语音 上限：写 AI 稿之前问中转的默认实现在测试里当「旧中转」（None，照常写）；要测它的用例自己换 bot.voice_quota
+    monkeypatch.setattr(cloud_main.CloudBot, "voice_quota", lambda self, guild_id: None)
 
 
 @pytest.fixture(autouse=True)
