@@ -65,23 +65,36 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     return s;
   }
 
-  // 针走一趟（换场景 / 换歌共用，pr6b）：提交那一帧从波形左端起针，--d-base（≤ 300ms，评审硬问题 4）--ease-sew 领着新丝带提亮，pr6j：丝带一直满亮满高（形状 --d-fast 从旧变新，见 morphOn），针只管针后提亮（pr6k：最后 35% 的路上淡到静止亮度，music.js SWEEP_OUT）；
+  // 针走一趟（换场景 / 换歌共用，pr6b）：提交那一帧从波形左端起针，--d-base（≤ 300ms，评审硬问题 4）--ease-sew 领着新丝带提亮，pr6j：丝带一直满亮满高（形状 --d-fast 从旧变新，见 morphOn），针只管针后提亮（pr6l：走到右端起 --d-anticip 淡完，见下）；
   // 走完 --d-exit-bar 淡出。手缝：上下穿布 ±3.5px、±12°，5 个半针
-  // pr6k（评审 landing-pr6j-motion 遗留 ④，两轮 3/5：扫光走完那一帧亮的那段一下没了，333–467ms 丝带读成「暗了一截、拖尾」）：
-  //   换场景 / 换歌（变形中，G.lo）针后那段提亮的透明度乘 G.hl——针走的最后 40%（--d-base 的 40% ≈ 88ms，5 帧）匀速淡到 0。按时间不按针的位置：
-  //   --ease-sew 收尾时针几乎不动，按位置淡会挤在两三帧里
-  const SWEEP_OUT = .4;
+  // pr6k（评审 landing-pr6j-motion 遗留 ④）：换场景 / 换歌（G.lo）针后那段提亮的透明度乘 G.hl，淡到静止亮度（不在走完那一帧一步掉回去）。
+  // pr6l（评审 landing-pr6k-motion song ①，第三轮：针 / 亮头走到右端以后还挂到 467–483ms——--ease-sew 收尾针几乎不动、再 --d-exit-bar --ease-exit 慢慢淡）：
+  //   换场景 / 换歌时针照旧 --d-base --ease-sew 走，但走到右端（x ≥ 波形宽）那一刻起只留 --d-anticip（60ms）：针和亮头匀速淡到 0，
+  //   淡完那一帧门控复位、整段结束（不再等 --ease-sew 的尾巴、不再另起 --d-exit-bar）。到右端的时刻按 --ease-sew 反解（这趟开始时量一次波形宽）。
+  //   一帧变化：亮头 .85 × (16.7 / 60) ≈ .24、针 ≈ .28（≤ .35）。起线（play，没有 G.lo）照旧。
+  function reachAt(es, y) { let a = 0, b = 1; for (let i = 0; i < 24; i++) { const m = (a + b) / 2; if (es(m) < y) a = m; else b = m; } return b; }
   function stitchSegs(segs, nodes, t0, ease) {
-    const e = ST.el, d = D(), G = MO.G, nd = needle(e.wave); nodes.push(nd);
-    if (G.lo) segs.push({t: t0, d: d.fast, e: E.sew, fn: k => { if (G.lo) { G.x = k; STAGE.repaint(); } }});   // pr6j：旧形状 → 新形状（--ease-sew 慢起，一帧 ≤ .35，见 morphOn）
+    const e = ST.el, d = D(), G = MO.G, nd = needle(e.wave), es = ease || E.sew; nodes.push(nd);
+    const pos = k => { const ww = ST.waveW || 1, x = k * (ww + 40); return {ww, x}; };
+    const bob = r => `${(-3.5 * Math.abs(Math.sin(r * Math.PI * 5.5))).toFixed(2)}px) rotate(${(-12 * Math.cos(r * Math.PI * 5.5)).toFixed(1)}deg)`;
+    if (G.lo) {
+      segs.push({t: t0, d: d.fast, e: E.sew, fn: k => { if (G.lo) { G.x = k; STAGE.repaint(); } }});   // pr6j：旧形状 → 新形状（--ease-sew 慢起，一帧 ≤ .35，见 morphOn）
+      const ww0 = ST.waveW || 1, tr = d.base * reachAt(es, ww0 / (ww0 + 40)), tail = d.anticip;
+      segs.push({t: t0, d: tr + tail, fn: (_, q) => {                   // 匀速时间轴：τ < tr 针走（--ease-sew，按 --d-base 算），τ ≥ tr 针停在右端、针和亮头 --d-anticip 淡完
+        const tau = q * (tr + tail), r = Math.min(1, tau / d.base), {ww, x} = pos(es(r)), f = Math.max(0, Math.min(1, (tau - tr) / tail));
+        G.front = x / ww; G.hl = 1 - f;
+        if (q >= 1) { G.base = 1; G.front = 1; G.lo = 0; G.x = 1; G.hl = 1; G.ghost = null; }
+        op(nd, q >= 1 ? 0 : 1 - f); tf(nd, `translate(${Math.min(ww, x).toFixed(1)}px,${bob(r)}`);
+        STAGE.repaint();
+      }});
+      return;
+    }
     segs.push(
-      {t: t0, d: d.base, e: ease || E.sew, fn: (k, r) => {
-        const ww = ST.waveW || 1, x = k * (ww + 40);
+      {t: t0, d: d.base, e: es, fn: (k, r) => {
+        const {ww, x} = pos(k);
         G.front = k >= 1 ? 1 : x / ww;
-        if (G.lo) G.hl = Math.max(0, Math.min(1, (1 - r) / SWEEP_OUT));  // pr6k 遗留 ④：针后提亮在最后 SWEEP_OUT 的时间里匀速淡到 0，走完那一帧 = 静止亮度
         if (k >= 1) { G.base = 1; G.lo = 0; G.x = 1; G.hl = 1; G.ghost = null; }
-        const bob = -3.5 * Math.abs(Math.sin(r * Math.PI * 5.5)), ang = -12 * Math.cos(r * Math.PI * 5.5);
-        op(nd, 1); tf(nd, `translate(${Math.min(ww, x).toFixed(1)}px,${bob.toFixed(2)}px) rotate(${ang.toFixed(1)}deg)`);
+        op(nd, 1); tf(nd, `translate(${Math.min(ww, x).toFixed(1)}px,${bob(r)}`);
         STAGE.repaint();
       }},
       {t: t0 + d.base, d: d.exitBar, e: E.exit, fn: k => op(nd, 1 - k)});
@@ -150,8 +163,8 @@ if (ON && W.STAGE && W.MO && MO.TL) {
         if (P.taken) return;
         const M = P.marks; op(M.pin, 1 - k); op(M.pat, .7 * (1 - k)); op(M.ring, .9 * (1 - k)); op(M.fl, FL_HOLD * (1 - k));
         if (P.hold) P.hold.put(1 - k);                                   // 沉着等的那张 / 那颗跟着回位
-        if (P.old) hi(P.old, OLD_HI + (1 - OLD_HI) * k);                  // pr6k：降了一档的旧旗跟着回满
       }},
+      {t: d.hold, d: d.exitBar, fn: k => { if (!P.taken && P.old) hi(P.old, OLD_HI + (1 - OLD_HI) * k); }},   // pr6k：降了一档的旧旗跟着回满（pr6l：匀速，一帧 ≈ .08）
     ], {onEnd: () => { if (PEND === P) PEND = null; if (!P.taken) { markNodes(P.marks).forEach(n => n.remove()); unhold(P); oldBack(P); } }});
     return P;
   }
@@ -160,7 +173,9 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   //   按下换场景的那张卡（pointerdown 那一帧，亮边出现的同一帧），正在放的旧旗降一档到 OLD_HI（只改透明度 --sx-hi：形状、位置、字都不动——
   //   pr6e 必修 2 管的「旧高亮往右缩、和字脱开」不会出现），一直留到提交：提交那一帧旧旗照旧整面收掉；--d-hold 没回话 = 跟着标记 --d-exit-bar 回满。
   //   一帧变化 1 → .65 = .35（图形的上限）。full / lite 一样（只有透明度）
-  const OLD_HI = .65;
+  // pr6l（评审 landing-pr6k-motion ③，PM 同意的方向：.65 还是两张都像被选中）：降到 OLD_HI = .45，分两帧走（pointerdown 那一帧 OLD_MID = .725、下一帧 .45，
+  //   一帧变化 .275 ≤ .35）；形状、位置不动，提交那一帧照旧整面收掉，没回话照旧回满
+  const OLD_HI = .45, OLD_MID = (1 + OLD_HI) / 2;
   const oldBack = P => { if (P && P.old) { P.old.style.removeProperty('--sx-hi'); P.old = null; } };
   function dropPend() { if (PEND) MO.TL.finish('pend'); }
   // 数据到了（提交的那个任务里）：把等回话收下来（按下留下的标记）；没有 = null
@@ -190,30 +205,62 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   //   ② 前沿不再是 clip-path 的硬边，改成 TITLE_FEATHER（10px）羽化的遮罩（mask-image 线性渐变，-webkit- 同写）。pr6j 试过遮罩、Chromium 把投影裁成一个方框：
   //      遮罩只画在盒子里（mask-clip 没有 no-clip），而投影（filter: drop-shadow，先于遮罩）伸出盒子上下。进场这几帧给大字上下各加 TITLE_PAD 的内边距、
   //      同样大小的负外边距抵掉（排版、字的位置不动），背景渐变按原来的盒子铺（background-size / position），盒子就把投影整个包进来：投影跟着字一起羽化，不再被切
+  // pr6l（评审 landing-pr6k-motion press 0/5：50% 起点正好落在字缝上，150ms 只有整个「小」、167ms「龙」被竖着切掉一半读成「小才」；10px 羽化仍读成硬边；
+  //   blue-white 投影仍是一块被竖直切断的矩形）：改成逐字缝入（评审方案 a）——
+  //   ① 每个字一格（格子 = 这个字的文字框，相邻两格在字缝中间分界），各自从左往右缝入，后一个字晚 st（= --d-snip / (字数 + 1.5)，两个字 ≈ 17ms）；
+  //      全部在 --d-snip 内缝完（字多时错开自动变小），帧 0 / 1 / 2 进场、帧 3 静态。
+  //   ② 没缝到的部分不是空的：整个字一直以 TITLE_FLOOR 的透明度在（字形从第一帧起就完整，任何一帧都不会出现半个字读成别的字），缝过的地方到 1。
+  //      前沿 TITLE_FEATHER（24px，约字宽的 1/5）线性羽化；两格交界处在字缝里再用 TITLE_GAP 线性接上（不在投影上留一道竖边）。
+  //   ③ 仍是一个元素、一层 mask-image（一条分段线性的横向渐变，每个字一段），不拆 span：大字的渐变底色（background-clip: text）和投影（filter）都在这个元素上，
+  //      遮罩在滤镜之后，投影和字一起按同一条曲线缝入——投影里没有被裁的竖边；上下照旧放宽 TITLE_PAD 把投影整个包进遮罩画得到的盒子。
   let NAME0 = null;
-  const TITLE_DX = 24, TITLE_FEATHER = 10, TITLE_PAD = 96, TITLE_PROPS = ['transform', 'mask-image', '-webkit-mask-image', 'padding-top', 'padding-bottom', 'margin-top', 'margin-bottom', 'background-size', 'background-position'];
+  const TITLE_DX = 24, TITLE_FEATHER = 24, TITLE_GAP = 12, TITLE_FLOOR = .35, TITLE_PAD = 96,
+    TITLE_PROPS = ['transform', 'mask-image', '-webkit-mask-image', 'padding-top', 'padding-bottom', 'margin-top', 'margin-bottom', 'background-size', 'background-position'];
   const titleClear = n => TITLE_PROPS.forEach(p => n.style.removeProperty(p));
+  // 一个字一格：[左, 右]（相对元素左沿，px）；第一格往左、最后一格往右一直铺到盒子边（字外面那圈投影归最近的字）
+  function glyphCells(n, bw) {
+    const b = n.getBoundingClientRect(), out = [];
+    for (const t of n.childNodes) {
+      if (t.nodeType !== 3) continue;
+      let i = 0;
+      for (const ch of t.data) {
+        const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + ch.length); i += ch.length;
+        const q = r.getBoundingClientRect(); if (q.width > 0) out.push([q.left - b.left, q.right - b.left]);
+      }
+    }
+    for (let i = 0; i + 1 < out.length; i++) { const m = (out[i][1] + out[i + 1][0]) / 2; out[i][1] = m; out[i + 1][0] = m; }
+    return out.map((c, i) => ({l: c[0], r: c[1], L: i ? c[0] : 0, R: i < out.length - 1 ? c[1] : bw}));
+  }
+  // 这一刻的遮罩：每个字的进度 g（0–1）→ 前沿 f = 格左 + g × (格宽 + 羽化)；格子里 f − 羽化 以左 = 1，f 处 = TITLE_FLOOR；格子交界两侧各 TITLE_GAP / 2 内线性接上
+  function titleMask(cells, gs) {
+    const F = TITLE_FEATHER, Z = TITLE_GAP / 2, st = [];
+    cells.forEach((c, i) => {
+      const f = c.l + gs[i] * (c.r - c.l + F), v = x => TITLE_FLOOR + (1 - TITLE_FLOOR) * Math.max(0, Math.min(1, (f - x) / F));
+      const a = i ? c.L + Z : c.L, z = i < cells.length - 1 ? c.R - Z : c.R;
+      for (const x of [a, f - F, f, z]) if (x >= a && x <= z) st.push([x, v(x)]);
+    });
+    st.sort((p, q) => p[0] - q[0]);
+    return `linear-gradient(90deg,${st.map(([x, v]) => `rgba(0,0,0,${v.toFixed(3)}) ${x.toFixed(1)}px`).join(',')})`;
+  }
   function titleIn(segs) {
-    const n = ST.el.name, rg = document.createRange(); rg.selectNodeContents(n);
-    const r = rg.getBoundingClientRect(), b = n.getBoundingClientRect(); if (!(r.width > 0)) return;
-    const l = r.left - b.left, tw = r.width, t = n.firstChild;
-    let g1 = 0;                                                        // 第一个字的右沿（相对字的左端）
-    if (t && t.nodeType === 3 && t.data) { const r1 = document.createRange(); r1.setStart(t, 0); r1.setEnd(t, [...t.data][0].length); g1 = r1.getBoundingClientRect().right - r.left; }
-    const a0 = Math.min(tw, Math.max(.5 * tw, g1));
+    const n = ST.el.name, b = n.getBoundingClientRect(); if (!(b.width > 0)) return;
+    const cells = glyphCells(n, b.width), N = cells.length; if (!N) return;
+    const T = D().snip, st = N > 1 ? T / (N + 1.5) : 0, dg = T - (N - 1) * st;
+    // 帧 0（数据帧，首帧规则）就从「第一个字缝了 .6、第二个字已经起针」开始：τ0 = st + .2 × dg（两个字：帧 0 ≈ .6 / .2）
+    const t0 = Math.min(T, st + .2 * dg), gAt = tau => cells.map((_, i) => Math.max(0, Math.min(1, (tau - i * st) / dg)));
     const cs = getComputedStyle(n), px = v => parseFloat(v) || 0, P = TITLE_PAD, pt = px(cs.paddingTop), pb = px(cs.paddingBottom), mt = px(cs.marginTop), mb = px(cs.marginBottom);
     const sz = `${b.width - px(cs.borderLeftWidth) - px(cs.borderRightWidth)}px ${b.height - px(cs.borderTopWidth) - px(cs.borderBottomWidth)}px`;   // 原来的内边距盒（背景渐变的铺法）
     let q0 = null;
-    segs.push({t: 0, d: D().snip, fn: (k, q) => {                      // 匀速：第一次写（数据帧，首帧规则）就是起点 a0，之后按原始进度走完（收尾看原始进度 q）
+    segs.push({t: 0, d: T, fn: (k, q) => {                             // 匀速：第一次写（数据帧）就是 τ0，之后按原始进度走完（收尾看原始进度 q）
       if (q >= 1) return titleClear(n);
       if (q0 == null) {
         q0 = q;
         Object.assign(n.style, {paddingTop: `${pt + P}px`, paddingBottom: `${pb + P}px`, marginTop: `${mt - P}px`, marginBottom: `${mb - P}px`,
           backgroundSize: sz, backgroundPosition: `0 ${P}px`});
       }
-      // 羽化压在前沿以内（a − 羽化 → a）：帧 0 的前沿正好落在第一个字的右沿，羽化落在字间空里，不带出第二个字的一条边
-      const u = q0 >= 1 ? 1 : Math.max(0, (q - q0) / (1 - q0)), a = a0 + (tw - a0) * u, x = l + a, m = `linear-gradient(90deg,#000 ${(x - TITLE_FEATHER).toFixed(1)}px,transparent ${x.toFixed(1)}px)`;
+      const u = q0 >= 1 ? 1 : Math.max(0, (q - q0) / (1 - q0)), gs = gAt(t0 + (T - t0) * u), m = titleMask(cells, gs);
       n.style.maskImage = m; n.style.webkitMaskImage = m;
-      n.style.transform = `translateX(${(-TITLE_DX * (1 - a / tw)).toFixed(2)}px)`;
+      n.style.transform = `translateX(${(-TITLE_DX * (1 - gs.reduce((s, g) => s + g, 0) / N)).toFixed(2)}px)`;
     }});
   }
 
@@ -394,7 +441,8 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   function oldDim(P) {
     if (!P || P.kind !== 'scene' || !ST.last || !ST.last.playing) return;
     const c = (ST.el.cards[ST.last.playing] || {}).c; if (!c || c.dataset.state !== 'playing') return;
-    P.old = c; hi(c, OLD_HI);
+    P.old = c; hi(c, OLD_MID);
+    MO.run(() => { if (P.old === c && !P.taken && PEND === P) hi(c, OLD_HI); return false; });   // 下一帧（共享时钟的下一拍）到 OLD_HI
   }
   const mk = (cls, host) => { const n = document.createElement('i'); n.className = cls; n.setAttribute('aria-hidden', 'true'); n.style.opacity = '0'; host.append(n); return n; };
   function press(b, ev) {
