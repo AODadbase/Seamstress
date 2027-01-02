@@ -3,6 +3,9 @@ pr6k（评审 landing-pr6j-motion.md）：拿掉新丝带的 .3 预告轮廓（5
 遗留 ④ 扫光收尾淡到静止亮度（不在走完那一帧一步掉回去）。
 pr6l（评审 landing-pr6k-motion.md）：扫光亮头到右端后 ≤ 80ms 收完、整段 ≤ 240ms（数据帧 150ms 起 ≈ 380ms）；旧旗降到 .45，分两帧（.725 → .45）。
 pr6m（评审 landing-pr6l-motion.md）：扫光亮头不再在右端减速挤成一团：针加速到巡航速度后匀速走，亮头整段冲出右边界被裁掉（边走边淡，一帧 ≤ .35），整段 ≈ --d-base。
+titleslide（PM 01-02）：扫光亮头满亮冲出右边界——被画布边界裁掉属于位置变化，不受「一帧 ≤ .35」管；画布里面的亮度变化照旧受限
+（亮头的透明度整趟不变，test_sweep_head_runs_out_past_right_edge ④⑤ 钉住「豁免只给边界裁切」）。大字在 full + 换场景时多一个 translateX 进场（test_silk_title_slide.py），
+这里的 test_title_hard_cut_contract 对那两格只放开 translateX。
 pr6n（PM 裁定拆开合并，评审 landing-pr6m-motion.md：press 标题第五轮没过）：press 大字的进场整段拿掉、另开一项——大字和 origin/main 一样数据帧硬切
 （test_title_hard_cut_contract 逐帧钉住：数据帧之前只有旧字、数据帧起只有新字，没有行内 transform / mask / clip-path / 透明度，位置不动）；
 「换一首」按下的针眼（.sx-eye）和亮边不再压在字上（test_press_eye_off_label，评审累计三轮）。
@@ -13,6 +16,7 @@ pr6n（PM 裁定拆开合并，评审 landing-pr6m-motion.md：press 标题第�
 测试自己喂状态（轮询停住：OWN + STALL_POLL，同 test_c_motion），共享时钟冻结（__moManual / __moAdv）逐帧推，每帧先按同一虚拟时间补一次
 index.html 那一个 rAF（MUSIC.tick），再推时钟。波形量的是两层画布（未播放 #st-cv + 已播放 .st-cvp，后者按 CSS clip-path 只算播放头左边）合成后的 alpha。"""
 import os
+import re
 import sys
 
 import pytest
@@ -60,7 +64,7 @@ CV = """() => { const a = document.querySelector('#st-cv'), b = document.querySe
   ext.sort((p, q) => p - q);
   const G = MO.G;
   const sk = window.__sk ? {max: __sk.max, paints: __sk.paints} : null; if (window.__sk) { __sk.max = 0; __sk.paints = 0; }
-  return {px, ext: ext[ext.length >> 1], lo: G.lo || 0, x: G.x == null ? 1 : G.x, base: G.base, live: MO.TL.live('song') || MO.TL.live('scene'), track: STAGE._ST.last.track, sk}; }"""
+  return {px, W, ext: ext[ext.length >> 1], lo: G.lo || 0, x: G.x == null ? 1 : G.x, base: G.base, live: MO.TL.live('song') || MO.TL.live('scene'), track: STAGE._ST.last.track, sk}; }"""
 ACTS = {   # 按的选择器, 回话（喂的状态：场景, 第几首）, 新大字
     "song": ("#st-sw", ("lobby", 1), "大厅"),
     "press": ("#lg-dragon .lg-act", ("dragon", 0), "小龙"),
@@ -140,7 +144,7 @@ def test_wave_never_flat_after_data_frame(env, what):
     pr6k：任何一帧只有一条丝带——每张画布每画一次只描一次边（pr6j 的 .3 预告轮廓 = 第二次描边）；
     遗留 ④：扫光收尾淡到静止——针后提亮走完（门控复位）的前一帧，两层画布和落定的差 ≤ SWEEP_END（pr6j 走完前一帧还亮着一整段）；
     落定后门控清回去、画出来的和静态一样。"""
-    pre, fr, end, c = run(env, "full", what, lambda S: S.js(CV))
+    pre, fr, end, c = run(env, "full", what, lambda S: dict(S.js(CV), hd=S.js(HEAD)["h"]))
     assert end["ext"] >= 8 and end["lo"] == 0 and end["x"] == 1 and not end["live"], {k: v for k, v in end.items() if k != "px"}
     assert pre["track"] != end["track"]
     data = fr[c]
@@ -161,8 +165,19 @@ def test_wave_never_flat_after_data_frame(env, what):
     jumps = [round(b - a, 3) for a, b in zip(prog, prog[1:])]
     assert max(jumps) <= .35, jumps
     k = next(i for i, x in enumerate(fr[c:], c) if x["base"] == 1)                       # 针走完、门控复位的那一帧
-    mean = [round(float(_alpha(x).mean()), 2) for x in fr[k - 4:k + 1]]
-    assert max(abs(b - a) for a, b in zip(mean, mean[1:])) <= SWEEP_END, mean              # 收尾几帧一帧的变化小：淡到静止，不是一步掉回去
+    # titleslide：亮头满亮冲出右边界（被裁掉 = 位置变化，豁免；它自己的亮度由 test_sweep_head_runs_out_past_right_edge 管）——
+    # 相邻两帧比的时候，把这两帧里亮头那一笔盖过的列（前沿 gf 往左 HEAD_LEN）都扣掉，剩下的画面一帧的变化照旧 ≤ SWEEP_END
+    cols = (end["W"] + 1) // 2
+    mean = []
+    for a, b in zip(fr[k - 4:k], fr[k - 3:k + 1]):
+        keep = np.ones(cols, bool)
+        for h in (a["hd"], b["hd"]):
+            if h:
+                x0, x1 = int(max(0, h["gf"] - HEAD_LEN * h["d"] - 2) // 2), int(min(h["W"], h["gf"] + 2) // 2) + 1
+                keep[x0:x1] = False
+        pa, pb = _alpha(a).reshape(-1, cols)[:, keep], _alpha(b).reshape(-1, cols)[:, keep]
+        mean.append(round(abs(float(pb.mean() - pa.mean())), 2))
+    assert max(mean) <= SWEEP_END, mean                                                    # 收尾几帧一帧的变化小：淡到静止，不是一步掉回去
 
 
 @pytest.mark.parametrize("gap", [1, 2, 3])
@@ -218,7 +233,9 @@ SWEEP = """() => { const n = document.querySelector('.sx-nd');
 def test_sweep_head_leaves_right_end_quickly(env, what):
     """pr6l（评审 landing-pr6k-motion song ①，第三轮：亮头在右端挂到 467–483ms）：针 / 亮头（针后提亮 = MO.G.hl，只在变形中 lo 时画）
     走到波形右端（front ≥ 1）以后 ≤ HEAD_TAIL 收完（针透明度 0、亮头不再画）；整段（门控复位 base = 1）从数据帧起 ≤ SWEEP_DONE；
-    收尾每帧针透明度、亮头透明度变化 ≤ .35。pr6m：亮头不再停在右端淡，而是匀速冲出去（到右端时 hl ≈ .03），这条照旧成立。"""
+    收尾每帧针透明度变化 ≤ .35。pr6m：亮头不再停在右端淡，而是匀速冲出去。
+    titleslide（PM 01-02 例外）：亮头满亮冲出去（hl 整趟 = 1），一帧变化 > .35 只许有一次、只在门控复位那一帧（亮头已整段在右沿外被裁掉，
+    几何由 test_sweep_head_runs_out_past_right_edge ⑤ 量）；针不在例外里，照旧 ≤ .35。"""
     pre, fr, end, c = run(env, "full", what, lambda S: S.js(SWEEP))
     rows = [(i * STEP - c * STEP, x) for i, x in enumerate(fr[c:], c)]
     head = lambda x: max(x["nd"], x["hl"] if x["lo"] and x["base"] < 1 else 0)
@@ -227,8 +244,12 @@ def test_sweep_head_leaves_right_end_quickly(env, what):
     t_done = next(t for t, x in rows if x["base"] == 1)
     assert t_gone - t_reach <= HEAD_TAIL + 1, (t_reach, t_gone, [(round(t), head(x)) for t, x in rows])
     assert t_done <= SWEEP_DONE + 1, (t_done, [(round(t), x) for t, x in rows])
-    hs = [head(x) for _, x in rows]
-    assert max(abs(b - a) for a, b in zip(hs, hs[1:])) <= .35 + 1e-6, hs
+    nds = [x["nd"] for _, x in rows]
+    assert max(abs(b - a) for a, b in zip(nds, nds[1:])) <= .35 + 1e-6, nds                  # 针：照旧一帧 ≤ .35
+    hls = [x["hl"] if x["lo"] and x["base"] < 1 else 0 for _, x in rows]
+    big = [j for j in range(len(hls) - 1) if abs(hls[j + 1] - hls[j]) > .35 + 1e-6]
+    assert len(big) <= 1 and all(hls[j + 1] < hls[j] and rows[j + 1][1]["base"] == 1 and rows[j][1]["base"] < 1 for j in big), \
+        [(round(t), x["hl"], x["base"]) for t, x in rows]                                     # 例外只在门控复位那一帧（亮头离开）
     assert not end["lo"] and end["nd"] == 0 and end["base"] == 1
 
 
@@ -269,7 +290,10 @@ def test_sweep_head_runs_out_past_right_edge(env, what):
     ① 不减速：亮头一帧走的距离到了最大（巡航）以后，直到冲出去都不再变小（≥ 最大的 95%；pr6l 到右端前后 33 → 18 → 7 → 0px / 帧）；
     ② 冲出右边界：还画着亮头的最后一帧，亮头最亮的那一点（gf − 40px）已经在画布右沿外面（被裁掉，不是在右端原地淡完）；
     ③ 右端那一段（最右 HEAD_LEN px）里亮头露出来的宽和亮度，从前沿到右端那一笔起每帧都不变大，最后为 0；
-    ④ 亮头最亮以后（收尾），整笔露出来的亮度一帧变化 ≤ .35（图形的上限）。整段 ≤ SWEEP_DONE 仍由 test_sweep_head_leaves_right_end_quickly 管。"""
+    ④ titleslide（PM 01-02 例外）：亮头满亮冲出去——画布里面亮头自己的亮度（这一笔的透明度）每一笔都是满的（.85），不在画布里淡（「早淡」= 红）；
+    ⑤ 亮头最亮以后，露出来的亮度一帧变化 > .35 只许来自边界裁切：这两笔透明度一样、亮头往右走了、没被裁掉时的亮度一样（少的只是右沿外那一截）；
+       最后一笔之后没了：按最后一步的步长，下一笔的整段（gf − HEAD_LEN）已经在右沿外（= 被整段裁掉，不是在画布里一步掉光）。
+    整段 ≤ SWEEP_DONE 仍由 test_sweep_head_leaves_right_end_quickly 管。"""
     pre, fr, end, c = run(env, "full", what, lambda S: S.js(HEAD))
     rows = [(round(i * STEP), x) for i, x in enumerate(fr[c:], c)]
     assert any(x["base"] == 1 for _, x in rows) and not end["h"], "扫光没走完 / 落定还画着亮头"
@@ -286,9 +310,20 @@ def test_sweep_head_runs_out_past_right_edge(env, what):
     i0 = next(j for j, x in enumerate(hs) if x["gf"] >= x["W"])                                  # 亮头前沿到右端的那一笔起
     tail = zone[i0:]
     assert all(b[0] <= a[0] + .5 and b[1] <= a[1] + 1e-3 for a, b in zip(tail, tail[1:])), tail   # ③ 右端那一段不变大，最后到 0
+    assert all(abs(x["a"] - .85) < 1e-3 for x in hs), [round(x["a"], 3) for x in hs]            # ④ 画布里亮头一直满亮（不早淡）
     vis = [_head_vis(x)[1] for x in hs] + [0.0]
-    p = int(np.argmax(vis))
-    assert max(abs(b - a) for a, b in zip(vis[p:], vis[p + 1:])) <= .35 + 1e-6, [round(v, 3) for v in vis]   # ④ 收尾一帧 ≤ .35
+    raw = [_head_vis(dict(x, W=1e9))[1] for x in hs]                                            # 不被右沿裁时的亮度
+    p = int(np.argmax(vis))                                                                     # 亮头最亮以后（收尾；之前是从左端进来，同上 pr6m）
+    for j in range(p, len(hs)):
+        if abs(vis[j + 1] - vis[j]) <= .35 + 1e-6:
+            continue
+        assert vis[j + 1] < vis[j], (j, [round(v, 3) for v in vis])                              # ⑤ 只许是变暗（离开）
+        if j + 1 < len(hs):
+            a, b = hs[j], hs[j + 1]
+            assert b["gf"] > a["gf"] and abs(b["a"] - a["a"]) < 1e-3 and abs(raw[j + 1] - raw[j]) <= .35 + 1e-6, (j, a, b)   # ⑤ 少的是被裁掉的那截
+        else:
+            h = hs[-1]
+            assert h["gf"] + dv[-1] - HEAD_LEN * h["d"] >= h["W"] - .5, (h, dv[-1])               # ⑤ 最后一笔之后：下一笔整段已在右沿外
 
 
 @pytest.mark.parametrize("lv", ["lite", "off"])
@@ -310,7 +345,7 @@ NAMECUT = """([t0, t1]) => { const e = STAGE._ST.el, n = e.name, cs = getCompute
   const all = [...e.st.querySelectorAll('*')].filter(x => !x.closest('.st-fit') && vis(x));
   const r = n.getBoundingClientRect();
   return {text: n.textContent, nNew: all.filter(x => own(x) === t1).length, nOld: all.filter(x => own(x) === t0).length,
-    props: [...n.style].filter(p => p !== 'font-size'), fs: n.style.fontSize, tf: cs.transform, mask: cs.maskImage, wmask: cs.webkitMaskImage,
+    props: [...n.style].filter(p => p !== 'font-size'), fs: n.style.fontSize, tf: cs.transform, tfi: n.style.transform, mask: cs.maskImage, wmask: cs.webkitMaskImage,
     clip: cs.clipPath, op: cs.opacity, filter: cs.filter, rect: [r.x, r.y, r.width, r.height].map(v => Math.round(v * 100) / 100),
     gh: document.querySelectorAll('.sx-gh').length}; }"""
 
@@ -324,9 +359,12 @@ def _namecut(what):
 def test_title_hard_cut_contract(env, lv, what):
     """pr6n（PM 裁定拆开合并：press 标题进场另开一项）：大字逐帧和 origin/main 的硬切一样——数据帧之前屏上只有旧字，数据帧起只有新字（一个节点），
     任何一帧大字没有行内 transform / mask / clip-path / 透明度（行内只有 fitTitle 的 font-size），算出来的 transform / mask / clip-path 都是 none、
-    透明度 1、投影不变；盒子位置：数据帧之前 = 按下前，数据帧起 = 落定（不滑、不擦入）。press / 系统换场景 / 换歌，full / lite / off 都一样。"""
+    透明度 1、投影不变；盒子位置：数据帧之前 = 按下前，数据帧起 = 落定（不滑、不擦入）。press / 系统换场景 / 换歌，full / lite / off 都一样。
+    titleslide（PM 01-02）：只有 full 的 press / 系统换场景放开一样东西——行内 transform = 纯 translateX（≤ 0，数据帧起），盒子只在 x 上差这一段；
+    字、节点、透明度 / 遮罩 / 裁切 / 投影照旧（平移本身的时间轴、位移、边界在 test_silk_title_slide.py）。换歌、lite / off 一点不放。"""
     pre, fr, end, c = run(env, lv, what, _namecut(what))
     new = ACTS[what][2]
+    slide = lv == "full" and what in ("press", "scene")
     assert pre["text"] == "大厅" and end["text"] == new, (pre, end)
     for i, x in enumerate(fr):
         ref = pre if i < c else end
@@ -335,10 +373,19 @@ def test_title_hard_cut_contract(env, lv, what):
             assert x["nOld"] == 1 and (new == "大厅" or x["nNew"] == 0), (round(i * STEP), x)
         else:
             assert x["nNew"] == 1 and (new == "大厅" or x["nOld"] == 0), (round(i * STEP), x)
-        assert not x["props"], (round(i * STEP), x["props"])                                         # 没有行内 transform / mask / clip / 透明度 / 内外边距
-        assert x["tf"] == "none" and x["mask"] == "none" and x["wmask"] == "none" and x["clip"] == "none", (round(i * STEP), x)
+        tx = 0.0
+        if slide and i >= c and x["props"]:
+            assert x["props"] == ["transform"] and x["tfi"].startswith("translateX("), (round(i * STEP), x["props"], x["tfi"])   # 只有 translateX
+            m = re.fullmatch(r"matrix\(1, 0, 0, 1, (-?[\d.e-]+), 0\)", x["tf"])
+            assert m and float(m.group(1)) <= 0, (round(i * STEP), x["tf"])
+            tx = float(m.group(1))
+        else:
+            assert not x["props"], (round(i * STEP), x["props"])                                     # 没有行内 transform / mask / clip / 透明度 / 内外边距
+            assert x["tf"] == "none", (round(i * STEP), x)
+        assert x["mask"] == "none" and x["wmask"] == "none" and x["clip"] == "none", (round(i * STEP), x)
         assert x["op"] == "1" and x["filter"] == ref["filter"] and x["fs"] == ref["fs"], (round(i * STEP), x)
-        assert all(abs(a - b) <= .5 for a, b in zip(x["rect"], ref["rect"])), (round(i * STEP), x["rect"], ref["rect"])   # 不滑、不挪
+        want = [ref["rect"][0] + tx] + ref["rect"][1:]
+        assert all(abs(a - b) <= .5 for a, b in zip(x["rect"], want)), (round(i * STEP), x["rect"], want)   # 不滑、不挪（平移那两格：只差 translateX）
 
 
 # pr6n（评审 landing-pr6m-motion song：17–83ms 按钮里的流光压住了「换一首」三个字，累计三轮）：按下的装饰（针眼 .sx-eye、亮边 .sx-flash）不压在按钮的字上。

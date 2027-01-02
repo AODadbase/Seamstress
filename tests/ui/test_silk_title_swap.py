@@ -5,7 +5,10 @@ A. 继续等后端回话才翻（pr6f 起）——回话 300ms 还没到：只�
 B. 提交那一帧的大标题（pr6i，PM 12-31 终裁 1，替换 pr6g 的「标题区一帧 ≤ .35」）：「一帧 ≤ .35」只管图形（色块、丝带、卡片、亮度）；字一律在数据帧硬切——
    数据帧之前只有旧字、数据帧起只有新字（大字、副标题、第几首、状态），任何一帧新旧不同在、没有旧字的副本（.sx-gh 淡影拿掉了），新字满亮、不缩放不位移；
    英文长场景名的字号（fitTitle）也在数据帧一步到位；眉标整条一起硬切（不滑：只滑没换字的段会和换了字的段叠在一起）。
-   像素量法沿用 measure_e：区域里起点到终点灰度差 > 16 级的像素，每个像素这一帧走了全程的多少（夹到 0–1），取平均。整块一帧硬切 = 1.0。"""
+   像素量法沿用 measure_e：区域里起点到终点灰度差 > 16 级的像素，每个像素这一帧走了全程的多少（夹到 0–1），取平均。整块一帧硬切 = 1.0。
+   titleslide（PM 01-02）：full 的 press / 系统换场景，大字整块多一个 translateX（−offset → 0，test_silk_title_slide 管时间轴和位移）——
+   这里对那两格只放开这一样：大字行内 transform 只许纯 translateX ≤ 0；字面的像素进度按这一帧的 translateX 把终点平移过去再比（字照旧在数据帧整字到位）；
+   标题区整体的 ② 扣掉大字那一条（大字由 ① 管）；文字框只在 x 上差这一帧的 translateX。其余每一格、每一条照旧。"""
 import io
 import os
 import sys
@@ -53,7 +56,8 @@ BOX = """() => { const e = STAGE._ST.el, R = n => { if (n.hidden || !n.getClient
 # 大字：eff = 字号 × transform 的 scale（pr6i 起不该有 scale），box = 文字框（含 transform），o = 画出来的透明度（连祖先一起乘）
 NAME = """() => { const n = STAGE._ST.el.name, m = /scale\\(([-\\d.]+)\\)/.exec(n.style.transform), r = document.createRange(); r.selectNodeContents(n); const b = r.getBoundingClientRect();
   let o = 1; for (let x = n; x && x.nodeType === 1; x = x.parentElement) o *= +getComputedStyle(x).opacity;
-  return {o, eff: parseFloat(getComputedStyle(n).fontSize) * (m ? +m[1] : 1), x: b.left, y: b.top, w: b.width, h: b.height, t: n.textContent}; }"""
+  const tm = /^translateX\\((-?[\\d.]+)px\\)$/.exec(n.style.transform);
+  return {o, eff: parseFloat(getComputedStyle(n).fontSize) * (m ? +m[1] : 1), x: b.left, y: b.top, w: b.width, h: b.height, t: n.textContent, tf: n.style.transform, tx: tm ? +tm[1] : 0}; }"""
 # 标题区的字（大字 / 副标题 = 歌名行 / 第几首 / 状态 / 组标签 / 说明）：屏上读得到的字（没画出来 = null）、画出来的透明度（连祖先）、行内 transform；
 # others = 屏上看得见、不在这六块里、自己直接带着字的节点（舞台里的其它字，不算量字用的 .st-fit），和文档里所有带字的 .sx-* 动效节点：[类名, 自己的字, 是不是 .sx-*]
 TXT = """() => { const e = STAGE._ST.el, U = {name: e.name, song: e.song, ord: e.ord, kk: e.kk, grp: e.grp, msg: e.msg};
@@ -70,6 +74,16 @@ TXT = """() => { const e = STAGE._ST.el, U = {name: e.name, song: e.song, ord: e
   out.gh = document.querySelectorAll('.sx-gh').length;
   return out; }"""
 TEXTK = ("name", "song", "ord", "kk", "grp", "msg")
+SLIDE = ("press", "scene")   # titleslide：full 下大字多一个 translateX 的换法
+
+
+def _tf_ok(k, v, slide):
+    """行内 transform：只有 full 的 press / 系统换场景的大字许一个纯 translateX（≤ 0）；其余一律空。"""
+    if v == "":
+        return True
+    import re
+    m = re.fullmatch(r"translateX\((-?[\d.]+)px\)", v)
+    return bool(slide and k == "name" and m and float(m.group(1)) <= 0)
 ACTS = {   # 起始在放的场景, 按的选择器（None = 系统自己换）, 攥住的接口, 数据到了的判据, 语言
     "press": ("lobby", "#lg-dragon .lg-act", "test", "() => STAGE._ST.last.playing === 'dragon'", "zh"),
     "scene": ("lobby", None, None, "() => STAGE._ST.last.playing === 'dragon'", "zh"),
@@ -150,7 +164,7 @@ def test_title_text_hard_cuts_on_data_frame(env, lv, what):
         ghosts = [o for o in x["others"] if o[2] or (i >= c and any(w in o[1] for w in gone))]
         assert x["gh"] == 0 and not ghosts, (i, ghosts)                 # 任何一帧都没有旧字的副本（数据帧起舞台里也没有第二份旧字）
         for k in TEXTK:
-            assert x[k + "_tf"] == "", (i, k, x[k + "_tf"])                # 不缩放、不位移（眉标也整条硬切，不滑）
+            assert _tf_ok(k, x[k + "_tf"], lv == "full" and what in SLIDE and i >= c), (i, k, x[k + "_tf"])   # 不缩放、不位移（眉标也整条硬切，不滑；titleslide 只放开大字的 translateX）
             if i < c:
                 assert x[k] == t0[k] and x[k + "_o"] >= .999, (i, k, x[k], t0[k])          # 数据到之前：旧的一套，满亮
             elif k == "ord":
@@ -175,6 +189,15 @@ def test_title_commit_frame_no_ghost_and_box(env, lv, what):
     S = frozen(env, lv, playing=ACTS[what][0], lang=ACTS[what][4])
     pre, fr, end, nm, _, c, _, nbox = _run(S, what)
     bx = S.js(BOX)
+    slide = lv == "full" and what in SLIDE
+    assert slide or all(x["tx"] == 0 and x["tf"] == "" for x in nm), [x["tf"] for x in nm]
+    # titleslide：平移中的帧拿「落定画面 + 同一个 translateX」当终点比（同一套渲染，只差位置）；参照拍完清回去
+    box0 = {k: round(v) for k, v in bx.items()}
+    refs = {}
+    for t in sorted({x["tx"] for x in nm if x["tx"]}):
+        S.js("(t) => { STAGE._ST.el.name.style.transform = `translateX(${t}px)`; }", t)
+        refs[t] = _gray(S, box0)
+    S.js("() => { STAGE._ST.el.name.style.transform = ''; }")
     from PIL import Image
     S.close()
     # ① 大字字面：只看大字的框（帧 / 起点 / 终点都是同一块标题区截的，换成大字框里的那一块）
@@ -186,10 +209,18 @@ def test_title_commit_frame_no_ghost_and_box(env, lv, what):
     m = np.abs(p1 - p0) > 16
     if nm[0]["t"] != nm[-1]["t"]:                                       # 大字真的换了字（song / play / resume 大字不换：跳过这一条）
         assert m.sum() > 200, m.sum()
-        prog = [float(np.clip((sub(x) - p0)[m] / (p1 - p0)[m], 0, 1).mean()) for x in fr]
+        prog = []
+        for x, n in zip(fr, nm):
+            q1 = sub(refs[n["tx"]]) if n["tx"] else p1                     # 平移中：终点 = 落定画面平移到这一帧的位置
+            mm = np.abs(q1 - p0) > 16
+            prog.append(float(np.clip((sub(x) - p0)[mm] / (q1 - p0)[mm], 0, 1).mean()))
         assert all(v <= .03 for v in prog[:c]), [round(v, 3) for v in prog]
         assert all(v >= .97 for v in prog[c:]), [round(v, 3) for v in prog]
-    # ② 标题区整体
+    # ② 标题区整体（titleslide 平移那两格：扣掉大字那一条——整条行高、左右整宽，大字由 ① 管）
+    if slide:
+        y0, y1 = int(nbox["y"] - 2 - b0["y"]), int(nbox["y"] - 2 - b0["y"] + nbox["height"] / .7 + 4)
+        keep = lambda a: np.concatenate([a[:max(0, y0)], a[max(0, y1):]], axis=0)
+        pre, fr, end = keep(pre), [keep(x) for x in fr], keep(end)
     js = _jumps(pre, fr, end)
     assert all(v <= .03 for v in js[:c]), [round(v, 3) for v in js]
     assert sum(js) > .9, sum(js)
@@ -199,7 +230,7 @@ def test_title_commit_frame_no_ghost_and_box(env, lv, what):
     for i, x in enumerate(nm):
         ref = nm[0] if i < c else nm[-1]
         assert abs(x["eff"] - ref["eff"]) <= .5 and abs(x["h"] - ref["h"]) <= 1 and abs(x["y"] - ref["y"]) <= 1, (i, x, ref)
-        assert abs(x["w"] - ref["w"]) <= 1 and abs(x["x"] - ref["x"]) <= 1, (i, x, ref)
+        assert abs(x["w"] - ref["w"]) <= 1 and abs(x["x"] - (ref["x"] + x["tx"])) <= 1, (i, x, ref)   # titleslide：只差这一帧的 translateX
     if what == "scene_resize":
         assert eff[0] > eff[-1] + 20 and abs(eff[c] - eff[-1]) <= .5, eff   # 夹具真的缩了字，数据帧就是新字号
     else:
