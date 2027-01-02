@@ -532,6 +532,9 @@ def _harsh_call(s: dict, items: list) -> dict:
         return {}
 
 
+HARSH_MIN_SCORED = 0.8                    # 打到分的句子少于应打的八成 → 补跑（退出码 3）
+
+
 def harsh_sample(recs: list, limit: int = 60) -> list:
     """分层抽样（reviewer 第 5 轮：原来取前 limit 局，只打到了两题）：每题每种语言按记录顺序抽 1～2 局，总数不超过 limit。
     先每组抽 1 局，还有名额再每组抽第 2 局。"""
@@ -580,7 +583,7 @@ def _harsh(run_dir: str, limit: int, out: str) -> dict:
         return _harsh_write(res, out)
     recs = [json.loads(ln) for ln in open(os.path.join(run_dir, "records.jsonl"), encoding="utf-8")]
     recs = harsh_sample([r for r in recs if r.get("v2") and (r.get("result") or {}).get("verdict") == "ok"], limit)
-    harsh_s, praise_s, inv, n = [], [], 0, 0
+    harsh_s, praise_s, inv, n, want = [], [], 0, 0, 0
     for r in recs:
         ro = V2.roster(rep_of(r["case"], r["lang"]), r["lang"])
         items, tones = [], []
@@ -590,6 +593,7 @@ def _harsh(run_dir: str, limit: int, out: str) -> dict:
                 items.append((f"{x['call']}/{x['champ']}（{V2.TONE_NAME['zh'][x['tone']]}）{x['k']}/{x['d']}/{x['a']} "
                               + "、".join(x["claims"]), sent))
                 tones.append(x["tone"])
+        want += len(items)
         sc = _harsh_call(s, items) if items else {}
         for i, t in enumerate(tones, 1):
             if i not in sc:
@@ -605,6 +609,11 @@ def _harsh(run_dir: str, limit: int, out: str) -> dict:
     res.update(games=len(recs), groups=len({(r["case"], r["lang"]) for r in recs}), sentences=n, harsh_mean=round(sum(harsh_s) / len(harsh_s), 2) if harsh_s else None,
                praise_mean=round(sum(praise_s) / len(praise_s), 2) if praise_s else None,
                invented_rate=round(inv / n, 4) if n else None)
+    res["scored"], res["wanted"] = n, want
+    if want and n < HARSH_MIN_SCORED * want:        # 判定模型漏回了两成以上的句子：这次的分不可信，补跑（reviewer 第 6 轮）
+        res.update(infra_error=True, error=f"scored_{n}_of_{want}", note="狠度打分只回了不到八成的句子：补跑（不是没过线）",
+                   **{"pass": False})
+        return _harsh_write(res, out)
     res["pass"] = res["harsh_mean"] is not None and res["harsh_mean"] >= GATE["voice_harsh_mean_min"]
     return _harsh_write(res, out)
 

@@ -827,6 +827,34 @@ _EN_ENEMY_LAST = re.compile(r"\b(?:enem(?:y|ies)|opponents?|the\s+other\s+team|t
 _EN_OBJ_BEFORE = re.compile(r"\b(?:to|for|by|from|with|like|gave|give|gives|fed|feeds|handed|was|is|became|as)\s+(?:the\s+|their\s+)?(?:whole\s+)?$", re.I)
 
 
+_ZH_ENEMY_SELF = re.compile(r"((?:对面|对手|敌方|对方|敌人|＿＿)[^，,；;。！？!?他她]{0,4}?)自己")
+
+
+def _mask_enemy_self(s: str, lg: str) -> str:
+    """「对面自己先梦游了」「对面C位自己把自己送成了提款机」：跟在对面说法后面的「自己」说的是对面，换成等长的「＿＿」，
+    不再当本人（reviewer 第 6 轮）。一直换到不变，「自己把自己」的第二个也跟着换掉。"""
+    if lg != "zh":
+        return s
+    while True:
+        t = _ZH_ENEMY_SELF.sub(lambda m: m.group(1) + "＿＿", s)
+        if t == s:
+            return s
+        s = t
+
+
+def _strong_enemy_end(before: str, lg: str, me: str) -> int:
+    """英文规则 1 命中处的结尾（没命中 → -1）：命中之后本人又出现在负面词前面（and he … himself）→ 改算本人（reviewer 第 6 轮）。"""
+    best = -1
+    for rx in (rf"{me}\s+(?:\w+\s+){{0,2}}?(?:made|makes|turned|turns|left|leaves|kept|keeps|had|has|hit|hits|smashed|smashes|crushed|crushes|"
+               r"flattened|bullied|kicked|stomped|ran\s+over|rolled\s+over)\s+(?:the\s+)?(?:whole\s+)?(?:enem(?:y|ies)|opponents?|other\s+team|their\s+(?:whole\s+)?team)",
+               rf"(?:enem(?:y|ies)|opponents?|their\s+(?:whole\s+)?team)\b[^,;.!?]{{0,40}}?\b(?:against|for|around|near|before|facing|met|meeting|saw|seeing)\s+{me}\s*$",
+               rf"(?:enem(?:y|ies)|opponents?|their\s+(?:whole\s+)?team)\s+(?:\w+\s+){{0,2}}?(?:fed|chased|fought|faced|met|dove|jumped|attacked|ran\s+into|walked\s+into)\s+{me}\b",
+               rf"(?:enem(?:y|ies)|opponents?)\s+{me}\s+(?:touched|hit|met|caught|found|jumped|ulted|landed\s+on)\b"):
+        for m in re.finditer(rx, before, re.I):
+            best = max(best, m.end())
+    return best
+
+
 def _strong_enemy(before: str, lg: str, me: str) -> bool:
     """规则 1：对面做主语、本人在介词 / 宾语位置（「对面碰到他」「对面在他面前」「没他能打」），或本人（可省掉）打对面
     （「他把对面…」「打得对面…」「他打对面…」），或「对面的野区成了他的…」。这种写法下一个没点人的小句可以沿用（§N2，reviewer 第 4 轮）。"""
@@ -837,14 +865,7 @@ def _strong_enemy(before: str, lg: str, me: str) -> bool:
             m = None                           # 「对面说遇到他…」：转述
         return bool(m or
                     re.search(rf"(?:{me}[^，,；;。！？!?]{{0,3}}?|^[^，,；;。！？!?]{{0,2}}){_ZH_HIT}[^，,；;。！？!?]{{0,2}}?{_ZH_ENEMY_RX}", before))
-    return bool(re.search(rf"{me}\s+(?:\w+\s+){{0,2}}?(?:made|makes|turned|turns|left|leaves|kept|keeps|had|has|hit|hits|smashed|smashes|crushed|crushes|flattened|bullied|"
-                          r"kicked|stomped|ran\s+over|rolled\s+over)\s+(?:the\s+)?(?:whole\s+)?"
-                          r"(?:enem(?:y|ies)|opponents?|other\s+team|their\s+(?:whole\s+)?team)", before, re.I) or
-                re.search(rf"(?:enem(?:y|ies)|opponents?|their\s+(?:whole\s+)?team)\b[^,;.!?]{{0,40}}?\b(?:against|for|around|near|before|"
-                          rf"facing|met|meeting|saw|seeing)\s+{me}\s*$", before, re.I) or
-                re.search(rf"(?:enem(?:y|ies)|opponents?|their\s+(?:whole\s+)?team)\s+(?:\w+\s+){{0,2}}?(?:fed|chased|fought|faced|met|"
-                          rf"dove|jumped|attacked|ran\s+into|walked\s+into)\s+{me}\b", before, re.I) or
-                re.search(rf"(?:enem(?:y|ies)|opponents?)\s+{me}\s+(?:touched|hit|met|caught|found|jumped|ulted|landed\s+on)\b", before, re.I))
+    return _strong_enemy_end(before, lg, me) >= 0
 
 
 def _about_enemy(clause: str, start: int, lg: str, refs=()) -> bool:
@@ -856,6 +877,7 @@ def _about_enemy(clause: str, start: int, lg: str, refs=()) -> bool:
          「The enemy backline was useless against him」）；
       3. 这个词后面是「就是 / 是 + 本人」（「对面提款机就是他」）→ 本人。
     其余（「对面都说盲僧菜」「对面把瞎子当成提款机」「Enemies called Malphite useless」、分不清的）一律算本人。"""
+    clause = _mask_enemy_self(clause, lg)
     before = clause[:start]
     after = clause[start:]
     me = _self_rx(refs, lg)
@@ -873,6 +895,9 @@ def _about_enemy(clause: str, start: int, lg: str, refs=()) -> bool:
         seg = before[e.end():]
         if _ZH_OBJ_BEFORE.search(before[:e.start()]):
             return False                       # 「被对面打爆」「给对面送温暖」「他是对面提款机」：对面不是主语
+        own = re.match(rf"^(.*?)(?:就是|是|成了|变成了?)?{me}的$", seg)
+        if own and own.group(1) and not re.search(me, own.group(1)) and not _ZH_REPORT.search(own.group(1)):
+            return True                        # 「对面上单就是他的提款机」：「他的」是所属，说的是对面（reviewer 第 6 轮）
         if re.search(me, seg) or _ZH_REPORT.search(seg) or seg == "的":
             return False
         return True
@@ -881,8 +906,9 @@ def _about_enemy(clause: str, start: int, lg: str, refs=()) -> bool:
         return False
     if re.search(rf"^[^,;.!?]{{0,30}}?\b(?:was|is|were|meant|means)\s+{me}", after, re.I):
         return False
-    if _strong_enemy(before, lg, me):
-        return True
+    end = _strong_enemy_end(before, lg, me)
+    if end >= 0:
+        return not re.search(me, before[end:], re.I)   # 「The enemy chased him and he … himself」：本人又出现 → 本人
     e = es[-1]
     seg = before[e.end():]
     if _EN_OBJ_BEFORE.search(before[:e.start()]):
@@ -908,15 +934,27 @@ def _lex(clause: str, lg: str, rx, refs=(), carry: bool = False) -> list:
     return out
 
 
+_ZH_ENEMY_DOWN = re.compile(r"被|哪个|谁|纸糊|送|找不着北|怀疑人生|懵|排队|轮流|＿＿|撞上|冲上|上门")   # ＿＿ = 对面自己（_mask_enemy_self）
+_EN_OTHER_NOUN = re.compile(r"\b(?i:the|a|an|our|my|this|that|your)\s+(?!(?i:enem|opponent|other\s+team))[A-Za-z]+|(?<=\s)[A-Z][a-z]+")
+
+
 def carries_enemy(prev: str | None, clause: str, lg: str, refs=()) -> bool:
     """上一个小句（同一句里）按规则 1 说的是对面（「对面遇上他」「打得对面怀疑人生」「没他能打」），这个小句又没点任何人、
     也没提对面 → 这个小句的负面词沿用「说的是对面」（「…，梦游了一整局」「…，一个个白给」；reviewer 第 4 轮）。"""
     if not prev:
         return False
     me = _self_rx(refs, lg)
+    prev, clause = _mask_enemy_self(prev, lg), _mask_enemy_self(clause, lg)
     enemy = _ZH_ENEMY if lg == "zh" else _EN_ENEMY_LAST
     if enemy.search(clause) or re.search(me, clause, 0 if lg == "zh" else re.I):
         return False
+    if lg == "en" and _EN_OTHER_NOUN.search(clause.strip()):
+        return False                          # 「then the rock was useless」：别的名词分不清是谁，宁可算本人（reviewer 第 6 轮）
+    if lg == "zh" and re.match(rf"^\s*{_ZH_ENEMY_RX}", prev) and not re.search(me, prev) and not _ZH_REPORT.search(prev) and \
+            (_NEG_ZH.search(prev) or _WORST_ZH.search(prev) or _ZH_ENEMY_DOWN.search(prev)):
+        return True                           # 上一小句以对面开头、没点本人、本身在损对面（「对面五个轮流来送，送温暖都得排号」
+        #                                       「对面中单被踢得找不着北，一整局梦游」；reviewer 第 6 轮）。「对面下路很凶，白给了一整局」
+        #                                       上一句在说对面强，下一句多半换了主语：不沿用，宁可算本人
     return _strong_enemy(prev, lg, me)
 
 

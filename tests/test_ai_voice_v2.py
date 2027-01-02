@@ -1414,3 +1414,52 @@ def test_harsh_scores_every_case_and_language_not_just_the_first_records(monkeyp
     (tmp_path / "records.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in recs) + "\n", encoding="utf-8")
     r = E.harsh(str(tmp_path), limit=60)
     assert r["groups"] == 3 and r["games"] == 6
+
+
+# ---- reviewer 第 6 轮：对面自己 / 对面开头沿用 / 「他的」所属 / 英文再点本人 / 别的名词宁可拦 / 狠度漏回
+@pytest.mark.parametrize("case,lang,rid,text", [
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面自己先梦游了。"),
+    ("stomped_loss", "zh", "p1", "金克丝十二个头只倒两次，对面C位自己把自己送成了提款机。"),
+    ("blowout_win", "zh", "p5", "墨菲特五个头只倒一次，本局最佳，对面辅助自己撞上来，纯白给。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头四十八个助攻，对面五个轮流来送，送温暖都得排号。"),
+    ("stomped_loss", "zh", "p4", "李青十八个头，对面中单被踢得找不着北，一整局梦游。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，这局对面上单就是他的提款机，取一次吐一次。"),
+    ("stomped_loss", "zh", "p1", "金克丝十二个头只倒两次，对面前排是纸糊的，后排是提款机。"),
+    ("stomped_loss", "zh", "p1", "金克丝十二个头只倒两次，对面哪个敢露头，哪个就白给。"),
+])
+def test_round6_enemy_roasts_pass(case, lang, rid, text):
+    assert _chk(case, lang, rid, text) == ""
+
+
+@pytest.mark.parametrize("case,lang,rid,text", [
+    ("blowout_win", "en", "p5", "Malphite, five and one. The enemy chased him and he played single-player himself."),
+    ("blowout_win", "en", "p5", "Malphite, five and one. He crushed the enemy, then the rock was useless."),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面都说他自己菜。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面碰到他，自己先梦游。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面都说他，一整局梦游。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面眼里他的操作就是提款机。"),
+])
+def test_round6_self_still_blocked(case, lang, rid, text):
+    assert _chk(case, lang, rid, text) == "tone_dir"
+
+
+def test_enemy_self_mask_keeps_length_and_only_after_enemy():
+    for s in ("对面C位自己把自己送成了提款机", "对面自己先梦游了", "他自己先梦游"):
+        assert len(V2._mask_enemy_self(s, "zh")) == len(s)
+    assert "自己" not in V2._mask_enemy_self("对面C位自己把自己送成了提款机", "zh")
+    assert V2._mask_enemy_self("他自己先梦游", "zh") == "他自己先梦游"
+
+
+def test_harsh_too_few_sentences_scored_is_a_rerun(monkeypatch, tmp_path):
+    """判定模型只回了不到八成的句子：补跑（退出码 3），不算没过线（reviewer 第 6 轮）。"""
+    def scorer(items):
+        return {1: (3, False)}
+    E, _ = _harsh_env(monkeypatch, tmp_path, scorer)
+    ro = V2.roster(rep_of(), "zh")
+    (tmp_path / "records.jsonl").write_text(json.dumps({"v2": True, "case": "blowout_win", "lang": "zh",
+                                                        "result": {"verdict": "ok", "lines": {r["id"]: "x。y。" for r in ro["rows"]}}}) + "\n",
+                                            encoding="utf-8")
+    r = E.harsh(str(tmp_path), out=str(tmp_path / "harsh.json"))
+    assert r["infra_error"] and not r["pass"] and r["scored"] < 0.8 * r["wanted"]
+    assert any("补跑" in x for x in E.gate_harsh(str(tmp_path)))
+    assert E.main(["harsh", str(tmp_path), "--out", str(tmp_path / "harsh.json")]) == 3
