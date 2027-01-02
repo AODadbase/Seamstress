@@ -489,6 +489,7 @@ def test_last_resort_cuts_best_and_worst_to_their_first_sentence():
 def test_a_line_far_over_its_cap_is_rejected_not_the_whole_script():
     rep = rep_of("aram_loss")
     ro, ctx = ro_ctx(rep)
+    # 各步卡在上限的 0.7：DAVE 轮询间隔是固定的 0.1 秒（不随 k 缩放），0.9 时只剩 0.06 秒余量，慢的 macOS 机器上会判成 no_e2ee
     r = ro["rows"][0]
     long = r["call"] + "这一局" + "打得很凶" * 10 + "。"
     assert V2.units(long, "zh") > V2.ROW_HARD * V2.row_cap(r["role"], "zh")
@@ -516,6 +517,7 @@ def test_play_deadline_is_audio_plus_overhead_for_v2_only():
 def test_forty_second_script_survives_the_worst_case_on_a_fake_gateway(monkeypatch):
     """每一步都卡到上限附近（认领、进频道、等加密），40 秒的稿子照样念完；固定 40 秒的旧时限会超时。时间按比例缩小（k）。"""
     k = 0.1                                                         # 0.02 在慢的 macOS 机器上只剩 0.16 秒余量，线程计时抖一下就超时；0.1 留 0.8 秒
+    # 各步卡在上限的 0.7：DAVE 轮询间隔是固定的 0.1 秒（不随 k 缩放），0.9 时只剩 0.06 秒余量，慢的 macOS 机器上会判成 no_e2ee
     for n in ("CLAIM_S", "CONNECT_S", "DAVE_WAIT_S", "LEAVE_S", "SLACK_S"):
         monkeypatch.setattr(V, n, getattr(V, n) * k)
 
@@ -531,7 +533,7 @@ def test_forty_second_script_survives_the_worst_case_on_a_fake_gateway(monkeypat
         class VC:
             def __init__(self):
                 self._connection = types.SimpleNamespace(dave_protocol_version=1, can_encrypt=False)
-                later(V.DAVE_WAIT_S * 0.9, lambda: setattr(self._connection, "can_encrypt", True))
+                later(V.DAVE_WAIT_S * 0.7, lambda: setattr(self._connection, "can_encrypt", True))
 
             def play(self, source, after=None):
                 self.after = after
@@ -551,11 +553,11 @@ def test_forty_second_script_survives_the_worst_case_on_a_fake_gateway(monkeypat
                 return FakePerms()
 
             async def connect(self, **kw):
-                await asyncio.sleep(V.CONNECT_S * 0.9)
+                await asyncio.sleep(V.CONNECT_S * 0.7)
                 return VC()
 
         def claim(ch, gid=""):
-            time.sleep(V.CLAIM_S * 0.9)
+            time.sleep(V.CLAIM_S * 0.7)
             return True
         g = FakeGuild({})
         g.id = 2
