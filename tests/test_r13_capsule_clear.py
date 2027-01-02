@@ -35,6 +35,7 @@ from seamstress import charts as C, fame_catalog as FC, report_flag as RF, repor
 CLEAR_PX = 8                                      # 规格：离胶囊 ≥ 8 导出 px（测试自己的常量，不读 RF.CAP_CLEAR_PX）
 TEAM_GAP = 32                                     # 规格：一句话离「全队」那一行 ≥ 32 导出 px（墨迹边缘量）
 FLOOR = .85                                       # 规格：字号 ≥ 原排法字号 × 85%
+FOOT_PX = 26                                      # 换了排法的一句话：最后一行墨迹底离横幅下沿 ≥ 26 px（动效 PR 189 的块印要往下挤出 12 px）
 NAMES = ["Gjqpy Wyyypgjq#EUW", "ＳｅａｍｓｔｒｅｓｓＱｕｅｅｎ", "Pygmy Jiggly Qq Long", "Pygmy Jiggly Qq", "Luxanna Crownguard"]
 ROAST = {"zh": "这把不是对面赢的，是你们送的。", "en": "They didn't win it. You gave it away, all five of you."}
 YM = 14.0                                         # 「全队」那一行的中线（_slot 的 ym）
@@ -288,6 +289,8 @@ def check_pool_fit(g, s, lang, fit, tid=None):
         assert clearance_px(a, tag) >= CLEAR_PX
     gap = top_edge(a) - team_bottom(lang, bool(fit.get("moved")))
     assert gap >= TEAM_GAP, (lang, tid, s, fit["lines"], fit["u"], gap)
+    if "u0" in fit:                                             # 换了排法（原排法逐位不变的不管：和 main 一样）
+        assert bottom_edge(a) <= round(g["H"] * C.SCALE) - FOOT_PX, (lang, tid, s, fit["lines"], fit["u"], bottom_edge(a))
     if fit.get("moved"):                                        # 挪胶囊是最后一步：胶囊不挪、字号到下限、1–3 行都让不开
         floor = [v for v in RF.R8["roast_u"] if u0 >= v >= FLOOR * u0 - 1e-6]
         assert RF.roast_fit_clear(g["ty"], s, g["x0"], g["x1"], g["top"], g["bottom"], lang, floor, g["keep"]) is None, (s, tid)
@@ -319,7 +322,7 @@ def test_pool_no_capsule_team_gap(lang):
         elif (fit["lines"], fit["u"]) == (lines0, u0):
             assert fit["cys"][0] > cys0[0] and fit["anchor"] == "top", s
             shifted += 1
-    assert kept + shifted >= (30 if lang == "en" else 70), (kept, shifted)
+    assert kept + shifted >= (10 if lang == "en" else 70), (kept, shifted)
 
 
 def test_widest_capsules_are_the_long_titles():
@@ -469,14 +472,17 @@ def test_wrap_before_shrink():
     assert seen >= 3
 
 
+LONG_ZH = "这把不是对面赢的，是你们送的，五个人一起送的，一个都没落下，排着队送，送得整整齐齐，还挺开心的。"
+
+
 def test_three_lines_before_shrink():
-    """三行也一样：原排法最小一档两行的长句让不开胶囊 → 同一档三行（不缩、不挪胶囊）。"""
-    g = geo("en", "hf_red_thread")
-    s = "They didn't win it. You gave it away, all five of you, every one of you, one by one,"
-    u0, lines0, _ = r13_fit(g, s, "en")
-    fit = layout(g, s, "en")
-    assert (u0, len(lines0)) == (19, 2) and (fit["u"], len(fit["lines"])) == (19, 3) and not fit.get("moved")
-    assert check_pool_fit(g, s, "en", fit, "hf_red_thread") == "lines"
+    """三行也一样：比池里长得多的句子（AI 现生成的），原排法最小一档两行压在胶囊下面 → 同一档三行（不缩、不挪胶囊）。"""
+    g = geo("zh", "hf_red_thread")
+    u0, lines0, _ = r13_fit(g, LONG_ZH, "zh")
+    assert u0 == RF.R8["roast_u"][-1] and len(lines0) == 2                           # 原排法：最小一档两行
+    fit = layout(g, LONG_ZH, "zh")
+    assert (fit["u"], len(fit["lines"])) == (u0, 3) and not fit.get("moved")
+    assert check_pool_fit(g, LONG_ZH, "zh", fit, "hf_red_thread") == "lines"
 
 
 def test_capsule_moves_only_below_the_floor():
@@ -575,7 +581,7 @@ def test_splits_keep_the_manual_break():
 
 # 钉住的排法（量过的结果，改排法的顺序会动到这些）：(行, 字号, 摆法, 胶囊挪没挪)。英文最坏样张：「誓约」胶囊不挪要缩到 23u（下限 28 × .85），
 # 所以胶囊挪到「全队」那一行、照原来的 28u 两行；中文最宽胶囊：32u 一行碰胶囊、两行离「全队」不够 32 px → 30u 两行（94%）；
-# 句子池里没有要三行的句子，三行钉一句比池里长的（原排法 19u 两行 → 同一档三行）
+# 句子池里没有要三行的句子，三行钉一句比池里长得多的（原排法 19u 两行碰胶囊 → 同一档三行）；英文长句三行离横幅下沿不够 26 px → 挪胶囊
 PINS = [
     ("en", "hf_red_thread", ROAST["en"], (["They didn't win it. You gave", "it away, all five of you."], 28, "top", True)),
     ("en", "hf_thousand_threads", "Race to the bottom. Everyone won.", (["Race to the bottom.", "Everyone won."], 30, "top", True)),
@@ -585,7 +591,8 @@ PINS = [
     ("zh", "hf_spindle", "这把不是对面赢的，是你们送的，五个人一起送的。", (["这把不是对面赢的，是你", "们送的，五个人一起送的。"], 28, "top", False)),
     ("zh", "hf_spindle", MOVED["zh"][0], (["这把不是对面赢的，是你们送的，", "五个人一起送的，一个都没落下，"], 30, "top", True)),
     ("en", "hf_red_thread", "They didn't win it. You gave it away, all five of you, every one of you, one by one,",
-     (["They didn't win it.", "You gave it away, all five", "of you, every one of you, one by one,"], 19, "bottom", False)),
+     (["They didn't win it. You gave it away, all", "five of you, every one of you, one by one,"], 19, "mid", True)),
+    ("zh", "hf_red_thread", LONG_ZH, (["这把不是对面赢的，是你们送的，", "五个人一起送的，一个都没落下，", "排着队送，送得整整齐齐，还挺开心的。"], 19, "top", False)),
 ]
 
 
@@ -595,8 +602,8 @@ OUTCOMES = {
     ("zh", "hf_pantheon"): {"default": 14, "smaller": 62}, ("zh", "hf_red_thread"): {"default": 65, "smaller": 11},
     ("zh", None): {"default": 73, "smaller": 3},
     ("en", "hf_thousand_threads"): {"moved": 76}, ("en", "hf_secret_keeper"): {"moved": 70, "smaller": 6},
-    ("en", "hf_aram_king"): {"moved": 70, "smaller": 6}, ("en", "hf_red_thread"): {"default": 5, "moved": 26, "smaller": 45},
-    ("en", None): {"default": 33, "smaller": 43},
+    ("en", "hf_aram_king"): {"moved": 70, "smaller": 6}, ("en", "hf_red_thread"): {"default": 2, "moved": 26, "smaller": 48},
+    ("en", None): {"default": 11, "smaller": 65},
 }
 
 
