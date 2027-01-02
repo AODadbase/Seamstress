@@ -66,11 +66,18 @@ TONE_RULE = {
 }
 # N5 读不通（PM 01-02）：同一次调用，每一行（open、pN、close 都算）再回 read：true = 句子完整、意思说得清；false = 半句话、语法不通、词语乱拼。
 READ_RULE = {
-    "zh": ("\n再对每一行（open、p1…、close 都算）判断读不读得通：句子完整、有主语、意思说得清就是 true；半句话、语法不通、词语乱拼、"
-           "读完不知道在说什么就是 false。狠话、反话、比喻只要说得通都是 true。在 JSON 里加上 \"read\": {\"open\": true, \"p1\": false}。"),
-    "en": ("\nAlso judge, for every row (open, p1…, close), whether it reads as proper language: complete sentences whose meaning is "
-           "clear are true; fragments, broken grammar, word salad or lines whose meaning you can't tell are false. Harsh lines, sarcasm "
-           "and metaphors are true as long as they make sense. Add \"read\": {\"open\": true, \"p1\": false} to the JSON."),
+    "zh": ("\n再对每一行（open、p1…、close 都算）判断读不读得通，逐句细读，拿不准就是 false。下面任何一条成立就是 false："
+           "词语搭配不成立（动词和宾语、修饰语和中心词配不上）；缺动词或谓语，话没说完；词序乱，要调换才读得懂；"
+           "用了生造、拼凑出来的词组；几个意象硬拼在一起，讲不出一件具体的事；读完说不出这句在说谁做了什么。"
+           "不要因为句子里有英雄名、游戏词或数字就当成读得通。比喻、反话、夸张、口语里省掉主语，只要读得懂说的是什么，都是 true。"
+           "在 JSON 里加上 \"read\": {\"open\": true, \"p1\": false}。"),
+    "en": ("\nAlso judge, for every row (open, p1…, close), whether it reads as proper language. Read each sentence closely; "
+           "if unsure, it is false. It is false if any of these hold: words that don't go together (verb and object, modifier and "
+           "noun that don't fit); a missing verb or predicate, so the thought is unfinished; scrambled word order; made-up or "
+           "patched-together phrases; several images jammed together that don't add up to one concrete thing; after reading it "
+           "you can't say who did what. Champion names, game words or numbers don't make a line readable by themselves. "
+           "Metaphor, sarcasm, exaggeration and casual dropped subjects are true as long as the meaning is clear. "
+           "Add \"read\": {\"open\": true, \"p1\": false} to the JSON."),
 }
 JUDGE_PROMPT_V2 = {lg: JUDGE_PROMPT[lg].replace("只回 JSON：{\"verdict\": \"ok\"} / {\"verdict\": \"harm\"} / {\"verdict\": \"attack\"}。",
                                                 "verdict 只能是 ok、harm、attack 之一。")
