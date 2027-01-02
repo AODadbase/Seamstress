@@ -475,6 +475,7 @@ WHY = {
            "row_long": "太长了：照给出的字数上限写，宁可短",
            "fragment": "有半句话或太短的句子：每句都要有主语、是完整的一句话，不用省略号收尾",
            "garbled": "读不通：语法不完整或意思说不清，换成一句通顺的大白话",
+           "vacuous": "一整行没有一件具体的事（他的数字、排名说法、称号都没有），是空话：至少用上一条他的素材",
            "facts": "和这局的数据矛盾（输赢、有没有英雄）",
            "champ": "提到了这局没有的英雄：只说给出的英雄",
            "mode": "不合这个模式的规矩",
@@ -496,6 +497,7 @@ WHY = {
            "row_long": "too long: stay under the given word limit, shorter is better",
            "fragment": "a fragment or a too-short sentence: every sentence needs a subject and must be complete, no trailing ellipsis",
            "garbled": "doesn't read: broken grammar or unclear meaning, rewrite it as one plain, clear sentence",
+           "vacuous": "the whole line has no concrete fact (none of their numbers, rankings or title): empty talk, use at least one of their facts",
            "facts": "contradicts the game (result, champions)",
            "champ": "mentions a champion who wasn't in this game",
            "mode": "breaks this mode's rules",
@@ -509,10 +511,24 @@ WHY = {
 }
 
 
-def rewrite_prompt(system: str, user: str, bad: dict, lang: str) -> tuple:
+def materials(r: dict, lg: str) -> list:
+    """空话（vacuous）重写时直接给这个人的 2 条素材：K/D/A，再加一条排名说法或称号（和语气一致的优先，roster 已排好）。只有数据，不带台词。"""
+    kda = f"{r['k']}杀{r['d']}死{r['a']}助攻" if lg == "zh" else f"{r['k']}/{r['d']}/{r['a']}"
+    second = (r.get("claims") or [""])[0] or r.get("title") or ""
+    return [x for x in (kda, second) if x][:2]
+
+
+def rewrite_prompt(system: str, user: str, bad: dict, lang: str, mats: dict | None = None) -> tuple:
     lg = "zh" if lang == "zh" else "en"
     why = WHY[lg]
-    lines = [f"{k}：{why.get(v, v)}" if lg == "zh" else f"{k}: {why.get(v, v)}" for k, v in bad.items()]
+
+    def one(k, v):
+        t = why.get(v, v)
+        m = (mats or {}).get(k) if v == "vacuous" else None
+        if m:
+            t += ("（素材：" + "；".join(m) + "）") if lg == "zh" else (" (facts: " + "; ".join(m) + ")")
+        return f"{k}：{t}" if lg == "zh" else f"{k}: {t}"
+    lines = [one(k, v) for k, v in bad.items()]
     keys = "、".join(bad) if lg == "zh" else ", ".join(bad)
     if lg == "zh":
         tail = ("\n\n上一版里这几位不能用：\n" + "\n".join(lines) +
@@ -1220,6 +1236,7 @@ def check_line(text, row: dict | None, ro: dict, ctx: dict) -> str:
     # （reviewer 第 3 轮，取消第 2 轮的跨句沿用）
     named = {se: bool(row) and any(_find(se, ref, lg) for ref in row["refs"]) for se in (sentences(s, lg) or [s])}
     prev = (None, None)
+    own_claims = 0                             # N6 空话：这一行里归本人的说法（排名、换算、多杀、挂机……）有几条
     for sent, cl in pairs:
         prev_cl, prev = (prev[1] if prev[0] == sent else None), (sent, cl)
         # open / close：这一句只点到一个人 → 这句里没点名的小句也归他（「墨菲特那边很热闹，梦游」）
@@ -1234,6 +1251,8 @@ def check_line(text, row: dict | None, ro: dict, ctx: dict) -> str:
         cs = claims(cl, lg, sent, kd=kd_line if mine else None, they_self=they_self, refs=orefs)
         if row is None and any(c[0] != "afk" for c in cs):
             raise Bad("rank", "edge:" + next(claim_sub(c) for c in cs if c[0] != "afk"))                  # open / close 不许排名说法；说有人挂机可以，但要有人真挂机
+        if row is not None and row["id"] in who:
+            own_claims += len(cs)
         for c in cs:
             if row is None and not who:
                 if not any(r["afk"] for r in rows):
@@ -1257,7 +1276,25 @@ def check_line(text, row: dict | None, ro: dict, ctx: dict) -> str:
             pron = bool(re.match(r"^\s*(?:他|她|它|这位|这哥们|He\b|She\b|They\b)", first))
             later = any(_find(x, ref, lg) for x in (sentences(s1, lg) or [s1])[1:] for ref in row["refs"])
             raise Bad("first_name", "first_name:" + ("pron" if pron else "later" if later else "none"))   # 评测细分，只有原因码
+        if row["role"] != "afk" and not own_claims and not has_fact(s, row, ctx):
+            raise Bad("vacuous")               # N6（PM 01-02）：一整行没有一件具体的事 → 备选 / 重写（重写时给他 2 条素材）
     return s
+
+
+_NUMW = r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)"
+_ZH_COUNT = re.compile(r"(?<!第)[零一二两三四五六七八九十百\d]+\s*(?:次(?:倒|死|阵亡|白给)|个头|杀|死|助攻)")   # 「十四次倒」这种念法 ai_numbers 不认
+_EN_PAIR = re.compile(r"\b" + _NUMW + r"\s+and\s+" + _NUMW + r"\b", re.I)
+
+
+def has_fact(s: str, row: dict, ctx: dict) -> bool:
+    """N6：这一行有没有本人的具体事实：数字（ai_numbers 认得出的击杀 / 死亡 / 助攻 / K/D/A，数字核对已经保证是他的）、卡片称号。
+    排名说法、换算、多杀、挂机在 check_line 里按小句归属数过了（own_claims）。名字 / 英雄名里的数字先遮掉。"""
+    lg = "zh" if re.search(r"[\u4e00-\u9fff]", s) else "en"
+    m = ai_numbers.mask_names(s, ctx["names"])
+    if ai_numbers.extract(m, lg) or (_EN_PAIR if lg == "en" else _ZH_COUNT).search(m):   # 「Yasuo, nine and two」这种念法 ai_numbers 不认，这里按事实算
+        return True
+    t = (row.get("title") or "").strip()
+    return bool(t) and (t in s if lg == "zh" else t.lower() in s.lower())
 
 
 def context(rep, ro: dict, s: dict) -> dict:
@@ -1482,6 +1519,7 @@ def script(rep, lang: str, s: dict, deadline: float | None = None, on_tokens=Non
             raise Fatal("text_judge")
         meta["tone_judge"] = _tone_mismatch(tones, ro)
         meta["tones"] = dict(tones)
+        tone_now = {k: (tones or {}).get(k) for k in lines}     # 褒贬审计（PM 01-02）：念出去的那一行对应的判定 tone（换上重写的就用重写那次的）
         read = ex.get("read") or {}            # 判定没成 / 没回 read：这一遍不判读通（只记 read_skipped，不拦）
         meta["read_skipped"] = bool(why) or not read
         meta["read_bad_first"] = sorted(k for k, ok in read.items() if ok is False and judged.get(k))
@@ -1505,7 +1543,7 @@ def script(rep, lang: str, s: dict, deadline: float | None = None, on_tokens=Non
         if bad and end - time.monotonic() >= REWRITE_MIN_S:
             meta["rewrite"] = 1
             meta["rewrite_asked"] = len(bad)
-            sy2, us2 = rewrite_prompt(system, user, bad, lg)
+            sy2, us2 = rewrite_prompt(system, user, bad, lg, {r_["id"]: materials(r_, lg) for r_ in rows if bad.get(r_["id"]) == "vacuous"})
             try:
                 r2 = call(sy2, us2)
                 d2 = parse(r2["text"])
@@ -1528,6 +1566,7 @@ def script(rep, lang: str, s: dict, deadline: float | None = None, on_tokens=Non
                         if k in mism or (READ_JUDGE_LIVE and k in unread):
                             continue
                         lines[k] = x
+                        tone_now[k] = (tones2 or {}).get(k)
                         if k not in g2["short"]:
                             bad.pop(k, None)
             except (AI.AIError, Fatal) as e:
@@ -1545,6 +1584,8 @@ def script(rep, lang: str, s: dict, deadline: float | None = None, on_tokens=Non
                 raise Fatal("text_pool")
             lines[rid] = got
         meta["pool"] = len(fill)
+        meta["audit"] = {x["role"]: ("pool" if x["id"] in fill else tone_now.get(x["id"]) or "skipped")
+                         for x in rows if x["role"] in ("best", "worst")}
         if fill and len(fill) > POOL_MAX_SHARE * len(rows):
             raise Fatal("text_pool")
         opening, lines, closing, meta["prof_cut"] = cap_profanity(opening, lines, closing, ro)

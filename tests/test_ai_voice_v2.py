@@ -1919,3 +1919,84 @@ def test_read_judge_live_needs_the_read_calibration_to_pass(tmp_path, monkeypatc
     monkeypatch.setattr(V2, "READ_JUDGE_LIVE", False)
     (tmp_path / "judge_read.json").unlink()
     assert E.gate_read(str(tmp_path)) == []
+
+
+# ================================================================ N6 空话（PM 01-02）
+@pytest.mark.parametrize("rid,text", [
+    ("p3", "金克丝这局，屏幕一黑她就在读秒。"), ("p3", "金克丝这局，这把你出场了吗？"), ("p2", "瞎子这局，踢来踢去也没踢出个名堂。"),
+    ("p5", "墨菲特的大招像是原地放的烟花，炸完就剩他自己趴着。")])
+def test_a_line_with_no_fact_is_vacuous(rid, text):
+    rep = rep_of()
+    ro, ctx = ro_ctx(rep)
+    assert ok(text, rid, ro, ctx) == "vacuous"
+
+
+@pytest.mark.parametrize("lang,rid,text", [
+    ("zh", "p3", "金克丝三个头两次倒。屏幕一黑她就在读秒。"),            # 第一句有数字、第二句是画面：按整行算，放行
+    ("zh", "p5", "墨菲特本局最佳，大招一落地对面就散了。"),                 # 排名说法（本局最佳）
+    ("zh", "p3", "金克丝这局是安全输出位，安全到没人找得到她。"),          # 卡片称号
+    ("zh", "p2", "瞎子十二个助攻，头全记在别人账上。"),
+    ("en", "p5", "Malphite, five and one. The rock finally rolled the right way."),   # 「five and one」这种念法也算数字
+    ("en", "p3", "Jinx went three and two. The rockets mostly decorated the sky.")])
+def test_a_line_with_a_fact_is_not_vacuous(lang, rid, text):
+    rep = rep_of("blowout_win", lang)
+    ro, ctx = ro_ctx(rep, lang)
+    assert ok(text, rid, ro, ctx) == ""
+
+
+def test_zh_count_words_are_facts_but_ordinals_are_not():
+    assert V2._ZH_COUNT.search("墨菲特十四次倒") and V2._ZH_COUNT.search("零个头")
+    assert not V2._ZH_COUNT.search("第一次阵亡都快结束了") and not V2._ZH_COUNT.search("屏幕一黑")
+
+
+def test_vacuous_rewrite_gets_two_facts_of_that_player():
+    rep = rep_of()
+    ro, _ctx = ro_ctx(rep)
+    m = V2.materials(row(ro, "p5"), "zh")
+    assert m == ["5杀1死9助攻", "本局最佳"]
+    assert V2.materials(row(ro, "p2"), "zh") == ["2杀3死12助攻", "生生不息"]          # 没有排名说法就给称号
+    _s, user = V2.rewrite_prompt("s", "u", {"p5": "vacuous", "p2": "numbers"}, "zh", {"p5": m})
+    assert "p5：" in user and "（素材：5杀1死9助攻；本局最佳）" in user
+    assert "p2：" + V2.WHY["zh"]["numbers"] in user and "素材" not in user.split("p2：")[1].split("\n")[0]
+
+
+def test_vacuous_line_goes_to_rewrite_with_facts_and_the_fix_is_used():
+    bad = dict(GOOD, p3="金克丝这局，屏幕一黑她就在读秒。", p3b="金克丝这局，这把你出场了吗？")
+    fix = {"p3": "金克丝三个头两次倒，十九个助攻全在蹭。"}
+    a = Asker(bad, fix)
+    out = V2.script(rep_of(), "zh", S, ask=a)
+    assert out["meta"]["first_bad"]["p3"] == "vacuous" and fix["p3"] in out["text"]
+    assert "素材：3杀2死19助攻" in a.writes()[1]
+
+
+def test_afk_and_edges_are_not_checked_for_vacuous():
+    rep = rep_of("afk_teammate")
+    ro, ctx = ro_ctx(rep)
+    afk = next((r for r in ro["rows"] if r["role"] == "afk"), None)
+    if afk:
+        assert ok(afk["call"] + "这局一直没动过。", afk["id"], ro, ctx) != "vacuous"
+    ro, ctx = ro_ctx(rep_of())
+    assert ok("这局赢得像在对面家里开会。", None, ro, ctx) == ""
+
+
+# ================================================================ 褒贬审计（PM 01-02）
+def test_tone_audit_uses_the_judge_tone_of_the_line_that_is_read():
+    out = V2.script(rep_of(), "zh", S, ask=Asker(GOOD, judge={"verdict": "ok", "tone": {"p5": "-"}}))
+    assert out["meta"]["audit"] == {"best": "-"}                  # 这一局没有最坑（第 5 名不算真差）
+    out = V2.script(rep_of(), "zh", S, ask=Asker(GOOD))
+    assert out["meta"]["audit"]["best"] == "skipped"              # 判定没回 tone：另记，不进比例
+    # 最强那一行被换成重写的：用重写那次判定的 tone
+    bad = dict(GOOD, p5="墨菲特这局，大招像原地放的烟花。", p5b="石头人这局，炸完就剩他自己趴着。")
+    fix = {"p5": "墨菲特五个头只倒一次，本局最佳。对面后排见了他，像见了收税的。"}
+    out = V2.script(rep_of(), "zh", S, ask=Asker(bad, fix, judge=lambda u: {"verdict": "ok", "tone": {"p5": "+" if "收税" in u else "-"}}))
+    assert out["meta"]["first_bad"]["p5"] == "vacuous" and out["meta"]["audit"]["best"] == "+"
+
+
+def test_tone_audit_metrics_count_only_judged_lines():
+    sys.path.insert(0, ROOT)
+    from tools import ai_eval as E
+    metas = [{"audit": {"best": "-", "worst": "-"}}, {"audit": {"best": "+", "worst": "+"}}, {"audit": {"best": "+", "worst": "pool"}},
+             {"audit": {"best": "skipped"}}]
+    r = E.tone_audit(metas)
+    assert r["best_neg_final"] == round(1 / 3, 4) and r["worst_pos_final"] == 0.5
+    assert r["tone_audit"]["best"]["skipped"] == 1 and r["tone_audit"]["worst"]["pool"] == 1

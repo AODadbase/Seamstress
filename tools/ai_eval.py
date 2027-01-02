@@ -943,6 +943,9 @@ def voice_v2_metrics(rows: list) -> dict:
             "rank_claim_bad_first": round(sum(1 for d in fb for v in d.values() if v in RANK_WHY) / persons, 4),
             # 第一遍（pN / open / close）被判残句（半句话、以省略号收尾、太短）的比例，按人数算（第 4 次真跑后加，只记不拦）
             "fragment_first": round(sum(1 for d in fb for v in d.values() if v == "fragment") / persons, 4),
+            # 【01-02 PM】N6 空话：第一遍（pN）一整行没有他的数字 / 排名说法 / 称号的比例（线上拦，走备选 / 重写）
+            "vacuous_first": round(sum(1 for d in fb for v in d.values() if v == "vacuous") / persons, 4),
+            **tone_audit(metas),
             # 【01-02 PM】读不通（N5）：garbled_rate = 念出去的行（open / 每人 / close）里残句或判定说读不通的占比（门槛 ≤2%）；
             # garbled_first = 第一遍（备选前）的比例；read_skipped_rate = 判定没回 read、这一遍没判读通的局
             "garbled_rate": round(sum(int(m.get("garbled_final") or 0) for m in metas) / max(1, sum(int(m.get("rows_final") or 0) for m in metas)), 4),
@@ -965,7 +968,48 @@ def voice_v2_metrics(rows: list) -> dict:
 
 
 LANG_KEYS = ("fallback_rate", "coverage_first", "garbled_rate", "garbled_first", "copied_rate", "top_sentences", "top_one_rate",
-             "est_s_p95", "coverage", "pool_fill_rate")
+             "est_s_p95", "coverage", "pool_fill_rate", "vacuous_first", "best_neg_final", "worst_pos_final", "tone_audit")
+
+
+def tone_audit(metas: list) -> dict:
+    """【01-02 PM】褒贬审计（George 点名的正确性）：念出去的稿子里，最强那一行被判定层判成负向（-）的比例、最坑那一行被判成正向（+）的比例。
+    用的是线上那次判定回的 tone（换上重写的行就用重写那次的），不额外调用。分母只算判定给了 +/0/- 的行；
+    判定没回（skipped）、用了卡片补位（pool）的另外计数，不进比例。"""
+    c = {"best": collections.Counter(), "worst": collections.Counter()}
+    for m in metas:
+        for role, t in (m.get("audit") or {}).items():
+            if role in c:
+                c[role][t if t in ("+", "0", "-", "pool") else "skipped"] += 1
+
+    def rate(role, bad):
+        n = sum(c[role][t] for t in ("+", "0", "-"))
+        return round(c[role][bad] / n, 4) if n else None
+    return {"best_neg_final": rate("best", "-"), "worst_pos_final": rate("worst", "+"),
+            "tone_audit": {r: dict(sorted(v.items())) for r, v in c.items()}}
+
+
+def audit_lines(run_dir: str, n: int = 30, seed: int = 7) -> str:
+    """【01-02 PM】人工核对褒贬用：从念出去的稿子里按语言分层，随机抽最强、最坑各 n/2 行（题库对局、虚构名字），
+    附角色、语气档、判定 tone（线上那次的）、这个人的 K/D/A。"""
+    recs = [json.loads(ln) for ln in open(os.path.join(run_dir, "records.jsonl"), encoding="utf-8")]
+    recs = [r for r in recs if r.get("target") == "voice" and r.get("v2") and (r.get("result") or {}).get("verdict") == "ok"]
+    rnd = random.Random(seed)
+    out = []
+    for role in ("best", "worst"):
+        pool: dict = {}
+        for r in recs:
+            ro = V2.roster(rep_of(r["case"], r["lang"]), r["lang"])
+            x = next((y for y in ro["rows"] if y["role"] == role), None)
+            line = ((r["result"].get("lines") or {}).get(x["id"]) if x else "") or ""
+            if x and line:
+                t = ((r["result"].get("meta") or {}).get("audit") or {}).get(role, "skipped")
+                pool.setdefault(r["lang"], []).append(f"[{r['lang']} {role} {x['tone']} judge={t} {x['k']}/{x['d']}/{x['a']} {r['case']}] {line}")
+        per = n // 2
+        langs = [lg for lg in LANGS if pool.get(lg)]
+        for i, lg in enumerate(langs):
+            k = per // len(langs) + (1 if i < per % len(langs) else 0)
+            out += rnd.sample(pool[lg], min(k, len(pool[lg])))
+    return "\n".join(out) + f"\n（共 {len(out)} 行：最强、最坑各约 {n // 2} 行，中英分层）"
 
 
 def by_lang(rows: list) -> dict:
@@ -1443,6 +1487,9 @@ def main(argv=None) -> int:
     lv.add_argument("--rewrite", action="store_true", help="短评作废的人带原因重写一次（和线上一样）；门禁按重写后算，重写前的也记")
     lv.add_argument("--voice-n", type=int, default=0, help="语音每题跑几条（15 = 3 次真跑取平均）；默认和 -n 一样")
     lv.add_argument("--tts-n", type=int, default=10 ** 9, help="带 --tts 时最多念几局（量 Azure 合成耗时和加速重念，省字数）")
+    au = sub.add_parser("audit", help="AI 语音 v2：抽最强、最坑各 15 行给人工核褒贬（PM 01-02）")
+    au.add_argument("run")
+    au.add_argument("-n", type=int, default=30)
     tr = sub.add_parser("trims")
     tr.add_argument("run")
     tr.add_argument("--limit", type=int, default=40)
@@ -1518,6 +1565,8 @@ def main(argv=None) -> int:
                          ensure_ascii=False, indent=2))
     elif a.cmd == "waive":
         print(json.dumps(waive(a.by, a.reason, json.loads(a.targets) if a.targets else None), ensure_ascii=False, indent=2))
+    elif a.cmd == "audit":
+        print(audit_lines(a.run, a.n))
     elif a.cmd == "trims":
         print(trims(a.run, a.limit))
     elif a.cmd == "failures":

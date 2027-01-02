@@ -144,6 +144,8 @@ jobs:
           if [ -f "$d/records.jsonl" ]; then
             echo "===== failures"
             python tools/ai_eval.py failures "$d" --examples 12 || true
+            echo "===== audit"
+            python tools/ai_eval.py audit "$d" -n 30 || true
             echo "===== trims"
             python tools/ai_eval.py trims "$d" --limit 60 || true
           fi

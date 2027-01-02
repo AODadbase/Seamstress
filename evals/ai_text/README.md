@@ -235,3 +235,4 @@ George 12-24：机器人念过一次「这把我方都没有英雄」。原因�
 只放在仓库 Settings › Secrets and variables › Actions：`DEEPSEEK_API_KEY`（必须）、`AZURE_TTS_KEY`、`AZURE_TTS_REGION`（配音，可选）。
 不要发到聊天里、不要写进任何文件。脚本只从环境变量读，记录里不存请求头。
 - 【PM 01-02】`garbled_rate`（念出去的行里残句或读不通的占比）≤ 2% 是过线条件；`garbled_first`、`read_skipped_rate` 只记。summary 的 `voice.by_lang` 按 zh / en 各出一份主要指标，过线按语言分别判；要判哪些语言跟 env `AI_VOICE_V2_LANGS` 走（默认 `zh,en`；设成 `zh` 时英文只报数，线上英文走 v1）。
+- 【01-02 PM】`audit`：从念出去的稿子里按语言分层抽最强、最坑各 15 行（附角色、语气档、判定 tone、K/D/A），人工核对褒贬；summary 里的 `best_neg_final` / `worst_pos_final` 是同一件事的比例（判定没回 tone、补位的另记 `tone_audit`）。`vacuous_first`：第一遍一整行没有本人事实（N6 空话）的比例。
