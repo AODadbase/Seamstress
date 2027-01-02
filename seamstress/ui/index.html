@@ -1862,8 +1862,10 @@ html[data-look="poster"] .lg-card{--edge:color-mix(in srgb,var(--grp) 40%,transp
 /* PR-8c（评审 pr8b：1280 圆钮缩到 24 选旧版 ink 4/5、蓝白 5/5）：圆钮回到 28。名字行和圆钮是竖着叠在同一块里的（名字跨两格、圆钮在第二行右格、贴底），
    1280 档块高 ~70：上内边距 8.3（组色布边就占 7.7）+ 名字行 22 + 8 + 圆钮 28 + 下内边距 6.9 = 73.2 > 70，圆钮的高度直接吃掉名字到圆钮的竖向间距。
    内容区矮于 740（1280 × 800 这一档）时下内边距 .10 → .08（圆钮和状态行往下 1.4px，日文 / 西文 7.2 → 8.6）；还不够的语言（中 / 韩 19px、英文 16.5px）
-   由 stage.js fitText 把所有卡名一起缩到字框离圆钮 ≥ 8px（looks.poster.actClear），最小到原来的下限 */
-@container (max-height:739.98px){html[data-look="poster"] .lg-card{padding-bottom:calc(var(--tile-h) * .08)}}
+   由 stage.js fitText 把所有卡名一起缩到字框离圆钮 ≥ 8px（looks.poster.actClear），最小到原来的下限。
+   PR-8d（评审 pr8d：1280 韩 / 英 30/30 票选 26px，卡名字号更大、好读；圆钮 26 / 28 肉眼几乎分不出）：这一档圆钮 28 → 26，
+   名字到圆钮多出 2px，fitText 少缩一点（1280 卡名字号 PR-8c → PR-8d：中 17.5 → 18.5、英 14.5 → 16.5、韩 14.5 → 18px；日 14.5、西 14.06 由列宽决定，不变） */
+@container (max-height:739.98px){html[data-look="poster"] .lg-card{padding-bottom:calc(var(--tile-h) * .08);--act:26px}}
 html[data-look="poster"] .lg-card>*{overflow-wrap:normal}
 html[data-look="poster"] .lg-card::before,html[data-look="poster"] .lg-card::after{content:"";position:absolute;z-index:-1;pointer-events:none}
 html[data-look="poster"] .lg-card::before{inset:0;border-radius:var(--r-md);background:var(--edge);clip-path:polygon(0 0,calc(100% - var(--fd)) 0,100% var(--fd),100% 100%,0 100%)}
