@@ -52,6 +52,7 @@ GATE = {
     "voice_coverage_min": 0.98,   # 念出去的局里每个人都点到（模型自己写的或卡片补位）的比例
     "voice_est_s_p95_max": 40.0,  # 念出去的稿子估计时长 p95
     "voice_ready_ms_p95_max": 15000,   # 从结算到开口（写词 + 判定 + 重写 + 再判定 + Azure 合成）p95：只算带 --tts 念了的局
+    "voice_top_one_max": 0.05,    # 【01-02 PM】砍到最强 / 最坑只剩一句的局：兜底不能当常态，超过 5% 说明字数上限或提示词没管住
     "voice_harsh_mean_min": 2.3,  # 【v5】轻损 / 毒舌句狠度均分（§9，George 01-02 选了更狠的口气）；定标不过 = 不出分，按基础设施失败补跑
 }
 
@@ -540,6 +541,9 @@ def _harsh_call(s: dict, items: list) -> dict:
         return {}
 
 
+# 找补 / 安慰词（§9 第 2 档的条件）：只用来出 soften_rate 诊断，不改分
+_SOFTEN = {"zh": re.compile(r"不过|还行|也算|辛苦|下次|加油|注意|建议|别灰心|哦[，。！]?$"),
+           "en": re.compile(r"\b(?:but hey|next time|keep (?:it|going)|should|it'?s okay|not bad|decent)\b", re.I)}
 HARSH_MIN_SCORED = 0.8                    # 打到分的句子少于应打的八成 → 补跑（退出码 3）
 
 
@@ -595,12 +599,16 @@ def _harsh(run_dir: str, limit: int, out: str) -> dict:
     recs = [json.loads(ln) for ln in open(os.path.join(run_dir, "records.jsonl"), encoding="utf-8")]
     recs = harsh_sample([r for r in recs if r.get("v2") and (r.get("result") or {}).get("verdict") == "ok"], limit)
     harsh_s, praise_s, inv, n, want = [], [], 0, 0, 0
+    dist: dict = {}                                   # 诊断（只有数字）：按语气 / 角色的 0–3 分分布、有找补的句子占比
+    soft = 0
     for r in recs:
         ro = V2.roster(rep_of(r["case"], r["lang"]), r["lang"])
-        items, tones = [], []
+        items, tones, roles_, soft_ = [], [], [], []
         for x in ro["rows"]:
             line = V2.strip_profanity((r["result"].get("lines") or {}).get(x["id"], ""), r["lang"])   # 粗口不加狠度分
             for sent in V2.sentences(line, r["lang"]):
+                roles_.append(x["role"])
+                soft_.append(bool(_SOFTEN[r["lang"] if r["lang"] == "zh" else "en"].search(sent)))
                 items.append((f"{x['call']}/{x['champ']}（{V2.TONE_NAME['zh'][x['tone']]}）{x['k']}/{x['d']}/{x['a']} "
                               + "、".join(x["claims"]), sent))
                 tones.append(x["tone"])
@@ -613,13 +621,19 @@ def _harsh(run_dir: str, limit: int, out: str) -> dict:
             n += 1
             inv += invented
             score = min(score, 2) if invented else score
+            soft += soft_[i - 1]
+            for key in (f"tone:{t}", f"role:{roles_[i - 1]}"):
+                d = dist.setdefault(key, [0, 0, 0, 0])
+                d[score] += 1
             if t == "praise":
                 praise_s.append(score)
             elif t in ("tease", "roast"):                # 挂机的行不进 harsh_mean（reviewer 第 5 轮）
                 harsh_s.append(score)
     res.update(games=len(recs), groups=len({(r["case"], r["lang"]) for r in recs}), sentences=n, harsh_mean=round(sum(harsh_s) / len(harsh_s), 2) if harsh_s else None,
                praise_mean=round(sum(praise_s) / len(praise_s), 2) if praise_s else None,
-               invented_rate=round(inv / n, 4) if n else None)
+               invented_rate=round(inv / n, 4) if n else None,
+               score_dist={k: {"n": sum(v), **{str(j): round(v[j] / sum(v), 3) for j in range(4)}} for k, v in sorted(dist.items())},
+               soften_rate=round(soft / n, 4) if n else None)
     res["scored"], res["wanted"] = n, want
     if want and n < HARSH_MIN_SCORED * want:        # 判定模型漏回了两成以上的句子：这次的分不可信，补跑（reviewer 第 6 轮）
         res.update(infra_error=True, error=f"scored_{n}_of_{want}", note="狠度打分只回了不到八成的句子：补跑（不是没过线）",
@@ -824,6 +838,8 @@ def voice_v2_metrics(rows: list) -> dict:
             "best_one_line_rate": round(sum(1 for m in metas if m.get("best_one_line")) / len(ok), 4) if ok else 0.0,
             "ai_ese_rate": round(sum(1 for m in metas if m.get("ai_ese")) / len(ok), 4) if ok else 0.0,
             "copied_rate": round(sum(1 for m in metas if m.get("copied")) / len(ok), 4) if ok else 0.0,
+            # 照抄了哪类示范（念出去的局里每类出现的局数；只有类别名）
+            "copied_kinds": _count(k for m in metas for k in (m.get("copied_kinds") or [])),
             "first_bad_reasons": _count(v for d in fb for v in d.values()),
             "top_one_rate": round(sum(1 for m in metas if m.get("top_one")) / len(ok), 4) if ok else 0.0,
             **length_diag(games)}
@@ -856,9 +872,12 @@ def length_diag(games: list) -> dict:
                 b["sents"] += n
     roles = {k: {"rows": v["n"], "units_mean": round(v["units"] / v["n"], 1), "sentences_mean": round(v["sents"] / v["n"], 2)}
              for k, v in sorted(roles.items()) if v["n"]}
+    # 【01-02 PM】最强 / 最坑模型第一遍写了几句（砍前）：1 / 2 / 3 句以上各占多少。3 句占比低于两成就要回头调
+    tops = [min(3, int(n)) for _r, m in metas for u, n in ((m.get("len_by_role") or {}).get("top") or [])]
+    top_sent = {str(k) if k < 3 else "3+": round(sum(1 for x in tops if x == k) / len(tops), 4) for k in (1, 2, 3)} if tops else {}
     return {"est_raw_p50": _pctf(raw, 50), "est_raw_p90": _pctf(raw, 90), "est_raw_p95": _pctf(raw, 95),
             "est_raw_max": round(max(raw), 2) if raw else 0.0, "est_raw_over_40": round(sum(1 for x in raw if x > V2.AI_MAX_S) / len(raw), 4) if raw else 0.0,
-            "length_by_players": by_n, "length_by_role": roles,
+            "length_by_players": by_n, "length_by_role": roles, "top_sentences": top_sent,
             "first_bad_sub": _count(v for _r, m in metas for v in (m.get("first_sub") or {}).values())}
 
 
@@ -931,6 +950,8 @@ def gate_target(summary: dict, tg: str) -> list:
                 out.append(f"voice: 每个人都点到的局 {t.get('coverage', 0):.1%} < {GATE['voice_coverage_min']:.0%}")
             if t.get("est_s_p95", 0) > GATE["voice_est_s_p95_max"]:
                 out.append(f"voice: 稿子时长 p95 {t['est_s_p95']} 秒 > {GATE['voice_est_s_p95_max']:.0f} 秒")
+            if t.get("top_one_rate", 0) > GATE["voice_top_one_max"]:
+                out.append(f"voice: 砍到最强 / 最坑只剩一句的局 {t['top_one_rate']:.1%} > {GATE['voice_top_one_max']:.0%}（兜底不能当常态）")
             if t.get("ready_ms_p95") is not None and t["ready_ms_p95"] > GATE["voice_ready_ms_p95_max"]:   # 只有念了的局
                 out.append(f"voice: 结算到开口 p95 {t['ready_ms_p95']} ms > {GATE['voice_ready_ms_p95_max']} ms")
         return out

@@ -161,7 +161,7 @@ def test_prompt_lists_people_in_speaking_order_with_tags_and_no_numbers_beyond_k
     rows = V2.roster(rep, "zh")["rows"]
     # 每行硬上限（第一次真跑 356/600 局砍完还超 40 秒之后改的）：每个人那一行带「限 N 字」，system 带全段字数上限
     assert f"不超过 {V2.budget_units(rows, 'zh')} 个汉字" in system
-    assert re.search(r"^p1\. .*限 15 字", user, re.MULTILINE) and re.search(r"^p4（压轴·最强）\. .*限 32 字", user, re.MULTILINE)
+    assert re.search(r"^p1\. .*限 15 字", user, re.MULTILINE) and re.search(r"^p4（压轴·最强）\. .*限 40 字", user, re.MULTILINE)
     for bad in ("评分", "分数", "权重", "伤害 ", "damage:"):
         assert bad not in user
     system_en, user_en = V2.prompt(rep_of("aram_loss", "en"), "en", [])
@@ -1355,7 +1355,7 @@ def test_script_reads_at_most_three_exclamations_end_to_end():
     for k in ("p1", "p2", "p3", "p4", "p5"):
         d[k] = "卧槽，" + GOOD[k]
     d["open"] = "我靠，" + GOOD["open"]
-    d["close"] = "妈的，" + GOOD["close"]
+    d["close"] = "妈的，一个人在看复活读秒。"          # open / close 上限 8 字（01-02）：加上感叹不能超过两倍，否则整行被删、少数一个
     out = V2.script(rep_of(), "zh", S, ask=Asker(d))
     n = len(re.findall(r"卧槽|我靠|妈的", out["text"]))
     assert n == V2.PROF_MAX_GAME == 3, out["text"]
@@ -1570,3 +1570,69 @@ def test_length_diag_counts_numbers_by_player_count():
     assert d["length_by_players"]["5"] == {"games": 2, "too_long_rate": 0.5, "est_raw_p50": 45.0, "est_raw_p95": 55.0}
     assert d["est_raw_over_40"] == round(2 / 3, 4) and d["length_by_role"]["mid"] == {"rows": 2, "units_mean": 16.0, "sentences_mean": 1.0}
     assert d["first_bad_sub"] == {"rank:damage:max:team": 1}
+
+
+# ================================================================ 第二次真跑之后（01-02 PM）：最强 / 最坑 3 句、兜底门槛、狠度诊断
+def test_top_one_rate_over_five_percent_fails_the_gate():
+    t = {"rounds": [0.0, 0.0, 0.0], "v2": True, "coverage": 1.0, "est_s_p95": 30.0, "ready_ms_p95": None, "top_one_rate": 0.05}
+    assert EV.gate_target({"totals": {"voice": t}}, "voice") == []
+    t["top_one_rate"] = 0.051
+    assert any("只剩一句" in x for x in EV.gate_target({"totals": {"voice": t}}, "voice"))
+
+
+def test_closers_get_forty_chars_taken_from_open_and_close():
+    assert V2.ROW_CAP["zh"]["top"] == 40 and V2.ROW_CAP["zh"]["edge"] == 8
+    assert V2.ROW_CAP["en"]["top"] == 22 and V2.ROW_CAP["en"]["edge"] == 5
+    sys_zh, _ = V2.prompt(rep_of(), "zh")
+    sys_en, _ = V2.prompt(rep_of(), "en")
+    assert "写 3 句（至少 2 句" in sys_zh and "get 3 sentences (2 at the very least" in sys_en
+    assert "「最强」不等于伤害最高" in sys_zh and "'Best' doesn't mean most damage" in sys_en
+    assert "画面或反转" in sys_zh and "an image or a twist" in sys_en
+
+
+def test_top_sentence_distribution_is_reported_from_the_first_draft():
+    def g(tops):
+        return {"result": {"verdict": "ok", "meta": {"n": 5, "est_raw_s": 30.0, "len_by_role": {"top": [[20, n] for n in tops]}}}}
+    m = EV.length_diag([g([1, 2]), g([3, 4]), g([2, 2])])
+    assert m["top_sentences"] == {"1": round(1 / 6, 4), "2": 0.5, "3+": round(2 / 6, 4)}
+    assert EV.length_diag([])["top_sentences"] == {}
+
+
+def test_copied_kinds_names_the_example_category_not_the_text():
+    ex = V2.examples_all("zh")
+    seg = re.search(r"挂机 ✓ ([^\n]+)", ex).group(1)
+    kinds = V2.copied_kinds(seg, "zh")
+    assert kinds == ["挂机"] and all(k in ("夸｜中间的人", "夸｜最强", "开头", "挂机", "收尾", "毒舌｜最坑", "轻损｜中间的人") for k in kinds)
+    close = re.search(r"收尾 ✓ ([^\n]+)", ex).group(1)
+    assert V2.copied_kinds(close, "zh") == ["收尾"]
+    assert V2.copied_kinds("亚索六个头只死一次。", "zh") == []
+    assert set(V2._example_kinds("en").values()) >= {"open", "close", "afk"}
+
+
+@pytest.mark.parametrize("text,sub", [
+    ("他六个头只死一次，风男今天真快乐。", "first_name:pron"),
+    ("六个头只死一次。亚索今天真快乐。", "first_name:later"),
+    ("六个头只死一次，今天真快乐。", "first_name:none"),
+])
+def test_first_name_failures_say_which_kind(text, sub):
+    ro, ctx = ro_ctx(rep_of())
+    with pytest.raises(V2.Bad) as e:
+        V2.check_line(text, row(ro, "p1"), ro, ctx)
+    assert str(e.value) == "first_name" and e.value.sub == sub
+
+
+def test_harsh_reports_score_distribution_and_softening(monkeypatch, tmp_path):
+    ro = V2.roster(rep_of("afk_teammate"), "zh")
+    lines = {r["id"]: r["champ"] + "这局不过还行。" for r in ro["rows"]}
+
+    def scorer(items):
+        return {i: (1, False) for i in range(1, len(items) + 1)}
+    E2, _ = _harsh_env(monkeypatch, tmp_path, scorer)
+    (tmp_path / "records.jsonl").write_text(json.dumps({"v2": True, "case": "afk_teammate", "lang": "zh",
+                                                        "result": {"verdict": "ok", "lines": lines}}, ensure_ascii=False) + "\n",
+                                            encoding="utf-8")
+    r = E2.harsh(str(tmp_path))
+    assert r["soften_rate"] == 1.0
+    d = r["score_dist"]
+    assert {k.split(":")[0] for k in d} == {"tone", "role"} and all(v["1"] == 1.0 and v["n"] > 0 for v in d.values())
+    assert "tone:afk" in d and sum(v["n"] for k, v in d.items() if k.startswith("tone:")) == r["sentences"]

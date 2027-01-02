@@ -39,7 +39,9 @@ AI_BUDGET_S = TEXT_PHASE_S + AI.TTS_TIMEOUT_S     # 23 秒：写词阶段 + 配�
 REWRITE_MIN_S = 2.0                 # 剩余时间不到这么多就不重写（和 AI 短评同一个数）
 # 每行的长度上限（中文按汉字、英文按词）。第一次真跑（01-02，600 局）有 356 局砍完还超 40 秒：提示词只给了全段「约 31 秒」，
 # 模型照样写到 40 秒以上（和 v1 一样，目标给多少就超出五成左右）。改成每行给硬上限，5 人局合计约 125 字 ≈ 31 秒。
-ROW_CAP = {"zh": {"mid": 15, "top": 32, "afk": 12, "edge": 10}, "en": {"mid": 9, "top": 18, "afk": 7, "edge": 6}}
+# 第二次真跑（01-02）：最强 / 最坑平均只写 1.88 句、24 字（上限 32 没用满），第一遍 398 行句数不够 → PM：上限放到 40 字，从 open / close
+# 的预算里让（open / close 各 10 → 8；砍的时候本来就先砍 open / close），提示词要求「写 3 句，至少 2 句」。
+ROW_CAP = {"zh": {"mid": 15, "top": 40, "afk": 12, "edge": 8}, "en": {"mid": 9, "top": 22, "afk": 7, "edge": 5}}
 ROW_HARD = 2.0                      # 一行超过上限的这么多倍 → 这一行作废（row_long），先换备选，再重写；不拖垮整段
 POOL_MAX_SHARE = 0.5                # 要补位的人超过一半 → 整段经典版
 TONE_JUDGE_LIVE = False             # N2 判定层：40 道褒贬判定题准确率 ≥ 90%（tools/ai_eval.py judge-tone）才打开；之前只记指标
@@ -236,12 +238,12 @@ PERSONA = AI.PERSONA
 # 语气说明：v2 更狠（「加狠一档」，PM 01-01），夸档不硬夸
 TONE_GUIDE = {
     "zh": ("   - 夸：挑这局最硬的一件事，说得像队友真服了；没有正面的事就平述数据，不硬夸，不吹成神。\n"
-           "   - 轻损：没到真拉，也没什么好夸：拿他的数据开涮，顺嘴一句，不安慰，不找补，但别用最坑那一档的词（白给、送温暖、提款机、最坑、下饭）。\n"
+           "   - 轻损：没到真拉，也没什么好夸：拿他的数据开涮，要带一个比喻或反话，不安慰，不找补，但别用最坑那一档的词（白给、送温暖、提款机、最坑、下饭）。\n"
            "   - 毒舌：这局是真拉。只损，不夸，不找补；要有画面：比喻、反话、阴阳怪气，都要贴着他的数据。比称号再狠一步。\n"
            "   - 挂机：只说人不在，不猜原因，不夸。\n"),
     "en": ("   - praise: the single hardest fact, said like a friend who's genuinely impressed; if there's nothing good, just state the "
            "numbers flat. No hype, no forced praise.\n"
-           "   - tease: not terrible, nothing to brag about: rib the numbers, no comfort, no softening, but none of the worst-tier "
+           "   - tease: not terrible, nothing to brag about: rib the numbers with a metaphor or a bit of sarcasm, no comfort, no softening, but none of the worst-tier "
            "words (inting, free gold, ATM).\n"
            "   - roast: genuinely bad. Roast only, no compliment, no softening; make it visual (metaphor, sarcasm), tied to their numbers. "
            "One step harsher than the title.\n"
@@ -308,15 +310,20 @@ SYSTEM = {
            "规则：\n"
            "1. 每人一个键 pN，编号就是念的顺序（已经排好：中间的人、最强、最坑、挂机），照着写，别调换。每个 pN 再给一句备选 pNb：换个角度的一句，不是换个词。\n"
            "2. 每个 pN 的第一句必须点到这个人：用给出的称呼、英雄名，或者你有把握的英雄外号；不许用「他」「她」「这位」起头。后面的句子可以用「他」。\n"
-           "3. 句数和长度是硬规定，超了会被删句或整段作废：标了「压轴」的人写 2 句，最多 3 句，合计不超过 {top} 字；"
+           "3. 句数和长度是硬规定，超了会被删句或整段作废：标了「压轴」的人写 3 句（至少 2 句，只写 1 句算没写完），合计不超过 {top} 字："
+           "第一句点名带事实，第二句定性，第三句给画面或反转；"
            "其余每人 1 句，不超过 {mid} 字；挂机的人 1 句，不超过 {afk} 字；open 给整局定性 1 句、close 收尾 1 句，各不超过 {edge} 字。"
            "全段合计不超过 {chars} 个汉字（约 {sec} 秒，硬上限 {max_sec} 秒）。宁可短、别写长：短句才狠。\n"
-           "4. 要狠：每句都落在这个人这局的一件具体的事上（击杀、死亡、助攻、给出的排名说法、称号、挂机），换个人就不成立；"
-           "损就损到底，不找补。不鼓励、不安慰、不展望下一把。\n"
+           "4. 要狠，每一句都要同时有这三样：\n"
+           "   - 一件这个人这局具体的事（击杀、死亡、助攻、他那一行给出的排名说法、称号、挂机），换个人就不成立；\n"
+           "   - 明确的定性：好就说服、坏就说拉（白给、提款机、上供、躺赢、带飞这类），不许只报数据不表态；\n"
+           "   - 画面或反转：比喻、反话、拿英雄身份或技能机制做反差，落点还是那件事。\n"
+           "   损就损到底：不找补（不过、还行、也算、辛苦了），不鼓励、不安慰、不展望下一把。\n"
            "5. 按每个人的「语气」说：\n{tone_guide}"
            "6. 事实从严：\n"
            "   - 数字只许说击杀、死亡、助攻，照给出的写；\n"
-           "   - 排名只许用给出的排名说法，意思不许改，也不许自己推别的（没给的，比如补刀、治疗、推塔，一律不说）；\n"
+           "   - 排名只许用这个人自己那一行给出的排名说法，意思不许改，也不许自己推别的（没给的，比如补刀、治疗、推塔，一律不说）；"
+           "「最强」不等于伤害最高：他那一行没写「伤害全队最高」，就不许说他伤害 / 输出最高；\n"
            "   - 「三杀」「四杀」「五杀」只表示连杀；说击杀个数用「X 个头」或「X 杀 Y 死」；\n"
            "   - 「打平」「不亏」「赚了」「血亏」「亏一条命」这种拿击杀和死亡算账的说法，只能按真实的击杀数和死亡数算；\n"
            "   - 「全队就他」「只有他」「一个人带」这类说法，只能给击杀和伤害都是全队唯一第一的人；\n"
@@ -338,17 +345,21 @@ SYSTEM = {
            "2. The first sentence of every pN must name that player: the given name, the champion, or a nickname you're sure of. "
            "Never start with he / she / they. Later sentences may use he / she.\n"
            "3. Sentence counts and lengths are hard limits; going over gets lines cut or the whole thing thrown out. Players marked "
-           "'closer' get 2 sentences, at most 3, {top} words max in total; everyone else 1 sentence, {mid} words max; AFK players 1 "
+           "'closer' get 3 sentences (2 at the very least; 1 sentence counts as unfinished), {top} words max in total: sentence one names "
+           "them with a fact, two gives the verdict, three lands an image or a twist; everyone else 1 sentence, {mid} words max; AFK players 1 "
            "sentence, {afk} words max; 'open' sums up the game and 'close' is a closing line, one sentence each, {edge} words max. "
            "The whole thing stays under {words} words (about {sec} seconds; hard cap {max_sec} seconds). Shorter beats longer: short "
            "lines hit harder.\n"
-           "4. Be harsh: every sentence lands on one concrete thing from this player's game (kills, deaths, assists, a given team "
-           "ranking, the title, AFK) so it wouldn't fit anyone else. Roast all the way, no softening, no encouragement, no comfort, no "
-           "'next game'.\n"
+           "4. Be harsh. Every sentence needs all three: one concrete thing from this player's game (kills, deaths, assists, a ranking "
+           "given on their own line, the title, AFK) so it wouldn't fit anyone else; a clear verdict (carried, fed, free gold, "
+           "passenger), never just numbers with no opinion; and an image or a twist (metaphor, sarcasm, a contrast with the champion's "
+           "identity or kit) that still lands on that fact. Roast all the way: no softening ('but', 'not bad', 'decent'), no "
+           "encouragement, no comfort, no 'next game'.\n"
            "5. Match each player's tone:\n{tone_guide}"
            "6. Facts are strict:\n"
            "   - the only numbers allowed are kills, deaths and assists, exactly as given;\n"
-           "   - use only the team rankings given, with their meaning unchanged; never infer others (CS, healing, towers: don't);\n"
+           "   - use only the rankings given on that player's own line, with their meaning unchanged; never infer others (CS, healing, "
+           "towers: don't). 'Best' doesn't mean most damage: no 'most damage' unless their line says so;\n"
            "   - 'triple kill' / 'quadra' / 'pentakill' only mean multi-kills; for kill counts say 'N kills' or 'N and M';\n"
            "   - trade talk ('broke even', 'down a life', 'in the green') must match the real kills and deaths;\n"
            "   - 'all him', 'one-man army', 'single-handedly' only for the player who is the unique team leader in both kills and damage;\n"
@@ -459,7 +470,7 @@ WHY = {
            "tone_dir": "语气方向不对：照给的语气写（夸的别损，轻损和毒舌别夸）",
            "tone_judge": "整体听起来和给的语气相反：照给的语气写",
            "first_name": "第一句没点到这个人：第一句要带他的称呼或英雄名",
-           "sentences": "句数不够：标了压轴的人要写 2 句（最多 3 句）",
+           "sentences": "句数不够：标了压轴的人要写 3 句（至少 2 句）",
            "row_long": "太长了：照给出的字数上限写，宁可短",
            "facts": "和这局的数据矛盾（输赢、有没有英雄）",
            "champ": "提到了这局没有的英雄：只说给出的英雄",
@@ -478,7 +489,7 @@ WHY = {
            "tone_dir": "wrong direction: follow the given tone (don't roast praise, don't praise tease / roast)",
            "tone_judge": "the line reads opposite to the given tone",
            "first_name": "the first sentence doesn't name the player",
-           "sentences": "too few sentences: closers need 2 (at most 3)",
+           "sentences": "too few sentences: closers need 3 (2 at the very least)",
            "row_long": "too long: stay under the given word limit, shorter is better",
            "facts": "contradicts the game (result, champions)",
            "champ": "mentions a champion who wasn't in this game",
@@ -1214,7 +1225,9 @@ def check_line(text, row: dict | None, ro: dict, ctx: dict) -> str:
         low = first.lower()
         if not any(_find(first, ref, lg) for ref in row["refs"]) or \
                 re.match(r"^\s*(?:他|她|它|这位|这哥们|He\b|She\b|They\b)", first) and not any(low.startswith(r.lower()) for r in row["refs"]):
-            raise Bad("first_name")
+            pron = bool(re.match(r"^\s*(?:他|她|它|这位|这哥们|He\b|She\b|They\b)", first))
+            later = any(_find(x, ref, lg) for x in (sentences(s1, lg) or [s1])[1:] for ref in row["refs"])
+            raise Bad("first_name", "first_name:" + ("pron" if pron else "later" if later else "none"))   # 评测细分，只有原因码
     return s
 
 
@@ -1354,6 +1367,40 @@ def copied_hits(text: str, lg: str) -> int:
     return sum(1 for k in _EX_KEYS[lg] if k and f" {k} " in b)
 
 
+_EX_KIND: dict = {}
+
+
+def _example_kinds(lg: str) -> dict:
+    """写法对照里每段 ✓ 的关键短语 → 它属于哪类示范（「夸｜最强」「轻损｜中间的人」「开头」「收尾」「挂机」…），给 copied_kinds 用。"""
+    if lg not in _EX_KIND:
+        out: dict = {}
+        for line in examples_all(lg).splitlines():
+            head = re.split(r"[✗✓]", line, maxsplit=1)[0].strip()
+            head = re.split(r"[，,]", head, maxsplit=1)[0].strip() or "?"
+            for m in re.finditer(r"✓ ([^✗✓\n]+)", line):
+                seg, kind = m.group(1), head
+                pre = line[:m.start()].rstrip()
+                if pre.endswith(("收尾", "close")):
+                    kind = "收尾" if lg == "zh" else "close"
+                for k in _keys(seg, lg):
+                    if k:
+                        out.setdefault(k, kind)
+        _EX_KIND[lg] = out
+    return _EX_KIND[lg]
+
+
+def copied_kinds(text: str, lg: str) -> list:
+    """照抄了哪几类示范（只回类别名，不回原文）：评测 copied_kinds 用来查 copied_rate 涨在哪。"""
+    kinds = _example_kinds(lg)
+    if lg == "zh":
+        a = AI._NUM_ZH_RE.sub("", AI._norm(text))
+        hit = [kinds[k] for k in kinds if k in a]
+    else:
+        b = " " + " ".join(AI._WORD_EN_RE.findall(str(text or "").lower())) + " "
+        hit = [kinds[k] for k in kinds if f" {k} " in b]
+    return sorted(set(hit))
+
+
 # ---------------------------------------------------------------- 一局
 def script(rep, lang: str, s: dict, deadline: float | None = None, on_tokens=None, recent=None, ask=None) -> dict:
     """DeepSeek 写这一局的 v2 台词 → 和 `ai_voice.ai_script` 同形的 dict（多 "v2": True、"meta"）。整段退回抛 AIError。
@@ -1469,7 +1516,7 @@ def script(rep, lang: str, s: dict, deadline: float | None = None, on_tokens=Non
         raise err from None
     est = round(VS.estimate(text, lg), 2)
     meta.update(est_s=est, short=len(rows) >= 5 and est < SHORT_S, opening=bool(opening), closing=bool(closing),
-                ai_ese=ai_ese_hit(text, [x["title"] for x in rows]), copied=copied_hits(text, lg),
+                ai_ese=ai_ese_hit(text, [x["title"] for x in rows]), copied=copied_hits(text, lg), copied_kinds=copied_kinds(text, lg),
                 ms=int((time.monotonic() - t0) * 1000))
     log.info("AI 语音 v2：%d 人，第一遍不合格 %d（%s），备选 %d，重写 %d，补位 %d，砍 %d 刀，约 %.1f 秒", len(rows),
              len(meta["first_bad"]), ",".join(sorted(set(meta["first_bad"].values()))) or "-", meta["alt_used"],
