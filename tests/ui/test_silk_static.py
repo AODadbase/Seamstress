@@ -355,33 +355,52 @@ CURTAIN = """() => {
   for (let n; (n = tw.nextNode());) {
     if (!n.textContent.trim()) continue;
     const el = n.parentElement; if (!el.checkVisibility({visibilityProperty: true, opacityProperty: true})) continue;
+    // 省略号截断的字（fitTitle 缩到 0.74× 还放不下的西 / 日长名字，.st-clip）：Range 的框照旧是整串字的长度，伸出盒子的那一截根本没画出来。
+    // 按沿途 overflow 不是 visible 的祖先把框裁到它的内边距盒里——量的是真正画出来的字，不是没画的那一截
+    let cl = -Infinity, ct = -Infinity, cr = Infinity, cb = Infinity;
+    for (let a = el; a && a !== document.body; a = a.parentElement) {
+      const cs = getComputedStyle(a), b = a.getBoundingClientRect();
+      if (cs.overflowX !== 'visible') { cl = Math.max(cl, b.left + a.clientLeft); cr = Math.min(cr, b.left + a.clientLeft + a.clientWidth); }
+      if (cs.overflowY !== 'visible') { ct = Math.max(ct, b.top + a.clientTop); cb = Math.min(cb, b.top + a.clientTop + a.clientHeight); }
+    }
     const rg = document.createRange(); rg.selectNodeContents(n);
-    for (const r of rg.getClientRects()) if (r.width > 0 && r.height > 0) boxes.push({t: n.textContent.trim().slice(0, 40), r: [r.left, r.top, r.right, r.bottom]});
+    for (const q of rg.getClientRects()) {
+      const r = [Math.max(q.left, cl), Math.max(q.top, ct), Math.min(q.right, cr), Math.min(q.bottom, cb)];
+      if (r[2] > r[0] && r[3] > r[1]) boxes.push({t: n.textContent.trim().slice(0, 40), r, cut: r[2] < q.right - .5 || r[0] > q.left + .5});
+    }
   }
   const hits = [];
   for (const b of boxes) { const [l, t, r, bt] = b.r, h = pts.find(([x, y]) => x >= l - 2 && x <= r + 2 && y >= t - 1 && y <= bt + 1);
     if (h) hits.push({t: b.t, box: b.r.map(Math.round), at: [Math.round(h[0]), Math.round(h[1]), h[2]]}); }
-  return {pts: pts.length, boxes: boxes.length, texts: boxes.map(b => b.t), hits};
+  return {pts: pts.length, boxes: boxes.length, texts: boxes.map(b => b.t), cut: boxes.filter(b => b.cut).map(b => b.t), hits};
 }"""
 
 
-@pytest.mark.parametrize("w,h", [(1280, 800), (1440, 900), (1920, 1080)])
-@pytest.mark.parametrize("lang", ["zh", "en"])
+# 12-31（PM）：原来只量 1280 / 1440 / 1920 × 中 / 英，960 / 1024 的英 / 日长名字（「Draft / Loading」「ピック / ロード」）静止时压过左边幕线 83–100px 没量到。
+# 现在量画幕布的每一档（960 / 1024 起；720 档不画幕布）× 五种语言 × 三套主题，场景加上各语言最长的名字（匹配中、首杀、团灭）。
+# 省略号截断的长名字只量画出来的那一截（CURTAIN 里按 overflow 裁框）；西 / 日里确实有截断的，量法要真的裁到过（cut 非空），证明那一步在起作用
+@pytest.mark.parametrize("w,h", [(960, 680), (1024, 768), (1280, 800), (1440, 900), (1920, 1080)])
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
 def test_no_text_crosses_curtain_lines(env, real, w, h, lang):
     S = SK.Stage(env, look="silk", w=w, h=h, motion="off", lang=lang)
     S.polls(2)
-    for scene in ("lobby", "champ_select", "elder_dragon"):
+    cut = set()
+    for scene in ("lobby", "matchmaking", "champ_select", "first_blood", "elder_dragon", "enemy_wipe"):
         if scene != "lobby":
             S.cur.update(playing=scene, song=SK.sid(scene, 0), paused=False)
             S.polls(2)
-        for th in ("navy", "ink"):
+        for th in ("navy", "ink", "blue-white"):
             S.js("(t) => { document.documentElement.dataset.theme = t === 'navy' ? '' : t; STAGE.commit(); }", th)
             r = S.js(CURTAIN)
             assert r.get("pts", 0) > 1000 and r["boxes"] > 30, r
-            names = {"zh": ("开始匹配时", "0:00", "3:20"), "en": ("once you queue up", "0:00", "3:20")}[lang] if scene == "lobby" else ("0:00",)
+            names = {"zh": ("开始匹配时", "0:00", "3:20"), "en": ("once you queue up", "0:00", "3:20")}.get(lang, ("0:00", "3:20")) if scene == "lobby" else ("0:00",)
             for x in names:                                                # 被量的文字里真的有左下那几句和两端的时间
                 assert x in r["texts"], (x, r["texts"])
+            assert S.js("() => document.querySelector('#st-name').textContent") in r["texts"]   # 场景大字在被量的文字里
             assert r["hits"] == [], (scene, th, r["hits"])
+            cut.update(r["cut"])
+    if lang in ("es", "ja"):                                               # 「Enemigos aniquilados」「ファーストブラッド」每一档都缩到 0.74× 还放不下、省略
+        assert cut, lang
     # 量法有分辨力：把舞台内容的让位撤掉（回到 --padx），同一个量法要量出交叉
     S.js("() => { document.querySelector('#lkr').style.setProperty('--stx', '64px'); document.querySelector('#lkr').style.setProperty('--sth', '64px'); STAGE.commit(); }")
     S.P.p.wait_for_timeout(100)
