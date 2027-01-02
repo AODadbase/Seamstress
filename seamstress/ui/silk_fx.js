@@ -18,7 +18,7 @@
 //      打结 = 线结 .75 → 1。pr6f：丝绸里继续和开始放歌一样等后端回话才翻（FX.replyFirst，index.html stopMusic），字形和状态同一帧换。
 //   7. 标题区换字（pr6i，PM 12-31 终裁 1；替换 pr6g 的淡影交叉）：字一律在数据帧硬切——旧字一帧没了、新字同一帧满亮在终位（字号变了也这一帧到位），
 //      任何一帧新旧字不同在、不滑不缩（眉标整条一起硬切）。「一帧 ≤ .35」只管图形。
-//   7b.（titleslide，PM 01-02）：full + 换场景时大字多一个 translateX（−offset → 0，--d-fast --ease-out，offset 按字高算、夹在幕线以内），字本身照旧在数据帧硬切。
+//   7b.（titleslide，PM 01-02）：full + 换场景时大字多一个 translateX（−offset → 0，--d-fast --ease-out，offset 按字高算、夹在幕线以内，夹过以后 < max(0.15H, 30px) 就不平移），字本身照旧在数据帧硬切。
 //   8. 继续等回话超过 300ms（pr6g，PM 12-31 A）：被按的播放键上出等待态（平针圈 + 沿圈缝的针），失败 = 收掉 + 错误提示、照旧暂停。
 // 档位只问 MO.level()：full = 全部；lite = 只有透明度（换字硬切，旧旗提交那一帧没了、新旗 .5 → 1，按下透明度轻闪；起线提交帧直接是终态），没有针、淡影、平针、幕布、位移，波形在提交那一帧直接换，
 // 卡片进场跟着页面先退完再进（和经典同一规则以外只多了「不叠影」）；off = 全部瞬时（不压暗、不排时间轴，提交照旧立刻写）。
@@ -155,12 +155,13 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   //   字照旧在数据帧硬切（同一个节点、只有新字，不写透明度 / 遮罩 / 裁切），只多一个 transform：translateX 从 −offset 到 0，--d-fast --ease-out；
   //   时间轴原点比输入早一帧（MO.LEAD），这一段的 t 也往后挪一帧 = 数据帧正好画在 −offset（原型的 lead 0），之后每帧往回走，走完清掉行内 transform。
   //   大字下面那道平针（titleThread）不动：在平移开始之前按静止位置量好。
-  // offset = min(SLIDE_K × H, 行框到幕线的余量 − SLIDE_GAP)；夹过以后 < SLIDE_MIN × H 就不平移（硬切）。
+  // offset = min(SLIDE_K × H, 行框到幕线的余量 − SLIDE_GAP)；夹过以后 < max(SLIDE_MIN × H, SLIDE_MIN_PX) 就不平移（硬切）。
+  //   SLIDE_MIN_PX = 30（PM 01-02 追加的下限）：0.15H 不到 30px 时按 30px 算（1440 日文夹到 26px = 硬切）；0.15H 比 30px 大时照旧以 0.15H 为准。
   //   H：大字自己的计算字体在 canvas 上量——有汉字 / 假名 / 谚文时取「口」的字面高（上 + 下），纯拉丁取大写 H 的高（cap height）；不用这串字自己的字墨高（「龙」的尾巴、g 的下伸会让位移跟着名字变）。
   //   余量：大字文字框（Range，同 test_silk_static 的量法）左沿到左边那条最里的幕线（.sk-l1，getScreenCTM 换成屏幕坐标）在文字框上下范围内最右那一点；
   //   SLIDE_GAP = 14 = 舞台内容「幕线 + 14px 留白」（index.html --stx / --sth）。720 档不画幕线：改量到舞台（.stg，overflow-x:clip）左沿。
   // 写在 sceneFx 的时间轴里：打断（再按一张卡 = pend 先 finish('scene')、换歌 / 离开配乐页 / 藏窗口）走同一条 finish，终态 = 清掉 transform。
-  const SLIDE_K = .30, SLIDE_MIN = .15, SLIDE_GAP = 14;
+  const SLIDE_K = .30, SLIDE_MIN = .15, SLIDE_MIN_PX = 30, SLIDE_GAP = 14;
   const CJK = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
   let faceC = null, faceK = '', faceV = 0, curK = '', curV = null;
   function faceH(n) {
@@ -188,7 +189,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     return cx;
   }
   // 纯函数（测试直接钉边界）：H、余量 → 位移（0 = 不平移）
-  const slideOff = (H, margin) => { const o = Math.min(SLIDE_K * H, margin - SLIDE_GAP); return o >= SLIDE_MIN * H ? o : 0; };
+  const slideOff = (H, margin) => { const o = Math.min(SLIDE_K * H, margin - SLIDE_GAP); return o >= Math.max(SLIDE_MIN * H, SLIDE_MIN_PX) ? o : 0; };
   FX.slideOff = slideOff;
   function titleSlide(segs) {
     const e = ST.el, n = e.name; FX.lastSlide = null;

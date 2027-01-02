@@ -4,7 +4,7 @@
 - 字照旧在数据帧硬切（同一个节点、只有新字、不写透明度 / 遮罩 / 裁切），只多一个行内 transform = translateX，从 −offset 到 0，--d-fast --ease-out；
   数据帧正好画在 −offset，之后每帧往回走，走完行内 transform 清掉。大字下面那道平针（.sx-th）按静止位置量，不跟着平移。
 - 只在 full + 换场景（按下换场景、系统自己换场景）；换歌、lite / off 照旧硬切（逐帧合同在 test_silk_wave_title.test_title_hard_cut_contract）。
-- offset = min(0.30 × H, 行框到幕线的余量 − 14px)；夹过以后 < 0.15 × H 就不平移（硬切）。H = 大字自己的字体在 canvas 上量：
+- offset = min(0.30 × H, 行框到幕线的余量 − 14px)；夹过以后 < max(0.15 × H, 30px) 就不平移（硬切；30px 下限是 PM 01-02 追加的）。H = 大字自己的字体在 canvas 上量：
   有汉字 / 假名 / 谚文取「口」的字面高，纯拉丁取大写 H 的高。720 档不画幕线：余量量到舞台左沿。
 - 总开关 TITLE_SLIDE = false：和硬切一样。打断（第二次按下在平移中途）走 sceneFx 同一条 finish：终态清掉，不留 transform。
 
@@ -26,7 +26,7 @@ pw_api = pytest.importorskip("playwright.sync_api")
 
 STEP = WT.STEP
 DATA_AT = WT.DATA_AT
-K, KMIN, GAP = .30, .15, 14            # 位移系数、不平移的下限（× H）、幕线留白（px）：PM 01-02 裁定的数
+K, KMIN, KMIN_PX, GAP = .30, .15, 30, 14   # 位移系数、不平移的下限（× H）、不平移的下限（px）、幕线留白（px）：PM 01-02 裁定的数
 FX_PATH = os.path.join(E.UI, "silk_fx.js")
 SWITCH = "const TITLE_SLIDE = true;"
 
@@ -150,7 +150,7 @@ def settle(S, n=40):
 def expect_off(t):
     margin = (t["L"] - t["cx"]) if t["cx"] is not None else (t["L"] - t["stL"])
     o = min(K * t["H"], margin - GAP)
-    return (o if o >= KMIN * t["H"] else 0.0), margin
+    return (o if o >= max(KMIN * t["H"], KMIN_PX) else 0.0), margin
 
 
 def ease_out(S, ks):
@@ -158,22 +158,24 @@ def ease_out(S, ks):
 
 
 CASES = [("zh", "dragon", "小龙"), ("en", "champ_select", "Draft / Loading"), ("ja", "champ_select", "ピック / ロード")]
+# 逐帧时间轴用会平移的两格：1440 中文（47px）、1920 日文（33px）。30px 下限加上以后 1440 的英文 / 日文都夹到 30px 以下 = 硬切
+TL_CASES = [("zh", "dragon", "小龙", 1440, 900), ("ja", "champ_select", "ピック / ロード", 1920, 1080)]
 
 
 @pytest.mark.parametrize("how", ["press", "scene"])
-@pytest.mark.parametrize("lang,scene,name", CASES[:2])
-def test_slide_timeline(env, lang, scene, name, how):
-    """1440 full：数据帧之前一点不动；数据帧 = −offset（offset = 独立量的 min(.30H, 余量 − 14)，> 0）；之后每帧 = −offset ×（1 − ease-out(j × 16.7 / --d-fast)），
+@pytest.mark.parametrize("lang,scene,name,w,h", TL_CASES)
+def test_slide_timeline(env, lang, scene, name, w, h, how):
+    """full（1440 中文、1920 日文）：数据帧之前一点不动；数据帧 = −offset（offset = 独立量的 min(.30H, 余量 − 14)，> 0）；之后每帧 = −offset ×（1 − ease-out(j × 16.7 / --d-fast)），
     只往 0 走；--d-fast 走完那一帧起行内 transform 清掉；任何一帧只有 translateX（没有透明度 / 遮罩 / 裁切），字只在数据帧换；
     大字下面的平针按静止的文字框画（平移中不跟着挪）；平移中每一帧大字文字框都不碰幕线。"""
-    S, pre, fr, c = run(env, scene, how, lang=lang)
+    S, pre, fr, c = run(env, scene, how, lang=lang, w=w, h=h)
     settle(S)
     t = S.js(TRUTH)
     end = S.js(PROBE)
     dfast = S.js("() => MO.D.fast")
     assert dfast == 140 and t["text"] == name and end["text"] == name, (dfast, t["text"])
     off, margin = expect_off(t)
-    assert off > 0, (t, margin)
+    assert off >= KMIN_PX, (t, margin)
     assert abs(end["ls"]["off"] - off) <= .05 and end["ls"]["cjk"] == t["cjk"], (end["ls"], off, t)
     n_move = math.ceil(dfast / STEP)                                                   # 9 帧在动（数据帧 + 8），第 9 帧起静止
     eo = ease_out(S, [min(1, j * STEP / dfast) for j in range(n_move + 2)])
@@ -204,7 +206,7 @@ def test_slide_timeline(env, lang, scene, name, how):
 @pytest.mark.parametrize("lang,scene,name", CASES)
 def test_slide_offset_and_curtain(env, lang, scene, name, w, h):
     """四个窗口宽 × zh / en / ja（按下换场景）：产品用的位移 = 独立量的期望（含 0.15H 以下不平移）；平移中每一帧大字文字框不碰幕线
-    （PR 199 起 960 的大字盒也收进幕线 + 14px 以内，英 / 日长标题在 960 也平移；夹过以后 < 0.15H 的是 1920 英文「Draft / Loading」= 硬切，只核位移）。"""
+    （夹过以后 < max(0.15H, 30px) = 硬切，只核位移：英文四档全是、日文 960 / 1280 / 1440 也是——1440 日文夹到 26px；中文四档和 1920 日文平移）。"""
     S, pre, fr, c = run(env, scene, "press", lang=lang, w=w, h=h,
                         probe=lambda S: dict(S.js(PROBE), hit=S.js(HIT)))
     settle(S)
@@ -225,18 +227,49 @@ def test_slide_offset_and_curtain(env, lang, scene, name, w, h):
 
 
 def test_offset_boundary_pinned(env):
-    """0.15H 的边界钉死（纯函数 SILKFX.slideOff(H, 余量)）：夹过以后正好 0.15H 平移、差一点点就不平移；没夹到时取 0.30H；余量为负（静止就压线）= 0。"""
+    """不平移的下限 = max(0.15H, 30px) 钉死（纯函数 SILKFX.slideOff(H, 余量)）：夹过以后正好到下限平移、差一点点就不平移；没夹到时取 0.30H；
+    余量为负（静止就压线）= 0。三种字高：0.15H < 30（30px 说了算）、0.30H 正好 = 30、0.15H > 30（0.15H 说了算）。"""
     S = setup(env)
-    H = 160.0                                                                              # .15H / .2H / .30H 加减 14 在浮点里都是精确的（157 的 .15H 不是）
-    f = lambda m: S.js("([H, m]) => SILKFX.slideOff(H, m)", [H, m])
-    assert abs(f(1000) - K * H) < 1e-9                                                     # 余量很大：0.30H
-    assert abs(f(GAP + K * H) - K * H) < 1e-9                                              # 正好夹到
-    assert abs(f(GAP + .2 * H) - .2 * H) < 1e-9                                            # 夹到 0.2H：照样平移，位移 = 余量 − 14
-    assert abs(f(GAP + KMIN * H) - KMIN * H) < 1e-9                                        # 正好 0.15H：平移
-    assert f(GAP + KMIN * H - 1e-6) == 0                                                   # 差一点点：不平移
-    assert f(GAP + KMIN * H - 1) == 0
-    assert f(GAP) == 0 and f(0) == 0 and f(-80) == 0                                       # 余量 ≤ 14 / 负的：不平移（不会从右边滑进来）
+    f = lambda H, m: S.js("([H, m]) => SILKFX.slideOff(H, m)", [H, m])
+    # H = 160：0.15H = 24 < 30，30px 说了算（这些数加减 14 在浮点里都是精确的）
+    H = 160.0
+    assert abs(f(H, 1000) - K * H) < 1e-9                                                  # 余量很大：0.30H
+    assert abs(f(H, GAP + K * H) - K * H) < 1e-9                                           # 正好夹到
+    assert abs(f(H, GAP + 40) - 40) < 1e-9                                                 # 夹到 40px：照样平移，位移 = 余量 − 14
+    assert abs(f(H, GAP + 30) - 30) < 1e-9                                                 # 正好 30px：平移
+    assert f(H, GAP + 29.9) == 0 and f(H, GAP + 30 - 1e-6) == 0                            # 29.9px：不平移
+    assert f(H, GAP + KMIN * H) == 0 and f(H, GAP + 26) == 0                               # ≥ 0.15H 但 < 30px（1440 日文那种 26px）：不平移
+    assert f(H, GAP) == 0 and f(H, 0) == 0 and f(H, -80) == 0                              # 余量 ≤ 14 / 负的：不平移（不会从右边滑进来）
+    # H = 100：0.30H 正好 = 30（960 中文「小龙」的字高就是 100）——没夹到也正好踩在下限上：平移 30
+    assert abs(f(100.0, 1000) - 30) < 1e-9 and f(100.0, GAP + 29.9) == 0
+    assert f(90.0, 1000) == 0                                                              # 0.30H = 27 < 30：字再小，余量再大也不平移
+    # H = 240：0.15H = 36 > 30，0.15H 说了算
+    H = 240.0
+    assert abs(f(H, 1000) - K * H) < 1e-9
+    assert abs(f(H, GAP + KMIN * H) - KMIN * H) < 1e-9                                     # 正好 0.15H = 36：平移
+    assert f(H, GAP + 35.9) == 0 and f(H, GAP + 30) == 0                                   # ≥ 30px 但 < 0.15H：不平移
     S.close()
+
+
+def test_min_px_decides_on_real_page(env):
+    """真页面 1440 × 900：日文「ピック / ロード」夹过以后 ≈ 26px（≥ 0.15H、< 30px）= 只因为 30px 下限才硬切，逐帧不动；
+    中文「小龙」≈ 47px（> 30px）照样平移，数据帧在 −offset。期望值都是独立量的。"""
+    S, pre, fr, c = run(env, "champ_select", "press", lang="ja")
+    settle(S)
+    t = S.js(TRUTH)
+    S.close()
+    margin = t["L"] - t["cx"]
+    capped = min(K * t["H"], margin - GAP)
+    assert KMIN * t["H"] <= capped < KMIN_PX and capped > 20, (capped, t)                 # 决定它的是 30px，不是 0.15H
+    assert fr[c]["ls"]["off"] == 0 and fr[c]["text"] == "ピック / ロード", fr[c]["ls"]
+    assert all(x["tx"] == 0 and not x["props"] for x in fr), [(i, x["tx"]) for i, x in enumerate(fr)]
+    S, pre, fr, c = run(env, "dragon", "press", lang="zh")
+    settle(S)
+    t = S.js(TRUTH)
+    S.close()
+    off, _ = expect_off(t)
+    assert off > KMIN_PX + 10 and abs(fr[c]["ls"]["off"] - off) <= .05, (off, fr[c]["ls"])
+    assert abs(fr[c]["tx"] + off) <= .02 and fr[c]["props"] == ["transform"], fr[c]
 
 
 @pytest.mark.parametrize("how", ["press", "scene"])
