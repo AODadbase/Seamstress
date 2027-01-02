@@ -96,6 +96,7 @@ jobs:
           # 【v5】狠度过线（设计页 §9）：前面过了线才打分（省钱）；没过 / 定标不过 → 这次不生成 BASELINE
           if [ $code -eq 0 ]; then
             set +e
+            python tools/ai_eval.py judge-read --out "$RUNNER_TEMP/ai-eval-run/judge_read.json" || true   # 写 BASELINE 时 gate_read 要它
             python tools/ai_eval.py harsh "$RUNNER_TEMP/ai-eval-run" --limit 60 --out "$RUNNER_TEMP/ai-eval-run/harsh.json"
             code=$?
             set -e
@@ -129,7 +130,7 @@ jobs:
           d="$RUNNER_TEMP/ai-eval-run"
           mkdir -p "$d"
           python tools/ai_eval.py judge-tone --out "$d/judge_tone.json" || true
-          python tools/ai_eval.py judge-read --out "$d/judge_read.json" || true
+          if [ ! -f "$d/judge_read.json" ]; then python tools/ai_eval.py judge-read --out "$d/judge_read.json" || true; fi
           if [ -f "$d/records.jsonl" ] && [ ! -f "$d/harsh.json" ]; then python tools/ai_eval.py harsh "$d" --limit 60 --out "$d/harsh.json" || true; fi
       - name: Print results
         # 构件下载不方便时，直接从日志里拿 summary 和过线后生成的 BASELINE（提交进 evals/ai_text/BASELINE.json）

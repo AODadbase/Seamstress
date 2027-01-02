@@ -1270,6 +1270,9 @@ def test_baseline_for_v2_refuses_without_the_harsh_score(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         E.write_baseline(str(tmp_path))
     (tmp_path / "harsh.json").write_text(json.dumps({"harsh_mean": 2.4}), encoding="utf-8")
+    with pytest.raises(SystemExit):                  # READ_JUDGE_LIVE 开着：还缺读通判定题
+        E.write_baseline(str(tmp_path))
+    (tmp_path / "judge_read.json").write_text(json.dumps({"summary": {"agree": 19, "n": 20, "min": 18, "pass": True}}), encoding="utf-8")
     assert E.write_baseline(str(tmp_path))["status"] == "passed"
 
 
@@ -1767,8 +1770,12 @@ def _read_judge(bad_keys):
     return lambda u: {"verdict": "ok", "read": {k: k not in bad_keys for k in ("open", "p1", "p2", "p3", "p4", "p5", "close")}}
 
 
-def test_unreadable_line_is_only_recorded_until_the_read_eval_passes():
-    assert V2.READ_JUDGE_LIVE is False
+def test_read_judge_is_live_by_default():
+    assert V2.READ_JUDGE_LIVE is True            # 01-02：默认开；评测里 gate_read 要求读通判定题 ≥ 18/20 才写得成 passed
+
+
+def test_unreadable_line_is_only_recorded_when_the_read_judge_is_off(monkeypatch):
+    monkeypatch.setattr(V2, "READ_JUDGE_LIVE", False)
     out = V2.script(rep_of(), "zh", S, ask=Asker(GOOD, judge=_read_judge({"p2", "close"})))
     m = out["meta"]
     assert m["read_bad_first"] == ["close", "p2"] and m["rewrite"] == 0 and GOOD["p2"] in out["text"]
@@ -1898,3 +1905,17 @@ def test_v2_languages_switch_sends_english_to_v1(monkeypatch):
     assert "ai_voice_v2_langs" not in CC.load({}).report_settings("1")          # 没写 env：按代码默认（中英都开）
     g = CC.load({"AI_VOICE_V2_LANGS": "zh"}).report_settings("1")
     assert g["ai_voice_v2_langs"] == "zh" and AV.settings(g)["v2_langs"] == ("zh",)
+
+
+def test_read_judge_live_needs_the_read_calibration_to_pass(tmp_path, monkeypatch):
+    """READ_JUDGE_LIVE 开着时，judge_read.json 没有或没过 18/20 → gate_read 不放行；关着时不查。"""
+    import tools.ai_eval as E
+    monkeypatch.setattr(V2, "READ_JUDGE_LIVE", True)
+    assert E.gate_read(str(tmp_path)) and "没跑读通判定题" in E.gate_read(str(tmp_path))[0]
+    (tmp_path / "judge_read.json").write_text(json.dumps({"summary": {"agree": 17, "n": 20, "min": 18, "pass": False}}), encoding="utf-8")
+    assert "17/20" in E.gate_read(str(tmp_path))[0]
+    (tmp_path / "judge_read.json").write_text(json.dumps({"summary": {"agree": 18, "n": 20, "min": 18, "pass": True}}), encoding="utf-8")
+    assert E.gate_read(str(tmp_path)) == []
+    monkeypatch.setattr(V2, "READ_JUDGE_LIVE", False)
+    (tmp_path / "judge_read.json").unlink()
+    assert E.gate_read(str(tmp_path)) == []

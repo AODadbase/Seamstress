@@ -757,6 +757,19 @@ def gate_harsh(run_dir: str) -> list:
     return out
 
 
+def gate_read(run_dir: str) -> list:
+    """【01-02 PM】READ_JUDGE_LIVE 开着时，读通判定题（judge_read.json）对上 ≥ 18/20 才算过线：判定不准就不许拿它在线上拦。"""
+    if not getattr(V2, "READ_JUDGE_LIVE", False):
+        return []
+    p = os.path.join(run_dir, "judge_read.json")
+    if not os.path.exists(p):
+        return ["voice: 没跑读通判定题（先跑 tools/ai_eval.py judge-read --out <run>/judge_read.json）"]
+    r = (json.load(open(p, encoding="utf-8")).get("summary") or {})
+    if not r.get("pass"):
+        return [f"voice: 读通判定题只对上 {r.get('agree')}/{r.get('n')} 道（要 {r.get('min')}）：READ_JUDGE_LIVE 开着时不算过线"]
+    return []
+
+
 def _tts(s: dict, row: dict, out_dir: str, max_s: float = VS.MAX_S) -> dict:
     """Azure 念出来：量时长、记用的声音（白名单检查）、记有没有加速重念（speedup）；WAV 留着给人工听挑。"""
     try:
@@ -1234,6 +1247,7 @@ def write_baseline(run_dir: str, force: bool = False) -> dict:
     bad = gate(summary)
     if ((summary.get("totals") or {}).get("voice") or {}).get("v2"):
         bad += gate_harsh(run_dir)                 # 【v5】狠度过线（§9）
+        bad += gate_read(run_dir)                  # 【01-02 PM】读不通线上拦的前提：判定题 ≥ 18/20
     if bad and not force:
         raise SystemExit("没过线：\n  " + "\n  ".join(bad))
     listen = os.path.join(run_dir, "listen.json")

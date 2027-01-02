@@ -45,7 +45,7 @@ ROW_CAP = {"zh": {"mid": 15, "top": 40, "afk": 12, "edge": 8}, "en": {"mid": 9, 
 ROW_HARD = 2.0                      # 一行超过上限的这么多倍 → 这一行作废（row_long），先换备选，再重写；不拖垮整段
 POOL_MAX_SHARE = 0.5                # 要补位的人超过一半 → 整段经典版
 TONE_JUDGE_LIVE = False             # N2 判定层：40 道褒贬判定题准确率 ≥ 90%（tools/ai_eval.py judge-tone）才打开；之前只记指标
-READ_JUDGE_LIVE = False             # N5 读不通：20 道读通判定题（judge_read.json）对上 ≥ 18 道（tools/ai_eval.py judge-read）才打开；之前只记 garbled 指标
+READ_JUDGE_LIVE = True              # N5 读不通（线上拦）：评测写 BASELINE 时要求 20 道读通判定题（judge_read.json）对上 ≥ 18 道（gate_read），不到就写不成 passed；要关就改 False，garbled 只记不拦
 
 ZH_SENT = re.compile(r"[^。！？!?…]+[。！？!?…]*[”’」]?")
 EN_SENT = re.compile(r"[^.!?]+[.!?]*[\"']?")
