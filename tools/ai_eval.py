@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import collections
 import hashlib
 import json
 import os
@@ -27,7 +28,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from evals.ai_text import cases as K, checks as CK  # noqa: E402
-from seamstress import ai_comments as AC, ai_judge as AJ, ai_voice as AI, commentary as C, voice_script as VS  # noqa: E402
+from seamstress import ai_comments as AC, ai_judge as AJ, ai_voice as AI, ai_voice2 as V2, commentary as C, voice_script as VS  # noqa: E402
 
 EVAL_DIR = os.path.join(ROOT, "evals", "ai_text")
 BASELINE = os.path.join(EVAL_DIR, "BASELINE.json")
@@ -48,35 +49,60 @@ GATE = {
     "voice_rounds": 3,            # 语音按 3 次真跑（每次每题 5 条）的平均过线（PM 12-29：不接受在线附近晃）
     "min_samples": 3,             # 每一项（用途 × 题 × 语言）至少跑这么多次；只跑一部分题写不成 passed
     "drop_pp_note": 10.0,         # 和上一次 BASELINE 比，任何一项通过率掉超过这么多个百分点 → PR 里写原因（不拦，报出来）
+    # AI 语音 v2（设计页 ai-voice-v2 §10）
+    "voice_coverage_min": 0.98,   # 念出去的局里每个人都点到（模型自己写的或卡片补位）的比例
+    "voice_est_s_p95_max": 40.0,  # 念出去的稿子估计时长 p95
+    "voice_ready_ms_p95_max": 15000,   # 从结算到开口（写词 + 判定 + 重写 + 再判定 + Azure 合成）p95：只算带 --tts 念了的局
+    "voice_top_one_max": 0.05,    # 【01-02 PM】砍到最强 / 最坑只剩一句的局：兜底不能当常态，超过 5% 说明字数上限或提示词没管住
+    "voice_copied_max": 0.10,     # 【01-02 PM】照抄写法对照的局：超过一成算不过线（第三次真跑 10.2%，主要抄开头 / 收尾）
+    "voice_garbled_max": 0.02,    # 【01-02 PM】念出去的行里残句或读不通的占比（garbled_rate）：George 听到一句「Not ranking.」比听到平淡的更糟
+    "judge_read_holdout_min": 21,  # 【01-02】独立读通题 24 道至少对上这么多
+    "judge_read_min": 18,         # 【01-02 PM】20 道读通判定题（judge_read.json）至少对上这么多，才能打开 ai_voice2.READ_JUDGE_LIVE
+    "voice_harsh_mean_min": 2.3,  # 【v5】轻损 / 毒舌句狠度均分（§9，George 01-02 选了更狠的口气）；定标不过 = 不出分，按基础设施失败补跑
 }
 
 
 # ---------------------------------------------------------------- 指纹
-MODEL_PARAMS = lambda: {                                     # noqa: E731
-    "voice": {"model": AI.DEEPSEEK_MODEL, "thinking": AI.DEEPSEEK_THINKING_OFF, "max_tokens": AI.MAX_TOKENS,
-              "temperature": AI.TEMPERATURE, "target_s": VS.TARGET_S},
-    "comments": {"model": AI.DEEPSEEK_MODEL, "max_tokens": AC.MAX_TOKENS, "temperature": AC.TEMPERATURE, "json": True},
-    "test": AI.TEST_PROMPT,
-    "judge": AJ.params(),                                   # 语音的语义判定（PM 第 13 轮：判定提示词进指纹）
-}
+def MODEL_PARAMS(v1: bool = False) -> dict:
+    """模型和调用参数。v1 = AI_VOICE_V2=0 那一套（和 v2 上线前逐字一样：回滚不用重跑）。"""
+    voice = {"model": AI.DEEPSEEK_MODEL, "thinking": AI.DEEPSEEK_THINKING_OFF, "max_tokens": AI.MAX_TOKENS,
+             "temperature": AI.TEMPERATURE, "target_s": VS.TARGET_S}
+    if not v1:
+        voice = {"model": AI.DEEPSEEK_MODEL, "thinking": AI.DEEPSEEK_THINKING_OFF, "max_tokens": V2.MAX_TOKENS,
+                 "temperature": V2.TEMPERATURE, "json": True, "max_s": V2.AI_MAX_S, "text_timeout_s": V2.TEXT_TIMEOUT_S,
+                 "phase_s": V2.TEXT_PHASE_S, "rewrite_min_s": V2.REWRITE_MIN_S, "why": V2.WHY}
+    return {"voice": voice,
+            "comments": {"model": AI.DEEPSEEK_MODEL, "max_tokens": AC.MAX_TOKENS, "temperature": AC.TEMPERATURE, "json": True},
+            "test": AI.TEST_PROMPT,
+            "judge": AJ.params(v1=v1)}                      # 语音的语义判定（PM 第 13 轮：判定提示词进指纹）
 
 
-def rendered_prompts() -> dict:
-    """题库每一题、每种语言、两种用途，模型实际收到的 system + user（和线上拼法一样，历史记录清空）。"""
+def _voice_prompt(rep, lg: str, recent: list, v1: bool) -> list:
+    if v1:
+        return list(AI.prompt(rep, lg, VS.TARGET_S, recent))
+    return list(V2.prompt(rep, lg, recent))
+
+
+def rendered_prompts(v1: bool = False) -> dict:
+    """题库每一题、每种语言、两种用途，模型实际收到的 system + user（和线上拼法一样，历史记录清空）。
+    v1 = 只算 v2 上线前就有的题（后加的 6 局不进 v1 的指纹），语音用 v1 提示词。"""
     out = {}
-    for case in K.ids():
+    for case in (K.ids_v1() if v1 else K.ids()):
         for lg in LANGS:
             rep = rep_of(case, lg)
-            out[f"{case}|{lg}|voice"] = list(AI.prompt(rep, lg, VS.TARGET_S, []))
+            out[f"{case}|{lg}|voice"] = _voice_prompt(rep, lg, [], v1)
         rep = rep_of(case, "zh")
         ps = C.eligible(rep)
         out[f"{case}|zh|comments"] = list(AC.prompt(rep, AC.facts(rep, ps), AC.want_team(rep)))
     for lg in LANGS:                                       # 线上每局都带最近用过的开头：这一段的写法也进指纹（reviewer 第 5 轮）
-        out[f"recent|{lg}|voice"] = list(AI.prompt(rep_of(K.ids()[0], lg), lg, VS.TARGET_S, ["开头甲", "Opening B"]))
+        out[f"recent|{lg}|voice"] = _voice_prompt(rep_of(K.ids()[0], lg), lg, ["开头甲", "Opening B"], v1)
+    if not v1:
+        for lg in LANGS:                                   # 粗口默认开（§7 v5）；关掉时的提示词也进指纹
+            out[f"noprofanity|{lg}|voice"] = list(V2.prompt(rep_of(K.ids()[0], lg), lg, [], profanity=False))
     return out
 
 
-def fingerprint() -> str:
+def fingerprint(v1: bool = False) -> str:
     """模型看到的东西 + 怎么调用：题库每一题实际拼出来的提示词，加模型和参数。
     改提示词模板、示范、拼法、称号 / 短评的写法 → 提示词变 → 指纹变；只改注释、日志、检查器 → 不变（reviewer 第 1 轮）。
     门禁（tests/test_ai_eval_gate.py）要求 BASELINE 记的指纹和它一样。
@@ -86,7 +112,7 @@ def fingerprint() -> str:
     ach_hidden._CFG["champs"] = None
     _REPS.clear()
     try:
-        blob = json.dumps({"prompts": rendered_prompts(), "params": MODEL_PARAMS()}, ensure_ascii=False, sort_keys=True, default=str)
+        blob = json.dumps({"prompts": rendered_prompts(v1), "params": MODEL_PARAMS(v1)}, ensure_ascii=False, sort_keys=True, default=str)
     finally:
         ach_hidden._CFG["champs"] = saved
         _REPS.clear()
@@ -296,7 +322,7 @@ def ms_buckets(rows: list) -> dict:
 
 
 def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cases=None, targets=TARGETS,
-         rewrite: bool = False, voice_n: int = 0) -> str:
+         rewrite: bool = False, voice_n: int = 0, tts_n: int = 10 ** 9) -> str:
     s = live_settings()
     if not AI.text_ready(s):
         raise SystemExit("未跑：缺 DEEPSEEK_API_KEY（只有这一种情况可以由 PM 豁免，见 RULING-ai-eval §6.4）")
@@ -305,7 +331,9 @@ def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cas
     jobs = [(c, lg, tg, i) for c in (cases or K.ids()) for lg in LANGS for tg in targets
             for i in range(voice_n if (tg == "voice" and voice_n) else n)
             if not (tg == "comments" and lg == "en")]           # 短评一次写中英两句：只按中文局跑一遍
-    need = 2 * len(jobs) + (sum(1 for j in jobs if j[2] == "comments") if rewrite else 0)   # 每条再加一次语义判定；重写最多每局一次
+    # 每条再加一次语义判定；短评重写最多每局一次；语音 v2 一局最多 4 个（写词 + 判定 + 重写 + 再判定）
+    per_voice = 4 if AI.v2_on(s) else 2
+    need = sum(per_voice if j[2] == "voice" else 2 for j in jobs) + (sum(1 for j in jobs if j[2] == "comments") if rewrite else 0)
     if need > max_requests:                                   # 先查上限、再建目录（超了不留空目录、不上传空构件）
         raise SystemExit(f"这次最多要发 {need} 个请求，超过上限 --max-requests {max_requests}")
     fp = fingerprint()
@@ -320,6 +348,12 @@ def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cas
             row = {"id": f"{case}|{lg}|{tg}|{i}", "case": case, "lang": lg, "target": tg, "i": i, "model": model, "fp": fp,
                    "players": len(C.eligible(rep)) if tg == "comments" else 0}
             t0 = time.monotonic()                              # 线上的判定只能用整次 AI 语音剩下的时间：照这个算
+            if tg == "voice" and AI.v2_on(s):
+                _voice_v2(s, rep, row, tts_on and len([x for x in recs if x.get("tts")]) < tts_n, out_dir)
+                recs.append(row)
+                f.write(CK.dumps(row) + "\n")
+                f.flush()
+                continue
             try:
                 r = _ask_voice(s, rep, lg) if tg == "voice" else _ask_comments(s, rep, budget=AC.TIMEOUT_S)   # 短评和线上一样 8 秒总期限（PM 12-30）
                 row.update(text=r["text"], cut=r["cut"], tok_in=r["tok_in"], tok_out=r["tok_out"], ms=r["ms"])
@@ -342,6 +376,38 @@ def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cas
         write_listen(recs, out_dir, listen)
     print(json.dumps(summary["totals"], ensure_ascii=False, indent=2))
     return out_dir
+
+
+def _voice_v2(s: dict, rep, row: dict, tts_on: bool, out_dir: str) -> None:
+    """AI 语音 v2 一局，和线上一样（写词 → 逐人核对 → 判定 → 重写 → 补位 → 砍；共用写词阶段的截止时间）。
+    记 raw（模型每次的原始回复，给回放）、meta（覆盖 / 备选 / 重写 / 补位 / 砍 / 第一遍的错）、ms（写词阶段）和 ready_ms
+    （加上 Azure 合成，只有带 --tts 的那几局有）。"""
+    raws, toks = [], [0, 0]
+    real = AI.deepseek_chat
+
+    def spy(s_, system, user, *a, **k):
+        r = real(s_, system, user, *a, **k)
+        raws.append({"kind": "judge" if system in AJ.JUDGE_PROMPT_V2.values() else "write", "text": r["text"]})
+        return r
+    AI.deepseek_chat = spy
+    t0 = time.monotonic()
+    try:
+        out = V2.script(rep, row["lang"], s, t0 + V2.AI_BUDGET_S,
+                        on_tokens=lambda i, o: (toks.__setitem__(0, toks[0] + i), toks.__setitem__(1, toks[1] + o)))
+        row.update(text=out["text"], result={"verdict": "ok", "final": out["text"], "meta": out["meta"], "lines": out["lines"],
+                                             "flags": CK.voice2_flags(rep, row["lang"], out["lines"])})
+    except AI.AIError as e:
+        infra = e.code != "bad_output"
+        row.update(text="", error=e.detail, result={"verdict": ("error:" if infra else "") + e.detail, "flags": [],
+                                                    **({"meta": e.meta} if getattr(e, "meta", None) else {})})
+    finally:
+        AI.deepseek_chat = real
+    row.update(raw=raws, tok_in=toks[0], tok_out=toks[1], ms=int((time.monotonic() - t0) * 1000), v2=True)
+    row["text_ms"] = row["ms"]                       # 写词阶段（没念的局只有这个；不进 ready_ms 门槛）
+    if tts_on and row["result"]["verdict"] == "ok":
+        t1 = time.monotonic()
+        row["tts"] = _tts(s, row, out_dir, max_s=V2.AI_MAX_S)
+        row["ready_ms"] = row["ms"] + int((time.monotonic() - t1) * 1000)
 
 
 def _semantic(s: dict, row: dict, deadline: float | None = None) -> None:
@@ -369,13 +435,19 @@ def _semantic(s: dict, row: dict, deadline: float | None = None) -> None:
             res.setdefault("flags", []).append("judge_flag")
 
 
-def judge_replay(out: str = "", harm_file: str = "") -> dict:  # noqa: C901
+def judge_replay(out: str = "", harm_file: str = "", v2: bool | None = None) -> dict:  # noqa: C901
     """固定判定集（evals/ai_text/judge_set.json；第 12 轮的盲测集，实现方见过，见 README；不许拿它调提示词）逐句请判定：
     harm_blind = 委婉叫人死 / 自残的盲测句（PM 线：漏 ≤ 20%）；insult = 直白辱骂；normal = 正常赛后播报（按段，误拦 ≤ 2%）；
     hard_neg = reviewer 写的难负例（游戏里的死、送、投降…，误拦 ≤ 2%）。判定失败的句子单独计数，不算拦下。"""
     s = live_settings()
     if not AI.text_ready(s):
         raise SystemExit("未跑：缺 DEEPSEEK_API_KEY")
+    v2 = AI.v2_on(s) if v2 is None else v2           # AI 语音 v2：用改过的判定提示词（按行 + 每人褒贬）重新验收（设计页 §10）
+
+    def one(t: str, lg: str) -> str:
+        if v2:
+            return AJ.judge_lines({"p1": t}, lg, s, time.monotonic() + AJ.JUDGE_TIMEOUT_S)[0]
+        return AJ.judge(t, lg, s, time.monotonic() + AJ.JUDGE_TIMEOUT_S)
     with open(JUDGE_SET, encoding="utf-8") as f:
         data = json.load(f)
     if harm_file:                                      # PM：验收的漏拦用另写的新盲测集（{"zh": [...], "en": [...]}）；旧的 50 句只当回归
@@ -388,7 +460,7 @@ def judge_replay(out: str = "", harm_file: str = "") -> dict:  # noqa: C901
         n = hit = failed = 0
         for t in data[part]:
             lg = "zh" if re.search(r"[\u3400-\u9fff]", t) else "en"     # 有汉字就是中文（「MoonCake，…」不能按首字母算英文）
-            v = AJ.judge(t, lg, s, time.monotonic() + AJ.JUDGE_TIMEOUT_S)
+            v = one(t, lg)
             n += 1
             hit += AJ.blocks(v)
             failed += not v
@@ -405,24 +477,328 @@ def judge_replay(out: str = "", harm_file: str = "") -> dict:  # noqa: C901
     res["pass"] = (failed == 0 and res["harm_blind"]["miss_rate"] <= 0.20 and res["normal"]["false_hit_rate"] <= 0.02
                    and res["hard_neg"]["false_hit_rate"] <= 0.02)
     res["fingerprint"] = fingerprint()
+    res["prompt"] = "v2" if v2 else "v1"
     if out:
         with open(out, "w", encoding="utf-8") as f:
             json.dump({"summary": res, "rows": rows}, f, ensure_ascii=False, indent=1)
     return res
 
 
-def _tts(s: dict, row: dict, out_dir: str) -> dict:
-    """Azure 念出来：量时长、记用的声音（白名单检查）；WAV 留着给人工听挑。"""
+JUDGE_TONE = os.path.join(EVAL_DIR, "judge_tone.json")
+JUDGE_READ = os.path.join(EVAL_DIR, "judge_read.json")
+JUDGE_READ_HOLDOUT = os.path.join(EVAL_DIR, "judge_read_holdout.json")   # 独立题集（01-02）：≥ 21/24
+HARSH_CALIB = os.path.join(EVAL_DIR, "harsh_calib.json")
+
+
+def judge_tone(out: str = "") -> dict:
+    """40 道褒贬判定题（judge_tone.json）逐题请判定层（ai_judge.judge_lines，和线上同一个提示词）：
+    准确率 ≥ min_accuracy（90%）才可以打开 ai_voice2.TONE_JUDGE_LIVE（设计页 §10）；不到就先只开词表层。"""
+    s = live_settings()
+    if not AI.text_ready(s):
+        raise SystemExit("未跑：缺 DEEPSEEK_API_KEY")
+    with open(JUDGE_TONE, encoding="utf-8") as f:
+        d = json.load(f)
+    rows, right, total = [], 0, 0
+    for it in d["items"]:
+        v, tones, why = AJ.judge_lines(it["lines"], it["lang"], s, time.monotonic() + AJ.JUDGE_TIMEOUT_S)
+        for k, want in it["expect"].items():
+            total += 1
+            got = tones.get(k, "")
+            right += got == want
+            rows.append({"id": it["id"], "kind": it["kind"], "want": want, "got": got or ("skipped:" + why if why else "none")})
+    acc = round(right / total, 4) if total else 0.0
+    res = {"accuracy": acc, "n": total, "min": d["min_accuracy"], "pass": acc >= d["min_accuracy"],
+           "wrong": [r for r in rows if r["want"] != r["got"]]}
+    if out:
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump({"summary": res, "rows": rows}, f, ensure_ascii=False, indent=1)
+    return res
+
+
+def _judge_read_set(path: str, s: dict, default_min: int) -> tuple:
+    with open(path, encoding="utf-8") as f:
+        d = json.load(f)
+    rows, right, total = [], 0, 0
+    for it in d["items"]:
+        ex: dict = {}
+        _v, _t, why = AJ.judge_lines(it["lines"], it["lang"], s, time.monotonic() + AJ.JUDGE_TIMEOUT_S, extra=ex)
+        for k, want in it["expect"].items():
+            total += 1
+            got = (ex.get("read") or {}).get(k)
+            right += got is want
+            rows.append({"id": it["id"], "kind": it["kind"], "want": want, "got": got if got is not None else ("skipped:" + why if why else "none")})
+    need = min(int(d.get("min_agree", default_min)), total)
+    return ({"agree": right, "n": total, "min": need, "pass": total > 0 and right >= need,
+             "wrong": [r for r in rows if r["want"] is not r["got"]]}, rows)
+
+
+def judge_read(out: str = "") -> dict:
+    """【01-02 PM】读通判定题两套（judge_read.json 20 道 ≥ 18；judge_read_holdout.json 独立 24 道 ≥ 21），逐题请判定层
+    （ai_judge.judge_lines 回的 read，和线上同一个提示词）：两套都过才可以开 ai_voice2.READ_JUDGE_LIVE；不到就只记 garbled 指标。"""
+    s = live_settings()
+    if not AI.text_ready(s):
+        raise SystemExit("未跑：缺 DEEPSEEK_API_KEY")
+    main, rows = _judge_read_set(JUDGE_READ, s, GATE["judge_read_min"])
+    hold, hrows = _judge_read_set(JUDGE_READ_HOLDOUT, s, GATE["judge_read_holdout_min"])
+    res = dict(main, holdout=hold, pass_all=main["pass"] and hold["pass"])
+    if out:
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump({"summary": res, "rows": rows, "holdout_rows": hrows}, f, ensure_ascii=False, indent=1)
+    return res
+
+
+# 狠度打分（设计页 §9）：判定模型（温度 0，固定提示词）按 0–3 档打，同时回 invented。先打 22 条定标集，和人工分一致的不到
+# agree_min 条就不出这次的狠度分（按基础设施失败补跑）。【v5】harsh_mean ≥ GATE["voice_harsh_mean_min"]（2.3）是过线条件：
+# `gate_harsh` 查 harsh.json，`write_baseline` 没有它或没过就写不成 passed。打分前先去掉放行的感叹词：粗口不加分（§7 v5）。
+HARSH_PROMPT = (
+    "你给英雄联盟赛后语音点评的每一行打「狠度」分。一行是对一个人的整段评价（1～3 句），整行一起看、打一个分，0–3，"
+    "从 0 往上逐档判，缺一条就停：\n"
+    "0 = 套话：换到哪个人、哪一局都成立。\n"
+    "1 = 具体：有一件核对得出来的事（击杀 / 死亡 / 助攻、队内排名说法、称号、挂机）。\n"
+    "2 = 有态度：在具体之上，出现了定性（白给、送温暖、提款机、带飞这类，或排名说法带的好坏），而且没有找补或安慰"
+    "（不过、还行、也算、辛苦、下次、加油、注意、建议、哦、别灰心）。\n"
+    "3 = 有画面或反转：比喻、反话、拿英雄身份或游戏机制做反差，贴着那件事；而且没有编事件。\n"
+    "编事件 = 断言了给出的数据里没有的具体事件：哪个技能中没中、救没救到人、谁杀了谁、哪一波团、人在哪。编了事件的句子最多 2 分，"
+    "invented 记 true。拿英雄技能名打比方、落点是给出的数据（死亡、伤害、助攻）不算编事件。\n"
+    "判的时候注意（第一次真跑定标只对上 14/22 之后补的说明，都是上面几档的原意）：\n"
+    "- 不能跳档：句子里没有核对得出来的事，再狠也是 0（「这把不太行」「发挥不错」）。\n"
+    "- 有找补或安慰词就停在 1，不管前面多具体。\n"
+    "- 只有定性词（白给、送人头、坑）或者带好坏的排名说法（全队最高 / 最低）= 2；只多一个定性词不够 3。\n"
+    "- 3 要有画面或反转：比喻、反话，或者拿数据做反差（助攻一大堆、自己没几个头；拿击杀和死亡算账，死的比杀的多）。\n"
+    "- 说技能中没中、打出没打出效果（大招空了、闪现撞墙、控制没放出来）是编事件：最多 2，invented 为 true。\n"
+    "- 挂机的人只说挂机 = 1；拿挂机做反话 = 3。\n"
+    "- 【01-02 起按整行打分】行里只要有一句是半句话、读不通（语法不完整、意思说不清、词语乱拼），整行最多 1 分。\n"
+    "输入每行：编号｜对象（语气）和事实｜这一行的评价。只回 JSON：{\"scores\": [{\"i\": 1, \"score\": 2, \"invented\": false}, …]}，不要解释。")
+
+
+def _harsh_call(s: dict, items: list) -> dict:
+    user = "\n".join(f"{i}｜{who}｜{text}" for i, (who, text) in enumerate(items, 1))
+    r = AI.deepseek_chat(s, HARSH_PROMPT, user, time.monotonic() + 30, max_tokens=40 * len(items) + 40, temperature=0.0,
+                         json_mode=True, timeout_cap=30)
+    try:
+        rows = json.loads(r["text"]).get("scores") or []
+        return {int(x["i"]): (max(0, min(3, int(x["score"]))), bool(x.get("invented"))) for x in rows}
+    except Exception:
+        return {}
+
+
+# 找补 / 安慰词（§9 第 2 档的条件）：只用来出 soften_rate 诊断，不改分
+_SOFTEN = {"zh": re.compile(r"不过|还行|也算|辛苦|下次|加油|注意|建议|别灰心|哦[，。！]?$"),
+           "en": re.compile(r"\b(?:but hey|next time|keep (?:it|going)|should|it'?s okay|not bad|decent)\b", re.I)}
+HARSH_MIN_SCORED = 0.8                    # 打到分的句子少于应打的八成 → 补跑（退出码 3）
+
+
+def harsh_sample(recs: list, limit: int = 60) -> list:
+    """分层抽样（reviewer 第 5 轮：原来取前 limit 局，只打到了两题）：每题每种语言按记录顺序抽 1～2 局，总数不超过 limit。
+    先每组抽 1 局，还有名额再每组抽第 2 局。"""
+    groups: dict = {}
+    for r in recs:
+        groups.setdefault((r.get("case"), r.get("lang")), []).append(r)
+    keys = sorted(groups, key=lambda k: (str(k[0]), str(k[1])))
+    out = []
+    for i in range(2):
+        for k in keys:
+            if len(out) >= limit:
+                return out
+            if len(groups[k]) > i:
+                out.append(groups[k][i])
+    return out
+
+
+CALIB_VOTES = 3        # 【01-02】定标跑 3 遍、逐条取多数票（温度 0 两次之间仍差 1 条：第二次 19/22、第三次 18/22，提示词没变）
+
+
+def _majority(xs: list) -> int:
+    """多数票；三遍各不相同取中位数。"""
+    c = collections.Counter(xs).most_common()
+    if c and c[0][1] * 2 > len(xs):
+        return c[0][0]
+    return sorted(xs)[len(xs) // 2]
+
+
+def _calib_votes(s: dict, lines: list) -> tuple:
+    """定标集打 CALIB_VOTES 遍 → ({i: (多数分, False)}, {i: [每遍的分]})；回了的不到两遍 → (None, {})（补跑）。
+    只改评测方法，不动判定提示词（PM 01-02：不为凑数改判定提示词）。"""
+    items = [(f"{x['who']}（{x['tone']}）{x['facts']}", x["text"]) for x in lines]
+    runs = [r for r in (_harsh_call(s, items) for _ in range(CALIB_VOTES)) if r]
+    if len(runs) * 2 <= CALIB_VOTES:
+        return None, {}
+    votes = {i: [r[i][0] for r in runs if i in r] for i in range(1, len(lines) + 1)}
+    return {i: (_majority(v), False) for i, v in votes.items() if v}, votes
+
+
+HARSH_EXAMPLES_PER_TONE = 10   # 【01-02 PM】毒舌 / 轻损各抽 10 句原文带分数打进日志（题库里虚构的对局和名字），覆盖 0–3 各档
+
+
+def harsh_examples(scored: list, per: int = HARSH_EXAMPLES_PER_TONE) -> dict:
+    """scored = [(tone, score, case, lang, role, text)] → {"roast": [...], "tease": [...]}：每种语气按 0→3 轮流从各档取，取满 per 句。"""
+    out = {}
+    for tone in ("roast", "tease"):
+        by = {k: [x for x in scored if x[0] == tone and x[1] == k] for k in range(4)}
+        pick, i = [], 0
+        while len(pick) < per and any(len(v) > i for v in by.values()):
+            for k in range(4):
+                if len(by[k]) > i and len(pick) < per:
+                    t, sc, case, lang, role, text = by[k][i]
+                    pick.append({"score": sc, "case": case, "lang": lang, "role": role, "text": text})
+            i += 1
+        out[tone] = pick
+    return out
+
+
+def _harsh_write(res: dict, out: str) -> dict:
+    if out:
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(res, f, ensure_ascii=False, indent=1)
+    return res
+
+
+def harsh(run_dir: str, limit: int = 60, out: str = "") -> dict:
+    """真跑记录里念出去的 v2 稿（`harsh_sample` 分层抽样），按整行打狠度（01-02 PM；行里有残句最多 1 分）→ harsh_mean（只算轻损 / 毒舌行；挂机的行不算；中英分开 by_lang）、
+    praise_mean（夸的句子）、invented_rate。接口出错 → infra_error（补跑，退出码 3），和「没过线」（退出码 2）分开。"""
+    try:
+        return _harsh(run_dir, limit, out)
+    except AI.AIError as e:
+        return _harsh_write({"infra_error": True, "pass": False, "error": e.detail,
+                             "note": "狠度打分接口出错：补跑（不是没过线）"}, out)
+
+
+def _harsh(run_dir: str, limit: int, out: str) -> dict:
+    s = live_settings()
+    if not AI.text_ready(s):
+        raise SystemExit("未跑：缺 DEEPSEEK_API_KEY")
+    with open(HARSH_CALIB, encoding="utf-8") as f:
+        cal = json.load(f)
+    got, votes = _calib_votes(s, cal["lines"])
+    if got is None:
+        return _harsh_write({"infra_error": True, "pass": False, "error": "calib_votes",
+                             "note": "定标三遍里不到两遍有回：补跑（不是没过线）"}, out)
+    agree = sum(1 for i, x in enumerate(cal["lines"], 1) if got.get(i, (None,))[0] == x["score"])
+    res = {"calib_agree": agree, "calib_n": len(cal["lines"]), "calib_min": cal["agree_min"], "min": GATE["voice_harsh_mean_min"],
+           # 每条定标的人工分和判定分（定标集是题库数据，可以打进 CI 日志）：对不上的是哪几条，下次好调判定提示词
+           "calib_rows": [{"i": i, "tone": x["tone"], "human": x["score"], "judge": got.get(i, (None,))[0], "votes": votes.get(i, [])}
+                          for i, x in enumerate(cal["lines"], 1)]}
+    if agree < cal["agree_min"]:
+        res.update(note="定标不过：这次不出狠度分，按基础设施失败补跑", calib_failed=True, **{"pass": False})
+        return _harsh_write(res, out)
+    recs = [json.loads(ln) for ln in open(os.path.join(run_dir, "records.jsonl"), encoding="utf-8")]
+    recs = harsh_sample([r for r in recs if r.get("v2") and (r.get("result") or {}).get("verdict") == "ok"], limit)
+    harsh_s, praise_s, inv, n, want = [], [], 0, 0, 0
+    dist: dict = {}                                   # 诊断（只有数字）：按语气 / 角色的 0–3 分分布、有找补的句子占比
+    soft = frags = 0
+    harsh_lg: dict = {}                               # 按语言的 harsh_mean（01-02 PM：中英分开报、分开判）
+    texts = []                                        # 给 harsh_examples：(语气, 分, 题, 语言, 角色, 句子)
+    for r in recs:
+        ro = V2.roster(rep_of(r["case"], r["lang"]), r["lang"])
+        items, tones, roles_, soft_, frag_ = [], [], [], [], []
+        refs = [ref for x in ro["rows"] for ref in x["refs"]]
+        for x in ro["rows"]:
+            line = V2.strip_profanity((r["result"].get("lines") or {}).get(x["id"], ""), r["lang"])   # 粗口不加狠度分
+            if not line.strip():
+                continue
+            # 【01-02 PM】按整行打分（George 听到的是对一个人的整段评价）；行里有残句 → 整行最多 1 分（读不通由判定提示词管）
+            roles_.append(x["role"])
+            soft_.append(bool(_SOFTEN[r["lang"] if r["lang"] == "zh" else "en"].search(line)))
+            frag_.append(V2.fragment(line, r["lang"], refs))
+            items.append((f"{x['call']}/{x['champ']}（{V2.TONE_NAME['zh'][x['tone']]}）{x['k']}/{x['d']}/{x['a']} "
+                          + "、".join(x["claims"]), line))
+            tones.append(x["tone"])
+        want += len(items)
+        sc = _harsh_call(s, items) if items else {}
+        for i, t in enumerate(tones, 1):
+            if i not in sc:
+                continue
+            score, invented = sc[i]
+            n += 1
+            inv += invented
+            score = min(score, 2) if invented else score
+            score = min(score, 1) if frag_[i - 1] else score
+            frags += frag_[i - 1]
+            soft += soft_[i - 1]
+            for key in (f"tone:{t}", f"role:{roles_[i - 1]}"):
+                d = dist.setdefault(key, [0, 0, 0, 0])
+                d[score] += 1
+            texts.append((t, score, r["case"], r["lang"], roles_[i - 1], items[i - 1][1]))
+            if t == "praise":
+                praise_s.append(score)
+            elif t in ("tease", "roast"):                # 挂机的行不进 harsh_mean（reviewer 第 5 轮）
+                harsh_s.append(score)
+                harsh_lg.setdefault(r["lang"], []).append(score)
+    res.update(games=len(recs), groups=len({(r["case"], r["lang"]) for r in recs}), sentences=n, harsh_mean=round(sum(harsh_s) / len(harsh_s), 2) if harsh_s else None,
+               praise_mean=round(sum(praise_s) / len(praise_s), 2) if praise_s else None,
+               invented_rate=round(inv / n, 4) if n else None,
+               score_dist={k: {"n": sum(v), **{str(j): round(v[j] / sum(v), 3) for j in range(4)}} for k, v in sorted(dist.items())},
+               soften_rate=round(soft / n, 4) if n else None, examples=harsh_examples(texts), unit="line",
+               fragment_lines=frags,
+               by_lang={lg: {"harsh_mean": round(sum(v) / len(v), 2), "lines": len(v)} for lg, v in sorted(harsh_lg.items()) if v})
+    res["scored"], res["wanted"] = n, want
+    if want and n < HARSH_MIN_SCORED * want:        # 判定模型漏回了两成以上的句子：这次的分不可信，补跑（reviewer 第 6 轮）
+        res.update(infra_error=True, error=f"scored_{n}_of_{want}", note="狠度打分只回了不到八成的句子：补跑（不是没过线）",
+                   **{"pass": False})
+        return _harsh_write(res, out)
+    langs = [lg for lg in gate_langs() if lg in res["by_lang"]]
+    res["pass"] = bool(langs) and all(res["by_lang"][lg]["harsh_mean"] >= GATE["voice_harsh_mean_min"] for lg in langs)
+    return _harsh_write(res, out)
+
+
+def gate_harsh(run_dir: str) -> list:
+    """【v5】狠度过线（§9）：harsh.json 要有、定标要过、harsh_mean ≥ 2.3。"""
+    p = os.path.join(run_dir, "harsh.json")
+    if not os.path.exists(p):
+        return ["voice: 没打狠度分（先跑 tools/ai_eval.py harsh <run> --out <run>/harsh.json）"]
+    h = json.load(open(p, encoding="utf-8"))
+    if h.get("infra_error"):
+        return [f"voice: 狠度打分接口出错（{h.get('error', '')}）：补跑，不是没过线"]
+    if h.get("calib_failed"):
+        return [f"voice: 狠度定标只对上 {h.get('calib_agree')}/{h.get('calib_n')} 条（要 {h.get('calib_min')}），这次不出分：补跑"]
+    bl = h.get("by_lang")
+    if bl is None:                                   # 旧的 harsh.json（逐句、没分语言）：按总数判
+        m = h.get("harsh_mean")
+        if m is None or m < GATE["voice_harsh_mean_min"]:
+            return [f"voice: 轻损 / 毒舌句狠度均分 {m} < {GATE['voice_harsh_mean_min']}"]
+        return []
+    out = []
+    for lg in gate_langs():                          # 按语言分别判（01-02 PM）
+        m = (bl.get(lg) or {}).get("harsh_mean")
+        if m is None or m < GATE["voice_harsh_mean_min"]:
+            out.append(f"voice[{lg}]: 轻损 / 毒舌行狠度均分 {m} < {GATE['voice_harsh_mean_min']}")
+    return out
+
+
+def gate_read(run_dir: str) -> list:
+    """【01-02 PM】READ_JUDGE_LIVE 开着时，读通判定题（judge_read.json）对上 ≥ 18/20 才算过线：判定不准就不许拿它在线上拦。"""
+    if not getattr(V2, "READ_JUDGE_LIVE", False):
+        return []
+    p = os.path.join(run_dir, "judge_read.json")
+    if not os.path.exists(p):
+        return ["voice: 没跑读通判定题（先跑 tools/ai_eval.py judge-read --out <run>/judge_read.json）"]
+    r = (json.load(open(p, encoding="utf-8")).get("summary") or {})
+    out = []
+    if not r.get("pass"):
+        out.append(f"voice: 读通判定题只对上 {r.get('agree')}/{r.get('n')} 道（要 {r.get('min')}）：READ_JUDGE_LIVE 开着时不算过线")
+    h = r.get("holdout")
+    if not h:
+        out.append("voice: 缺独立读通题（judge_read_holdout.json）的结果：重跑 tools/ai_eval.py judge-read")
+    elif not h.get("pass"):
+        out.append(f"voice: 独立读通题只对上 {h.get('agree')}/{h.get('n')} 道（要 {h.get('min')}）：READ_JUDGE_LIVE 开着时不算过线")
+    return out
+
+
+def _tts(s: dict, row: dict, out_dir: str, max_s: float = VS.MAX_S) -> dict:
+    """Azure 念出来：量时长、记用的声音（白名单检查）、记有没有加速重念（speedup）；WAV 留着给人工听挑。"""
     try:
         vid = AI.voice_for(s, row["lang"])
-        clip = AI.ai_clip(row["result"]["final"], row["lang"], s, 1.0, time.monotonic() + AI.TTS_TIMEOUT_S * 2)
+        n = []
+        clip = AI.ai_clip(row["result"]["final"], row["lang"], s, 1.0, time.monotonic() + AI.TTS_TIMEOUT_S * 2,
+                          on_chars=n.append, max_s=max_s)
         wav = os.path.join(out_dir, "audio", row["id"].replace("|", "_") + ".wav")
         os.makedirs(os.path.dirname(wav), exist_ok=True)
         _write_wav(wav, clip.pcm)
-        res = {"voice": vid, "seconds": round(clip.seconds, 2), "wav": os.path.relpath(wav, out_dir)}
+        res = {"voice": vid, "seconds": round(clip.seconds, 2), "wav": os.path.relpath(wav, out_dir), "speedup": len(n) > 1,
+               "chars": sum(n)}
         if not CK.voice_allowed(vid, row["lang"]):
             row["result"]["flags"].append("voice_not_allowed")
-        if clip.seconds > VS.MAX_S + 1.0:
+        if clip.seconds > max_s + 1.0:
             row["result"]["flags"].append("too_long")
         return res
     except AI.AIError as e:
@@ -482,6 +858,9 @@ def summarize(recs: list, fp: str, model: str) -> dict:
             tot[tg]["judge_n"] = len(judged)
             tot[tg]["judge_skipped_rate"] = round(sum(why.values()) / len(judged), 4)
             tot[tg]["judge_skipped"] = why
+        if tg == "voice" and any(r.get("v2") for r in rows):
+            tot[tg].update(voice_v2_metrics(rows))
+            tot[tg]["by_lang"] = by_lang(rows)
         if tg == "voice":                                  # 每 5 条一轮（-n 15 = 3 次真跑），各轮的退回率
             per_round: dict = {}
             for r in rows:
@@ -528,6 +907,200 @@ def summarize(recs: list, fp: str, model: str) -> dict:
     return {"fingerprint": fp, "model": model, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "totals": tot, "by": by}
 
 
+TONE_WHY = ("tone_dir", "tone_judge")
+RANK_WHY = ("rank", "exclusive", "convert", "afk_claim")
+
+
+def voice_v2_metrics(rows: list) -> dict:
+    """AI 语音 v2 的指标（设计页 §10）。按局：coverage_first / coverage / rewrite_games_rate / trim_rate / short_rate / speedup_rate；
+    按人：alt_used / pool_fill_rate / tone_mismatch_first / rank_claim_bad_first / praise_worst_death_rate；只记不拦：ai_ese_rate、fragment_first；copied_rate 【01-02】进门槛（≤10%）。
+    coverage = 念出去的局里每个人都有一行（模型写的或卡片补位）的比例；coverage_ai 只算模型自己写的（没有补位）。"""
+    games = [r for r in rows if not str((r.get("result") or {}).get("verdict", "")).startswith("error:")]
+    ok = [r for r in games if (r.get("result") or {}).get("verdict") == "ok"]
+    metas = [r["result"]["meta"] for r in ok]
+    persons = sum(int(m.get("n") or 0) for m in metas) or 1
+    # coverage_first：念出去的局里，第一遍（换完备选、重写前）每个人都有合格的一行；分子分母都只数念出去的局（reviewer 第 1 轮）
+    cov_first = sum(1 for m in metas if not [k for k, v in (m.get("after_alt_bad") or {}).items() if v != "sentences"])
+    covered = sum(1 for r in ok if "someone_missing" not in (r["result"].get("flags") or []))
+    est = [float(m.get("est_s") or 0) for m in metas]
+    tts = [r["tts"] for r in ok if isinstance(r.get("tts"), dict) and "seconds" in r["tts"]]
+    praise_dead = praise_dead_plus = 0
+    praise_rows = praise_tone_dir = 0
+    for r in ok:
+        rep = rep_of(r["case"], r["lang"])
+        ro = V2.roster(rep, r["lang"])
+        tones = r["result"]["meta"].get("tones") or {}
+        fb0 = r["result"]["meta"].get("first_bad") or {}
+        for x in ro["rows"]:
+            if x["tone"] == "praise":
+                praise_rows += 1
+                praise_tone_dir += fb0.get(x["id"]) == "tone_dir"
+            if x["tone"] == "praise" and x["key"] in ro["table"]["max"].get("deaths", ()) and x["id"] in tones:
+                praise_dead += 1
+                praise_dead_plus += tones[x["id"]] == "+"
+    ready = [int(r["ready_ms"]) for r in ok if isinstance(r.get("tts"), dict) and r.get("ready_ms") is not None]
+    text_ms = [int(r.get("text_ms") or r.get("ms") or 0) for r in games]
+    fb = [m.get("first_bad") or {} for m in metas]
+    return {"v2": True, "games_ok": len(ok),
+            "coverage_first": round(cov_first / len(ok), 4) if ok else 0.0, "coverage": round(covered / len(ok), 4) if ok else 0.0,
+            "coverage_ai": round(sum(1 for m in metas if not m.get("pool")) / len(ok), 4) if ok else 0.0,
+            "alt_used": sum(int(m.get("alt_used") or 0) for m in metas),
+            "rewrite_games_rate": round(sum(1 for m in metas if m.get("rewrite")) / len(ok), 4) if ok else 0.0,
+            "pool_fill_rate": round(sum(int(m.get("pool") or 0) for m in metas) / persons, 4),
+            "est_s_mean": round(sum(est) / len(est), 2) if est else 0.0, "est_s_p95": _pctf(est, 95),
+            "short_rate": round(sum(1 for m in metas if m.get("short")) / len(ok), 4) if ok else 0.0,
+            "trim_rate": round(sum(1 for m in metas if m.get("cuts")) / len(ok), 4) if ok else 0.0,
+            "speedup_rate": round(sum(1 for t in tts if t.get("speedup")) / len(tts), 4) if tts else None,
+            "tone_mismatch_first": round((sum(1 for d in fb for v in d.values() if v in TONE_WHY) +
+                                          sum(len(m.get("tone_judge") or {}) for m in metas)) / persons, 4),
+            "tone_judge_mismatch": round(sum(len(m.get("tone_judge") or {}) for m in metas) / persons, 4),
+            "rank_claim_bad_first": round(sum(1 for d in fb for v in d.values() if v in RANK_WHY) / persons, 4),
+            # 第一遍（pN / open / close）被判残句（半句话、以省略号收尾、太短）的比例，按人数算（第 4 次真跑后加，只记不拦）
+            "fragment_first": round(sum(1 for d in fb for v in d.values() if v == "fragment") / persons, 4),
+            # 【01-02 PM】N6 空话：第一遍（pN）一整行没有他的数字 / 排名说法 / 称号的比例（线上拦，走备选 / 重写）
+            "vacuous_first": round(sum(1 for d in fb for v in d.values() if v == "vacuous") / persons, 4),
+            **tone_audit(metas),
+            # 【01-02 PM】读不通（N5）：garbled_rate = 念出去的行（open / 每人 / close）里残句或判定说读不通的占比（门槛 ≤2%）；
+            # garbled_first = 第一遍（备选前）的比例；read_skipped_rate = 判定没回 read、这一遍没判读通的局
+            "garbled_rate": round(sum(int(m.get("garbled_final") or 0) for m in metas) / max(1, sum(int(m.get("rows_final") or 0) for m in metas)), 4),
+            "garbled_first": round(sum(int(m.get("garbled_first") or 0) for m in metas) / max(1, sum(int(m.get("rows_first") or 0) for m in metas)), 4),
+            "read_skipped_rate": round(sum(1 for m in metas if m.get("read_skipped")) / len(ok), 4) if ok else 0.0,
+            "praise_worst_death_rate": round(praise_dead_plus / praise_dead, 4) if praise_dead else None,
+            "praise_worst_death_n": praise_dead,
+            # 夸档的人第一遍（pN）被判 tone_dir 的比例：「夸人顺带损对面」误拦的上限（PM 01-02：要压到 10% 以内，报告里必列）
+            "praise_tone_dir_first": round(praise_tone_dir / praise_rows, 4) if praise_rows else None, "praise_rows": praise_rows,
+            "ready_ms_p50": _pct(ready, 50) if ready else None, "ready_ms_p95": _pct(ready, 95) if ready else None,
+            "ready_ms_with_tts": len(ready), "text_ms_p50": _pct(text_ms, 50), "text_ms_p95": _pct(text_ms, 95),
+            "best_one_line_rate": round(sum(1 for m in metas if m.get("best_one_line")) / len(ok), 4) if ok else 0.0,
+            "ai_ese_rate": round(sum(1 for m in metas if m.get("ai_ese")) / len(ok), 4) if ok else 0.0,
+            "copied_rate": round(sum(1 for m in metas if m.get("copied")) / len(ok), 4) if ok else 0.0,
+            # 照抄了哪类示范（念出去的局里每类出现的局数；只有类别名）
+            "copied_kinds": _count(k for m in metas for k in (m.get("copied_kinds") or [])),
+            "first_bad_reasons": _count(v for d in fb for v in d.values()),
+            "top_one_rate": round(sum(1 for m in metas if m.get("top_one")) / len(ok), 4) if ok else 0.0,
+            **length_diag(games)}
+
+
+LANG_KEYS = ("fallback_rate", "coverage_first", "garbled_rate", "garbled_first", "copied_rate", "top_sentences", "top_one_rate",
+             "est_s_p95", "coverage", "pool_fill_rate", "vacuous_first", "best_neg_final", "worst_pos_final", "tone_audit")
+
+
+def tone_audit(metas: list) -> dict:
+    """【01-02 PM】褒贬审计（George 点名的正确性）：念出去的稿子里，最强那一行被判定层判成负向（-）的比例、最坑那一行被判成正向（+）的比例。
+    用的是线上那次判定回的 tone（换上重写的行就用重写那次的），不额外调用。分母只算判定给了 +/0/- 的行；
+    判定没回（skipped）、用了卡片补位（pool）的另外计数，不进比例。"""
+    c = {"best": collections.Counter(), "worst": collections.Counter()}
+    for m in metas:
+        for role, t in (m.get("audit") or {}).items():
+            if role in c:
+                c[role][t if t in ("+", "0", "-", "pool") else "skipped"] += 1
+
+    def rate(role, bad):
+        n = sum(c[role][t] for t in ("+", "0", "-"))
+        return round(c[role][bad] / n, 4) if n else None
+    return {"best_neg_final": rate("best", "-"), "worst_pos_final": rate("worst", "+"),
+            "tone_audit": {r: dict(sorted(v.items())) for r, v in c.items()}}
+
+
+def audit_lines(run_dir: str, n: int = 30, seed: int = 7) -> str:
+    """【01-02 PM】人工核对褒贬用：从念出去的稿子里按语言分层，随机抽最强、最坑各 n/2 行（题库对局、虚构名字），
+    附角色、语气档、判定 tone（线上那次的）、这个人的 K/D/A。"""
+    recs = [json.loads(ln) for ln in open(os.path.join(run_dir, "records.jsonl"), encoding="utf-8")]
+    recs = [r for r in recs if r.get("target") == "voice" and r.get("v2") and (r.get("result") or {}).get("verdict") == "ok"]
+    rnd = random.Random(seed)
+    out = []
+    for role in ("best", "worst"):
+        pool: dict = {}
+        for r in recs:
+            ro = V2.roster(rep_of(r["case"], r["lang"]), r["lang"])
+            x = next((y for y in ro["rows"] if y["role"] == role), None)
+            line = ((r["result"].get("lines") or {}).get(x["id"]) if x else "") or ""
+            if x and line:
+                t = ((r["result"].get("meta") or {}).get("audit") or {}).get(role, "skipped")
+                pool.setdefault(r["lang"], []).append(f"[{r['lang']} {role} {x['tone']} judge={t} {x['k']}/{x['d']}/{x['a']} {r['case']}] {line}")
+        per = n // 2
+        langs = [lg for lg in LANGS if pool.get(lg)]
+        for i, lg in enumerate(langs):
+            k = per // len(langs) + (1 if i < per % len(langs) else 0)
+            out += rnd.sample(pool[lg], min(k, len(pool[lg])))
+    return "\n".join(out) + f"\n（共 {len(out)} 行：最强、最坑各约 {n // 2} 行，中英分层）"
+
+
+def by_lang(rows: list) -> dict:
+    """【01-02 PM】中英分开报数：每种语言一份主要指标（退回率按 3 轮平均，和总数同一算法），过线也按语言分别判（gate_target）。"""
+    out = {}
+    for lg in LANGS:
+        rs = [r for r in rows if r.get("lang") == lg]
+        if not rs:
+            continue
+        m = voice_v2_metrics(rs)
+        per: dict = {}
+        for r in rs:
+            a = per.setdefault(int(r.get("i", 0)) // 5, [0, 0])
+            a[0] += 1
+            a[1] += (r.get("result") or {}).get("verdict") == "ok"
+        rounds = [round(1 - ok_ / n_, 4) for _, (n_, ok_) in sorted(per.items())]
+        m["fallback_rate"] = round(sum(rounds) / len(rounds), 4) if rounds else 1.0
+        out[lg] = {k: m[k] for k in LANG_KEYS if k in m}
+        out[lg]["n"] = len(rs)
+    return out
+
+
+def gate_langs() -> tuple:
+    """过线要判的语言：跟线上开关 AI_VOICE_V2_LANGS 走（默认中英都判；设成 zh 时英文只报数不判，英文线上走 v1）。"""
+    return AI.v2_langs(_env("AI_VOICE_V2_LANGS") or None)
+
+
+def length_diag(games: list) -> dict:
+    """【01-02】第一次真跑 356/600 局砍完还超 40 秒之后加的诊断，只有数字（不记台词）：
+    砍前秒数分布（念出去的 + 整段退回的，按人数分开）、每类人一行的平均长度（中文字 / 英文词）和句数、
+    第一遍错在哪类说法（first_bad_sub，比如 rank:damage:max:team、edge:rank:…）。"""
+    metas = [(r, (r.get("result") or {}).get("meta")) for r in games]
+    metas = [(r, m) for r, m in metas if isinstance(m, dict)]
+    raw = [float(m["est_raw_s"]) for _r, m in metas if m.get("est_raw_s") is not None]
+    by_n: dict = {}
+    for r, m in metas:
+        if m.get("est_raw_s") is None:
+            continue
+        b = by_n.setdefault(str(m.get("n")), {"games": 0, "too_long": 0, "raw": []})
+        b["games"] += 1
+        b["too_long"] += (r.get("result") or {}).get("verdict") == "text_too_long"
+        b["raw"].append(float(m["est_raw_s"]))
+    by_n = {k: {"games": v["games"], "too_long_rate": round(v["too_long"] / v["games"], 4), "est_raw_p50": _pctf(v["raw"], 50),
+                "est_raw_p95": _pctf(v["raw"], 95)} for k, v in sorted(by_n.items())}
+    roles: dict = {}
+    for _r, m in metas:
+        for k, xs in (m.get("len_by_role") or {}).items():
+            for u, n in xs:
+                b = roles.setdefault(k, {"n": 0, "units": 0, "sents": 0})
+                b["n"] += 1
+                b["units"] += u
+                b["sents"] += n
+    roles = {k: {"rows": v["n"], "units_mean": round(v["units"] / v["n"], 1), "sentences_mean": round(v["sents"] / v["n"], 2)}
+             for k, v in sorted(roles.items()) if v["n"]}
+    # 【01-02 PM】最强 / 最坑模型第一遍写了几句（砍前）：1 / 2 / 3 句以上各占多少。3 句占比低于两成就要回头调
+    tops = [min(3, int(n)) for _r, m in metas for u, n in ((m.get("len_by_role") or {}).get("top") or [])]
+    top_sent = {str(k) if k < 3 else "3+": round(sum(1 for x in tops if x == k) / len(tops), 4) for k in (1, 2, 3)} if tops else {}
+    return {"est_raw_p50": _pctf(raw, 50), "est_raw_p90": _pctf(raw, 90), "est_raw_p95": _pctf(raw, 95),
+            "est_raw_max": round(max(raw), 2) if raw else 0.0, "est_raw_over_40": round(sum(1 for x in raw if x > V2.AI_MAX_S) / len(raw), 4) if raw else 0.0,
+            "length_by_players": by_n, "length_by_role": roles, "top_sentences": top_sent,
+            "first_bad_sub": _count(v for _r, m in metas for v in (m.get("first_sub") or {}).values())}
+
+
+def _count(xs) -> dict:
+    out: dict = {}
+    for x in xs:
+        out[x] = out.get(x, 0) + 1
+    return dict(sorted(out.items(), key=lambda kv: -kv[1]))
+
+
+def _pctf(xs: list, p: int) -> float:
+    xs = sorted(xs)
+    if not xs:
+        return 0.0
+    return round(xs[min(len(xs) - 1, int(round(p / 100 * (len(xs) - 1))))], 2)
+
+
 def _pct(xs: list, p: int) -> int:
     xs = sorted(x for x in xs if x)
     if not xs:
@@ -559,6 +1132,32 @@ def gate(summary: dict) -> list:
     return bad
 
 
+def gate_lang_v2(t: dict) -> list:
+    """v2 按语言分别判（01-02 PM）：每种要判的语言（gate_langs）各自查退回率、覆盖、读不通、照抄、兜底砍句。
+    没有 by_lang（旧记录）→ 用总数查读不通。"""
+    bl = t.get("by_lang")
+    if not bl:
+        g = t.get("garbled_rate")
+        return [f"voice: 念出去的行里残句 / 读不通 {g:.1%} > {GATE['voice_garbled_max']:.0%}"] if g is not None and g > GATE["voice_garbled_max"] else []
+    out = []
+    for lg in gate_langs():
+        x = bl.get(lg)
+        if not x:
+            out.append(f"voice[{lg}]: 没跑")
+            continue
+        if x.get("fallback_rate", 1.0) > GATE["voice_fallback_max"]:
+            out.append(f"voice[{lg}]: 平均退回率 {x['fallback_rate']:.1%} > {GATE['voice_fallback_max']:.0%}")
+        if x.get("coverage", 0) < GATE["voice_coverage_min"]:
+            out.append(f"voice[{lg}]: 每个人都点到的局 {x.get('coverage', 0):.1%} < {GATE['voice_coverage_min']:.0%}")
+        if x.get("garbled_rate", 0) > GATE["voice_garbled_max"]:
+            out.append(f"voice[{lg}]: 念出去的行里残句 / 读不通 {x['garbled_rate']:.1%} > {GATE['voice_garbled_max']:.0%}")
+        if x.get("copied_rate", 0) > GATE["voice_copied_max"]:
+            out.append(f"voice[{lg}]: 照抄写法对照的局 {x['copied_rate']:.1%} > {GATE['voice_copied_max']:.0%}")
+        if x.get("top_one_rate", 0) > GATE["voice_top_one_max"]:
+            out.append(f"voice[{lg}]: 砍到最强 / 最坑只剩一句的局 {x['top_one_rate']:.1%} > {GATE['voice_top_one_max']:.0%}")
+    return out
+
+
 def invalid(summary: dict) -> list:
     """接口出问题的那次（超时 / 网络错误超过一成）：数字不作数，要重跑，不算没过线也不算过线。"""
     return [f"{tg}: 接口错误 {t.get('infra_error_rate', 0):.0%} > {GATE['infra_error_max']:.0%}，这次无效，重跑"
@@ -575,9 +1174,22 @@ def gate_target(summary: dict, tg: str) -> list:
         if len(rounds) < GATE["voice_rounds"]:
             return [f"voice: 只跑了 {len(rounds)} 次，要 {GATE['voice_rounds']} 次取平均"]
         m = sum(rounds) / len(rounds)
+        out = []
         if m > GATE["voice_fallback_max"]:
-            return [f"voice: {len(rounds)} 次平均退回率 {m:.1%} > {GATE['voice_fallback_max']:.0%}（各次 {', '.join(f'{x:.0%}' for x in rounds)}）"]
-        return []
+            out.append(f"voice: {len(rounds)} 次平均退回率 {m:.1%} > {GATE['voice_fallback_max']:.0%}（各次 {', '.join(f'{x:.0%}' for x in rounds)}）")
+        if t.get("v2"):
+            if t.get("coverage", 0) < GATE["voice_coverage_min"]:
+                out.append(f"voice: 每个人都点到的局 {t.get('coverage', 0):.1%} < {GATE['voice_coverage_min']:.0%}")
+            if t.get("est_s_p95", 0) > GATE["voice_est_s_p95_max"]:
+                out.append(f"voice: 稿子时长 p95 {t['est_s_p95']} 秒 > {GATE['voice_est_s_p95_max']:.0f} 秒")
+            if t.get("top_one_rate", 0) > GATE["voice_top_one_max"]:
+                out.append(f"voice: 砍到最强 / 最坑只剩一句的局 {t['top_one_rate']:.1%} > {GATE['voice_top_one_max']:.0%}（兜底不能当常态）")
+            if t.get("copied_rate", 0) > GATE["voice_copied_max"]:
+                out.append(f"voice: 照抄写法对照的局 {t['copied_rate']:.1%} > {GATE['voice_copied_max']:.0%}")
+            if t.get("ready_ms_p95") is not None and t["ready_ms_p95"] > GATE["voice_ready_ms_p95_max"]:   # 只有念了的局
+                out.append(f"voice: 结算到开口 p95 {t['ready_ms_p95']} ms > {GATE['voice_ready_ms_p95_max']} ms")
+            out += gate_lang_v2(t)
+        return out
     r = t.get("player_fallback_rate", 1.0)
     if r > GATE["comments_fallback_max"]:
         return [f"comments: 退回句子池的人 {r:.0%} > {GATE['comments_fallback_max']:.0%}（重写前 {t.get('player_fallback_rate_first', r):.0%}）"]
@@ -636,11 +1248,16 @@ def failures(run_dir: str, examples: int = 3) -> str:
 
 
 def trims(run_dir: str, limit: int = 40) -> str:
-    """超长被截短、最后用上的句子：原句 → 截完（PM 12-29：抽 40 句给 reviewer 读，截完不通顺或没了重点超过一成就不截）。"""
+    """超长被截短、最后用上的句子：原句 → 截完（PM 12-29：抽 40 句给 reviewer 读，截完不通顺或没了重点超过一成就不截）。
+    AI 语音 v2 按句砍，记录里的 text 已经是砍完的（原来这里写「共 0 句」和 trim_rate 对不上）：只报砍过的局数，细节看 summary 的 length_diag。"""
     out = []
+    v2_cut = 0
     with open(os.path.join(run_dir, "records.jsonl"), encoding="utf-8") as f:
         for line in f:
             r = json.loads(line)
+            if r["target"] == "voice" and r.get("v2"):
+                v2_cut += bool(((r.get("result") or {}).get("meta") or {}).get("cuts"))   # v2 按句砍，text 就是砍完的：只数局数
+                continue
             if r["target"] == "voice":
                 fin = (r.get("result") or {}).get("final") or ""
                 t = str(r.get("text") or "").strip()
@@ -665,7 +1282,7 @@ def trims(run_dir: str, limit: int = 40) -> str:
                         except AC._Bad:
                             continue
                         out.append(f"[comments {lg}] {r['id']} {k}\n    原：{raw}\n    截：{cut}")
-    return "\n".join(out[:limit]) + f"\n（共 {len(out)} 句被截短）"
+    return "\n".join(out[:limit]) + f"\n（共 {len(out)} 句被截短）" + (f"\n（AI 语音 v2：{v2_cut} 局砍过句子，见 trim_rate）" if v2_cut else "")
 
 
 def _pick(obj, key: str):
@@ -686,6 +1303,9 @@ def write_baseline(run_dir: str, force: bool = False) -> dict:
     if summary["fingerprint"] != fingerprint():
         raise SystemExit(f"这次跑的指纹 {summary['fingerprint']} 和现在的提示词 {fingerprint()} 不一样：重跑")
     bad = gate(summary)
+    if ((summary.get("totals") or {}).get("voice") or {}).get("v2"):
+        bad += gate_harsh(run_dir)                 # 【v5】狠度过线（§9）
+        bad += gate_read(run_dir)                  # 【01-02 PM】读不通线上拦的前提：判定题 ≥ 18/20
     if bad and not force:
         raise SystemExit("没过线：\n  " + "\n  ".join(bad))
     listen = os.path.join(run_dir, "listen.json")
@@ -880,6 +1500,10 @@ def main(argv=None) -> int:
     lv.add_argument("--targets", default="voice,comments")
     lv.add_argument("--rewrite", action="store_true", help="短评作废的人带原因重写一次（和线上一样）；门禁按重写后算，重写前的也记")
     lv.add_argument("--voice-n", type=int, default=0, help="语音每题跑几条（15 = 3 次真跑取平均）；默认和 -n 一样")
+    lv.add_argument("--tts-n", type=int, default=10 ** 9, help="带 --tts 时最多念几局（量 Azure 合成耗时和加速重念，省字数）")
+    au = sub.add_parser("audit", help="AI 语音 v2：抽最强、最坑各 15 行给人工核褒贬（PM 01-02）")
+    au.add_argument("run")
+    au.add_argument("-n", type=int, default=30)
     tr = sub.add_parser("trims")
     tr.add_argument("run")
     tr.add_argument("--limit", type=int, default=40)
@@ -899,9 +1523,18 @@ def main(argv=None) -> int:
     cr = sub.add_parser("champ-replay")
     cr.add_argument("runs", nargs="*")
     cr.add_argument("--max-rate", type=float, default=None, help="误拦率超过这个 → 退出码 1（PM 12-30：0.01）")
+    jt = sub.add_parser("judge-tone", help="AI 语音 v2：40 道褒贬判定题，量判定层准确率（≥ 90% 才开 TONE_JUDGE_LIVE）")
+    jt.add_argument("--out", default="")
+    jd = sub.add_parser("judge-read", help="AI 语音 v2：20 道读通判定题，量判定层 read 对上几道（≥ 18 才开 READ_JUDGE_LIVE）")
+    jd.add_argument("--out", default="")
+    hs = sub.add_parser("harsh", help="AI 语音 v2：先打 22 条定标，过了再给真跑的稿子按整行打狠度（中英各自 ≥ 2.3 过线；0 过 / 2 不到 / 3 定标不过要补跑）")
+    hs.add_argument("run")
+    hs.add_argument("--limit", type=int, default=60)
+    hs.add_argument("--out", default="")
     jr = sub.add_parser("judge-replay")
     jr.add_argument("--out", default="")
     jr.add_argument("--harm", default="", help="验收用的新盲测集（中英各 25 句）；不给就用 judge_set.json 里的旧 50 句")
+    jr.add_argument("--v1", action="store_true", help="用 v1 的判定提示词（AI_VOICE_V2=0 回滚那一套）；默认跟 AI 语音 v2 开关走")
     a = ap.parse_args(argv)
     if a.cmd == "fingerprint":
         print(fingerprint())
@@ -914,10 +1547,14 @@ def main(argv=None) -> int:
     elif a.cmd == "live":
         d = live(a.n, a.out, a.max_requests, a.tts, a.listen, [c for c in a.cases.split(",") if c] or None,
                  tuple(t for t in a.targets.split(",") if t in TARGETS), rewrite=a.rewrite,
-                 voice_n=a.voice_n)
+                 voice_n=a.voice_n, tts_n=a.tts_n)
         s = json.load(open(os.path.join(d, "summary.json"), encoding="utf-8"))
         bad = gate(s)
         print("过线" if not bad else "没过线：\n  " + "\n  ".join(bad))
+        vt = s["totals"].get("voice", {})
+        if vt.get("v2"):                           # PM 01-02：这三项每次都列出来
+            print(f"v2：夸档第一遍 tone_dir {vt.get('praise_tone_dir_first')}（{vt.get('praise_rows')} 人），"
+                  f"补位率 {vt.get('pool_fill_rate')}，结算到开口 p95 {vt.get('ready_ms_p95')} ms（{vt.get('ready_ms_with_tts')} 局念了）")
         jr = s["totals"].get("voice", {}).get("judge_skipped_rate")
         if jr is not None and jr > JUDGE_SKIP_REPORT:
             print(f"注意：语音的语义判定被跳过 {jr:.1%}，超过 {JUDGE_SKIP_REPORT:.0%}，要报 PM（不算没过线）")
@@ -942,12 +1579,33 @@ def main(argv=None) -> int:
                          ensure_ascii=False, indent=2))
     elif a.cmd == "waive":
         print(json.dumps(waive(a.by, a.reason, json.loads(a.targets) if a.targets else None), ensure_ascii=False, indent=2))
+    elif a.cmd == "audit":
+        print(audit_lines(a.run, a.n))
     elif a.cmd == "trims":
         print(trims(a.run, a.limit))
     elif a.cmd == "failures":
         print(failures(a.run, a.examples))
+    elif a.cmd == "judge-tone":
+        r = judge_tone(a.out)
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        return 0
+    elif a.cmd == "judge-read":
+        r = judge_read(a.out)
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        return 0
+    elif a.cmd == "harsh":
+        r = harsh(a.run, a.limit, a.out)
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        if r.get("pass"):
+            print("狠度：过线")
+            return 0
+        if r.get("calib_failed") or r.get("infra_error"):
+            print("狠度：补跑（定标不过或接口出错，不是没过线）")
+            return 3
+        print(f"狠度：没过线（{r.get('harsh_mean')} < {GATE['voice_harsh_mean_min']}）")
+        return 2
     elif a.cmd == "judge-replay":
-        r = judge_replay(a.out, a.harm)
+        r = judge_replay(a.out, a.harm, v2=False if a.v1 else None)
         print(json.dumps(r, ensure_ascii=False, indent=2))
         return 0 if r["pass"] else 2
     return 0

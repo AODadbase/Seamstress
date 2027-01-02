@@ -5,6 +5,10 @@ name: AI eval
 # - 密钥只从仓库 Settings › Secrets and variables › Actions 读：DEEPSEEK_API_KEY（必须）、AZURE_TTS_KEY / AZURE_TTS_REGION（配音，可选）。
 #   没有 DEEPSEEK_API_KEY：这一步写「未跑：缺密钥」然后正常结束，不会假装跑过（门禁照样要 BASELINE 对得上）。
 # - 每次最多发 MAX_REQUESTS 个请求：语音每题 15 条（= 3 次真跑取平均）+ 短评每题 5 条 + 短评重写 + 语义判定，约 1050 个、约 ¥1（带配音另加）。同一个 PR 新推送会取消旧的那次。
+# - AI 语音 v2（默认开）：语音每局最多 4 个请求（写词 + 判定 + 重写 + 重写的判定），20 题 × 中英 × 15 = 600 局，上限提到 3200；
+#   600 局 × 约 ¥0.012 ≈ ¥7.2，加短评和判定集约 ¥8 一次（不含 Azure）；
+#   另跑 judge-tone（40 道褒贬题，只记不拦）；harsh（22 条定标 + 最多 60 局逐句打狠度）在 Live run 里跑，
+#   【v5】轻损 / 毒舌句均分 ≥ 2.3 才算过线、才生成 BASELINE（定标不过 = 不出分，退出码 3，补跑）。
 on:
   pull_request:
     branches: [main]
@@ -36,12 +40,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  MAX_REQUESTS: "1100"
+  MAX_REQUESTS: "3200"
 
 jobs:
   live:
     runs-on: ubuntu-latest
-    timeout-minutes: 150     # 约 1050 个请求串行（近一半是 3 秒封顶的语义判定），平常 15～20 分钟
+    timeout-minutes: 240     # v2 约 2400～3200 个请求串行（写词 10 秒封顶、判定 3 秒封顶），平常 40～60 分钟
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -82,11 +86,21 @@ jobs:
           fi
           extra=""
           if [ "$TTS" = "true" ]; then extra="--tts --listen 8"; fi
+          # v2：有 Azure 密钥就念 10 局，量 ready_ms（写词 + 合成）和超过 40 秒加速重念的比例（不给人听，只省字数地量时间）
+          if [ "$TTS" != "true" ] && [ -n "$AZURE_TTS_KEY" ] && [ -n "$AZURE_TTS_REGION" ]; then extra="--tts --tts-n 10"; fi
           set +e
           python tools/ai_eval.py live -n "$SAMPLES" --max-requests "$MAX_REQUESTS" --out "$RUNNER_TEMP/ai-eval-run" --rewrite --voice-n 15 $extra
           code=$?
           set -e
           echo "ran=true" >> "$GITHUB_OUTPUT"
+          # 【v5】狠度过线（设计页 §9）：前面过了线才打分（省钱）；没过 / 定标不过 → 这次不生成 BASELINE
+          if [ $code -eq 0 ]; then
+            set +e
+            python tools/ai_eval.py judge-read --out "$RUNNER_TEMP/ai-eval-run/judge_read.json" || true   # 写 BASELINE 时 gate_read 要它
+            python tools/ai_eval.py harsh "$RUNNER_TEMP/ai-eval-run" --limit 60 --out "$RUNNER_TEMP/ai-eval-run/harsh.json"
+            code=$?
+            set -e
+          fi
           # 过线 → 顺手生成 BASELINE.json 放进构件（下载后提交到 evals/ai_text/BASELINE.json；带 listen.json 时先放回目录再生成）
           if [ $code -eq 0 ]; then
             python tools/ai_eval.py baseline "$RUNNER_TEMP/ai-eval-run"
@@ -105,6 +119,19 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/ai-eval-run"
           python tools/ai_eval.py judge-replay --harm evals/ai_text/judge_blind_2.json --out "$RUNNER_TEMP/ai-eval-run/judge_replay.json"
+      - name: Judge tone and harshness (AI voice v2)
+        # 判定层褒贬准确率（≥ 90% 才考虑把 TONE_JUDGE_LIVE 打开）、读通判定题（≥ 18/20 才考虑打开 READ_JUDGE_LIVE）：只记不拦。狠度 Live run 里没打过（前面没过线）就在这里补打一次，只记
+        if: always() && steps.live.outputs.ran == 'true'
+        env:
+          PYTHONUTF8: "1"
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        shell: bash
+        run: |
+          d="$RUNNER_TEMP/ai-eval-run"
+          mkdir -p "$d"
+          python tools/ai_eval.py judge-tone --out "$d/judge_tone.json" || true
+          if [ ! -f "$d/judge_read.json" ]; then python tools/ai_eval.py judge-read --out "$d/judge_read.json" || true; fi
+          if [ -f "$d/records.jsonl" ] && [ ! -f "$d/harsh.json" ]; then python tools/ai_eval.py harsh "$d" --limit 60 --out "$d/harsh.json" || true; fi
       - name: Print results
         # 构件下载不方便时，直接从日志里拿 summary 和过线后生成的 BASELINE（提交进 evals/ai_text/BASELINE.json）
         if: always() && steps.live.outputs.ran == 'true'
@@ -117,9 +144,17 @@ jobs:
           if [ -f "$d/records.jsonl" ]; then
             echo "===== failures"
             python tools/ai_eval.py failures "$d" --examples 12 || true
+            echo "===== audit"
+            python tools/ai_eval.py audit "$d" -n 30 || true
             echo "===== trims"
             python tools/ai_eval.py trims "$d" --limit 60 || true
           fi
+          for f in judge_tone.json judge_read.json harsh.json; do
+            if [ -f "$d/$f" ]; then
+              echo "===== $f summary"
+              python -c "import json,sys; d=json.load(open(sys.argv[1], encoding='utf-8')); print(json.dumps(d.get('summary', d), ensure_ascii=False, indent=1))" "$d/$f"
+            fi
+          done
           if [ -f "$d/judge_replay.json" ]; then
             echo "===== judge_replay summary"
             python -c "import json,sys; print(json.dumps(json.load(open(sys.argv[1], encoding='utf-8'))['summary'], ensure_ascii=False, indent=1))" "$d/judge_replay.json"

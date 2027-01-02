@@ -24,6 +24,13 @@ sys.path.insert(0, ROOT)
 from seamstress import ai_voice as AV, commentary as C, config as config_mod, score8, tts, voice as V, voice_script as VS  # noqa: E402
 from tests.test_r212_voice import TOKEN, USER, FakeEngine, games, lib_with, rift, sine_wav  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _ai_voice_v1(monkeypatch):
+    """这个文件测的是 AI 语音 v1（一段纯文本）：在 AI_VOICE_V2=0 下跑（回滚那一套要一直能用）；v2 见 tests/test_ai_voice_v2.py。"""
+    from seamstress import ai_voice as _av
+    monkeypatch.setattr(_av, "V2_DEFAULT", False)
+
 DS_KEY = "sk-deepseek-SECRET-0123456789abcdef"
 AZ_KEY = "azure0SECRET0key0123456789abcdef"
 ZH_TEXT = "这局赢得漂亮！中路这波节奏带得真好，打野全场都在帮忙。最后两位兄弟，下把记得别送了，好吗？"

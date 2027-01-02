@@ -17,6 +17,13 @@ from seamstress import ai_voice as AV, commentary as CM, voice as V  # noqa: E40
 from tests.test_r212_voice import FakeEngine  # noqa: E402
 from tests.test_r214_ai_voice import AZ_KEY, DS_KEY, Day, FakeHTTP  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _ai_voice_v1(monkeypatch):
+    """这个文件测的是 AI 语音 v1（一段纯文本）：在 AI_VOICE_V2=0 下跑（回滚那一套要一直能用）；v2 见 tests/test_ai_voice_v2.py。"""
+    from seamstress import ai_voice as _av
+    monkeypatch.setattr(_av, "V2_DEFAULT", False)
+
 FIX = json.load(open(os.path.join(ROOT, "tests", "fixtures", "match_v5_sample.json"), encoding="utf-8"))
 BASE = {"DISCORD_TOKEN": "t" * 30, "RELAY_URL": "https://r.workers.dev", "CLOUD_SECRET": "s", "RIOT_API_KEY": "RGAPI-x"}
 

@@ -27,6 +27,13 @@ from tests.test_r212_voice import FakeEngine, other, rift  # noqa: E402
 from tests.test_r214_ai_voice import (AZ_KEY, DS_KEY, EN_TEXT, ZH_TEXT, Day, FakeHTTP, ai_general,  # noqa: E402
                                       cast)
 
+
+@pytest.fixture(autouse=True)
+def _ai_voice_v1(monkeypatch):
+    """这个文件测的是 AI 语音 v1（一段纯文本）：在 AI_VOICE_V2=0 下跑（回滚那一套要一直能用）；v2 见 tests/test_ai_voice_v2.py。"""
+    from seamstress import ai_voice as _av
+    monkeypatch.setattr(_av, "V2_DEFAULT", False)
+
 ARAM_TEXT = "大乱斗这局打得热闹！大家团战都很积极，前排顶得住，后排也打得准。最后两位兄弟，下把少送两个，好吗？"
 
 

@@ -124,7 +124,57 @@ def settings(g: dict) -> dict:
     model = str(g.get("ai_deepseek_model") or "").strip() or DEEPSEEK_MODEL
     return {"mode": mode, "ds_key": ds if KEY_RE.match(ds) else "", "az_key": az if KEY_RE.match(az) else "",
             "region": region if REGION_RE.match(region) else "", "voice": voice if VOICE_RE.match(voice) else "",
-            "cap": cap, "model": model}
+            "cap": cap, "model": model, "v2": _flag(g.get("ai_voice_v2"), V2_DEFAULT), "v2_langs": v2_langs(g.get("ai_voice_v2_langs")),
+            "profanity": _flag(g.get("ai_voice_profanity"), True)}
+
+
+# AI 语音 v2 总开关（设计页 §14）：设置 `ai_voice_v2`（桌面端隐藏设置，只在 config.toml 里；云端 env AI_VOICE_V2 经 cloudbot 传进来），
+# 默认开。关掉 = v1 原样：v1 提示词（一段纯文本、约 10 秒）、v1 全部校验、AI 稿上限 20 秒、播放时限固定 40 秒。
+V2_DEFAULT = True
+
+
+def _flag(v, default: bool) -> bool:
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return default
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() in ("1", "true", "yes", "on")
+
+
+# 【01-02 PM】v2 按语言开：设置 `ai_voice_v2_langs`（云端 env AI_VOICE_V2_LANGS），默认 "zh,en"。英文单独过不了线时设成 "zh"：
+# 英文局走 v1（v1 提示词、校验、20 秒上限、固定 40 秒播放时限），中文照常 v2。总开关 ai_voice_v2 关了两种语言都是 v1。
+V2_LANGS_DEFAULT = ("zh", "en")
+
+
+def v2_langs(v) -> tuple:
+    """"zh,en" / "zh" / ["en"] → ("zh", "en") 里的子集（顺序固定）；没写、写空或一个都认不出 → 默认两种都开。"""
+    if v is None:
+        return V2_LANGS_DEFAULT
+    xs = v if isinstance(v, (list, tuple, set)) else re.split(r"[\s,;|/]+", str(v))
+    got = {str(x).strip().lower() for x in xs if str(x).strip()}
+    out = tuple(lg for lg in ("zh", "en") if lg in got)
+    return out or V2_LANGS_DEFAULT
+
+
+def v2_on(s: dict, lang: str | None = None) -> bool:
+    """v2 开没开；给了 lang 就再看这种语言在不在 v2_langs 里。"""
+    if not bool((s or {}).get("v2", V2_DEFAULT)):
+        return False
+    if lang is None:
+        return True
+    return ("zh" if lang == "zh" else "en") in tuple((s or {}).get("v2_langs") or V2_LANGS_DEFAULT)
+
+
+def budget_s(s: dict) -> float:
+    """写词 + 配音一共最多多久（v2：写词阶段 13 + 配音 10；v1：8 + 10）。"""
+    from . import ai_voice2 as V2
+    return V2.AI_BUDGET_S if v2_on(s) else AI_BUDGET_S
+
+
+def max_s_of(script) -> float:
+    """这份台词念出来最长多少秒：v2 的 AI 稿 = AI_MAX_S（40）；其余（v1 AI 稿、经典版）= VS.MAX_S（20）。"""
+    from . import ai_voice2 as V2
+    return V2.AI_MAX_S if (script or {}).get("v2") else VS.MAX_S
 
 
 def text_ready(s: dict) -> bool:
@@ -1104,6 +1154,9 @@ def ai_script(rep, lang: str, s: dict, budget_s: float = VS.TARGET_S, deadline: 
     if skip:
         return {"lang": lg, "text": "", "parts": [], "est": 0.0, "ids": {}, "skip": skip, "ai": True}
     recent = [x for x in C.recent_ids(rep.game_id, HIST_KEY, rep) if isinstance(x, str)][-5:]
+    if v2_on(s, lg):                                   # v2（设计页 ai-voice-v2）：按人分行 JSON、逐人核对；AI_VOICE_V2_LANGS 没开这种语言 → v1
+        from . import ai_voice2 as V2
+        return V2.script(rep, lg, s, deadline, on_tokens=on_tokens, recent=recent)
     system, user = prompt(rep, lg, budget_s, recent)
     r = deepseek_chat(s, system, user, deadline)
     if on_tokens is not None:
@@ -1148,8 +1201,10 @@ def billable_tts(text, rate: str = "") -> int:
     return billable_chars(_ssml_body(text, rate))
 
 
-def ai_clip(text: str, lang: str, s: dict, volume: float = 1.0, deadline: float | None = None, on_chars=None):
-    """Azure 念 → tts.Clip（48 kHz 双声道）。念出来超过 MAX_S → 语速加快再合成一次；还超 → AIError。"""
+def ai_clip(text: str, lang: str, s: dict, volume: float = 1.0, deadline: float | None = None, on_chars=None,
+            max_s: float = VS.MAX_S):
+    """Azure 念 → tts.Clip（48 kHz 双声道）。念出来超过 max_s（经典版 / v1 = MAX_S 20；v2 的 AI 稿 = AI_MAX_S 40，见 `max_s_of`）
+    → 语速加快再合成一次（最多 +40%）；还超 → AIError。"""
     vid = voice_for(s, lang)
     if not allowed_voice(vid):                      # voice_for 保证不会走到；改坏了宁可不念也不用白名单外的声音
         raise AIError("bad_output", "tts_voice_not_allowed")
@@ -1159,14 +1214,14 @@ def ai_clip(text: str, lang: str, s: dict, volume: float = 1.0, deadline: float 
         on_chars(billable_tts(text))
     pcm = tts.to_pcm48(wav, volume)
     clip = tts.Clip(pcm, max(0.0, tts.pcm_seconds(pcm) - tts.LEAD_S - tts.TAIL_S), voice, text)
-    if clip.seconds > VS.MAX_S:
-        rate = f"+{min(40, int((clip.seconds / VS.MAX_S - 1) * 100) + 8)}%"
+    if clip.seconds > max_s:
+        rate = f"+{min(40, int((clip.seconds / max_s - 1) * 100) + 8)}%"
         wav = azure_tts(s, text, vid, deadline, rate=rate)
         if on_chars is not None:
             on_chars(billable_tts(text, rate))
         pcm = tts.to_pcm48(wav, volume)
         clip = tts.Clip(pcm, max(0.0, tts.pcm_seconds(pcm) - tts.LEAD_S - tts.TAIL_S), voice, text)
-        if clip.seconds > VS.MAX_S + 1.0:
+        if clip.seconds > max_s + 1.0:
             raise AIError("bad_output", "tts_too_long")
     return clip
 

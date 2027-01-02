@@ -275,6 +275,8 @@ def check(s, lang: str, limit: int, name: str = "", own=None, team=None, game=No
         raise _Bad("score_words")
     if ai_blocklist.hit(out, [p for nm in (own, *(team or ())) if nm is not None for p in nm.names] + [name]):
         raise _Bad("tone")
+    if ai_blocklist.light_swear(out, [p for nm in (own, *(team or ())) if nm is not None for p in nm.names] + [name]):
+        raise _Bad("tone")                # 语音放行的感叹（卧槽 / 我靠 / damn …）短评一律不要（§7 v5，reviewer 第 5 轮）
     if (own is not None or team is not None) and ai_numbers.check(out, lang, team or [], own=own, invented=ai_numbers.INVENTED_BLOCKS,
                                                                   whole_team=own is None):
         raise _Bad("numbers")

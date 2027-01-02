@@ -71,6 +71,19 @@ RESULTS = ("ok", "not_in_voice", "busy", "no_permission", "bad_token", "timeout"
            "no_opus", "no_deps", "no_discord", "no_user", "no_voice", "no_token", "tts_failed", "too_soon", "error", "skip", "running",
            "not_first", "aborted", "no_e2ee")
 CLAIM_S = 5.0                # 向中转认领语音频道最多等这么久（等不到 → 照常播）
+# AI 语音 v2（设计页 §5.2）：稿子最长 40 秒，固定 40 秒的播放时限会把它截断。v2 的 AI 稿播放时限 = 音频秒数 + PLAY_OVERHEAD_S，
+# 下限仍是 DEADLINE_S。PLAY_OVERHEAD_S 由现有常量相加，不手写：认领 + 进频道 + 等加密 + 离开 + 播完余量（CONNECT_S 仍只是进频道的超时）。
+PLAY_MARGIN_S = 3.0
+SLACK_S = 1.0                # 进频道的外层等待比 CONNECT_S 多等这么久；等播完时给离开留这么久（原来写死的 1 秒，抽成常量方便按比例测）
+PLAY_OVERHEAD_S = CLAIM_S + CONNECT_S + DAVE_WAIT_S + LEAVE_S + PLAY_MARGIN_S      # 27 秒
+
+
+def play_deadline_s(seconds: float, script=None, floor: float = DEADLINE_S, gateway: bool = False) -> float:
+    """这次播报从声音好了开始最多多久。v2 的 AI 稿：max(floor, 音频秒数 + PLAY_OVERHEAD_S)；其余（经典版、v1、AI_VOICE_V2=0）固定 floor。
+    gateway = 客户端每次新登网关（`session` 先等 READY_S）：这段也加上（云端常驻网关，`play_in` 不用等）。"""
+    if not (script or {}).get("v2"):
+        return floor
+    return max(floor, float(seconds or 0) + PLAY_OVERHEAD_S + (READY_S if gateway else 0.0))
 LANGS = ("auto", "zh", "en")
 # Discord 权限位：查看频道 1024 + 连接 1048576 + 说话 2097152；加上文字战报原有的 发送消息 2048 + 嵌入链接 16384 + 附加文件 32768
 VOICE_PERMS = 1024 + 1048576 + 2097152
@@ -460,7 +473,7 @@ async def play_in(lib, guild, ch, bot_id: int, pcm: bytes, seconds: float, deadl
                 return "not_first"
         try:
             vc = await asyncio.wait_for(ch.connect(timeout=min(CONNECT_S, left()), reconnect=False, self_deaf=True),
-                                        timeout=min(CONNECT_S + 1, left()))
+                                        timeout=min(CONNECT_S + SLACK_S, left()))
         except asyncio.TimeoutError:
             return "timeout"
         except Exception as e:
@@ -492,7 +505,7 @@ async def play_in(lib, guild, ch, bot_id: int, pcm: bytes, seconds: float, deadl
             log.info("语音播报：放不出来：%r", e)
             return "play_failed"
         try:
-            await asyncio.wait_for(finished.wait(), timeout=max(0.1, min(seconds + 3.0, left() - 1.0)))
+            await asyncio.wait_for(finished.wait(), timeout=max(0.1, min(seconds + 3.0, left() - SLACK_S)))
             playing = False
         except asyncio.TimeoutError:
             playing = False
@@ -729,7 +742,7 @@ class VoiceCast:
             hold = self._reserve(kind, s["cap"])
             if hold is None:
                 raise AI.AIError("cap", "cap")
-            t_end = time.monotonic() + AI.AI_BUDGET_S
+            t_end = time.monotonic() + AI.budget_s(s)
             deadline = min(deadline, t_end) if deadline else t_end
             on_tok = lambda i, o: spend(tok_in=i, tok_out=o)       # noqa: E731
             if sample and txt:
@@ -748,7 +761,8 @@ class VoiceCast:
             clip = None
             if spk:
                 try:
-                    clip = AI.ai_clip(script["text"], lang, s, volume, deadline, on_chars=lambda n: spend(chars=n))
+                    clip = AI.ai_clip(script["text"], lang, s, volume, deadline, on_chars=lambda n: spend(chars=n),
+                                      max_s=AI.max_s_of(script))
                 except Exception as e:
                     # AI 台词已经花了钱：有这门语言的系统声音就让它念 AI 台词；否则退回经典版
                     if not txt or voice is None or tts.lang_group(voice.lang) != tts.lang_group(lang):
@@ -759,7 +773,7 @@ class VoiceCast:
                     note = "ai_text"
             if clip is None:                                       # 没填 Azure（或 Azure 失败）：系统声音念 AI 台词
                 clip = self._synth(script["text"], voice, eng, volume)
-                if clip.seconds > VS.MAX_S:
+                if clip.seconds > AI.max_s_of(script):             # v2 的 AI 稿按 AI_MAX_S：不然 30 秒的稿子每次都被加速
                     clip = self._synth(script["text"], voice, eng, volume, rate=2)
             return {**script, "ai": note, "ai_error": code, "ai_hold": self._keep(hold, spend)}, clip
         except AI.AIError as e:
@@ -1013,8 +1027,8 @@ class VoiceCast:
                 return self._done("tts_failed", rep)
             code = "error"
             try:
-                if ai:
-                    deadline = time.monotonic() + DEADLINE_S             # 台词和声音都好了：播报从现在开始计时
+                if ai:                                                   # 台词和声音都好了：播报从现在开始计时（v2 的稿子按音频长度放宽）
+                    deadline = time.monotonic() + play_deadline_s(clip.seconds if clip is not None else 0, script, gateway=True)
                 if clip is None:
                     code = "skip:" + str(script.get("skip") or "empty")
                     return self._done(code, rep, ai=script.get("ai", ""), ai_error=script.get("ai_error", ""))
@@ -1103,18 +1117,21 @@ class VoiceCast:
         hold = self._reserve("preview", a["cap"])
         if hold is None:
             return {**fail, "error": "cap"}
-        deadline = time.monotonic() + AI.AI_BUDGET_S
+        deadline = time.monotonic() + AI.budget_s(a)
         spend = self._spender()
         on_tok = lambda i, o: spend(tok_in=i, tok_out=o)          # noqa: E731
         try:
+            script = None
             if not txt:
                 text = SAMPLE[lang]
             elif rep is not None and not VS.eligible(rep):
-                text = AI.ai_script(rep, lang, a, VS.TARGET_S, deadline, on_tokens=on_tok)["text"]
+                script = AI.ai_script(rep, lang, a, VS.TARGET_S, deadline, on_tokens=on_tok)
+                text = script["text"]
             else:
                 text = AI.ai_test_text(lang, a, deadline, on_tokens=on_tok)
             if spk:
-                clip = AI.ai_clip(text, lang, a, s["volume"], deadline, on_chars=lambda n: spend(chars=n))
+                clip = AI.ai_clip(text, lang, a, s["volume"], deadline, on_chars=lambda n: spend(chars=n),
+                                  max_s=AI.max_s_of(script))
             else:
                 clip = self._synth(text, voice, eng, s["volume"])
         except AI.AIError as e:

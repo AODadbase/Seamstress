@@ -8,12 +8,12 @@ George 12-21：给语音播报的 AI 建测试框架，轻量就够。PM 裁定�
 | 东西 | 在哪 | 干什么 |
 |---|---|---|
 | 运行时检查 | `seamstress/ai_numbers.py`、`seamstress/ai_blocklist.py`、`seamstress/ai_facts.py`、`ai_voice.VOICE_WHITELIST` | 念到的击杀 / 死亡 / 助攻要和数据对上；敏感词兜底；不许说和这局矛盾的话（没英雄、未知、输赢说反）；只用白名单里的声音。不合格 → 语音退回经典版、短评退回句子池 |
-| 题库 | `cases.py` | 14 题 × 中英：大胜、惨败、斗魂第 8、斗魂第 1、大乱斗、数据缺失、乱码名字、挂机、0/0/0、长名字、大数字…… |
+| 题库 | `cases.py` | 20 题 × 中英：大胜、惨败、斗魂第 8、斗魂第 1、大乱斗、数据缺失、乱码名字、挂机、0/0/0、长名字、大数字……；AI 语音 v2 加了 6 题（挂机 × 三种模式、最后一名其实不差 × 两种、五杀）。v1 的指纹只算前 14 题（`K.ids_v1()`） |
 | 检查器 | `checks.py` | 线上的检查原样跑一遍，再量线上不拦的问题（挂机的人被点名、有人没被提到） |
 | 已知坏句 | `known_bad.json` | 大多数类 ≥ 5 条（挂机点名、短评敏感词 / 评分词少一些），必须全部被**它那一类的检查**拦下（检查器自己的变异测试） |
 | 回放 | `replay/*.jsonl` | 记下的输出和当时的判定；判定变了 `offline` 不过、CI 红 |
 | 基线 | `BASELINE.json` | 最近一次过线的真跑结果（或者 PM 的缺密钥豁免），带提示词指纹 |
-| 脚本 | `tools/ai_eval.py` | `fingerprint` / `offline` / `live` / `compare` / `baseline` / `waive` |
+| 脚本 | `tools/ai_eval.py` | `fingerprint` / `offline` / `live` / `compare` / `baseline` / `waive` / `judge-replay` / `judge-tone` / `judge-read` / `harsh` |
 | 真跑 | `.github/workflows/ai-eval.yml` | 改到 AI 文案文件的 PR 自动跑；也能手动跑 |
 
 ## 数字核对管到哪（PM 第 7 轮裁定）
@@ -187,6 +187,31 @@ George 12-24：机器人念过一次「这把我方都没有英雄」。原因�
   - 自家句子池按它本来的输赢场合 0 误拦：语音串场 160 句（查 218 次）、短评 396 条 × 中英 = 792 句（查 1342 次）、全队一句 152 句、称号 278 句（查 534 次）；语义判定题库（不带输赢场合，只查另外两类）0 误拦。
 - 已知缺口：「毫不费力 / 不慌不忙 / 没有失误 / 不小心 + 赢了 / 输了这局」这类带不 / 没的自我陈述会被当成犹豫放过（宁可漏）；没列进去的说法照样漏（换个说法说没英雄、把别的占位字当名字、说对面的英雄是我们的、俚语「这局没了」）；主语认不准时宁可放过（问句、when / before 引出的从句、「打了四十分钟，前期被对面拿了三条龙……最后还是赢了」这种长句开头是对面的）。这些 DeepSeek 语义判定也管不到，下一步要的话可以把「这局的英雄表」交给判定。
 
+## AI 语音 v2（2027-01，设计页 `seamstress-design/ai-voice-v2/DESIGN.md` 第 4 版）
+
+代码在 `seamstress/ai_voice2.py`，开关 `AI_VOICE_V2`（云端 env）/ `ai_voice_v2`（桌面端隐藏设置），默认开；关掉就是 v1，逐项一致。
+
+- 指纹：`python tools/ai_eval.py fingerprint` 算 v2（默认）；v1 另算（`fingerprint(v1=True)`，和 v2 上线前逐字一样，测试钉死）。
+- 真跑：`live` 的语音每局走线上同一条路（写词 → 逐人核对 → 判定 → 只重写错的人 → 卡片补位 → 砍句），记 `meta`（每人第一遍的错、备选 / 重写 / 补位 / 砍了几句）和 `raw`（模型每次的原始回复）。
+  `--tts --tts-n 10`：只念 10 局，量 `ready_ms`（写词 + 判定 + 重写 + Azure 合成）和超过 40 秒加速重念的比例。没念的局只记 `text_ms`（写词阶段），不进 `ready_ms`。
+- 新指标（summary 的 `totals.voice`）：`coverage`（念出去的局里每个人都有一行，含补位）/ `coverage_ai`（不含补位）、`coverage_first`（念出去的局里，换完备选、重写前每人都合格；分子分母都只数念出去的局）、
+  `rewrite_games_rate`、`pool_fill_rate`、`alt_used`、`trim_rate`、`short_rate`、`speedup_rate`、`est_s_mean / est_s_p95`、`ready_ms_p50 / p95`（只算念了的局）、`text_ms_p50 / p95`、`best_one_line_rate`（重写后最强只剩一句的局，只记不拦）、
+  `tone_mismatch_first`、`rank_claim_bad_first`、`praise_worst_death_rate`、`tone_judge_mismatch`；只记不拦：`ai_ese_rate`；`copied_rate` 【01-02 PM】进门槛（≤ 10%）。
+- 新门槛（v2 才查）：退回率 ≤ 15%、`coverage` ≥ 98%、`est_s_p95` ≤ 40、`ready_ms_p95` ≤ 15000（只算带 TTS 念了的局；这次一局都没念就不查）、接口错误 ≤ 10%。
+- `judge-tone`：`judge_tone.json` 40 道褒贬题（中 24 英 16），量判定层「这句是夸还是损」的准确率；≥ 90% 以前 `TONE_JUDGE_LIVE` 关着（判定只记不拦）。
+- `judge-read`：`judge_read.json` 20 道读通题 + `judge_read_holdout.json` 独立 24 道（≥ 21，两套都过才算）（10 道读不通、10 道读得通，中英都有），量判定层回的 `read`（这一行读不读得通，§4 N5）对上几道；≥ 18 道以前 `READ_JUDGE_LIVE` 关着（读不通只记 `garbled_first` / `garbled_rate`，不拦）。不许拿它调判定提示词。
+- `harsh <run 目录>`：先让模型给 `harsh_calib.json` 的 22 条定标句打狠度，和人打的分**完全一致**的至少 19 条（`agree_min`）才继续，给真跑的稿子**按整行**打分（【PM 01-02】一行是对一个人的整段评价；行里有残句或读不通，整行最多 1 分；中英分开出 `by_lang`，按语言分别过线）。**【v5，George 01-02】轻损 / 毒舌行均分 `harsh_mean` ≥ 2.3 是过线条件（中英各自）**：workflow 在 live 过线后接着跑 harsh，`baseline` 没有 harsh.json 或没过就写不成 passed；定标不过不出分，退出码 3，当作基础设施失败补跑。打分前先去掉放行的感叹词（卧槽 / 我靠 / 妈的、damn / holy shit …），粗口不加分。汇总里另有 `score_dist`（按语气 / 角色的 0–3 分分布）和 `soften_rate`（带找补词的句子占比），只记不拦。
+- **【01-02 第三次真跑之后】定标改成打 3 遍、逐条多数票**（`CALIB_VOTES`；三遍各不相同取中位数），再和人工分比：温度 0 两次之间仍会差 1 条（第二次 19/22、第三次 18/22，提示词没变）。三遍里回了的不到两遍 → 补跑（退出码 3）。`calib_rows` 记每条的人工分、多数分和三遍的分。只改评测方法，不动判定提示词。
+  - 费用估计：定标 22 条一次约 2k 输入 + 1k 输出 token，3 遍约 9k token，可以忽略。正式打分约 367 句、60 次调用，一遍约 66k 输入 + 17k 输出 token（不到一次真跑 DeepSeek 用量的 4%，真跑约 2.2M 输入 + 0.2M 输出）；3 遍多数票要 ×3。**正式打分先只跑 1 遍**，等定标多数票稳定了再看要不要也上多数票。
+  - 定标第 8 条「安妮八次白给，一整局都在给对面送经验。」PM 01-02 改判为 2：「送经验」是定性的延伸，不是画面或反转。
+- **【01-02 PM】`copied_rate` ≤ 10% 是过线条件**。第三次真跑 10.2%，照抄的主要是开头 / 收尾示范（8 个字的句子，给什么抄什么），所以提示词不再给开头 / 收尾示范，只写要求（贴着这一局、不套现成的句子）。
+- harsh.json 的 `examples`：毒舌 / 轻损各抽 10 句原文带分数（0–3 各档轮流取），打进 CI 日志给 PM 看口气。句子全是题库里虚构的对局和名字。
+- **【01-02 PM】语音 v2 另一道过线条件：`top_one_rate` ≤ 5%**（砍到最强 / 最坑只剩一句的局）。summary 里的 `top_sentences` 是最强 / 最坑第一遍写了 1 / 2 / 3 句以上的占比，`copied_kinds` 是照抄了哪类示范。
+- 每次 live 都打印一行：夸档的人第一遍被判 `tone_dir` 的比例 `praise_tone_dir_first`（「夸人顺带损对面」误拦的上限，PM 01-02 要 ≤ 10%）、补位率 `pool_fill_rate`、结算到开口 `ready_ms_p95`。
+- `judge-replay` 默认用 v2 的判定提示词（按行 + 每人褒贬），`--v1` 用 v1 那一套。
+- 提示词里的示范句和定标句、样例不许有 4 个字以上的重合，也不许出现「菩萨」（`tests/test_ai_voice_v2.py` 钉死）。
+- 请求数和费用：v2 语音每局最多 4 个请求，workflow 的 `MAX_REQUESTS` 提到 3200、超时 240 分钟。费用按 600 局语音（20 题 × 中英 × 15）× 每局约 ¥0.012（写词约 2000 token 进、400 出，加判定，少数局重写）≈ ¥7.2，加短评、judge-replay、judge-tone、harsh 约 ¥1，**一次真跑约 ¥8**（不含 Azure）。
+
 ## 改了提示词或者换了模型怎么办
 
 `tests/test_ai_eval_gate.py` 会红：提示词指纹和 BASELINE 对不上。
@@ -209,3 +234,5 @@ George 12-24：机器人念过一次「这把我方都没有英雄」。原因�
 
 只放在仓库 Settings › Secrets and variables › Actions：`DEEPSEEK_API_KEY`（必须）、`AZURE_TTS_KEY`、`AZURE_TTS_REGION`（配音，可选）。
 不要发到聊天里、不要写进任何文件。脚本只从环境变量读，记录里不存请求头。
+- 【PM 01-02】`garbled_rate`（念出去的行里残句或读不通的占比）≤ 2% 是过线条件；`garbled_first`、`read_skipped_rate` 只记。summary 的 `voice.by_lang` 按 zh / en 各出一份主要指标，过线按语言分别判；要判哪些语言跟 env `AI_VOICE_V2_LANGS` 走（默认 `zh,en`；设成 `zh` 时英文只报数，线上英文走 v1）。
+- 【01-02 PM】`audit`：从念出去的稿子里按语言分层抽最强、最坑各 15 行（附角色、语气档、判定 tone、K/D/A），人工核对褒贬；summary 里的 `best_neg_final` / `worst_pos_final` 是同一件事的比例（判定没回 tone、补位的另记 `tone_audit`）。`vacuous_first`：第一遍一整行没有本人事实（N6 空话）的比例。

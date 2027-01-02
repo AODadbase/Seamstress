@@ -55,7 +55,7 @@ def test_azure_ok_speaks_the_classic_script_and_counts_chars(monkeypatch, tmp_pa
     az = _clip("azure")
     seen = []
 
-    def ai_clip(text, lang, s, volume=1.0, deadline=None, on_chars=None):
+    def ai_clip(text, lang, s, volume=1.0, deadline=None, on_chars=None, max_s=None):
         seen.append((text, deadline is not None))
         on_chars(len(text))
         return az
@@ -92,7 +92,7 @@ def test_voice_ai_off_counts_and_caps_azure_chars_with_the_real_usage_file(monke
                      links=TM.FakeLinks({}))
     calls = []
 
-    def ai_clip(text, lang, s, volume=1.0, deadline=None, on_chars=None):
+    def ai_clip(text, lang, s, volume=1.0, deadline=None, on_chars=None, max_s=None):
         calls.append(len(text))
         on_chars(AI.billable_chars(text))                  # 和真的 ai_clip 同一口径：汉字 × 2
         return _clip("azure")
@@ -299,7 +299,7 @@ def test_voice_ai_off_still_uses_azure_for_the_classic_script(monkeypatch, tmp_p
     """审查：VOICE_AI=0 只关 AI 写词；配了 Azure 照样用 Azure 念题库台词（不会因为「只用听得懂的声音」变成完全不念）。"""
     bot, rep, played, _u, _s = _speak_bot(monkeypatch, tmp_path, VOICE_AI="0", **AZ)
     az = _clip("azure")
-    monkeypatch.setattr(AI, "ai_clip", lambda text, lang, s, volume=1.0, deadline=None, on_chars=None: az)
+    monkeypatch.setattr(AI, "ai_clip", lambda text, lang, s, volume=1.0, deadline=None, on_chars=None, max_s=None: az)
     assert asyncio.run(bot.speak(rep, TM.G, TM.VC)) == "ok" and played == [az.pcm]
 
 

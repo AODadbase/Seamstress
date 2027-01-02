@@ -218,6 +218,11 @@ class CloudBot:
                                 "（VOICE_CLEAR_ONLY=0 可改回用 espeak-ng 念，但中文基本听不懂）")
                 else:
                     log.info("语音播报：%s", ("AI 版（" + " + ".join(ai) + "）") if cfg.ai_on else "经典版（espeak-ng）")
+                    if cfg.ai_on and cfg.deepseek_key:
+                        from seamstress import ai_voice as _av
+                        v2 = _av.V2_DEFAULT if cfg.ai_voice_v2 is None else cfg.ai_voice_v2
+                        langs = _av.v2_langs(cfg.ai_voice_v2_langs or None)
+                        log.info("AI 语音：%s", ("v2（AI_VOICE_V2=1，语言 " + ",".join(langs) + "）") if v2 else "v1（AI_VOICE_V2=0）")
             for g in c.guilds:
                 if getattr(g, "unavailable", False) and self.disconnected_at is not None:
                     self.unavailable_at.setdefault(str(g.id), self.disconnected_at)   # 恢复时离开时刻还按断线的时刻算
@@ -980,7 +985,8 @@ class CloudBot:
             code, mine = "error", []
             try:
                 code = await voice.play_in(self.lib, guild, ch, self.client.user.id, clip.pcm, clip.seconds,
-                                           time.monotonic() + VOICE_DEADLINE_S, claim=claim)
+                                           time.monotonic() + voice.play_deadline_s(clip.seconds, script, floor=VOICE_DEADLINE_S),
+                                           claim=claim)
             finally:
                 if code not in CLAIM_REUSE:              # 念出来了、或者可能已经念了一部分（timeout / play_failed / 出错）：自己的认领不再复用
                     for k in mine:
@@ -1015,7 +1021,8 @@ class CloudBot:
         spend = (lambda n: usage.add("", chars=n)) if usage is not None else None
         lang = "zh" if str(g.get("language") or "zh").startswith("zh") else "en"
         try:
-            return AI.ai_clip(text, lang, s, V.settings(g)["volume"], time.monotonic() + AI.TTS_TIMEOUT_S, on_chars=spend)
+            return AI.ai_clip(text, lang, s, V.settings(g)["volume"], time.monotonic() + AI.TTS_TIMEOUT_S, on_chars=spend,
+                              max_s=AI.max_s_of(script))         # v2 的 AI 稿按 AI_MAX_S（40 秒），不然被加速到 20 秒（reviewer 第 1 轮）
         except Exception as e:
             log.info("Azure 念经典版台词失败（%s）", e.__class__.__name__)
             return None

@@ -139,3 +139,25 @@ def _unleet(s: str) -> str:
     """「c u n t」「f4ggot」：把字母间的空格并掉、数字换回字母，再按英文词表查一遍（只在单词里换，「3 kills」不动）。"""
     s = re.sub(r"(?<![A-Za-z])((?:[A-Za-z]\s){2,}[A-Za-z])(?![A-Za-z])", lambda m: m.group(1).replace(" ", ""), s)
     return re.sub(r"[A-Za-z][A-Za-z0-9@!$]*[A-Za-z0-9@!$]", lambda m: m.group(0).translate(_LEET) if re.search(r"[A-Za-z]", m.group(0)) else m.group(0), s)
+
+
+# ---- 轻度粗口（AI 语音 v2 §7 v5）：语音只放行精确写法的感叹（`ai_voice2.profanity` 先遮掉再查这里），短评一律不要（`ai_comments.check`）。
+# 不进 `hit()`：那是语音和短评共用的敏感词表，命中就整段退回经典版；这里只作废这一行 / 这一句。
+# 变体（「卧 槽」「我草」「握草」「卧艸」「Dammit」「WTF」「Holy sh*t」「badass」）和「牛逼」都算（reviewer 第 5 轮；牛逼 待 PM 确认）。
+LIGHT_ZH = re.compile(r"卧槽|我靠(?![近谱着边山墙在])|(?<![星奶龙老姨舅姑婆大后亲妈他其吉你])妈的|[卧我握窝沃喔]\s*(?:草(?![丛地稿率莓原坪])|[艹艸]|操(?![作控心练场盘刀纵]))|牛[逼b批B]|牛\s*逼")
+LIGHT_EN = re.compile(r"(?<![A-Za-z])(?:damn\w*|dammit\w*|goddamn\w*|hell|shit\w*|sh[*#@]+t\w*|s[*#@]+it\w*|s[*#@]{2,}t|crap\w*|"
+                      r"wtf|badass\w*|dumbass\w*|jackass\w*|ass)(?![A-Za-z])", re.I)
+_LIGHT_GLUE = re.compile(r"(?<=[\u4e00-\u9fff])[\s\u3000*＊·.]+(?=[\u4e00-\u9fff])")
+
+
+def light_norm(text) -> str:
+    """判断前先规整：汉字之间的空格 / 星号 / 点去掉（「卧 槽」「卧*槽」→「卧槽」），英文多个空格并成一个。"""
+    s = _LIGHT_GLUE.sub("", str(text or ""))
+    return re.sub(r"[ \t\u3000]{2,}", " ", s)
+
+
+def light_swear(text, names=()) -> str:
+    """轻度粗口（含变体）命中的第一个；没有 → ""。names 先遮掉（玩家叫 Crapper / 英雄名不算）。"""
+    s = light_norm(ai_numbers.mask_names(str(text or ""), names))
+    m = LIGHT_ZH.search(s) or LIGHT_EN.search(s)
+    return m.group(0) if m else ""

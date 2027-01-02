@@ -342,6 +342,27 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 - 任何一边出错（密钥错、余额不够、超时）→ 这一局用经典版台词，同样交给 Azure 念，日志里 `语音播报：ok（ai_fallback:原因，错误码）`。
 - AI 台词念之前会再请 DeepSeek 判一次（和软件里同一套）：判成叫人死 / 自残或人身攻击 → 这一局退回经典版，日志里是 `ai_fallback:text_judge`。判定最多等 3 秒，失败或超时就放行（敏感词表兜底）。每局多一次很小的请求，约多 ¥0.001。更新代码后要跑一次 `update.sh` 才生效。
 
+#### AI 语音 v2：每个人都点评一遍（2027-01 起，`AI_VOICE_V2`，默认开）
+
+v2 的 AI 台词按人写：开场一句 → 中间几个人各 1～2 句 → 最强的 2～3 句 → 最坑的 2～3 句 → 挂机的人 → 收尾一句，
+一局 5 人大约 25～40 秒（上限 40 秒，`AI_MAX_S`）。每句话都按这局的数据逐人核对（名字、英雄、数字、排名、谁 C 谁坑），
+写错的那个人先换备选句、再让 DeepSeek 只重写错的人、还不行用他的卡片短评补上；补不上或一半以上要补 → 这一局退回经典版。
+播放时限跟着台词长度走（念的秒数 + 27 秒连接 / 等待，最少 40 秒）。每局最多 4 次 DeepSeek 请求（写词、判定、重写、重写的判定），平常 2 次。
+
+- 回滚到 v1（以前那种 10～20 秒的一段话）：
+  1. 服务器 env 加一行 `AI_VOICE_V2=0`（`sudo nano /etc/seamstress-cloudbot.env`）；
+  2. 重启机器人：`sudo /opt/seamstress/cloudbot/update.sh` 或 `sudo systemctl restart seamstress-cloudbot`；
+  3. `sudo journalctl -u seamstress-cloudbot -n 30 --no-pager` 里看到一行「AI 语音：v1（AI_VOICE_V2=0）」；
+  4. 下一局日志里的台词时长回到 20 秒以内。
+  恢复 v2：删掉这一行（或写 `AI_VOICE_V2=1`）再重启，启动日志是「AI 语音：v2（AI_VOICE_V2=1）」。
+  v1 和 v2 的提示词、校验、时长上限、播放时限完全分开，关掉 v2 不用重新跑评测。
+- 只让英文回到 v1（英文单独过不了评测线时用，中文照常 v2）：env 加一行 `AI_VOICE_V2_LANGS=zh`，重启后启动日志是「AI 语音：v2（AI_VOICE_V2=1，语言 zh）」；恢复两种语言都用 v2：删掉这一行（默认 `zh,en`）再重启。桌面端对应隐藏设置 `ai_voice_v2_langs = "zh"`。
+- 桌面端（自带机器人模式的软件）：`config.toml` 的 `[general]` 里写 `ai_voice_v2 = false` 就是 v1；要全体用户都回去，发一个小版本把默认值改成关。
+- 脏话开关 `AI_VOICE_PROFANITY`（**默认开**，George 01-02 选了「带轻度粗口，再狠一档」；桌面端隐藏设置 `ai_voice_profanity`）：
+  AI 台词里可以带感叹用的「卧槽」「我靠」「妈的」，英文 damn / damn it / holy shit / oh shit / what the hell；只能单独成句或后面
+  紧跟逗号、叹号、句号，后面不能直接接人（「卧槽你」「妈的赵信」「damn you」「holy shit Malphite」照拦）；每局最多 3 个、每人最多 1 个。
+  只对语音，文字战报和短评照旧拦；骂人、叫人去死、人身攻击照样退回经典版。写 `AI_VOICE_PROFANITY=0` 再重启 = 不带脏字。v1 下这个开关没用。
+
 #### 只用听得懂的声音（2026-12-20 起，`VOICE_CLEAR_ONLY`，默认开）
 
 espeak-ng（服务器自带的系统声音）念中文基本听不懂。现在本来要用它念的台词（海克斯大乱斗、AI 当日额度用完、AI 出错）一律改用 Azure 念；
@@ -457,6 +478,9 @@ espeak-ng（服务器自带的系统声音）念中文基本听不懂。现在�
 `$STATE_DIRECTORY/voice_off.json`（权限 600，只有服务器号），重启后也不会又开始念。
 
 ## 修订记录
+
+- 2027-01 AI 语音 v2（`AI_VOICE_V2`，默认开）：每个人都点评一遍、最强 / 最坑多给几句、台词上限 40 秒、播放时限跟着台词长度走；
+  新增脏话开关 `AI_VOICE_PROFANITY`（默认开，0 = 不带脏字）。只是云端代码更新（`update.sh`），中转不用动。回滚步骤见上面「AI 语音 v2」一节。
 
 - 2027-01-01 新增 `/语音`（`/voice`）：按服务器开关云端语音播报 + 每日 AI 语音上限。**上线顺序**（每一步单独做完都不会更差）：
   1. 合并 PR；2. GitHub › Actions › **Deploy relay**（新中转多了命令处理、`/cloud/voice_quota` 和 `/cloud/links` 里的 `settings`，

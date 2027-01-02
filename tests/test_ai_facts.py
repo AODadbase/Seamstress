@@ -14,6 +14,13 @@ import pytest
 
 from seamstress import ai_comments as AC, ai_facts as F, ai_voice as AI, commentary as C, voice_script as VS
 
+
+@pytest.fixture(autouse=True)
+def _ai_voice_v1(monkeypatch):
+    """这个文件测的是 AI 语音 v1（一段纯文本）：在 AI_VOICE_V2=0 下跑（回滚那一套要一直能用）；v2 见 tests/test_ai_voice_v2.py。"""
+    from seamstress import ai_voice as _av
+    monkeypatch.setattr(_av, "V2_DEFAULT", False)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SET = os.path.join(ROOT, "evals", "ai_text", "facts_set.json")
 W, L = F.Game(win=True), F.Game(win=False)
