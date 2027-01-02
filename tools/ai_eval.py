@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import collections
 import hashlib
 import json
 import os
@@ -53,6 +54,7 @@ GATE = {
     "voice_est_s_p95_max": 40.0,  # 念出去的稿子估计时长 p95
     "voice_ready_ms_p95_max": 15000,   # 从结算到开口（写词 + 判定 + 重写 + 再判定 + Azure 合成）p95：只算带 --tts 念了的局
     "voice_top_one_max": 0.05,    # 【01-02 PM】砍到最强 / 最坑只剩一句的局：兜底不能当常态，超过 5% 说明字数上限或提示词没管住
+    "voice_copied_max": 0.10,     # 【01-02 PM】照抄写法对照的局：超过一成算不过线（第三次真跑 10.2%，主要抄开头 / 收尾）
     "voice_harsh_mean_min": 2.3,  # 【v5】轻损 / 毒舌句狠度均分（§9，George 01-02 选了更狠的口气）；定标不过 = 不出分，按基础设施失败补跑
 }
 
@@ -564,6 +566,47 @@ def harsh_sample(recs: list, limit: int = 60) -> list:
     return out
 
 
+CALIB_VOTES = 3        # 【01-02】定标跑 3 遍、逐条取多数票（温度 0 两次之间仍差 1 条：第二次 19/22、第三次 18/22，提示词没变）
+
+
+def _majority(xs: list) -> int:
+    """多数票；三遍各不相同取中位数。"""
+    c = collections.Counter(xs).most_common()
+    if c and c[0][1] * 2 > len(xs):
+        return c[0][0]
+    return sorted(xs)[len(xs) // 2]
+
+
+def _calib_votes(s: dict, lines: list) -> tuple:
+    """定标集打 CALIB_VOTES 遍 → ({i: (多数分, False)}, {i: [每遍的分]})；回了的不到两遍 → (None, {})（补跑）。
+    只改评测方法，不动判定提示词（PM 01-02：不为凑数改判定提示词）。"""
+    items = [(f"{x['who']}（{x['tone']}）{x['facts']}", x["text"]) for x in lines]
+    runs = [r for r in (_harsh_call(s, items) for _ in range(CALIB_VOTES)) if r]
+    if len(runs) * 2 <= CALIB_VOTES:
+        return None, {}
+    votes = {i: [r[i][0] for r in runs if i in r] for i in range(1, len(lines) + 1)}
+    return {i: (_majority(v), False) for i, v in votes.items() if v}, votes
+
+
+HARSH_EXAMPLES_PER_TONE = 10   # 【01-02 PM】毒舌 / 轻损各抽 10 句原文带分数打进日志（题库里虚构的对局和名字），覆盖 0–3 各档
+
+
+def harsh_examples(scored: list, per: int = HARSH_EXAMPLES_PER_TONE) -> dict:
+    """scored = [(tone, score, case, lang, role, text)] → {"roast": [...], "tease": [...]}：每种语气按 0→3 轮流从各档取，取满 per 句。"""
+    out = {}
+    for tone in ("roast", "tease"):
+        by = {k: [x for x in scored if x[0] == tone and x[1] == k] for k in range(4)}
+        pick, i = [], 0
+        while len(pick) < per and any(len(v) > i for v in by.values()):
+            for k in range(4):
+                if len(by[k]) > i and len(pick) < per:
+                    t, sc, case, lang, role, text = by[k][i]
+                    pick.append({"score": sc, "case": case, "lang": lang, "role": role, "text": text})
+            i += 1
+        out[tone] = pick
+    return out
+
+
 def _harsh_write(res: dict, out: str) -> dict:
     if out:
         with open(out, "w", encoding="utf-8") as f:
@@ -587,11 +630,14 @@ def _harsh(run_dir: str, limit: int, out: str) -> dict:
         raise SystemExit("未跑：缺 DEEPSEEK_API_KEY")
     with open(HARSH_CALIB, encoding="utf-8") as f:
         cal = json.load(f)
-    got = _harsh_call(s, [(f"{x['who']}（{x['tone']}）{x['facts']}", x["text"]) for x in cal["lines"]])
+    got, votes = _calib_votes(s, cal["lines"])
+    if got is None:
+        return _harsh_write({"infra_error": True, "pass": False, "error": "calib_votes",
+                             "note": "定标三遍里不到两遍有回：补跑（不是没过线）"}, out)
     agree = sum(1 for i, x in enumerate(cal["lines"], 1) if got.get(i, (None,))[0] == x["score"])
     res = {"calib_agree": agree, "calib_n": len(cal["lines"]), "calib_min": cal["agree_min"], "min": GATE["voice_harsh_mean_min"],
            # 每条定标的人工分和判定分（定标集是题库数据，可以打进 CI 日志）：对不上的是哪几条，下次好调判定提示词
-           "calib_rows": [{"i": i, "tone": x["tone"], "human": x["score"], "judge": got.get(i, (None,))[0]}
+           "calib_rows": [{"i": i, "tone": x["tone"], "human": x["score"], "judge": got.get(i, (None,))[0], "votes": votes.get(i, [])}
                           for i, x in enumerate(cal["lines"], 1)]}
     if agree < cal["agree_min"]:
         res.update(note="定标不过：这次不出狠度分，按基础设施失败补跑", calib_failed=True, **{"pass": False})
@@ -601,6 +647,7 @@ def _harsh(run_dir: str, limit: int, out: str) -> dict:
     harsh_s, praise_s, inv, n, want = [], [], 0, 0, 0
     dist: dict = {}                                   # 诊断（只有数字）：按语气 / 角色的 0–3 分分布、有找补的句子占比
     soft = 0
+    texts = []                                        # 给 harsh_examples：(语气, 分, 题, 语言, 角色, 句子)
     for r in recs:
         ro = V2.roster(rep_of(r["case"], r["lang"]), r["lang"])
         items, tones, roles_, soft_ = [], [], [], []
@@ -625,6 +672,7 @@ def _harsh(run_dir: str, limit: int, out: str) -> dict:
             for key in (f"tone:{t}", f"role:{roles_[i - 1]}"):
                 d = dist.setdefault(key, [0, 0, 0, 0])
                 d[score] += 1
+            texts.append((t, score, r["case"], r["lang"], roles_[i - 1], items[i - 1][1]))
             if t == "praise":
                 praise_s.append(score)
             elif t in ("tease", "roast"):                # 挂机的行不进 harsh_mean（reviewer 第 5 轮）
@@ -633,7 +681,7 @@ def _harsh(run_dir: str, limit: int, out: str) -> dict:
                praise_mean=round(sum(praise_s) / len(praise_s), 2) if praise_s else None,
                invented_rate=round(inv / n, 4) if n else None,
                score_dist={k: {"n": sum(v), **{str(j): round(v[j] / sum(v), 3) for j in range(4)}} for k, v in sorted(dist.items())},
-               soften_rate=round(soft / n, 4) if n else None)
+               soften_rate=round(soft / n, 4) if n else None, examples=harsh_examples(texts))
     res["scored"], res["wanted"] = n, want
     if want and n < HARSH_MIN_SCORED * want:        # 判定模型漏回了两成以上的句子：这次的分不可信，补跑（reviewer 第 6 轮）
         res.update(infra_error=True, error=f"scored_{n}_of_{want}", note="狠度打分只回了不到八成的句子：补跑（不是没过线）",
@@ -787,7 +835,7 @@ RANK_WHY = ("rank", "exclusive", "convert", "afk_claim")
 
 def voice_v2_metrics(rows: list) -> dict:
     """AI 语音 v2 的指标（设计页 §10）。按局：coverage_first / coverage / rewrite_games_rate / trim_rate / short_rate / speedup_rate；
-    按人：alt_used / pool_fill_rate / tone_mismatch_first / rank_claim_bad_first / praise_worst_death_rate；只记不拦：ai_ese_rate / copied_rate。
+    按人：alt_used / pool_fill_rate / tone_mismatch_first / rank_claim_bad_first / praise_worst_death_rate；只记不拦：ai_ese_rate；copied_rate 【01-02】进门槛（≤10%）。
     coverage = 念出去的局里每个人都有一行（模型写的或卡片补位）的比例；coverage_ai 只算模型自己写的（没有补位）。"""
     games = [r for r in rows if not str((r.get("result") or {}).get("verdict", "")).startswith("error:")]
     ok = [r for r in games if (r.get("result") or {}).get("verdict") == "ok"]
@@ -952,6 +1000,8 @@ def gate_target(summary: dict, tg: str) -> list:
                 out.append(f"voice: 稿子时长 p95 {t['est_s_p95']} 秒 > {GATE['voice_est_s_p95_max']:.0f} 秒")
             if t.get("top_one_rate", 0) > GATE["voice_top_one_max"]:
                 out.append(f"voice: 砍到最强 / 最坑只剩一句的局 {t['top_one_rate']:.1%} > {GATE['voice_top_one_max']:.0%}（兜底不能当常态）")
+            if t.get("copied_rate", 0) > GATE["voice_copied_max"]:
+                out.append(f"voice: 照抄写法对照的局 {t['copied_rate']:.1%} > {GATE['voice_copied_max']:.0%}")
             if t.get("ready_ms_p95") is not None and t["ready_ms_p95"] > GATE["voice_ready_ms_p95_max"]:   # 只有念了的局
                 out.append(f"voice: 结算到开口 p95 {t['ready_ms_p95']} ms > {GATE['voice_ready_ms_p95_max']} ms")
         return out

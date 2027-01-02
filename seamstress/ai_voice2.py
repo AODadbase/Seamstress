@@ -251,6 +251,8 @@ TONE_GUIDE = {
 }
 # 写法对照（v2 新写，两套按局号轮换）：一句都不许和设计页 §8 样稿、§9 定标集重合（测试钉住 4 字以上的公共短语），不放「菩萨」这类旧黑话。
 # 左边只写成说法，不写具体数：数据刚好对上时模型会整句照搬
+# 第三次真跑（01-02）：copied_rate 10.2%，照抄的主要是开头 / 收尾示范（open 39、close 27、收尾 9）。开头收尾只有 8 个字，给什么示范都是整句照搬，
+# 轮换池子也只是换一句照抄 → 不给开头 / 收尾示范，只在规则 6 里写要求（贴着这一局、不套现成的句子）。
 CONTRAST_HEAD = {"zh": "写法对照（✗ 是不要的，✓ 是要的味道；学怎么从数据想到这句，✓ 的原词一个也别用）：\n",
                  "en": "Before / after (✗ = don't, ✓ = the flavour; learn how the fact turns into the line, don't reuse the words):\n"}
 CONTRAST = {
@@ -259,14 +261,12 @@ CONTRAST = {
          "轻损｜中间的人，数据平平 ✗ 打得还行，继续努力。 ✓ 蔚的数据像天气预报，多云，没什么可说的。\n"
          "夸｜最强，输出第一 ✗ 他是本场的核心，发挥稳定。 ✓ 烬这局每一枪都算利息。对面的脆皮排着队来还贷。\n"
          "毒舌｜最坑，死得最多 ✗ 死亡偏多，多看看小地图。 ✓ 卡萨丁进场像上班打卡，一天打了七回。黑白屏幕比他在场上的时间还长。\n"
-         "挂机 ✓ 塞恩这局是个摆件，摆在泉水里。\n"
-         "开头 ✓ 这局的节奏像被人按了快进。 收尾 ✓ 分工明确，有人上班有人放假。\n"),
+         "挂机 ✓ 塞恩这局是个摆件，摆在泉水里。\n"),
         ("夸｜中间的人，助攻多 ✗ 团队意识出色，功不可没。 ✓ 娜美的助攻记了一长串，头全写在别人名下。\n"
          "轻损｜中间的人，赢了没出力 ✗ 虽然数据一般，但也有贡献。 ✓ 瑟提这局是乘客，坐得挺稳。\n"
          "夸｜最强，死得最少 ✗ 生存能力很强，令人印象深刻。 ✓ 阿木木一局下来几乎没躺过，对面的刀全砍在棉花上。\n"
          "毒舌｜最坑，输出垫底 ✗ 输出不足，还需努力。 ✓ 泽丽的子弹是橡皮做的，打谁都像挠痒。对面站着让她打都不会掉血。\n"
-         "挂机 ✓ 奎因这局只有头像在线。\n"
-         "开头 ✓ 对面像拿到了我们的作战计划。 收尾 ✓ 锅很多，人手一口，管够。\n"),
+         "挂机 ✓ 奎因这局只有头像在线。\n"),
     ),
     "en": (
         ("praise｜middle, lots of kills ✗ Outstanding performance, well played. ✓ Vayne stacked kills and barely visited the grey screen.\n"
@@ -274,14 +274,12 @@ CONTRAST = {
          "praise｜best, top damage ✗ A true carry, remarkable game. ✓ Jhin charged interest on every shot. The squishies lined up to pay.\n"
          "roast｜worst, most deaths ✗ Too many deaths, watch your positioning. ✓ Kassadin clocked in seven times. He spent more time on the "
          "respawn timer than on the map.\n"
-         "afk ✓ Sion was furniture this game, parked in the fountain.\n"
-         "open ✓ Someone hit fast-forward on this one.  close ✓ Clear roles: some worked, some took the day off.\n"),
+         "afk ✓ Sion was furniture this game, parked in the fountain.\n"),
         ("praise｜middle, lots of assists ✗ Great teamwork, key contribution. ✓ Nami's assists ran long; the kills went to everyone else.\n"
          "tease｜middle, won without doing much ✗ Decent game overall. ✓ Sett was a passenger. Comfy seat, too.\n"
          "praise｜best, fewest deaths ✗ Impressive survivability. ✓ Amumu barely lay down all game. Their swords hit cotton.\n"
          "roast｜worst, least damage ✗ Damage was lacking. ✓ Zeri's bullets were rubber. They could stand still and not lose a sliver.\n"
-         "afk ✓ Quinn's profile picture played this one.\n"
-         "open ✓ They played like they had our game plan.  close ✓ Plenty of blame, one helping each.\n"),
+         "afk ✓ Quinn's profile picture played this one.\n"),
     ),
 }
 
@@ -327,7 +325,7 @@ SYSTEM = {
            "   - 「三杀」「四杀」「五杀」只表示连杀；说击杀个数用「X 个头」或「X 杀 Y 死」；\n"
            "   - 「打平」「不亏」「赚了」「血亏」「亏一条命」这种拿击杀和死亡算账的说法，只能按真实的击杀数和死亡数算；\n"
            "   - 「全队就他」「只有他」「一个人带」这类说法，只能给击杀和伤害都是全队唯一第一的人；\n"
-           "   - open 和 close 不许说数字和排名；\n"
+           "   - open 和 close 不许说数字和排名；要贴着这一局写（赢还是输、赢得轻松还是输得难看、谁背谁躺），换一局就不成立的才算；不套现成的句子；\n"
            "   - 比喻随便用，但比喻背后的事要在给出的数据里；不许说数据里没有的具体事件：哪个技能中没中、救没救到人、谁杀了谁、哪一波团、人在哪。"
            "拿英雄身份和技能名打比方可以，落点要是给出的数据（伤害、死亡、助攻）。\n"
            "   - 「挂机」只说给标了挂机的人。\n"
@@ -363,7 +361,7 @@ SYSTEM = {
            "   - 'triple kill' / 'quadra' / 'pentakill' only mean multi-kills; for kill counts say 'N kills' or 'N and M';\n"
            "   - trade talk ('broke even', 'down a life', 'in the green') must match the real kills and deaths;\n"
            "   - 'all him', 'one-man army', 'single-handedly' only for the player who is the unique team leader in both kills and damage;\n"
-           "   - no numbers and no rankings in 'open' and 'close';\n"
+           "   - no numbers and no rankings in 'open' and 'close'; make them about this game (won or lost, easy or ugly, who carried whom) so they wouldn't fit another game; no stock lines;\n"
            "   - metaphors are fine as long as the fact behind them is in the data; never state events the data doesn't have: "
            "which skill hit or missed, who saved whom, who killed whom, which fight, where someone was. A champion or ability can be "
            "the image, but it must land on the given numbers.\n"

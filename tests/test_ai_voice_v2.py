@@ -720,7 +720,7 @@ def test_harsh_logs_every_calibration_row_scores_only(tmp_path, monkeypatch):
     monkeypatch.setattr(EV, "_harsh_call", lambda s, items: {i: (0, False) for i in range(1, len(items) + 1)})
     res = EV._harsh(str(tmp_path), 60, "")
     assert res["calib_failed"] and len(res["calib_rows"]) == len(cal["lines"])
-    assert set(res["calib_rows"][0]) == {"i", "tone", "human", "judge"} and res["calib_rows"][0]["judge"] == 0
+    assert set(res["calib_rows"][0]) == {"i", "tone", "human", "judge", "votes"} and res["calib_rows"][0]["judge"] == 0 and res["calib_rows"][0]["votes"] == [0, 0, 0]
 
 
 def test_calibration_set_has_22_scored_lines():
@@ -1283,7 +1283,7 @@ def test_harsh_scoring_drops_the_allowed_exclamations(tmp_path, monkeypatch):
 
     def fake(s, items):
         seen.append([t for _w, t in items])
-        if len(seen) == 1:
+        if len(seen) <= E.CALIB_VOTES:                                  # 定标打 CALIB_VOTES 遍（多数票）
             return {i: (x["score"], False) for i, x in enumerate(cal["lines"], 1)}
         return {i: (3, False) for i in range(1, len(items) + 1)}
     monkeypatch.setattr(E, "_harsh_call", fake)
@@ -1294,7 +1294,7 @@ def test_harsh_scoring_drops_the_allowed_exclamations(tmp_path, monkeypatch):
                                                         "result": {"verdict": "ok", "lines": lines}}, ensure_ascii=False) + "\n",
                                             encoding="utf-8")
     r = E.harsh(str(tmp_path), out=str(tmp_path / "harsh.json"))
-    assert r["pass"] and seen[1] and not any("卧槽" in t for t in seen[1])
+    assert r["pass"] and seen[E.CALIB_VOTES] and not any("卧槽" in t for t in seen[E.CALIB_VOTES])
 
 
 def test_praise_tone_dir_first_is_reported():
@@ -1413,7 +1413,7 @@ def _harsh_env(monkeypatch, tmp_path, scorer):
 
     def fake(s, items):
         calls.append(items)
-        if len(calls) == 1:
+        if len(calls) <= E.CALIB_VOTES:
             return {i: (x["score"], False) for i, x in enumerate(cal["lines"], 1)}
         return scorer(items)
     monkeypatch.setattr(E, "_harsh_call", fake)
@@ -1603,10 +1603,8 @@ def test_copied_kinds_names_the_example_category_not_the_text():
     seg = re.search(r"挂机 ✓ ([^\n]+)", ex).group(1)
     kinds = V2.copied_kinds(seg, "zh")
     assert kinds == ["挂机"] and all(k in ("夸｜中间的人", "夸｜最强", "开头", "挂机", "收尾", "毒舌｜最坑", "轻损｜中间的人") for k in kinds)
-    close = re.search(r"收尾 ✓ ([^\n]+)", ex).group(1)
-    assert V2.copied_kinds(close, "zh") == ["收尾"]
     assert V2.copied_kinds("亚索六个头只死一次。", "zh") == []
-    assert set(V2._example_kinds("en").values()) >= {"open", "close", "afk"}
+    assert set(V2._example_kinds("en").values()) >= {"afk"}
 
 
 @pytest.mark.parametrize("text,sub", [
@@ -1636,3 +1634,75 @@ def test_harsh_reports_score_distribution_and_softening(monkeypatch, tmp_path):
     d = r["score_dist"]
     assert {k.split(":")[0] for k in d} == {"tone", "role"} and all(v["1"] == 1.0 and v["n"] > 0 for v in d.values())
     assert "tone:afk" in d and sum(v["n"] for k, v in d.items() if k.startswith("tone:")) == r["sentences"]
+
+
+# ================================================================ 第三次真跑之后（01-02 PM）：开头收尾不给示范、照抄进门槛、定标多数票、原文抽样
+def test_no_open_or_close_examples_only_the_rule():
+    """第三次真跑 copied_rate 10.2%，照抄的主要是开头 / 收尾示范（8 个字，给什么抄什么）→ 不给示范，只写要求。"""
+    for lg in ("zh", "en"):
+        ex = V2.examples_all(lg)
+        assert not re.search(r"(开头|收尾|open|close) ✓", ex)
+        assert not ({"开头", "收尾", "open", "close"} & set(V2._example_kinds(lg).values()))
+    assert "换一局就不成立" in V2.SYSTEM["zh"] and "no stock lines" in V2.SYSTEM["en"]
+    for old in ("按了快进", "作战计划", "有人上班有人放假", "人手一口"):
+        assert old not in V2.SYSTEM["zh"] and old not in V2.examples_all("zh")
+
+
+def test_copied_rate_over_ten_percent_fails_the_gate():
+    t = {"rounds": [0.0, 0.0, 0.0], "v2": True, "coverage": 1.0, "est_s_p95": 30.0, "ready_ms_p95": None, "top_one_rate": 0.0,
+         "copied_rate": 0.10}
+    assert EV.gate_target({"totals": {"voice": t}}, "voice") == []
+    t["copied_rate"] = 0.102
+    assert any("照抄" in x for x in EV.gate_target({"totals": {"voice": t}}, "voice"))
+
+
+def test_calibration_line_8_is_two_after_the_pm_ruling():
+    cal = json.load(open(CALIB, encoding="utf-8"))
+    x = next(x for x in cal["lines"] if x["id"] == 8)
+    assert "送经验" in x["text"] and x["score"] == 2
+    assert [y["score"] for y in cal["lines"] if y["id"] in (1, 18)] == [0, 2]      # PM：第 1、18 条人工分不变
+
+
+def test_calibration_majority_vote_of_three(monkeypatch, tmp_path):
+    """定标打 3 遍，逐条多数票：一遍偏了不影响；三遍各不相同取中位数。"""
+    cal = json.load(open(CALIB, encoding="utf-8"))
+    calls = []
+
+    def fake(s, items):
+        calls.append(1)
+        n = len(calls)
+        if n > EV.CALIB_VOTES:
+            return {i: (3, False) for i in range(1, len(items) + 1)}
+        out = {i: (x["score"], False) for i, x in enumerate(cal["lines"], 1)}
+        if n == 2:                                          # 第 2 遍整张都偏 1 分：多数票照样全对上
+            out = {i: (min(3, v[0] + 1), False) for i, v in out.items()}
+        return out
+    monkeypatch.setattr(EV, "_harsh_call", fake)
+    monkeypatch.setattr(EV, "live_settings", lambda: AV.settings({"ai_deepseek_key": DS_KEY}))
+    (tmp_path / "records.jsonl").write_text("", encoding="utf-8")
+    r = EV._harsh(str(tmp_path), 60, "")
+    assert r["calib_agree"] == len(cal["lines"]) and len(r["calib_rows"][0]["votes"]) == 3
+    assert EV._majority([1, 3, 2]) == 2 and EV._majority([0, 3, 0]) == 0
+
+
+def test_calibration_with_fewer_than_two_answers_is_a_rerun(monkeypatch, tmp_path):
+    calls = []
+
+    def fake(s, items):
+        calls.append(1)
+        return {1: (0, False)} if len(calls) == 1 else {}
+    monkeypatch.setattr(EV, "_harsh_call", fake)
+    monkeypatch.setattr(EV, "live_settings", lambda: AV.settings({"ai_deepseek_key": DS_KEY}))
+    r = EV._harsh(str(tmp_path), 60, "")
+    assert r["infra_error"] and not r["pass"] and "calib" in r["error"]
+
+
+def test_harsh_examples_cover_every_score_band():
+    scored = [(t, sc, "c", "zh", "mid", f"{t}{sc}-{i}") for t in ("roast", "tease", "praise") for sc in range(4) for i in range(5)]
+    ex = EV.harsh_examples(scored)
+    assert set(ex) == {"roast", "tease"}
+    for t in ("roast", "tease"):
+        assert len(ex[t]) == 10 and {x["score"] for x in ex[t]} == {0, 1, 2, 3}
+        assert all(x["text"].startswith(t) for x in ex[t])
+    few = EV.harsh_examples([("roast", 2, "c", "zh", "worst", "a")])
+    assert few == {"roast": [{"score": 2, "case": "c", "lang": "zh", "role": "worst", "text": "a"}], "tease": []}

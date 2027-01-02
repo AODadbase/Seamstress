@@ -196,10 +196,15 @@ George 12-24：机器人念过一次「这把我方都没有英雄」。原因�
   `--tts --tts-n 10`：只念 10 局，量 `ready_ms`（写词 + 判定 + 重写 + Azure 合成）和超过 40 秒加速重念的比例。没念的局只记 `text_ms`（写词阶段），不进 `ready_ms`。
 - 新指标（summary 的 `totals.voice`）：`coverage`（念出去的局里每个人都有一行，含补位）/ `coverage_ai`（不含补位）、`coverage_first`（念出去的局里，换完备选、重写前每人都合格；分子分母都只数念出去的局）、
   `rewrite_games_rate`、`pool_fill_rate`、`alt_used`、`trim_rate`、`short_rate`、`speedup_rate`、`est_s_mean / est_s_p95`、`ready_ms_p50 / p95`（只算念了的局）、`text_ms_p50 / p95`、`best_one_line_rate`（重写后最强只剩一句的局，只记不拦）、
-  `tone_mismatch_first`、`rank_claim_bad_first`、`praise_worst_death_rate`、`tone_judge_mismatch`；只记不拦：`ai_ese_rate`、`copied_rate`。
+  `tone_mismatch_first`、`rank_claim_bad_first`、`praise_worst_death_rate`、`tone_judge_mismatch`；只记不拦：`ai_ese_rate`；`copied_rate` 【01-02 PM】进门槛（≤ 10%）。
 - 新门槛（v2 才查）：退回率 ≤ 15%、`coverage` ≥ 98%、`est_s_p95` ≤ 40、`ready_ms_p95` ≤ 15000（只算带 TTS 念了的局；这次一局都没念就不查）、接口错误 ≤ 10%。
 - `judge-tone`：`judge_tone.json` 40 道褒贬题（中 24 英 16），量判定层「这句是夸还是损」的准确率；≥ 90% 以前 `TONE_JUDGE_LIVE` 关着（判定只记不拦）。
 - `harsh <run 目录>`：先让模型给 `harsh_calib.json` 的 22 条定标句打狠度，和人打的分**完全一致**的至少 19 条（`agree_min`）才继续，给真跑的稿子逐句打分。**【v5，George 01-02】轻损 / 毒舌句均分 `harsh_mean` ≥ 2.3 是过线条件**：workflow 在 live 过线后接着跑 harsh，`baseline` 没有 harsh.json 或没过就写不成 passed；定标不过不出分，退出码 3，当作基础设施失败补跑。打分前先去掉放行的感叹词（卧槽 / 我靠 / 妈的、damn / holy shit …），粗口不加分。汇总里另有 `score_dist`（按语气 / 角色的 0–3 分分布）和 `soften_rate`（带找补词的句子占比），只记不拦。
+- **【01-02 第三次真跑之后】定标改成打 3 遍、逐条多数票**（`CALIB_VOTES`；三遍各不相同取中位数），再和人工分比：温度 0 两次之间仍会差 1 条（第二次 19/22、第三次 18/22，提示词没变）。三遍里回了的不到两遍 → 补跑（退出码 3）。`calib_rows` 记每条的人工分、多数分和三遍的分。只改评测方法，不动判定提示词。
+  - 费用估计：定标 22 条一次约 2k 输入 + 1k 输出 token，3 遍约 9k token，可以忽略。正式打分约 367 句、60 次调用，一遍约 66k 输入 + 17k 输出 token（不到一次真跑 DeepSeek 用量的 4%，真跑约 2.2M 输入 + 0.2M 输出）；3 遍多数票要 ×3。**正式打分先只跑 1 遍**，等定标多数票稳定了再看要不要也上多数票。
+  - 定标第 8 条「安妮八次白给，一整局都在给对面送经验。」PM 01-02 改判为 2：「送经验」是定性的延伸，不是画面或反转。
+- **【01-02 PM】`copied_rate` ≤ 10% 是过线条件**。第三次真跑 10.2%，照抄的主要是开头 / 收尾示范（8 个字的句子，给什么抄什么），所以提示词不再给开头 / 收尾示范，只写要求（贴着这一局、不套现成的句子）。
+- harsh.json 的 `examples`：毒舌 / 轻损各抽 10 句原文带分数（0–3 各档轮流取），打进 CI 日志给 PM 看口气。句子全是题库里虚构的对局和名字。
 - **【01-02 PM】语音 v2 另一道过线条件：`top_one_rate` ≤ 5%**（砍到最强 / 最坑只剩一句的局）。summary 里的 `top_sentences` 是最强 / 最坑第一遍写了 1 / 2 / 3 句以上的占比，`copied_kinds` 是照抄了哪类示范。
 - 每次 live 都打印一行：夸档的人第一遍被判 `tone_dir` 的比例 `praise_tone_dir_first`（「夸人顺带损对面」误拦的上限，PM 01-02 要 ≤ 10%）、补位率 `pool_fill_rate`、结算到开口 `ready_ms_p95`。
 - `judge-replay` 默认用 v2 的判定提示词（按行 + 每人褒贬），`--v1` 用 v1 那一套。
