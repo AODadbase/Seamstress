@@ -1118,9 +1118,10 @@ def test_card_names_clear_of_fold_and_button(env, real, w, h, lang):
     5 个尺寸 × 中 / 英 / 日 / 西 / 韩 × 三套主题 × 15 块：名字的每个字框到折角三角形 ≥ FOLD_CLEAR、到圆钮 ≥ BTN_CLEAR、到关掉的空心圈 ≥ RING_CLEAR，名字不省略。
     PR-8b（评审 pr8a 2，日文 5/5 仍说贴着）：折角 / 圆钮 4 → 8px；720 档名字到圆钮那一格 7 → 8px。
     PR-8c（评审 pr8b：1280 圆钮缩到 24 选旧版 ink 4/5、蓝白 5/5）：圆钮回到 28（test_card_button_28），8px 改由「内容区矮于 740 时下内边距 .10 → .08」
-    + fitText 把所有卡名一起缩到离圆钮 ≥ 8（looks.poster.actClear）保证。
-    反例追加：名字右外边距改回 PR-8a 的 --fd − 5px（1280 非中文）→ 量得出折角 < 8；1280 下内边距放回 .10 → 量得出 < 8（五种语言）；
-    1280 关掉 actClear → 量得出 < 8（中 / 英 / 韩；日 / 西光靠内边距就够）；720 列距放回 7px → 量得出 < 8。
+    + fitText 把所有卡名一起缩到离圆钮 ≥ 8（looks.poster.actClear）保证。PR-8d（评审 pr8d 30/30）：1280 圆钮 26，fitText 少缩 2px 的量，门槛不变。
+    反例追加：名字右外边距改回 PR-8a 的 --fd − 5px（1280 非中文）→ 量得出折角 < 8；1280 下内边距放回 .10 → 量得出 < 8（中 / 英 / 韩；
+    日 / 西在 PR-8d 的 26px 圆钮下要连圆钮一起放回 28）；1280 关掉 actClear → 量得出 < 8（中 / 韩；英文连圆钮放回 28；日 / 西光靠内边距就够）；
+    720 列距放回 7px → 量得出 < 8。
     ≥ 1200 档：名字右边留出整个折角的宽 + 4px（原来只留 .35 折角，最宽的名字伸进折角下面），名字行往上收、块的上下内边距收一点（原来名字行 + 圆钮比块高，圆钮顶进名字行）。
     反例（1280）：名字右边距改回 .35 折角 → 量得出压折角（中文名字短、列宽有富余，这一条只在别的语言）；块内边距 / 名字上边距改回原来的 → 量得出顶圆钮（五种语言）。"""
     S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
@@ -1153,15 +1154,20 @@ def test_card_names_clear_of_fold_and_button(env, real, w, h, lang):
             _frame(S)
             assert min(x["fold"] for x in S.js(CARD_CLEAR)) < FOLD_CLEAR, "反例：PR-8a 的折角宽 + 5px 应该量得出 < 8"
             S.js("() => { document.getElementById('mc').textContent = ''; STAGE.looks.poster.actClear = 8; STAGE._FIT.key = ''; STAGE.commit(); }")
-        S.js("() => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-card{padding-bottom:calc(var(--tile-h) * .1)!important}'; }")
+        # PR-8d：1280 圆钮 28 → 26，名字到圆钮多出 2px。日 / 西（名字按列宽缩到 14.5 / 14.06px）单放回 .10 已经 ≥ 8（9.2 / 9.4），
+        # 这两种语言的反例连圆钮一起放回 PR-8c 的 28 才量得出 < 8；中 / 英 / 韩单放回 .10 仍 < 8（都不重排 fitText，量的是内边距本身）
+        act28 = "" if lang in ("zh", "en", "ko") else " html[data-look=poster] #lgroups .lg-card{--act:28px!important}"
+        S.js("(c) => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-card{padding-bottom:calc(var(--tile-h) * .1)!important}' + c; }", act28)
         _frame(S)
         assert min(d for x in S.js(CARD_CLEAR) for k, d in x["slots"] if k == "btn") < BTN_CLEAR, "反例：下内边距放回 .10（PR-8b）应该量得出 < 8"
         S.js("() => { document.getElementById('mc').textContent = ''; }")
-        if lang in ("zh", "en", "ko"):                                   # 日 / 西光靠下内边距就够（7.2 → 8.6），另外三种语言要 fitText 一起缩卡名
-            S.js("() => { STAGE.looks.poster.actClear = 0; STAGE._FIT.key = ''; STAGE.commit(); }")
+        if lang in ("zh", "en", "ko"):                                   # 日 / 西光靠下内边距就够，另外三种语言要 fitText 一起缩卡名
+            # PR-8d：26px 圆钮下英文关掉 actClear 也刚好 ≥ 8（16.5px 不用缩），英文这条反例连圆钮一起放回 28；中 / 韩关掉 actClear 仍 < 8（7.66 / 7.59）
+            S.js("(c) => { document.getElementById('mc').textContent = c; STAGE.looks.poster.actClear = 0; STAGE._FIT.key = ''; STAGE.commit(); }",
+                 "html[data-look=poster] #lgroups .lg-card{--act:28px!important}" if lang == "en" else "")
             _frame(S)
             assert min(d for x in S.js(CARD_CLEAR) for k, d in x["slots"] if k == "btn") < BTN_CLEAR, "反例：关掉 fitText 的圆钮避让（actClear）应该量得出 < 8"
-            S.js("() => { STAGE.looks.poster.actClear = 8; STAGE._FIT.key = ''; STAGE.commit(); }")
+            S.js("() => { document.getElementById('mc').textContent = ''; STAGE.looks.poster.actClear = 8; STAGE._FIT.key = ''; STAGE.commit(); }")
             _frame(S)
             assert min(d for x in S.js(CARD_CLEAR) for k, d in x["slots"] if k == "btn") >= BTN_CLEAR
         S.js("""() => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-card{padding-top:calc(var(--tile-h) * .14)!important;padding-bottom:calc(var(--tile-h) * .12)!important}'
@@ -1178,7 +1184,9 @@ def test_card_names_clear_of_fold_and_button(env, real, w, h, lang):
     S.close()
 
 
-ACT_PX = 28             # ≥ 1200 档卡片圆钮的边长（PR-8c：评审 pr8b 选旧版，1280 不再缩到 24）
+# ≥ 1200 档卡片圆钮的边长。PR-8c：评审 pr8b 选旧版，1280 不再缩到 24、回到 28；
+# PR-8d：评审 pr8d 1280 韩 / 英 30/30 票选 26（卡名字号更大；26 / 28 肉眼几乎分不出），1280（内容区矮于 740）26、1440 / 1920 仍 28
+ACT_PX = {(1280, 800): 26, (1440, 900): 28, (1920, 1080): 28}
 ACT_SIZE = r"""() => [...document.querySelectorAll('#lgroups .lg-card:not([data-state=empty]) .lg-act')].filter(a => !a.hidden && a.offsetWidth > 0)
   .map(a => { const r = a.getBoundingClientRect(); return [a.closest('.lg-card').dataset.scene, Math.round(r.width * 100) / 100, Math.round(r.height * 100) / 100]; })"""
 
@@ -1187,17 +1195,28 @@ ACT_SIZE = r"""() => [...document.querySelectorAll('#lgroups .lg-card:not([data-
 @pytest.mark.parametrize("lang", ["zh", "ja", "en"])
 def test_card_button_28(env, real, w, h, lang):
     """评审 pr8b（ink 4/5、蓝白 5/5 选旧版）：PR-8b 为了名字到圆钮 ≥ 8px 把 1280 的圆钮缩到 24，评委说偏小、要 ≥ 28。
-    ≥ 1200 三个尺寸 × 中 / 日 / 英：每块的试听 / 暂停圆钮都是 ACT_PX × ACT_PX（8px 间距另由 test_card_names_clear_of_fold_and_button 管）。
-    反例（1280）：换回 PR-8b 的 --act = clamp(24, 块高 − 45.5, 28) → 量得出 < 28。"""
+    PR-8d（评审 pr8d 30/30）：1280 改成 26（名字字号更大），1440 / 1920 仍 28。
+    ≥ 1200 三个尺寸 × 中 / 日 / 英：每块的试听 / 暂停圆钮都是 ACT_PX[尺寸] 见方（8px 间距另由 test_card_names_clear_of_fold_and_button 管）。
+    反例（1280）：换回 PR-8b 的 --act = clamp(24, 块高 − 45.5, 28) → 量得出 < 26；去掉「内容区矮于 740」那一档的 26（回到 PR-8c 的 28）→ 量得出 ≠ 26。
+    反例（1440）：把 26 那一档的条件放宽到所有高度 → 1440 量得出 ≠ 28。"""
+    want = ACT_PX[(w, h)]
     S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
     S.polls(2)
     _frame(S)
     r = S.js(ACT_SIZE)
-    assert len(r) >= 12 and all(x[1] == ACT_PX and x[2] == ACT_PX for x in r), r
+    assert len(r) >= 12 and all(x[1] == want and x[2] == want for x in r), r
     if w == 1280:
-        S.js("() => { const s = document.createElement('style'); s.id = 'mc'; s.textContent = 'html[data-look=poster] .lkr{--act:clamp(24px,calc(var(--tile-h) - 45.5px),28px)!important}'; document.head.append(s); }")
+        S.js("() => { const s = document.createElement('style'); s.id = 'mc'; s.textContent = 'html[data-look=poster] .lg-card{--act:clamp(24px,calc(var(--tile-h) - 45.5px),28px)!important}'; document.head.append(s); }")
         _frame(S)
-        assert min(x[1] for x in S.js(ACT_SIZE)) < ACT_PX, "反例：PR-8b 的 clamp 应该量得出 1280 圆钮 < 28"
+        assert min(x[1] for x in S.js(ACT_SIZE)) < want, "反例：PR-8b 的 clamp 应该量得出 1280 圆钮 < 26"
+        S.js("() => { document.getElementById('mc').textContent = 'html[data-look=poster] .lg-card{--act:28px!important}'; }")
+        _frame(S)
+        assert any(x[1] != want for x in S.js(ACT_SIZE)), "反例：1280 回到 PR-8c 的 28 应该量得出 ≠ 26"
+        S.js("() => document.getElementById('mc').remove()")
+    else:
+        S.js("() => { const s = document.createElement('style'); s.id = 'mc'; s.textContent = 'html[data-look=poster] .lg-card{--act:26px!important}'; document.head.append(s); }")
+        _frame(S)
+        assert any(x[1] != want for x in S.js(ACT_SIZE)), "反例：26 那一档放宽到所有高度应该量得出 ≠ 28"
         S.js("() => document.getElementById('mc').remove()")
     assert S.P.errs == []
     S.close()
