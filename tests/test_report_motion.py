@@ -322,6 +322,30 @@ def test_only_the_banner_moves(rep, lang, worst):
     assert sum(_diff(fr, frames[0]).getbbox() is not None for fr in frames) >= len(frames) - 3
 
 
+# 胶囊（织唛）框：Motion.__init__ 把整框记成「后画的」（fixed.paste(255, kb)）→ live 不含这一框，每帧从静态图贴回。
+# 去掉那一行：框里和重画那一条碰巧一样的像素（FIX_PAD 边、胶囊底色）就进了 live，胜局扫光带扫过去（423 / 1 334 px）、
+# 英文负局一句话压着胶囊（字框和织唛框重叠），砸下 / 下沉那几帧改到框里 248 px；别的测试都量不出（字形 vis 已经不进胶囊）。
+_CAPSULE = [("win", "en"), ("lose", "en"), ("win", "zh")]
+
+
+@pytest.mark.parametrize("rep,lang", _CAPSULE, ids=["win-en", "lose-en-overlap", "win-zh"])
+def test_capsule_box_is_static_in_every_frame(rep, lang):
+    """胶囊卡（最坏样张）：每一帧织唛框里的像素和静态卡逐像素相同（编码前的 RGB 帧对 cv.out；解码后的 GIF 帧对第 0 帧，
+    第 0 帧 = 静态 PNG 见 test_frame0_and_tail_are_the_static_png）。"""
+    cv, info, png, frames, _ = _got(rep, lang, True)
+    mo = cv.motion_obj
+    assert mo is not None and mo.keep
+    if rep == "lose":                                                      # 这一张的一句话就在胶囊旁边动：字框和织唛框重叠
+        kb, b = mo.keep[0], mo.box
+        assert b[0] < kb[2] and kb[0] < b[2] and b[1] < kb[3] and kb[1] < b[3], (b, kb)
+    raw = [fr for fr, _ in mo.seq[mo.tier] if fr is not None]
+    assert len(raw) >= 8
+    for name, seq, ref in (("raw", raw, mo.static), ("gif", frames, frames[0])):
+        for i, fr in enumerate(seq):
+            for kb in mo.keep:
+                assert ImageChops.difference(fr.crop(kb), ref.crop(kb)).getbbox() is None, (name, i, kb)
+
+
 @pytest.mark.parametrize("rep,lang,worst", CASES, ids=IDS)
 def test_header_luminance_at_271(rep, lang, worst):
     """271 宽（LANCZOS）下刊头平均线性亮度逐帧比第 0 帧多 ≤ 15 %（没有闪白 / 变黑 / 一片洗白）。在测试里自己量（宽 271、
@@ -1172,6 +1196,42 @@ def test_work_budget_exhausted_falls_back_to_the_pr1_gif(cap, monkeypatch, caplo
     monkeypatch.setenv(M.MOTION_ENV, "0")
     cv0, info0, png0 = MC.card("lose", "zh", cache=False)
     assert png == png0 and info["motion"] == info0["motion"]
+
+
+# ---------------------------------------------------------------- 每张卡一行结果日志（INFO，只有数）
+_OUTCOME = [("lose", "shipped", {}), ("win", "shipped", {}), ("lose", "work fallback", {"WORK_MAX": 150}),
+            ("win", "error fallback", {"boom": True})]
+
+
+@pytest.mark.parametrize("rep,want,patch", _OUTCOME, ids=["lose-shipped", "win-shipped", "work", "error"])
+def test_one_outcome_log_line_per_card(rep, want, patch, monkeypatch, caplog):
+    """每张做动效的卡正好一行「战报动效 result=… ms=… work=…」（INFO，现有 logger）：结果对、毫秒和工作单位是整数，
+    不带名字 / 一句话 / id。"""
+    import logging
+    import re
+    caplog.set_level(logging.INFO, logger="seamstress.report_motion")
+    if "WORK_MAX" in patch:
+        monkeypatch.setattr(M, "WORK_MAX", patch["WORK_MAX"])
+    if patch.get("boom"):
+        def boom(*a, **k):
+            raise RuntimeError("boom")
+        monkeypatch.setattr(M.Push, "__init__", boom)
+    cv, info, png = MC.card(rep, "zh", cache=False)
+    lines = [r for r in caplog.records if r.name == "seamstress.report_motion" and r.getMessage().startswith("战报动效 result=")]
+    assert len(lines) == 1, [r.getMessage() for r in lines]
+    rec = lines[0]
+    assert rec.levelno == logging.INFO
+    m = re.fullmatch(r"战报动效 result=([a-z ]+) ms=(\d+) work=(\d+)", rec.getMessage())
+    assert m and m.group(1) == want, rec.getMessage()
+    work = int(m.group(3))
+    if want == "shipped":
+        assert cv.motion_obj is not None and work == cv.motion_obj.work and (work > 0) == (rep == "lose")
+    elif want == "work fallback":
+        assert cv.motion_obj is None and work == patch["WORK_MAX"] + 1
+    else:
+        assert cv.motion_obj is None and work == 0
+    text = rec.getMessage()
+    assert all(n not in text for n in MC.NAMES) and MC.ROAST["zh"] not in text and "boom" not in text
 
 
 def test_motion_render_has_no_pillow_deprecations():

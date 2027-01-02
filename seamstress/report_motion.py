@@ -314,6 +314,7 @@ def patches_of(static, frame) -> list:
 class Motion:
     """一张 r13 卡的动效。kind = "win" / "lose"。frames(tier) → [(导出尺寸 RGB 帧 | None = 静态, ms)]。"""
     kind = ""
+    work = 0                                                       # 工作单位（负局几何求解 + 出帧记的数；胜局不记 = 0）
 
     def __init__(self, cv):
         from . import report_flag as RF
@@ -973,28 +974,43 @@ def prepare(cv):
     kind = applies(cv)
     if kind is None:
         return None
+    t0 = _clock()
+    cls = Push if kind == "win" else Slam
+    mo = cls.__new__(cls)                                          # 先有对象再 __init__：准备中途抛了也量得到用了多少工作单位
     try:
-        mo = (Push if kind == "win" else Slam)(cv)
+        mo.__init__(cv)
         mo.check_wall()
     except WallBudget as e:
         log.info("战报动效：墙钟超过上限（%s），这张卡照原来的扫光出动图", e)
-        return None
+        return _outcome("wall fallback", mo, t0)
     except Exception:
         log.warning("战报动效准备出错：这张卡照原来的扫光出动图", exc_info=True)
-        return None
+        return _outcome("error fallback", mo, t0)
     if mo.stray > STRAY_MAX:
         log.warning("战报动效：重画的横幅和静态卡对不上（%d px），这张卡照原来的扫光出动图", mo.stray)
-        return None
+        return _outcome("stray fallback", mo, t0)
     why = getattr(mo, "why", None)
     if why:
         if why.startswith("static clearance"):
             log.info("战报动效：静态卡里这一句离别的元素就不到 9 px（%s），这张卡照原来的扫光出动图", why)
+            res = "clearance fallback"
         elif why.startswith("work"):
             log.info("战报动效：几何求解超过工作量上限（%s），这张卡照原来的扫光出动图", why)
+            res = "work fallback"
         else:
             log.info("战报动效：块印太弱（%s），这张卡照原来的扫光出动图", why)
-        return None
+            res = "weak fallback"
+        return _outcome(res, mo, t0)
     return mo
+
+
+def _outcome(result: str, mo, t0: float | None = None) -> None:
+    """每张做动效的卡一行（INFO）：结果 + 动效用了多少毫秒 + 工作单位。只有这几个数，不带名字、文字、id。
+    result = shipped / wall fallback / work fallback / stray fallback / clearance fallback / weak fallback / error fallback
+    （另有 budget fallback：两档都超预算）。→ None（prepare / gif 的退路直接 return 它）。"""
+    t0 = getattr(mo, "t0", None) if t0 is None else t0
+    ms = round((_clock() - t0) * 1000) if t0 is not None else 0
+    log.info("战报动效 result=%s ms=%d work=%d", result, ms, getattr(mo, "work", 0) or 0)
 
 
 def gif(cv, mo, budget: int):
@@ -1017,12 +1033,18 @@ def gif(cv, mo, budget: int):
             mo.check_wall()                                        # 编码完超了也不发（整段 ≤ 上限才发）
             if data and size <= budget * DROP:
                 info["frames"] = getattr(Image.open(__import__("io").BytesIO(data)), "n_frames", 1)
+                _outcome("shipped", mo)
                 return data, info
             log.info("战报动效第 %d 档 %d B 超过预算的 %d%%", tier, size, round(DROP * 100))
+        _outcome("budget fallback", mo)
         return None, info
     except WallBudget as e:
         log.info("战报动效：墙钟超过上限（%s），这张卡照原来的扫光出动图", e)
+        _outcome("wall fallback", mo)
         return None, dict(info or {}, wall=str(e))
+    except Exception:                                              # charts 照 PR 1 出（它记 warning）
+        _outcome("error fallback", mo)
+        raise
     finally:
         cv.motion_fx = None
         cv.gif_colors = prev
