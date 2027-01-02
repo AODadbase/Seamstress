@@ -106,6 +106,7 @@ const TLS = new Map();
 const LOG = window.__moLog = window.__moLog || [];
 const LEAD = 16.7;                                        // 一帧（60Hz）；首帧规则的时间轴提前量，不是动画时长
 MO.G = {base: 1, front: 1};
+MO.LEAD = LEAD;                                           // 只读：时间轴原点比输入早的那一帧（silk_fx 标题平移要让数据帧正好是起点）
 function tlStep(x, now) {
   const t = now - x.t0;
   for (const g of x.segs) {

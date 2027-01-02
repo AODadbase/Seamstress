@@ -18,6 +18,7 @@
 //      打结 = 线结 .75 → 1。pr6f：丝绸里继续和开始放歌一样等后端回话才翻（FX.replyFirst，index.html stopMusic），字形和状态同一帧换。
 //   7. 标题区换字（pr6i，PM 12-31 终裁 1；替换 pr6g 的淡影交叉）：字一律在数据帧硬切——旧字一帧没了、新字同一帧满亮在终位（字号变了也这一帧到位），
 //      任何一帧新旧字不同在、不滑不缩（眉标整条一起硬切）。「一帧 ≤ .35」只管图形。
+//   7b.（titleslide，PM 01-02）：full + 换场景时大字多一个 translateX（−offset → 0，--d-fast --ease-out，offset 按字高算、夹在幕线以内），字本身照旧在数据帧硬切。
 //   8. 继续等回话超过 300ms（pr6g，PM 12-31 A）：被按的播放键上出等待态（平针圈 + 沿圈缝的针），失败 = 收掉 + 错误提示、照旧暂停。
 // 档位只问 MO.level()：full = 全部；lite = 只有透明度（换字硬切，旧旗提交那一帧没了、新旗 .5 → 1，按下透明度轻闪；起线提交帧直接是终态），没有针、淡影、平针、幕布、位移，波形在提交那一帧直接换，
 // 卡片进场跟着页面先退完再进（和经典同一规则以外只多了「不叠影」）；off = 全部瞬时（不压暗、不排时间轴，提交照旧立刻写）。
@@ -27,6 +28,8 @@
 'use strict';
 {
 const ON = true;
+// 大字平移进场的总开关（titleslide，PM 01-02）：false = 换场景时大字和 origin/main 一样数据帧硬切（测试 test_silk_title_slide 把它改成 false 对照）
+const TITLE_SLIDE = true;
 const W = window;
 if (ON && W.STAGE && W.MO && MO.TL) {
   const ST = STAGE._ST, NS = 'http://www.w3.org/2000/svg';
@@ -79,6 +82,9 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   //   不停、不在右端原地淡。为什么不是满亮冲出去：亮头一帧走 ≈ 117px、整段 160px，满亮出界一帧就掉一大半（> .35，test_wave_never_flat 收尾 4 帧也会超）；
   //   平方（不是匀速）是为了收尾那几帧已经够暗：亮头压在丝带高的地方亮度能差三倍，匀速淡在 press 上收尾一帧会到 2.9（上限 2.5）。
   //   针在到右端之前的 --d-anticip 里淡完（一帧 ≈ .28）。亮头冲出去的那一帧门控复位、整段结束（数据帧 150ms 起 ≈ 367ms）。
+  // titleslide（PM 01-02 批准的例外，SKILL「每帧 ≤ .35 的例外只有一种」）：亮头满亮冲出右边界——被画布边界裁掉属于位置变化，不受 ≤ .35 管；
+  //   画布里面的亮度变化照旧受限：亮头的透明度（G.hl）整趟一直是 1，不在画布里面淡。上面「为什么不是满亮冲出去」那段作废（它担心的正是被裁掉的那一截）。
+  //   门控复位那一帧，亮头按这一帧的时间已经整段（HEAD_LEN）在右沿外面（Dx = 波形宽 + HEAD_LEN），所以「没了」也是被裁掉，不是在画布里一步掉光。
   const HEAD_LEN = 160;                                                 // music.js 针后提亮那段的长度（160 CSS px）
   function cruise(es, base, S, Dx) {                                   // 沿 --ease-sew 路径（S × es(τ / base)）加速到 vc 后匀速走到 Dx，总长 = base：返回 {t1, x1, vc}
     const n = 240, xs = [], vs = [];
@@ -101,7 +107,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
       segs.push({t: t0, d: Tt, fn: (_, q) => {                          // 匀速时间轴：τ < t1 --ease-sew 起步，τ ≥ t1 匀速 vc（不减速）
         const tau = q * Tt, r = Math.min(1, tau / d.base), x = tau < t1 ? (ww + 40) * es(tau / d.base) : x1 + vc * (tau - t1);
         const cl = v => Math.max(0, Math.min(1, v));
-        G.front = x / ww; G.hl = cl((Tt - tau) / tail) ** 2;
+        G.front = x / ww; G.hl = 1;
         if (q >= 1) { G.base = 1; G.front = 1; G.lo = 0; G.x = 1; G.hl = 1; G.ghost = null; }
         op(nd, q >= 1 ? 0 : cl((tr - tau) / tail)); tf(nd, `translate(${Math.min(ww, x).toFixed(1)}px,${bob(r)}`);
         STAGE.repaint();
@@ -142,6 +148,62 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     th.style.opacity = '0'; th.style.transform = 'scaleX(0)';
     e.st.append(th); nodes.push(th);
     return th;
+  }
+
+  // ---------- 7b. 大字平移进场（titleslide，PM 01-02 裁定；原型 ui-alive/motion/title-proto/v2/，评审 title-proto-v2-motion.md 首选 0.30H） ----------
+  // 只在 full + 换场景（sceneFx：按下换场景、系统自己换场景）；换歌、开始放 / 继续、lite / off 照旧数据帧硬切（§7 的合同不变）。
+  //   字照旧在数据帧硬切（同一个节点、只有新字，不写透明度 / 遮罩 / 裁切），只多一个 transform：translateX 从 −offset 到 0，--d-fast --ease-out；
+  //   时间轴原点比输入早一帧（MO.LEAD），这一段的 t 也往后挪一帧 = 数据帧正好画在 −offset（原型的 lead 0），之后每帧往回走，走完清掉行内 transform。
+  //   大字下面那道平针（titleThread）不动：在平移开始之前按静止位置量好。
+  // offset = min(SLIDE_K × H, 行框到幕线的余量 − SLIDE_GAP)；夹过以后 < SLIDE_MIN × H 就不平移（硬切）。
+  //   H：大字自己的计算字体在 canvas 上量——有汉字 / 假名 / 谚文时取「口」的字面高（上 + 下），纯拉丁取大写 H 的高（cap height）；不用这串字自己的字墨高（「龙」的尾巴、g 的下伸会让位移跟着名字变）。
+  //   余量：大字文字框（Range，同 test_silk_static 的量法）左沿到左边那条最里的幕线（.sk-l1，getScreenCTM 换成屏幕坐标）在文字框上下范围内最右那一点；
+  //   SLIDE_GAP = 14 = 舞台内容「幕线 + 14px 留白」（index.html --stx / --sth）。720 档不画幕线：改量到舞台（.stg，overflow-x:clip）左沿。
+  // 写在 sceneFx 的时间轴里：打断（再按一张卡 = pend 先 finish('scene')、换歌 / 离开配乐页 / 藏窗口）走同一条 finish，终态 = 清掉 transform。
+  const SLIDE_K = .30, SLIDE_MIN = .15, SLIDE_GAP = 14;
+  const CJK = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
+  let faceC = null, faceK = '', faceV = 0, curK = '', curV = null;
+  function faceH(n) {
+    const cs = getComputedStyle(n), font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`, cjk = CJK.test(n.textContent), k = font + '|' + cjk;
+    if (k !== faceK) {
+      faceC = faceC || document.createElement('canvas').getContext('2d'); faceC.font = font;
+      const m = faceC.measureText(cjk ? '\u53e3' : 'H');
+      faceK = k; faceV = cjk ? m.actualBoundingBoxAscent + m.actualBoundingBoxDescent : m.actualBoundingBoxAscent;
+    }
+    return {H: faceV, cjk};
+  }
+  // 文字框上下范围内、左边那条最里的幕线最右的 x（屏幕坐标）；没有幕线（720 档 display:none）= null。按 CTM + 上下范围缓存（只在换场景时量）
+  function curtainX(top, bottom) {
+    const p = ST.el.st.querySelector(':scope > .sk-cur > g:not([transform]) > .sk-l1');
+    if (!p || getComputedStyle(p).display === 'none') return null;
+    const M = p.getScreenCTM(); if (!M) return null;
+    const k = [M.a, M.b, M.c, M.d, M.e, M.f, top, bottom].map(v => Math.round(v * 100)).join();
+    if (k === curK) return curV;
+    let cx = null;
+    for (let s = 0, L = p.getTotalLength(); s <= L; s += 2) {
+      const q = p.getPointAtLength(s), x = M.a * q.x + M.c * q.y + M.e, y = M.b * q.x + M.d * q.y + M.f;
+      if (y >= top - 1 && y <= bottom + 1 && (cx === null || x > cx)) cx = x;
+    }
+    curK = k; curV = cx;
+    return cx;
+  }
+  // 纯函数（测试直接钉边界）：H、余量 → 位移（0 = 不平移）
+  const slideOff = (H, margin) => { const o = Math.min(SLIDE_K * H, margin - SLIDE_GAP); return o >= SLIDE_MIN * H ? o : 0; };
+  FX.slideOff = slideOff;
+  function titleSlide(segs) {
+    const e = ST.el, n = e.name; FX.lastSlide = null;
+    if (!TITLE_SLIDE || !n.textContent) return;
+    const rg = document.createRange(); rg.selectNodeContents(n);
+    const r = rg.getBoundingClientRect(); if (!(r.width > 0)) return;
+    const {H, cjk} = faceH(n), cx = curtainX(r.top, r.bottom);
+    const margin = cx !== null ? r.left - cx : r.left - e.st.getBoundingClientRect().left;
+    const off = slideOff(H, margin);
+    FX.lastSlide = {H: +H.toFixed(2), cjk, margin: +margin.toFixed(2), to: cx !== null ? 'curtain' : 'stage', off: +off.toFixed(2)};
+    if (!off) return;
+    FX.n.slide = (FX.n.slide || 0) + 1;
+    const put = k => tf(n, k >= 1 ? '' : `translateX(${(-off * (1 - k)).toFixed(2)}px)`);
+    put(0);                                                               // 数据帧 = −offset（不靠第一步恰好落在这一段的起点上）
+    segs.push({t: MO.LEAD, d: D().fast, e: E.out, fn: put});
   }
 
   // ---------- 旗的交接（pr6c，评审 landing-pr6b-motion 必修 4：scene / press / play 的高亮都是一帧硬跳过去） ----------
@@ -247,6 +309,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
       sewIn = flagIn(newC, nodes);
       if (sewPin) pin.style.transformOrigin = '100% 50%';
       th = titleThread(nodes);
+      titleSlide(segs);                                                  // 7b.：平针按静止位置量好以后才平移
     }
     segs.push({t: 0, d: full ? d.fast : d.lite, e: full ? E.out : E.lin, fn: k => hi(newC, h0 + (1 - h0) * k)});
     let folds = [];
@@ -263,7 +326,7 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     MO.TL('scene', segs, {nodes, onEnd: () => {
       folds.forEach(f => f.removeAttribute('transform'));
       for (const c of [oldC, newC]) if (c) { c.style.removeProperty('--sx-hi'); flagClear(c); }
-      tf(newC, '');
+      tf(newC, ''); tf(e.name, '');
       if (full) gClear();
     }});
   }
