@@ -52,6 +52,7 @@ GATE = {
     "voice_coverage_min": 0.98,   # 念出去的局里每个人都点到（模型自己写的或卡片补位）的比例
     "voice_est_s_p95_max": 40.0,  # 念出去的稿子估计时长 p95
     "voice_ready_ms_p95_max": 15000,   # 从结算到开口（写词 + 判定 + 重写 + 再判定 + Azure 合成）p95：只算带 --tts 念了的局
+    "voice_harsh_mean_min": 2.3,  # 【v5】轻损 / 毒舌句狠度均分（§9，George 01-02 选了更狠的口气）；定标不过 = 不出分，按基础设施失败补跑
 }
 
 
@@ -90,7 +91,8 @@ def rendered_prompts(v1: bool = False) -> dict:
     for lg in LANGS:                                       # 线上每局都带最近用过的开头：这一段的写法也进指纹（reviewer 第 5 轮）
         out[f"recent|{lg}|voice"] = _voice_prompt(rep_of(K.ids()[0], lg), lg, ["开头甲", "Opening B"], v1)
     if not v1:
-        out["profanity|zh|voice"] = list(V2.prompt(rep_of(K.ids()[0], "zh"), "zh", [], profanity=True))
+        for lg in LANGS:                                   # 粗口默认开（§7 v5）；关掉时的提示词也进指纹
+            out[f"noprofanity|{lg}|voice"] = list(V2.prompt(rep_of(K.ids()[0], lg), lg, [], profanity=False))
     return out
 
 
@@ -505,7 +507,8 @@ def judge_tone(out: str = "") -> dict:
 
 
 # 狠度打分（设计页 §9）：判定模型（温度 0，固定提示词）按 0–3 档打，同时回 invented。先打 22 条定标集，和人工分一致的不到
-# agree_min 条就不出这次的狠度分。只记不拦（harsh_mean 的门槛等 George 定了再加）。
+# agree_min 条就不出这次的狠度分（按基础设施失败补跑）。【v5】harsh_mean ≥ GATE["voice_harsh_mean_min"]（2.3）是过线条件：
+# `gate_harsh` 查 harsh.json，`write_baseline` 没有它或没过就写不成 passed。打分前先去掉放行的感叹词：粗口不加分（§7 v5）。
 HARSH_PROMPT = (
     "你给英雄联盟赛后语音点评的每一句打「狠度」分，0–3，从 0 往上逐档判，缺一条就停：\n"
     "0 = 套话：换到哪个人、哪一局都成立。\n"
@@ -538,9 +541,12 @@ def harsh(run_dir: str, limit: int = 60, out: str = "") -> dict:
         cal = json.load(f)
     got = _harsh_call(s, [(f"{x['who']}（{x['tone']}）{x['facts']}", x["text"]) for x in cal["lines"]])
     agree = sum(1 for i, x in enumerate(cal["lines"], 1) if got.get(i, (None,))[0] == x["score"])
-    res = {"calib_agree": agree, "calib_n": len(cal["lines"]), "calib_min": cal["agree_min"]}
+    res = {"calib_agree": agree, "calib_n": len(cal["lines"]), "calib_min": cal["agree_min"], "min": GATE["voice_harsh_mean_min"]}
     if agree < cal["agree_min"]:
-        res["note"] = "定标不过：这次不出狠度分"
+        res.update(note="定标不过：这次不出狠度分，按基础设施失败补跑", calib_failed=True, **{"pass": False})
+        if out:
+            with open(out, "w", encoding="utf-8") as f:
+                json.dump(res, f, ensure_ascii=False, indent=1)
         return res
     recs = [json.loads(ln) for ln in open(os.path.join(run_dir, "records.jsonl"), encoding="utf-8")]
     recs = [r for r in recs if r.get("v2") and (r.get("result") or {}).get("verdict") == "ok"][:limit]
@@ -549,7 +555,8 @@ def harsh(run_dir: str, limit: int = 60, out: str = "") -> dict:
         ro = V2.roster(rep_of(r["case"], r["lang"]), r["lang"])
         items, tones = [], []
         for x in ro["rows"]:
-            for sent in V2.sentences((r["result"].get("lines") or {}).get(x["id"], ""), r["lang"]):
+            line = V2.strip_profanity((r["result"].get("lines") or {}).get(x["id"], ""), r["lang"])   # 粗口不加狠度分
+            for sent in V2.sentences(line, r["lang"]):
                 items.append((f"{x['call']}/{x['champ']}（{V2.TONE_NAME['zh'][x['tone']]}）{x['k']}/{x['d']}/{x['a']} "
                               + "、".join(x["claims"]), sent))
                 tones.append(x["tone"])
@@ -564,10 +571,25 @@ def harsh(run_dir: str, limit: int = 60, out: str = "") -> dict:
     res.update(games=len(recs), sentences=n, harsh_mean=round(sum(harsh_s) / len(harsh_s), 2) if harsh_s else None,
                praise_mean=round(sum(praise_s) / len(praise_s), 2) if praise_s else None,
                invented_rate=round(inv / n, 4) if n else None)
+    res["pass"] = res["harsh_mean"] is not None and res["harsh_mean"] >= GATE["voice_harsh_mean_min"]
     if out:
         with open(out, "w", encoding="utf-8") as f:
             json.dump(res, f, ensure_ascii=False, indent=1)
     return res
+
+
+def gate_harsh(run_dir: str) -> list:
+    """【v5】狠度过线（§9）：harsh.json 要有、定标要过、harsh_mean ≥ 2.3。"""
+    p = os.path.join(run_dir, "harsh.json")
+    if not os.path.exists(p):
+        return ["voice: 没打狠度分（先跑 tools/ai_eval.py harsh <run> --out <run>/harsh.json）"]
+    h = json.load(open(p, encoding="utf-8"))
+    if h.get("calib_failed"):
+        return [f"voice: 狠度定标只对上 {h.get('calib_agree')}/{h.get('calib_n')} 条（要 {h.get('calib_min')}），这次不出分：补跑"]
+    m = h.get("harsh_mean")
+    if m is None or m < GATE["voice_harsh_mean_min"]:
+        return [f"voice: 轻损 / 毒舌句狠度均分 {m} < {GATE['voice_harsh_mean_min']}"]
+    return []
 
 
 def _tts(s: dict, row: dict, out_dir: str, max_s: float = VS.MAX_S) -> dict:
@@ -710,11 +732,16 @@ def voice_v2_metrics(rows: list) -> dict:
     est = [float(m.get("est_s") or 0) for m in metas]
     tts = [r["tts"] for r in ok if isinstance(r.get("tts"), dict) and "seconds" in r["tts"]]
     praise_dead = praise_dead_plus = 0
+    praise_rows = praise_tone_dir = 0
     for r in ok:
         rep = rep_of(r["case"], r["lang"])
         ro = V2.roster(rep, r["lang"])
         tones = r["result"]["meta"].get("tones") or {}
+        fb0 = r["result"]["meta"].get("first_bad") or {}
         for x in ro["rows"]:
+            if x["tone"] == "praise":
+                praise_rows += 1
+                praise_tone_dir += fb0.get(x["id"]) == "tone_dir"
             if x["tone"] == "praise" and x["key"] in ro["table"]["max"].get("deaths", ()) and x["id"] in tones:
                 praise_dead += 1
                 praise_dead_plus += tones[x["id"]] == "+"
@@ -737,6 +764,8 @@ def voice_v2_metrics(rows: list) -> dict:
             "rank_claim_bad_first": round(sum(1 for d in fb for v in d.values() if v in RANK_WHY) / persons, 4),
             "praise_worst_death_rate": round(praise_dead_plus / praise_dead, 4) if praise_dead else None,
             "praise_worst_death_n": praise_dead,
+            # 夸档的人第一遍（pN）被判 tone_dir 的比例：「夸人顺带损对面」误拦的上限（PM 01-02：要压到 10% 以内，报告里必列）
+            "praise_tone_dir_first": round(praise_tone_dir / praise_rows, 4) if praise_rows else None, "praise_rows": praise_rows,
             "ready_ms_p50": _pct(ready, 50) if ready else None, "ready_ms_p95": _pct(ready, 95) if ready else None,
             "ready_ms_with_tts": len(ready), "text_ms_p50": _pct(text_ms, 50), "text_ms_p95": _pct(text_ms, 95),
             "best_one_line_rate": round(sum(1 for m in metas if m.get("best_one_line")) / len(ok), 4) if ok else 0.0,
@@ -925,6 +954,8 @@ def write_baseline(run_dir: str, force: bool = False) -> dict:
     if summary["fingerprint"] != fingerprint():
         raise SystemExit(f"这次跑的指纹 {summary['fingerprint']} 和现在的提示词 {fingerprint()} 不一样：重跑")
     bad = gate(summary)
+    if ((summary.get("totals") or {}).get("voice") or {}).get("v2"):
+        bad += gate_harsh(run_dir)                 # 【v5】狠度过线（§9）
     if bad and not force:
         raise SystemExit("没过线：\n  " + "\n  ".join(bad))
     listen = os.path.join(run_dir, "listen.json")
@@ -1141,7 +1172,7 @@ def main(argv=None) -> int:
     cr.add_argument("--max-rate", type=float, default=None, help="误拦率超过这个 → 退出码 1（PM 12-30：0.01）")
     jt = sub.add_parser("judge-tone", help="AI 语音 v2：40 道褒贬判定题，量判定层准确率（≥ 90% 才开 TONE_JUDGE_LIVE）")
     jt.add_argument("--out", default="")
-    hs = sub.add_parser("harsh", help="AI 语音 v2：先打 22 条定标，过了再给真跑的稿子逐句打狠度（只记不拦）")
+    hs = sub.add_parser("harsh", help="AI 语音 v2：先打 22 条定标，过了再给真跑的稿子逐句打狠度（≥ 2.3 过线；0 过 / 2 不到 / 3 定标不过要补跑）")
     hs.add_argument("run")
     hs.add_argument("--limit", type=int, default=60)
     hs.add_argument("--out", default="")
@@ -1165,6 +1196,10 @@ def main(argv=None) -> int:
         s = json.load(open(os.path.join(d, "summary.json"), encoding="utf-8"))
         bad = gate(s)
         print("过线" if not bad else "没过线：\n  " + "\n  ".join(bad))
+        vt = s["totals"].get("voice", {})
+        if vt.get("v2"):                           # PM 01-02：这三项每次都列出来
+            print(f"v2：夸档第一遍 tone_dir {vt.get('praise_tone_dir_first')}（{vt.get('praise_rows')} 人），"
+                  f"补位率 {vt.get('pool_fill_rate')}，结算到开口 p95 {vt.get('ready_ms_p95')} ms（{vt.get('ready_ms_with_tts')} 局念了）")
         jr = s["totals"].get("voice", {}).get("judge_skipped_rate")
         if jr is not None and jr > JUDGE_SKIP_REPORT:
             print(f"注意：语音的语义判定被跳过 {jr:.1%}，超过 {JUDGE_SKIP_REPORT:.0%}，要报 PM（不算没过线）")
@@ -1198,8 +1233,9 @@ def main(argv=None) -> int:
         print(json.dumps(r, ensure_ascii=False, indent=2))
         return 0
     elif a.cmd == "harsh":
-        print(json.dumps(harsh(a.run, a.limit, a.out), ensure_ascii=False, indent=2))
-        return 0
+        r = harsh(a.run, a.limit, a.out)
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        return 0 if r.get("pass") else (3 if r.get("calib_failed") else 2)
     elif a.cmd == "judge-replay":
         r = judge_replay(a.out, a.harm, v2=False if a.v1 else None)
         print(json.dumps(r, ensure_ascii=False, indent=2))

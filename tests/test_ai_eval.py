@@ -598,7 +598,8 @@ def test_blocklist_round5_still_catches(bad):
 def test_fingerprint_renders_every_case_and_target():
     """每一题都有中英语音 + 短评，外加「最近开头」两条（reviewer 第 6 轮：缩进错位让 13 题的短评提示词漏出指纹）。"""
     keys = set(E.rendered_prompts())
-    assert len(keys) == len(K.ids()) * 3 + 2 + 1           # AI 语音 v2：加一条「开了脏话开关」的语音提示词
+    assert len(keys) == len(K.ids()) * 3 + 2 + 2           # AI 语音 v2：粗口默认开（§7 v5），加中英各一条「关掉粗口」的语音提示词
+    assert {"noprofanity|zh|voice", "noprofanity|en|voice"} <= keys
     assert len(set(E.rendered_prompts(v1=True))) == len(K.ids_v1()) * 3 + 2
     for c in K.ids():
         assert {f"{c}|zh|voice", f"{c}|en|voice", f"{c}|zh|comments"} <= keys

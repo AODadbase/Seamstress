@@ -357,8 +357,10 @@ v2 的 AI 台词按人写：开场一句 → 中间几个人各 1～2 句 → �
   恢复 v2：删掉这一行（或写 `AI_VOICE_V2=1`）再重启，启动日志是「AI 语音：v2（AI_VOICE_V2=1）」。
   v1 和 v2 的提示词、校验、时长上限、播放时限完全分开，关掉 v2 不用重新跑评测。
 - 桌面端（自带机器人模式的软件）：`config.toml` 的 `[general]` 里写 `ai_voice_v2 = false` 就是 v1；要全体用户都回去，发一个小版本把默认值改成关。
-- 脏话开关 `AI_VOICE_PROFANITY`（默认关；桌面端隐藏设置 `ai_voice_profanity`）：写 `AI_VOICE_PROFANITY=1` 允许 AI 台词里带
-  「卧槽」「我靠」这类感叹词（只对语音，文字战报和短评照旧拦），骂人、叫人去死、人身攻击照样退回经典版。v1 下这个开关没用。
+- 脏话开关 `AI_VOICE_PROFANITY`（**默认开**，George 01-02 选了「带轻度粗口，再狠一档」；桌面端隐藏设置 `ai_voice_profanity`）：
+  AI 台词里可以带感叹用的「卧槽」「我靠」「妈的」，英文 damn / damn it / holy shit / oh shit / what the hell；只能单独成句或后面
+  紧跟逗号、叹号、句号，后面不能直接接人（「卧槽你」「妈的赵信」「damn you」「holy shit Malphite」照拦）；每局最多 3 个、每人最多 1 个。
+  只对语音，文字战报和短评照旧拦；骂人、叫人去死、人身攻击照样退回经典版。写 `AI_VOICE_PROFANITY=0` 再重启 = 不带脏字。v1 下这个开关没用。
 
 #### 只用听得懂的声音（2026-12-20 起，`VOICE_CLEAR_ONLY`，默认开）
 
@@ -477,7 +479,7 @@ espeak-ng（服务器自带的系统声音）念中文基本听不懂。现在�
 ## 修订记录
 
 - 2027-01 AI 语音 v2（`AI_VOICE_V2`，默认开）：每个人都点评一遍、最强 / 最坑多给几句、台词上限 40 秒、播放时限跟着台词长度走；
-  新增脏话开关 `AI_VOICE_PROFANITY`（默认关）。只是云端代码更新（`update.sh`），中转不用动。回滚步骤见上面「AI 语音 v2」一节。
+  新增脏话开关 `AI_VOICE_PROFANITY`（默认开，0 = 不带脏字）。只是云端代码更新（`update.sh`），中转不用动。回滚步骤见上面「AI 语音 v2」一节。
 
 - 2027-01-01 新增 `/语音`（`/voice`）：按服务器开关云端语音播报 + 每日 AI 语音上限。**上线顺序**（每一步单独做完都不会更差）：
   1. 合并 PR；2. GitHub › Actions › **Deploy relay**（新中转多了命令处理、`/cloud/voice_quota` 和 `/cloud/links` 里的 `settings`，

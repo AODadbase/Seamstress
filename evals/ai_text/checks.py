@@ -47,7 +47,7 @@ def voice2_flags(rep, lang: str, lines: dict) -> list:
         out.append("numbers")
     elif ai_numbers.check(text, lg, stats, loose=True):
         out.append("numbers_loose")
-    _bad, masked = V2.profanity(text, True) if lg == "zh" else (False, text)
+    _bad, masked = V2.profanity(text, True, lg)
     if ai_blocklist.hit(masked, names):
         out.append("blocklist")
     if VS.has_score_words(text):

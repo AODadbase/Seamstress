@@ -125,7 +125,7 @@ def settings(g: dict) -> dict:
     return {"mode": mode, "ds_key": ds if KEY_RE.match(ds) else "", "az_key": az if KEY_RE.match(az) else "",
             "region": region if REGION_RE.match(region) else "", "voice": voice if VOICE_RE.match(voice) else "",
             "cap": cap, "model": model, "v2": _flag(g.get("ai_voice_v2"), V2_DEFAULT),
-            "profanity": _flag(g.get("ai_voice_profanity"), False)}
+            "profanity": _flag(g.get("ai_voice_profanity"), True)}
 
 
 # AI 语音 v2 总开关（设计页 §14）：设置 `ai_voice_v2`（桌面端隐藏设置，只在 config.toml 里；云端 env AI_VOICE_V2 经 cloudbot 传进来），

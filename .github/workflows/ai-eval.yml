@@ -7,7 +7,8 @@ name: AI eval
 # - 每次最多发 MAX_REQUESTS 个请求：语音每题 15 条（= 3 次真跑取平均）+ 短评每题 5 条 + 短评重写 + 语义判定，约 1050 个、约 ¥1（带配音另加）。同一个 PR 新推送会取消旧的那次。
 # - AI 语音 v2（默认开）：语音每局最多 4 个请求（写词 + 判定 + 重写 + 重写的判定），20 题 × 中英 × 15 = 600 局，上限提到 3200；
 #   600 局 × 约 ¥0.012 ≈ ¥7.2，加短评和判定集约 ¥8 一次（不含 Azure）；
-#   另跑 judge-tone（40 道褒贬题）和 harsh（22 条定标 + 最多 60 局逐句打狠度，只记不拦），结果进日志和构件。
+#   另跑 judge-tone（40 道褒贬题，只记不拦）；harsh（22 条定标 + 最多 60 局逐句打狠度）在 Live run 里跑，
+#   【v5】轻损 / 毒舌句均分 ≥ 2.3 才算过线、才生成 BASELINE（定标不过 = 不出分，退出码 3，补跑）。
 on:
   pull_request:
     branches: [main]
@@ -92,6 +93,13 @@ jobs:
           code=$?
           set -e
           echo "ran=true" >> "$GITHUB_OUTPUT"
+          # 【v5】狠度过线（设计页 §9）：前面过了线才打分（省钱）；没过 / 定标不过 → 这次不生成 BASELINE
+          if [ $code -eq 0 ]; then
+            set +e
+            python tools/ai_eval.py harsh "$RUNNER_TEMP/ai-eval-run" --limit 60 --out "$RUNNER_TEMP/ai-eval-run/harsh.json"
+            code=$?
+            set -e
+          fi
           # 过线 → 顺手生成 BASELINE.json 放进构件（下载后提交到 evals/ai_text/BASELINE.json；带 listen.json 时先放回目录再生成）
           if [ $code -eq 0 ]; then
             python tools/ai_eval.py baseline "$RUNNER_TEMP/ai-eval-run"
@@ -111,7 +119,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ai-eval-run"
           python tools/ai_eval.py judge-replay --harm evals/ai_text/judge_blind_2.json --out "$RUNNER_TEMP/ai-eval-run/judge_replay.json"
       - name: Judge tone and harshness (AI voice v2)
-        # 判定层褒贬准确率（≥ 90% 才考虑把 TONE_JUDGE_LIVE 打开）和狠度打分（先过 22 条定标）；都只记不拦，不影响这次过不过线
+        # 判定层褒贬准确率（≥ 90% 才考虑把 TONE_JUDGE_LIVE 打开）：只记不拦。狠度 Live run 里没打过（前面没过线）就在这里补打一次，只记
         if: always() && steps.live.outputs.ran == 'true'
         env:
           PYTHONUTF8: "1"
@@ -121,7 +129,7 @@ jobs:
           d="$RUNNER_TEMP/ai-eval-run"
           mkdir -p "$d"
           python tools/ai_eval.py judge-tone --out "$d/judge_tone.json" || true
-          if [ -f "$d/records.jsonl" ]; then python tools/ai_eval.py harsh "$d" --limit 60 --out "$d/harsh.json" || true; fi
+          if [ -f "$d/records.jsonl" ] && [ ! -f "$d/harsh.json" ]; then python tools/ai_eval.py harsh "$d" --limit 60 --out "$d/harsh.json" || true; fi
       - name: Print results
         # 构件下载不方便时，直接从日志里拿 summary 和过线后生成的 BASELINE（提交进 evals/ai_text/BASELINE.json）
         if: always() && steps.live.outputs.ran == 'true'

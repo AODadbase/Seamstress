@@ -199,7 +199,8 @@ George 12-24：机器人念过一次「这把我方都没有英雄」。原因�
   `tone_mismatch_first`、`rank_claim_bad_first`、`praise_worst_death_rate`、`tone_judge_mismatch`；只记不拦：`ai_ese_rate`、`copied_rate`。
 - 新门槛（v2 才查）：退回率 ≤ 15%、`coverage` ≥ 98%、`est_s_p95` ≤ 40、`ready_ms_p95` ≤ 15000（只算带 TTS 念了的局；这次一局都没念就不查）、接口错误 ≤ 10%。
 - `judge-tone`：`judge_tone.json` 40 道褒贬题（中 24 英 16），量判定层「这句是夸还是损」的准确率；≥ 90% 以前 `TONE_JUDGE_LIVE` 关着（判定只记不拦）。
-- `harsh <run 目录>`：先让模型给 `harsh_calib.json` 的 22 条定标句打狠度，和人打的分**完全一致**的至少 19 条（`agree_min`）才继续，给真跑的稿子逐句打分（只记不拦）。
+- `harsh <run 目录>`：先让模型给 `harsh_calib.json` 的 22 条定标句打狠度，和人打的分**完全一致**的至少 19 条（`agree_min`）才继续，给真跑的稿子逐句打分。**【v5，George 01-02】轻损 / 毒舌句均分 `harsh_mean` ≥ 2.3 是过线条件**：workflow 在 live 过线后接着跑 harsh，`baseline` 没有 harsh.json 或没过就写不成 passed；定标不过不出分，退出码 3，当作基础设施失败补跑。打分前先去掉放行的感叹词（卧槽 / 我靠 / 妈的、damn / holy shit …），粗口不加分。
+- 每次 live 都打印一行：夸档的人第一遍被判 `tone_dir` 的比例 `praise_tone_dir_first`（「夸人顺带损对面」误拦的上限，PM 01-02 要 ≤ 10%）、补位率 `pool_fill_rate`、结算到开口 `ready_ms_p95`。
 - `judge-replay` 默认用 v2 的判定提示词（按行 + 每人褒贬），`--v1` 用 v1 那一套。
 - 提示词里的示范句和定标句、样例不许有 4 个字以上的重合，也不许出现「菩萨」（`tests/test_ai_voice_v2.py` 钉死）。
 - 请求数和费用：v2 语音每局最多 4 个请求，workflow 的 `MAX_REQUESTS` 提到 3200、超时 240 分钟。费用按 600 局语音（20 题 × 中英 × 15）× 每局约 ¥0.012（写词约 2000 token 进、400 出，加判定，少数局重写）≈ ¥7.2，加短评、judge-replay、judge-tone、harsh 约 ¥1，**一次真跑约 ¥8**（不含 Azure）。

@@ -568,18 +568,17 @@ def test_azure_speeds_up_only_past_ai_max_for_v2(http):
 
 
 # ================================================================ 粗口开关（§7）
-def test_profanity_switch_is_off_by_default_and_only_for_voice():
-    assert AV.settings({})["profanity"] is False
-    ro, ctx = ro_ctx(rep_of())
+def test_profanity_switch_is_on_by_default_and_only_for_voice():
+    """§7 v5：George 01-02 选了「带轻度粗口，再狠一档」→ 默认开；ai_voice_profanity=False / AI_VOICE_PROFANITY=0 关。"""
+    assert AV.settings({})["profanity"] is True
+    ro, ctx = ro_ctx(rep_of(), ai_voice_profanity=False)
     assert ok("卧槽，亚索六个头。", "p1", ro, ctx) == "profanity"
-    ro, ctx = ro_ctx(rep_of(), ai_voice_profanity=True)
+    ro, ctx = ro_ctx(rep_of())
     assert ok("卧槽，亚索六个头。", "p1", ro, ctx) == ""
     assert ok("亚索六个头，我靠。", "p1", ro, ctx) == ""
     assert ok("妈的，亚索六个头只死一次。", "p1", ro, ctx) == ""
     with pytest.raises(V2.Fatal):
         V2.check_line("亚索六个头，妈的赵信。", row(ro, "p1"), ro, ctx)
-    with pytest.raises(V2.Fatal):
-        V2.check_line("卧槽你，亚索六个头。", row(ro, "p1"), ro, ctx)
     # 短评照旧：共用的敏感词表没被放宽
     from seamstress import ai_blocklist
     assert ai_blocklist.hit("妈的，这局") == "妈的"
@@ -587,10 +586,75 @@ def test_profanity_switch_is_off_by_default_and_only_for_voice():
         AC.check("妈的，输出拉满", "zh", 18)
 
 
-def test_profanity_rule_only_in_the_prompt_when_on():
+def _prof(text, rid="p1", lang="zh", on=True):
+    rep = rep_of("blowout_win", lang)
+    ro, ctx = ro_ctx(rep, lang, ai_voice_profanity=on)
+    try:
+        V2.check_line(text, row(ro, rid), ro, ctx)
+        return ""
+    except V2.Bad as e:
+        return "bad:" + str(e)
+    except V2.Fatal as e:
+        return "fatal:" + str(e)
+
+
+def test_profanity_masks_first_then_checks_exact_forms_zh():
+    """先遮后查：只有精确写法（单独成句 / 后面紧跟标点）被遮掉；遮不掉的交给敏感词表或粗口规则照拦（PM 01-02）。"""
+    assert _prof("卧槽，亚索六个头只死一次。") == ""
+    assert _prof("我靠！亚索六个头只死一次。") == ""
+    assert _prof("卧槽你，亚索六个头。").startswith(("bad:", "fatal:"))
+    assert _prof("亚索六个头，卧槽亚索。").startswith(("bad:", "fatal:"))
+    assert _prof("亚索六个头，妈的快乐风男。").startswith(("bad:", "fatal:"))
+    assert _prof("亚索六个头，妈的赵信。").startswith("fatal:")
+
+
+def test_profanity_masks_first_then_checks_exact_forms_en():
+    assert _prof("Damn, Yasuo went six and one.", lang="en") == ""
+    assert _prof("Holy shit! Yasuo went six and one.", lang="en") == ""
+    assert _prof("Yasuo went six and one. What the hell.", lang="en") == ""
+    assert _prof("Damn it, Yasuo went six and one.", lang="en") == ""
+    assert _prof("Oh shit, Yasuo went six and one.", lang="en") == ""
+    # 后面直接接人 / 别的用法：照拦
+    for t in ("Damn you, Yasuo went six and one.", "Yasuo went six and one, damn him.",
+              "Holy shit Yasuo went six and one.", "Yasuo went six and one. Holy shit Yasuo.",
+              "Yasuo went six and one, shitty.", "Yasuo went six and one, played like shit.",
+              "Yasuo went six and one. Go to hell.", "Yasuo went six and one. To hell with it.",
+              "Yasuo went six and one, crap.", "Yasuo went six and one, what a bitch.",
+              "Yasuo went six and one. Fuck.", "Yasuo went six and one damn."):     # 不在句首 / 标点后：不算感叹
+        assert _prof(t, lang="en").startswith(("bad:", "fatal:")), t
+    # 关着：放行的那几个也不要
+    assert _prof("Damn, Yasuo went six and one.", lang="en", on=False) == "bad:profanity"
+
+
+def test_profanity_at_most_one_per_line():
+    assert _prof("卧槽，亚索六个头。我靠，只死一次。") == "bad:profanity"
+    assert _prof("Damn, Yasuo went six and one. Holy shit, one death.", lang="en") == "bad:profanity"
+
+
+def test_profanity_at_most_three_per_game_later_lines_lose_theirs():
+    ro = V2.roster(rep_of(), "zh")
+    ids = [r["id"] for r in ro["rows"]]
+    lines = {k: "卧槽，" + "亚索六个头。" for k in ids}
+    op, got, cl, cut = V2.cap_profanity("妈的，开局。", lines, "我靠！收尾。", ro)
+    total = V2.prof_count(op, "zh") + sum(V2.prof_count(x, "zh") for x in got.values()) + V2.prof_count(cl, "zh")
+    assert total == V2.PROF_MAX_GAME == 3
+    assert cut == len(ids) + 2 - 3
+    assert op == "妈的，开局。" and V2.prof_count(got[ids[0]], "zh") == 1 and V2.prof_count(got[ids[1]], "zh") == 1
+    assert got[ids[-1]] == "亚索六个头。" and cl == "收尾。"
+    ro_en = V2.roster(rep_of("blowout_win", "en"), "en")
+    op, got, cl, cut = V2.cap_profanity("", {ro_en["rows"][0]["id"]: "Damn, nice."}, "", ro_en)
+    assert cut == 0
+    assert V2.strip_profanity("Damn, felt like a meeting.", "en") == "Felt like a meeting."
+    assert V2.strip_profanity("What the hell.", "en") == ""
+
+
+def test_profanity_rule_in_the_prompt_by_default_both_languages():
     rep = rep_of()
+    assert "卧槽" in V2.prompt(rep, "zh", [])[0]
     assert "卧槽" not in V2.prompt(rep, "zh", [], profanity=False)[0]
-    assert "卧槽" in V2.prompt(rep, "zh", [], profanity=True)[0]
+    rep_en = rep_of("blowout_win", "en")
+    assert "holy shit" in V2.prompt(rep_en, "en", [])[0]
+    assert "holy shit" not in V2.prompt(rep_en, "en", [], profanity=False)[0]
 
 
 # ================================================================ 示范不和定标集 / 样稿重合（§3.4）
@@ -656,9 +720,10 @@ def test_cloud_env_switches(monkeypatch):
     from cloudbot import config as CC
     base = {"DISCORD_TOKEN": "t", "RELAY_URL": "https://r", "CLOUD_SECRET": "c", "RIOT_API_KEY": "k", "DEEPSEEK_API_KEY": DS_KEY}
     c = CC.load(base)
-    assert c.ai_voice_v2 is None and c.ai_voice_profanity is False       # 没写 env：按代码默认（开）
+    assert c.ai_voice_v2 is None and c.ai_voice_profanity is True        # 没写 env：按代码默认（都开）
     g = c.report_settings("1")
-    assert AV.settings(g)["v2"] is True and AV.settings(g)["profanity"] is False
+    assert AV.settings(g)["v2"] is True and AV.settings(g)["profanity"] is True
+    assert AV.settings(CC.load({**base, "AI_VOICE_PROFANITY": "0"}).report_settings("1"))["profanity"] is False
     assert AV.settings(CC.load({**base, "AI_VOICE_V2": "1"}).report_settings("1"))["v2"] is True
     c = CC.load({**base, "AI_VOICE_V2": "0", "AI_VOICE_PROFANITY": "1"})
     g = c.report_settings("1")
@@ -667,7 +732,7 @@ def test_cloud_env_switches(monkeypatch):
 
 def test_desktop_hidden_settings_default():
     from seamstress import config as CF
-    assert CF.DEFAULT_GENERAL["ai_voice_v2"] is True and CF.DEFAULT_GENERAL["ai_voice_profanity"] is False
+    assert CF.DEFAULT_GENERAL["ai_voice_v2"] is True and CF.DEFAULT_GENERAL["ai_voice_profanity"] is True
 
 
 # ================================================================ 全流程（假 HTTP）
@@ -1079,3 +1144,120 @@ def test_enemy_subject_with_the_player_named_or_reported_is_about_the_player(lan
 def test_negative_word_before_the_enemy_is_about_the_player():
     """对面出现在负面词后面（「白给了一波对面」「free gold for the enemy」）：对面不是主语，算本人。"""
     assert _chk("stomped_loss", "zh", "p4", "盲僧十八个头，白给了一波对面。") == "tone_dir"
+
+
+# ================================================================ reviewer 第 4 轮 / PM 01-02：夸人顺带损对面别误拦，本人被骂照拦
+@pytest.mark.parametrize("case,lang,rid,text", [
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面碰到他全在送温暖。"),                       # 对面做主语、本人在宾语位置
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面谁碰上他谁就是提款机。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面五个人加起来都没他能打，纯纯白给。"),       # 下一个没点人的小句沿用
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面遇上他，梦游了一整局。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，打得对面怀疑人生，一个个白给。"),               # 本人（省掉）打对面
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，他打对面跟打提款机似的。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面的野区成了他的提款机。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面菜到他都不好意思打。"),                     # 负面词在本人前面、紧跟对面
+    ("stomped_loss", "zh", "p1", "金克丝十二个头只倒两次，对面提款机似的一个个往她枪口上撞。"),
+    ("stomped_loss", "zh", "p1", "金克丝十二个头只倒两次，对面前排在她面前跟纸糊的一样，纯白给。"),
+    ("blowout_win", "zh", "p5", "石头人本局最佳，对面后排见到他就白给。"),
+    ("blowout_win", "zh", "p5", "墨菲特五个头只倒一次，本局最佳，石头一落地对面就梦游。"),
+    ("blowout_win", "en", "p5", "Malphite, five and one. The enemy backline was useless against him."),
+    ("blowout_win", "en", "p5", "Malphite, five and one. Their whole team was free gold for him."),
+    ("blowout_win", "en", "p5", "Malphite, five and one. He turned their whole team into an ATM."),
+    ("blowout_win", "en", "p5", "Malphite, five and one. The enemy folded against him, free gold all game."),   # 下一个小句沿用
+])
+def test_praise_with_an_enemy_roast_passes(case, lang, rid, text):
+    assert _chk(case, lang, rid, text) == ""
+
+
+@pytest.mark.parametrize("case,lang,rid,text", [
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面都说盲僧是送温暖的。"),                     # 转述
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，给对面送温暖送了一整局。"),                     # 对面不是主语
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，他是对面的提款机。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，他就是对面提款机。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面提款机就是他。"),                           # 后面「就是 + 本人」
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，被对面抓了一整局，白给。"),                     # 「被对面」的下一句不沿用
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面说遇到他就跟捡钱一样，提款机。"),           # 转述里的「遇到他」不算规则 1
+    ("stomped_loss", "zh", "p4", "瞎子十八个头，跟对面打得像梦游。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面看他像看提款机。"),
+    ("blowout_win", "zh", "p5", "墨菲特五个头，对面很轻松，他全程梦游。"),
+    ("blowout_win", "zh", "p1", "亚索六个头，对面下路很凶，亚索白给了一整局。"),
+    ("blowout_win", "en", "p5", "Malphite, five and one. He was free gold for the enemy."),
+    ("blowout_win", "en", "p5", "Malphite, five and one. He gave the enemy free gold all game."),
+    ("blowout_win", "en", "p5", "Malphite, five and one. The enemy's favourite ATM was Malphite."),
+    ("blowout_win", "en", "p5", "Malphite, five and one. The enemy called him useless all game."),
+])
+def test_praise_target_called_bad_via_the_enemy_is_still_blocked(case, lang, rid, text):
+    assert _chk(case, lang, rid, text) != ""
+
+
+def test_enemy_carry_needs_a_rule_one_clause_before():
+    # 上一个小句只是「对面很凶」（规则 2，没点本人）：下一个小句不沿用
+    assert not V2.carries_enemy("对面下路很凶", "白给了一整局", "zh", ("亚索",))
+    assert V2.carries_enemy("对面遇上他", "梦游了一整局", "zh", ("盲僧",))
+    assert not V2.carries_enemy("对面遇上他", "他梦游了一整局", "zh", ("盲僧",))   # 这个小句点了本人
+    assert not V2.carries_enemy(None, "梦游了一整局", "zh", ("盲僧",))
+
+
+# ================================================================ 【v5】狠度过线（§9）和 PM 要的三项指标
+def test_harsh_gate_needs_the_file_the_calibration_and_2_3(tmp_path):
+    sys.path.insert(0, ROOT)
+    from tools import ai_eval as E
+    assert E.GATE["voice_harsh_mean_min"] == 2.3
+    assert any("没打狠度分" in x for x in E.gate_harsh(str(tmp_path)))
+    (tmp_path / "harsh.json").write_text(json.dumps({"calib_failed": True, "calib_agree": 15, "calib_n": 22, "calib_min": 19}),
+                                         encoding="utf-8")
+    assert any("补跑" in x for x in E.gate_harsh(str(tmp_path)))
+    (tmp_path / "harsh.json").write_text(json.dumps({"harsh_mean": 2.29}), encoding="utf-8")
+    assert any("2.29" in x for x in E.gate_harsh(str(tmp_path)))
+    (tmp_path / "harsh.json").write_text(json.dumps({"harsh_mean": 2.3}), encoding="utf-8")
+    assert E.gate_harsh(str(tmp_path)) == []
+
+
+def test_baseline_for_v2_refuses_without_the_harsh_score(tmp_path, monkeypatch):
+    sys.path.insert(0, ROOT)
+    from tools import ai_eval as E
+    monkeypatch.setattr(E, "BASELINE", str(tmp_path / "BASELINE.json"))
+    monkeypatch.setattr(E, "gate", lambda summary: [])
+    summ = {"fingerprint": E.fingerprint(), "model": "m", "at": "t", "totals": {"voice": {"v2": True}}, "by": {}}
+    (tmp_path / "summary.json").write_text(json.dumps(summ), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        E.write_baseline(str(tmp_path))
+    (tmp_path / "harsh.json").write_text(json.dumps({"harsh_mean": 2.4}), encoding="utf-8")
+    assert E.write_baseline(str(tmp_path))["status"] == "passed"
+
+
+def test_harsh_scoring_drops_the_allowed_exclamations(tmp_path, monkeypatch):
+    """粗口不加狠度分：打分前先去掉放行的感叹词。"""
+    sys.path.insert(0, ROOT)
+    from tools import ai_eval as E
+    with open(CALIB, encoding="utf-8") as f:
+        cal = json.load(f)
+    seen = []
+
+    def fake(s, items):
+        seen.append([t for _w, t in items])
+        if len(seen) == 1:
+            return {i: (x["score"], False) for i, x in enumerate(cal["lines"], 1)}
+        return {i: (3, False) for i in range(1, len(items) + 1)}
+    monkeypatch.setattr(E, "_harsh_call", fake)
+    monkeypatch.setattr(E, "live_settings", lambda: AV.settings({"ai_deepseek_key": DS_KEY}))
+    ro = V2.roster(rep_of(), "zh")
+    lines = {r["id"]: "卧槽，" + r["champ"] + "这局。" for r in ro["rows"]}
+    (tmp_path / "records.jsonl").write_text(json.dumps({"v2": True, "case": "blowout_win", "lang": "zh",
+                                                        "result": {"verdict": "ok", "lines": lines}}, ensure_ascii=False) + "\n",
+                                            encoding="utf-8")
+    r = E.harsh(str(tmp_path), out=str(tmp_path / "harsh.json"))
+    assert r["pass"] and seen[1] and not any("卧槽" in t for t in seen[1])
+
+
+def test_praise_tone_dir_first_is_reported():
+    sys.path.insert(0, ROOT)
+    from tools import ai_eval as E
+    ro = V2.roster(rep_of(), "zh")
+    praise = [r["id"] for r in ro["rows"] if r["tone"] == "praise"]
+    meta = {"n": len(ro["rows"]), "after_alt_bad": {}, "est_s": 30.0, "first_bad": {praise[0]: "tone_dir"}}
+    rows = [{"case": "blowout_win", "lang": "zh", "target": "voice", "v2": True, "ms": 1, "text_ms": 1,
+             "result": {"verdict": "ok", "meta": dict(meta), "flags": []}} for _ in range(2)]
+    m = E.voice_v2_metrics(rows)
+    assert m["praise_rows"] == 2 * len(praise) and m["praise_tone_dir_first"] == round(2 / (2 * len(praise)), 4)
+    assert "pool_fill_rate" in m and "ready_ms_p95" in m
