@@ -320,15 +320,22 @@ def text_fit_lines(ty, s: str, maxw: float, lang: str, sizes=SLOT_U, weight=500)
 # ---------------------------------------------------------------- 负局一句话让开织唛（名人堂胶囊）
 # 铂金及以上的负局卡：织唛缝在信息条那条中线上（cv.meta_cy = 字标基线那一档），正好在一句话那一块的右下；r13 的一句话按整条宽排，
 # 长句的行尾压在胶囊下面（UI 评审 report-gif-impl-fidelity：「Sworn Bond」盖住 "ga(ve)" 和 "you."，英文最坏卡句点离胶囊 0–5 px）。
-# 规则：一句话的墨迹离胶囊（含下沿 1u 的影）≥ CAP_CLEAR_PX 导出 px；版面排不下就先换竖向位置（居中 → 顶齐 → 底齐；
-# 顶齐 = 第一行墨迹顶离「全队」那一行 ROAST_TOP_PX），
-# 再多折一行（断点规矩同 text_fit_lines：句子池的手工断点留着，另一处按 _ok_split 找），都不行才降一档字号。胶囊不动、刊头不加高。
+# 规则：一句话的墨迹离胶囊（含下沿 1u 的影）≥ CAP_CLEAR_PX 导出 px；第一行墨迹顶离「全队」那一行的墨迹 ≥ TEAM_GAP_PX（有没有胶囊都算，
+# r13 原排法两行大字居中时只有 16 px，看着贴在标签上：UI 评审 report-capsule-fix-blind 5/5）。
+# 字号不低于这张卡原排法字号的 ROAST_FLOOR（85%）：每一档字号先试完 1 → 2 → 3 行（每种行数先居中、再顶齐、再底齐），再降一档；
+# 到了下限还放不下 → 胶囊挪到「全队」那一行的右端（和「全队」同高同中线，信息条本来就给它留了宽），一句话按原字号排满整块。
+# 断点规矩同 text_fit_lines（句子池的手工断点留着，另一处按 _ok_split 找）。刊头不加高。
 CAP_CLEAR_PX = 8                       # 规格：离胶囊 ≥ 8 导出 px（≈ 2.7u）
 CAP_CLEAR_PAD = 3                      # 排版按画布墨迹量；导出缩一半（LANCZOS，支撑 3 导出 px）墨边最多外扩 3 导出 px，多留 3 px
 CAP_SHADOW = 1.0                       # 织唛下沿的影（report_skin.TAG["shadow"][0]，1u）也算胶囊
 ROAST_LINES_MAX = 3
-ROAST_TOP_PX = 13                      # 换了位置的一句话：第一行墨迹顶离织唛「全队」那一行（top）≥ 13 导出 px（≈ 4.3u）。
-#   r13 原排法（竖向居中）池里最近 4.26u；动效（report_motion）量静态余量要「外扩 2.5 px 后离别的墨迹 ≥ 9 px」= 11.5 px，再留 1.5 px
+TEAM_GAP_PX = 32                       # 规格：一句话第一行墨迹顶离「全队」那一行墨迹底 ≥ 32 导出 px（≈ 标签高的一半）。量法同评审：
+#   导出图上墨迹边缘（覆盖 ≥ 50%）那一行；main 上评审量的 16 px（TEAM 底 y=71、评语顶 y=87）这样量是 15
+ROAST_TOP_PX = TEAM_GAP_PX             # 排版用：第一行的墨迹框（_ink_box，外扩 1 画布 px）顶离 top（「全队」织唛下沿）32 px
+ROAST_FLOOR = .85                      # 字号下限 = 原排法字号 × .85（评委 4/5「宁可换行，不要缩字」）
+ROAST_BOTTOM_PAD = 9.0                 # 一句话那一块的下沿 = 横幅高 − 9u（_slot 的 bottom，r13 原样）
+ROAST_FOOT_PX = 26                     # 换了排法的一句话：最后一行墨迹底离横幅下沿 ≥ 26 导出 px。动效（report_motion 负局块印）往下挤出
+#   12 px 灰块、离障碍 ≥ 9 px，再加缩图墨边 3 + 2：离得更近的卡块印退化（真句子池 304 张里量过：21–24.5 px 的 27 张全退化，≥ 27 px 的 0 张）
 
 
 def cap_keep(cv, F, x1) -> tuple | None:
@@ -339,6 +346,14 @@ def cap_keep(cv, F, x1) -> tuple | None:
     bx0, by0, bx1, by1 = RS.tag_box(cv, F["fam"], x1, None)
     c = (CAP_CLEAR_PX + CAP_CLEAR_PAD) / C.SCALE
     return (bx0 - c, by0 - c, bx1 + c, by1 + CAP_SHADOW + c)
+
+
+def team_move(keep, dy: float, top: float) -> tuple:
+    """胶囊挪到「全队」那一行的右端（中线从信息条 by 挪到 ym，dy = ym − by；右缘、宽都不变）→ (挪过去的 keep, 那一行墨迹的下沿)。
+    下沿 = max(top =「全队」织唛下沿, 胶囊框下沿)：一句话离它 ≥ ROAST_TOP_PX（和「全队」同高，就是 top）。胶囊下沿那 1u 的影很淡
+    （横幅色压暗 45%，导出图上墨迹边缘量不到），只算进 keep：离影 ≥ CAP_CLEAR_PX 由 keep 管。"""
+    k2 = (keep[0], keep[1] + dy, keep[2], keep[3] + dy)
+    return k2, max(top, k2[3] - (CAP_CLEAR_PX + CAP_CLEAR_PAD) / C.SCALE - CAP_SHADOW)
 
 
 def _ink_box(ty, s: str, u: float, weight: int = 500) -> tuple:
@@ -394,8 +409,9 @@ def _splits(s: str, n: int, mark):
 
 
 def roast_fit_clear(ty, s: str, x0: float, x1: float, top: float, bottom: float, lang: str, sizes, keep,
-                    weight: int = 500) -> dict | None:
-    """一句话在 [x0, x1] × [top, bottom] 里排，墨迹不进 keep。返回 {"lines", "u", "cys", "how", "anchor"}；排不下 → None。
+                    weight: int = 500, gap_top: float | None = None, foot: float | None = None) -> dict | None:
+    """一句话在 [x0, x1] × [top, bottom] 里排，墨迹不进 keep（None = 没有胶囊），第一行墨迹顶离 gap_top（默认 top）≥ ROAST_TOP_PX。
+    返回 {"lines", "u", "cys", "how", "anchor"}；排不下 → None。sizes = 调用方给的字号（已经按下限截过）。
     顺序：字号从大到小；每一档先少折行（1 → 2 → 3 行），每种行数先试竖向居中（r13 原排法）、再顶齐、再底齐；
     同一种摆法里断法按「各行占可用宽度的比例尽量一样」排（标点后断、两边不太悬殊的优先，同 text_fit_lines）。
     有手工断点：先只用带它的断法，所有字号都不行再放开（同 text_fit_lines）。"""
@@ -424,12 +440,16 @@ def roast_fit_clear(ty, s: str, x0: float, x1: float, top: float, bottom: float,
 
     def cap(t, cy, u):
         """这一行在 cy 上可用的宽：墨迹的上下碰到 keep 那几行 → 只到 keep 左边；否则整条宽。"""
+        if keep is None:
+            return full
         _l, t_, _r, b_ = box(t, u)
         return full if (cy + b_ <= keep[1] or cy + t_ >= keep[3]) else narrow
 
     def room(t, cy, u):
         """放得下：排版宽 ≤ 整条宽；碰到 keep 那几行的，墨迹右缘还要在 keep 左边。"""
         return W(t, u) <= full and (cap(t, cy, u) == full or x0 + box(t, u)[2] <= keep[0])
+    if keep is None:
+        hit = lambda t, cy, u: False                                # noqa: E731
     mark = None
     try:
         from . import roast
@@ -437,8 +457,8 @@ def roast_fit_clear(ty, s: str, x0: float, x1: float, top: float, bottom: float,
     except Exception:
         log.warning("句子池断点表读不到，按宽度平衡断行", exc_info=True)
     full = x1 - x0
-    narrow = keep[0] - x0
-    gap = ROAST_TOP_PX / C.SCALE
+    narrow = (keep[0] - x0) if keep else full
+    gap = ROAST_TOP_PX / C.SCALE + ((top if gap_top is None else gap_top) - top)   # 都从 top 量：gap_top 更低就多让一截
     for marks in ((mark, None) if mark else (None,)):
         for u in sizes:
             lh = round(u * 1.14, 1)
@@ -452,7 +472,7 @@ def roast_fit_clear(ty, s: str, x0: float, x1: float, top: float, bottom: float,
                     for lines in _splits(s, n, marks if n > 1 else None):
                         if anchor == "mid":
                             c0 = mid
-                        elif anchor == "top":                 # 第一行的墨迹顶正好在 top + ROAST_TOP_PX
+                        elif anchor == "top":                 # 第一行的墨迹顶正好在 gap_top + ROAST_TOP_PX
                             c0 = top + gap - box(lines[0], u)[1]
                         else:
                             c0 = bottom - u * .55 - span
@@ -460,6 +480,8 @@ def roast_fit_clear(ty, s: str, x0: float, x1: float, top: float, bottom: float,
                         if cys[0] - u * .55 < top - 1e-6 or cys[-1] + u * .55 > bottom + 1e-6:
                             continue
                         if cys[0] + box(lines[0], u)[1] < top + gap - 1e-6:
+                            continue
+                        if foot is not None and max(cy + box(t, u)[3] for t, cy in zip(lines, cys)) > foot + 1e-6:
                             continue
                         if anchor != "mid" and abs(c0 - mid) < 1e-6:
                             continue
@@ -958,10 +980,16 @@ def _meta_parts(head):
     return list(head.get("l1") or []), list(head.get("l2") or [])
 
 
-def roast_layout(ty, roast, lang, tx0, x1, top, bottom, sizes, keep=None) -> dict:
+def roast_layout(ty, roast, lang, tx0, x1, top, bottom, sizes, keep=None, move=None) -> dict:
     """横幅上的一句话（game 负局）：排在 [tx0, x1] × [top, bottom] 里，返回 text_fit_lines 的结果 + "cys"（每行墨迹中线）。
-    r13 原排法：逐级字号 text_fit_lines，竖向居中，上下放得下就用。keep = 织唛外框放大安全距（cap_keep；没有织唛 = None）：
-    原排法的墨迹碰不到 keep 就照原样（逐位不变）；碰到 → _roast_clear。"""
+    r13 原排法：逐级字号 text_fit_lines，竖向居中，上下放得下就用。keep = 织唛外框放大安全距（cap_keep；没有织唛 = None）。
+    原排法的墨迹碰不到 keep、第一行离「全队」那一行（top）≥ ROAST_TOP_PX → 照原样（逐位不变）。否则按顺序（换了排法的都要
+    最后一行墨迹底离横幅下沿 ≥ ROAST_FOOT_PX，给动效的块印留地方）：
+    1. 同样几行、同样字号整块往下挪到离 top 正好 ROAST_TOP_PX（只差这一条、又不碰 keep 时）；
+    2. roast_fit_clear，字号 = 原排法字号往下到 ROAST_FLOOR（每档先多折行再缩）；
+    3. 有胶囊：胶囊挪到「全队」那一行右端（move = (挪过去的 keep, 那一行墨迹的下沿)），一句话同样从原字号排起 → "moved"；
+    4. 都不行（句子池里没有，AI 现生成的超长句）：下限以下的字号（胶囊不挪）→ _roast_clear 的兜底。
+    结果带 "u0"（原排法字号）；挪了胶囊带 "moved" = True。"""
     for cut in range(len(sizes)):
         fit = text_fit_lines(ty, roast, x1 - tx0, lang, sizes[cut:])
         u = fit["u"]
@@ -970,18 +998,37 @@ def roast_layout(ty, roast, lang, tx0, x1, top, bottom, sizes, keep=None) -> dic
         cys = [(top + bottom) / 2 + (i - (n - 1) / 2) * lh for i in range(n)]
         if cys[0] - u * .55 >= top and cys[-1] + u * .55 <= bottom:
             break
-    if keep and any(_ink_hits(ty, tx0, cy, ln, u, keep) for ln, cy in zip(fit["lines"], cys)):
-        return _roast_clear(ty, roast, tx0, x1, top, bottom, lang, sizes, keep)
-    return dict(fit, cys=cys)
+    gap = ROAST_TOP_PX / C.SCALE
+    foot = bottom + ROAST_BOTTOM_PAD - ROAST_FOOT_PX / C.SCALE   # 最后一行墨迹底的下限（只管换了排法的）
+    hits = lambda cs, kp: kp and any(_ink_hits(ty, tx0, cy, ln, u, kp) for ln, cy in zip(fit["lines"], cs))   # noqa: E731
+    ink_top = _ink_box(ty, fit["lines"][0], u)[1]
+    if cys[0] + ink_top >= top + gap - 1e-6 and not hits(cys, keep):
+        return dict(fit, cys=cys)
+    u0 = u
+    if not hits(cys, keep):                                    # 只是离「全队」太近：整块往下挪，字号、断行都不动
+        down = [cy + top + gap - (cys[0] + ink_top) for cy in cys]
+        if (down[-1] + u * .55 <= bottom + 1e-6 and not hits(down, keep)
+                and max(cy + _ink_box(ty, ln, u)[3] for ln, cy in zip(fit["lines"], down)) <= foot + 1e-6):
+            return dict(fit, cys=down, anchor="top", u0=u0)
+    floor = [v for v in sizes if v <= u0 and v >= ROAST_FLOOR * u0 - 1e-6]
+    got = roast_fit_clear(ty, roast, tx0, x1, top, bottom, lang, floor, keep, foot=foot)
+    if got:
+        return dict(got, u0=u0)
+    if keep and move:
+        got = roast_fit_clear(ty, roast, tx0, x1, top, bottom, lang, floor, move[0], gap_top=move[1], foot=foot)
+        if got:
+            return dict(got, u0=u0, moved=True)
+    fit = _roast_clear(ty, roast, tx0, x1, top, bottom, lang, [v for v in sizes if v <= u0], keep)
+    return dict(fit, u0=u0)
 
 
 def _roast_clear(ty, roast, tx0, x1, top, bottom, lang, sizes, keep) -> dict:
-    """一句话（r13 横幅）让开织唛：roast_fit_clear；整句怎么都排不下（句子池里没有这种句子，AI 现生成的超长句）→ 每一行都按
-    胶囊左边的宽排（最小字号两行，放不下照 _safe_lines 截断），竖向居中。"""
+    """roast_fit_clear（不设下限）；整句怎么都排不下 → 每一行都按胶囊左边的宽排（最小字号，放不下照 _safe_lines 截断），竖向居中。"""
     fit = roast_fit_clear(ty, roast, tx0, x1, top, bottom, lang, sizes, keep)
     if fit is None:
-        log.info("一句话让开织唛排不下，整句按胶囊左边的宽排：%s", roast)
-        fit = dict(text_fit_lines(ty, roast, keep[0] - tx0 - sizes[-1] * .25, lang, sizes[-1:]), anchor="mid")
+        log.info("一句话排不下（让开织唛 / 离「全队」那一行），按最小字号排：%s", roast)
+        right = (keep[0] - tx0) if keep else (x1 - tx0)
+        fit = dict(text_fit_lines(ty, roast, right - sizes[-1] * .25, lang, sizes[-1:]), anchor="mid")
         lh = round(fit["u"] * 1.14, 1)
         n = len(fit["lines"])
         fit["cys"] = [(top + bottom) / 2 + (i - (n - 1) / 2) * lh for i in range(n)]
@@ -1009,8 +1056,12 @@ def _slot(cv, head, lang, x0, xm, x1, by, base_y, F, sizes=SLOT_U):
         cv.text(mx, ym, meta, xs, muted, "num")
         F["meta"] = (mx, ym, mx + ty.width(meta, xs, "num"))
         tx0 = x0
-        top, bottom = ym + 10.0, F["H"] - 9.0
-        fit = roast_layout(ty, roast, lang, tx0, x1, top, bottom, sizes, F.get("cap_keep"))
+        top, bottom = ym + 10.0, F["H"] - ROAST_BOTTOM_PAD
+        keep = F.get("cap_keep")
+        fit = roast_layout(ty, roast, lang, tx0, x1, top, bottom, sizes, keep, keep and team_move(keep, ym - by, top))
+        if fit.get("moved"):
+            cv.meta_cy = ym                                # report_skin._tag 在 frame 里按 cv.meta_cy 画织唛
+            F["cap_moved"] = True
         u, cys = fit["u"], fit["cys"]
         ink = F.get("roast_to")                            # 动效（report_motion）：这几行画到另一张图层上，横幅上不画
         for ln, cy in zip(fit["lines"], cys):

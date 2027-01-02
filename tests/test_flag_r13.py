@@ -201,11 +201,13 @@ def test_banner_text_contrast():
         assert _contrast(lose["text2"], band) >= 4.5 and _contrast(lose["muted"], band) >= 4.5
 
 
-@pytest.mark.parametrize("lang,roast", [("zh", ZH15), ("en", EN34)])
-def test_lose_roast_is_the_32u_headline(lang, roast):
+@pytest.mark.parametrize("lang,roast,n", [("zh", ZH15, 1), ("en", EN34, 2)])
+def test_lose_roast_is_the_32u_headline(lang, roast, n):
+    """一句话还是横幅的大标题：原排法 32u 两行；离「全队」那一行 ≥ 32 导出 px（report_flag.TEAM_GAP_PX）以后刊头高不变，
+    两行 32u 放不下 → 30u（32u 的 94%，在 85% 下限以内；中文 30u 一行放得下，英文还是两行），整句不截断。"""
     cv, info, _ = _card("lose", lang, roast)
     sl = cv.flag["slot"]
-    assert sl["kind"] == "roast" and sl["u"] == 32 and len(sl["lines"]) == 2
+    assert sl["kind"] == "roast" and sl["u"] == 30 and sl["fit"]["u0"] == 32 and len(sl["lines"]) == n
     assert "".join(sl["lines"]).replace(" ", "") == roast.replace(" ", "")
     assert info["h"] <= 720
 
