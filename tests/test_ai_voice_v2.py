@@ -489,7 +489,7 @@ def test_play_deadline_is_audio_plus_overhead_for_v2_only():
 
 def test_forty_second_script_survives_the_worst_case_on_a_fake_gateway(monkeypatch):
     """每一步都卡到上限附近（认领、进频道、等加密），40 秒的稿子照样念完；固定 40 秒的旧时限会超时。时间按比例缩小（k）。"""
-    k = 0.02
+    k = 0.1                                                         # 0.02 在慢的 macOS 机器上只剩 0.16 秒余量，线程计时抖一下就超时；0.1 留 0.8 秒
     for n in ("CLAIM_S", "CONNECT_S", "DAVE_WAIT_S", "LEAVE_S", "SLACK_S"):
         monkeypatch.setattr(V, n, getattr(V, n) * k)
 
