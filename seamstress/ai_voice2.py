@@ -37,6 +37,10 @@ TEXT_TIMEOUT_S = 10.0               # 单次写词调用的上限（v1 是 8）
 TEXT_PHASE_S = 13.0                 # 写词阶段（第一次 + 判定 + 重写 + 再判定）共用的截止时间
 AI_BUDGET_S = TEXT_PHASE_S + AI.TTS_TIMEOUT_S     # 23 秒：写词阶段 + 配音阶段
 REWRITE_MIN_S = 2.0                 # 剩余时间不到这么多就不重写（和 AI 短评同一个数）
+# 每行的长度上限（中文按汉字、英文按词）。第一次真跑（01-02，600 局）有 356 局砍完还超 40 秒：提示词只给了全段「约 31 秒」，
+# 模型照样写到 40 秒以上（和 v1 一样，目标给多少就超出五成左右）。改成每行给硬上限，5 人局合计约 125 字 ≈ 31 秒。
+ROW_CAP = {"zh": {"mid": 15, "top": 32, "afk": 12, "edge": 10}, "en": {"mid": 9, "top": 18, "afk": 7, "edge": 6}}
+ROW_HARD = 2.0                      # 一行超过上限的这么多倍 → 这一行作废（row_long），先换备选，再重写；不拖垮整段
 POOL_MAX_SHARE = 0.5                # 要补位的人超过一半 → 整段经典版
 TONE_JUDGE_LIVE = False             # N2 判定层：40 道褒贬判定题准确率 ≥ 90%（tools/ai_eval.py judge-tone）才打开；之前只记指标
 
@@ -47,7 +51,25 @@ EN_CLAUSE = re.compile(r"[^,;.!?:]+")
 
 
 class Bad(Exception):
-    """这一行不合格；str(e) = 原因码（重写时告诉模型）。"""
+    """这一行不合格；str(e) = 原因码（重写时告诉模型）；sub = 评测用的细分（哪类排名说法错了），只有原因码，不带台词。"""
+
+    def __init__(self, code: str, sub: str = ""):
+        super().__init__(code)
+        self.sub = sub or code
+
+
+def claim_sub(c: tuple) -> str:
+    """一条说法的细分码（评测统计 rank 类错在哪）：rank:维度:max/min:team/all、zero、multi3、mvp、excl、conv:op……"""
+    k = c[0]
+    if k == "rank":
+        return f"rank:{c[1]}:{c[2]}:{c[3]}"
+    if k == "multi":
+        return f"multi{c[1]}"
+    if k == "conv":
+        return f"conv:{c[1]}"
+    if k == "excl":
+        return f"excl:{c[1] or 'any'}"
+    return k
 
 
 class Fatal(Exception):
@@ -58,6 +80,24 @@ class Fatal(Exception):
 def target_s(rows: list) -> float:
     n = sum(AFK_WEIGHT if r["role"] == "afk" else 1.0 for r in rows)
     return min(AI_MAX_S, BASE_S + PER_S * n)
+
+
+def _cap_key(role: str) -> str:
+    return "top" if role in ("best", "worst") else ("afk" if role == "afk" else "mid")
+
+
+def row_cap(role: str | None, lg: str) -> int:
+    """这一行的长度上限（role=None：open / close）。"""
+    return ROW_CAP["zh" if lg == "zh" else "en"]["edge" if role is None else _cap_key(role)]
+
+
+def units(text: str, lg: str) -> int:
+    """长度：中文数汉字，英文数词。"""
+    return len(AI._CJK_RE.findall(str(text or ""))) if lg == "zh" else len(re.findall(r"[A-Za-z0-9']+", str(text or "")))
+
+
+def budget_units(rows: list, lg: str) -> int:
+    return sum(row_cap(r["role"], lg) for r in rows) + 2 * row_cap(None, lg)
 
 
 def alias_of(p) -> str:
@@ -268,8 +308,9 @@ SYSTEM = {
            "规则：\n"
            "1. 每人一个键 pN，编号就是念的顺序（已经排好：中间的人、最强、最坑、挂机），照着写，别调换。每个 pN 再给一句备选 pNb：换个角度的一句，不是换个词。\n"
            "2. 每个 pN 的第一句必须点到这个人：用给出的称呼、英雄名，或者你有把握的英雄外号；不许用「他」「她」「这位」起头。后面的句子可以用「他」。\n"
-           "3. 句数：标了「压轴」的人写 2 到 3 句；其余每人 1 句；挂机的人 1 句。open 给整局定性 1 句，close 收尾 1 句。"
-           "全段约 {sec} 秒（约 {chars} 个汉字），最长不超过 {max_sec} 秒。\n"
+           "3. 句数和长度是硬规定，超了会被删句或整段作废：标了「压轴」的人写 2 句，最多 3 句，合计不超过 {top} 字；"
+           "其余每人 1 句，不超过 {mid} 字；挂机的人 1 句，不超过 {afk} 字；open 给整局定性 1 句、close 收尾 1 句，各不超过 {edge} 字。"
+           "全段合计不超过 {chars} 个汉字（约 {sec} 秒，硬上限 {max_sec} 秒）。宁可短、别写长：短句才狠。\n"
            "4. 要狠：每句都落在这个人这局的一件具体的事上（击杀、死亡、助攻、给出的排名说法、称号、挂机），换个人就不成立；"
            "损就损到底，不找补。不鼓励、不安慰、不展望下一把。\n"
            "5. 按每个人的「语气」说：\n{tone_guide}"
@@ -296,8 +337,11 @@ SYSTEM = {
            "Give each pN one alternate line pNb from a different angle, not a reworded copy.\n"
            "2. The first sentence of every pN must name that player: the given name, the champion, or a nickname you're sure of. "
            "Never start with he / she / they. Later sentences may use he / she.\n"
-           "3. Length: players marked 'closer' get 2 to 3 sentences; everyone else 1; AFK players 1. 'open' sums up the game in one "
-           "sentence, 'close' is one closing line. About {sec} seconds in total (about {words} words), never over {max_sec} seconds.\n"
+           "3. Sentence counts and lengths are hard limits; going over gets lines cut or the whole thing thrown out. Players marked "
+           "'closer' get 2 sentences, at most 3, {top} words max in total; everyone else 1 sentence, {mid} words max; AFK players 1 "
+           "sentence, {afk} words max; 'open' sums up the game and 'close' is a closing line, one sentence each, {edge} words max. "
+           "The whole thing stays under {words} words (about {sec} seconds; hard cap {max_sec} seconds). Shorter beats longer: short "
+           "lines hit harder.\n"
            "4. Be harsh: every sentence lands on one concrete thing from this player's game (kills, deaths, assists, a given team "
            "ranking, the title, AFK) so it wouldn't fit anyone else. Roast all the way, no softening, no encouragement, no comfort, no "
            "'next game'.\n"
@@ -348,9 +392,12 @@ def prompt(rep, lang: str, recent: list | None = None, ro: dict | None = None, p
     lg = "zh" if lang == "zh" else "en"
     ro = ro or roster(rep, lg)
     rows, prof = ro["rows"], ro["prof"]
-    sec = target_s(rows)
-    n = AI.budget_chars(lg, sec)
-    system = SYSTEM[lg].format(persona=PERSONA[lg], fmt=_fmt(rows), sec=int(sec), chars=n, words=n, max_sec=int(AI_MAX_S),
+    n = budget_units(rows, lg)
+    cap = ROW_CAP[lg]
+    nsent = len(rows) + 2 + sum(1 for r in rows if r["role"] in ("best", "worst"))
+    sec = round(n / (VS.ZH_CPS if lg == "zh" else VS.EN_WPS) + 0.32 * nsent)
+    system = SYSTEM[lg].format(persona=PERSONA[lg], fmt=_fmt(rows), sec=sec, chars=n, words=n, max_sec=int(AI_MAX_S),
+                               top=cap["top"], mid=cap["mid"], afk=cap["afk"], edge=cap["edge"],
                                tone_guide=TONE_GUIDE[lg], ban=AI._ban_text(lg), mode_rule=AI.MODE_RULE[lg][prof].replace("10. ", "9. "),
                                profanity=PROFANITY_RULE[lg] if profanity else "", contrast=contrast(lg, getattr(rep, "game_id", "")))
     team_line = str((rep.team_comment or {}).get(lg) or "").strip() if not rep.win else ""
@@ -362,7 +409,7 @@ def prompt(rep, lang: str, recent: list | None = None, ro: dict | None = None, p
                  f"要点评 {len(rows)} 人，按念的顺序："]
         for r in rows:
             bits = [f"称呼：{r['call']}"] + ([f"英雄：{r['champ']}"] if r["champ"] and r["champ"] != r["call"] else []) + \
-                   [f"语气：{TONE_NAME['zh'][r['tone']]}"]
+                   [f"语气：{TONE_NAME['zh'][r['tone']]}", f"限 {row_cap(r['role'], 'zh')} 字"]
             if r["afk"]:
                 bits.append("全程挂机")
             else:
@@ -384,7 +431,7 @@ def prompt(rep, lang: str, recent: list | None = None, ro: dict | None = None, p
                  f"{len(rows)} players to cover, in speaking order:"]
         for r in rows:
             bits = [f"name: {r['call']}"] + ([f"champion: {r['champ']}"] if r["champ"] and r["champ"] != r["call"] else []) + \
-                   [f"tone: {TONE_NAME['en'][r['tone']]}"]
+                   [f"tone: {TONE_NAME['en'][r['tone']]}", f"max {row_cap(r['role'], 'en')} words"]
             if r["afk"]:
                 bits.append("AFK the whole game")
             else:
@@ -412,7 +459,8 @@ WHY = {
            "tone_dir": "语气方向不对：照给的语气写（夸的别损，轻损和毒舌别夸）",
            "tone_judge": "整体听起来和给的语气相反：照给的语气写",
            "first_name": "第一句没点到这个人：第一句要带他的称呼或英雄名",
-           "sentences": "句数不够：标了压轴的人要写 2 到 3 句",
+           "sentences": "句数不够：标了压轴的人要写 2 句（最多 3 句）",
+           "row_long": "太长了：照给出的字数上限写，宁可短",
            "facts": "和这局的数据矛盾（输赢、有没有英雄）",
            "champ": "提到了这局没有的英雄：只说给出的英雄",
            "mode": "不合这个模式的规矩",
@@ -430,7 +478,8 @@ WHY = {
            "tone_dir": "wrong direction: follow the given tone (don't roast praise, don't praise tease / roast)",
            "tone_judge": "the line reads opposite to the given tone",
            "first_name": "the first sentence doesn't name the player",
-           "sentences": "too few sentences: closers need 2 to 3",
+           "sentences": "too few sentences: closers need 2 (at most 3)",
+           "row_long": "too long: stay under the given word limit, shorter is better",
            "facts": "contradicts the game (result, champions)",
            "champ": "mentions a champion who wasn't in this game",
            "mode": "breaks this mode's rules",
@@ -1098,6 +1147,8 @@ def check_line(text, row: dict | None, ro: dict, ctx: dict) -> str:
     lg = ro["lg"]
     rows = ro["rows"]
     s = basic(text, lg)
+    if units(s, lg) > ROW_HARD * row_cap(row["role"] if row else None, lg):
+        raise Bad("row_long")
     if VS.has_score_words(s):
         raise Bad("score_words")
     bad_prof, masked = profanity(s, ctx.get("profanity", True), lg, ctx["names"])
@@ -1142,7 +1193,7 @@ def check_line(text, row: dict | None, ro: dict, ctx: dict) -> str:
         orefs = by_id[who[0]]["refs"] if len(who) == 1 else ()
         cs = claims(cl, lg, sent, kd=kd_line if mine else None, they_self=they_self, refs=orefs)
         if row is None and any(c[0] != "afk" for c in cs):
-            raise Bad("rank")                  # open / close 不许排名说法；说有人挂机可以，但要有人真挂机
+            raise Bad("rank", "edge:" + next(claim_sub(c) for c in cs if c[0] != "afk"))                  # open / close 不许排名说法；说有人挂机可以，但要有人真挂机
         for c in cs:
             if row is None and not who:
                 if not any(r["afk"] for r in rows):
@@ -1151,7 +1202,7 @@ def check_line(text, row: dict | None, ro: dict, ctx: dict) -> str:
             for rid in who:
                 why = claim_ok(c, by_id[rid]["p"], ro)
                 if why:
-                    raise Bad(why)
+                    raise Bad(why, claim_sub(c))
         if len(who) == 1:                      # 两个人的小句：词表层跳过，交给判定层
             carry = carries_enemy(prev_cl, cl, lg, orefs)
             pos, neg, worst = lexicon_dir(cl, lg, cs, orefs, carry)
@@ -1178,7 +1229,7 @@ def context(rep, ro: dict, s: dict) -> dict:
 def grade(d: dict, ro: dict, ctx: dict, only=None, alt: bool = True) -> dict:
     """一份回复 → {"lines": {id: 这一行}, "bad": {id: 原因码}, "alt": [用了备选的 id], "short": [句数不够的 id]}。
     最强 / 最坑句数不够（备选只有一句）：这一行先留着，但记进 bad 要重写；重写也没补上就接受一句（§6 第三步）。"""
-    out = {"lines": {}, "bad": {}, "alt": [], "short": [], "first": {}}
+    out = {"lines": {}, "bad": {}, "alt": [], "short": [], "first": {}, "first_sub": {}}
     for r in ro["rows"]:
         if only is not None and r["id"] not in only:
             continue
@@ -1194,6 +1245,7 @@ def grade(d: dict, ro: dict, ctx: dict, only=None, alt: bool = True) -> dict:
             except Bad as e:
                 if i == 0:
                     why0 = out["first"][r["id"]] = str(e)
+                    out["first_sub"][r["id"]] = getattr(e, "sub", str(e))
                 continue
             out["lines"][r["id"]] = got
             if i:
@@ -1233,8 +1285,10 @@ def join(parts: list, lg: str) -> str:
     return ("" if lg == "zh" else " ").join(parts).strip()
 
 
-def assemble(opening: str, lines: dict, closing: str, ro: dict) -> tuple:
-    """按念的顺序拼，超过 AI_MAX_S 按 §5.1 的顺序砍。→ (文字, 砍了几刀)；砍完还超抛 Fatal("text_too_long")。"""
+def assemble(opening: str, lines: dict, closing: str, ro: dict, out: dict | None = None) -> tuple:
+    """按念的顺序拼，超过 AI_MAX_S 按 §5.1 的顺序砍。→ (文字, 砍了几刀)；砍完还超抛 Fatal("text_too_long")。
+    最后一步（【实现 01-02】第一次真跑 356/600 局砍完还超）：最强 / 最坑再砍到只剩第一句，仍超才整段退回。
+    out（给了就填）：砍完真念的每一行 {"open", pN…, "close"} 和 top_one（砍到一句的最强 / 最坑人数）。"""
     lg = ro["lg"]
     rows = ro["rows"]
     per = {r["id"]: sentences(lines[r["id"]], lg) for r in rows if lines.get(r["id"])}
@@ -1244,7 +1298,9 @@ def assemble(opening: str, lines: dict, closing: str, ro: dict) -> tuple:
         return join([edges["open"]] + [join(per[r["id"]], lg) for r in rows if r["id"] in per] + [edges["close"]], lg)
     cuts = 0
     steps = ["open", "close"] + [("mid", r["id"]) for r in reversed(rows) if r["role"] in ("mid", "afk")] + \
-            [("top", r["id"]) for r in reversed(rows) if r["role"] in ("best", "worst")]
+            [("top", r["id"]) for r in reversed(rows) if r["role"] in ("best", "worst")] + \
+            [("one", r["id"]) for r in reversed(rows) if r["role"] in ("best", "worst")]
+    top_one = 0
     for st in steps:
         if VS.estimate(text(), lg) <= AI_MAX_S:
             break
@@ -1254,14 +1310,20 @@ def assemble(opening: str, lines: dict, closing: str, ro: dict) -> tuple:
                 cuts += 1
             continue
         kind, rid = st
-        keep = 1 if kind == "mid" else 2
+        keep = 2 if kind == "top" else 1
+        n0 = len(per.get(rid, ()))
         while rid in per and len(per[rid]) > keep and VS.estimate(text(), lg) > AI_MAX_S:
             per[rid] = per[rid][:-1]
             cuts += 1
-    out = text()
-    if VS.estimate(out, lg) > AI_MAX_S:
+        if kind == "one" and n0 > 1 and len(per[rid]) == 1:
+            top_one += 1
+    final = text()
+    if out is not None:
+        out.update({"open": edges["open"], **{rid: join(v, lg) for rid, v in per.items()}, "close": edges["close"],
+                    "top_one": top_one})
+    if VS.estimate(final, lg) > AI_MAX_S:
         raise Fatal("text_too_long")
-    return out, cuts
+    return final, cuts
 
 
 # ---------------------------------------------------------------- 只记不拦的指标（§2 第 12、15 行）
@@ -1326,7 +1388,8 @@ def script(rep, lang: str, s: dict, deadline: float | None = None, on_tokens=Non
         if not any(re.fullmatch(r"p\d+b?", k) for k in d):         # 一个人都捞不出来 → 经典版（§6）
             raise Fatal("text_bad_json")
         g = grade(d, ro, ctx)
-        meta["first_bad"] = {**g["first"], **g["bad"]}         # 第一句（pN）的原因：换上备选的也算（看提示词好不好）
+        meta["first_bad"] = {**g["first"], **g["bad"]}
+        meta["first_sub"] = dict(g["first_sub"])         # 第一句（pN）的原因：换上备选的也算（看提示词好不好）
         meta["after_alt_bad"] = dict(g["bad"])                  # 换完备选还不行的（coverage_first 按它算）
         meta["alt_used"] = len(g["alt"])
         opening, closing = edge(d, "open", ro, ctx), edge(d, "close", ro, ctx)
@@ -1388,13 +1451,22 @@ def script(rep, lang: str, s: dict, deadline: float | None = None, on_tokens=Non
         if fill and len(fill) > POOL_MAX_SHARE * len(rows):
             raise Fatal("text_pool")
         opening, lines, closing, meta["prof_cut"] = cap_profanity(opening, lines, closing, ro)
-        text, cuts = assemble(opening, lines, closing, ro)
+        _length_diag(meta, opening, lines, closing, ro)
+        said: dict = {}
+        try:
+            text, cuts = assemble(opening, lines, closing, ro, said)
+        finally:
+            meta["top_one"] = said.get("top_one", 0)
+        opening, closing = said["open"], said["close"]
+        lines = {k: said.get(k, v) for k, v in lines.items()}       # 砍完真念的每一行（评测按它查，不按砍前的）
         meta["cuts"] = cuts
         meta["prof"] = prof_count(text, lg)
         best = next((x for x in rows if x["role"] == "best"), None)
         meta["best_one_line"] = bool(best and best["id"] not in fill and len(sentences(lines.get(best["id"], ""), lg)) < 2)
     except Fatal as e:
-        raise AI.AIError("bad_output", str(e)) from None
+        err = AI.AIError("bad_output", str(e))
+        err.meta = meta                        # 评测看整段退回的局砍前有多长（只有计数）
+        raise err from None
     est = round(VS.estimate(text, lg), 2)
     meta.update(est_s=est, short=len(rows) >= 5 and est < SHORT_S, opening=bool(opening), closing=bool(closing),
                 ai_ese=ai_ese_hit(text, [x["title"] for x in rows]), copied=copied_hits(text, lg),
@@ -1405,6 +1477,22 @@ def script(rep, lang: str, s: dict, deadline: float | None = None, on_tokens=Non
     AI._champ_ok_log(text, lg, ctx["game"])
     return {"lang": lg, "text": text, "parts": [("ai", text)], "est": est, "ids": {AI.HIST_KEY: AI.opener(text)}, "skip": "",
             "ai": True, "v2": True, "meta": meta, "lines": {"open": opening, **lines, "close": closing}}
+
+
+def _length_diag(meta: dict, opening: str, lines: dict, closing: str, ro: dict) -> None:
+    """评测诊断（只有数字）：砍前秒数、每类人的长度（中文字数 / 英文词数）和句数。"""
+    lg = ro["lg"]
+    raw = join([opening] + [lines.get(r["id"], "") for r in ro["rows"]] + [closing], lg)
+    meta["est_raw_s"] = round(VS.estimate(raw, lg), 2)
+    by: dict = {}
+    for r in ro["rows"]:
+        x = lines.get(r["id"], "")
+        if x:
+            by.setdefault(_cap_key(r["role"]), []).append([units(x, lg), len(sentences(x, lg))])
+    for k, x in (("edge", opening), ("edge", closing)):
+        if x:
+            by.setdefault(k, []).append([units(x, lg), len(sentences(x, lg))])
+    meta["len_by_role"] = by
 
 
 def _tone_mismatch(tones: dict, ro: dict) -> dict:

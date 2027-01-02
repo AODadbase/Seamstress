@@ -26,6 +26,7 @@ from evals.ai_text import cases as K  # noqa: E402
 from seamstress import ai_comments as AC, ai_judge as AJ, ai_voice as AV, ai_voice2 as V2, commentary as C  # noqa: E402
 from seamstress import tts, voice as V, voice_script as VS  # noqa: E402
 from tests.test_r212_voice import FakeGuild, FakePerms, make_lib  # noqa: E402
+from tools import ai_eval as EV
 from tests.test_r214_ai_voice import DS_KEY, Day, FakeHTTP, ai_general, cast, http, usage  # noqa: E402,F401
 
 CALIB = os.path.join(ROOT, "evals", "ai_text", "harsh_calib.json")
@@ -157,7 +158,10 @@ def test_prompt_lists_people_in_speaking_order_with_tags_and_no_numbers_beyond_k
     assert ids == ["p1", "p2", "p3", "p4", "p5"]
     assert "p4（压轴·最强）" in user and "p5（压轴·最坑）" in user
     assert '"p5b"' in system and '"open"' in system and '"close"' in system and "JSON" in system
-    assert "31 秒" in system or str(int(V2.target_s(V2.roster(rep, "zh")["rows"]))) in system
+    rows = V2.roster(rep, "zh")["rows"]
+    # 每行硬上限（第一次真跑 356/600 局砍完还超 40 秒之后改的）：每个人那一行带「限 N 字」，system 带全段字数上限
+    assert f"不超过 {V2.budget_units(rows, 'zh')} 个汉字" in system
+    assert re.search(r"^p1\. .*限 15 字", user, re.MULTILINE) and re.search(r"^p4（压轴·最强）\. .*限 32 字", user, re.MULTILINE)
     for bad in ("评分", "分数", "权重", "伤害 ", "damage:"):
         assert bad not in user
     system_en, user_en = V2.prompt(rep_of("aram_loss", "en"), "en", [])
@@ -467,8 +471,30 @@ def test_first_sentences_are_never_cut_and_too_long_is_classic():
     ro = _ro_fake()
     s20 = "一二三四五六七八九十" * 8 + "。"
     with pytest.raises(V2.Fatal) as e:
-        V2.assemble("", {"p1": s20, "p2": s20, "p3": "好。" + s20, "p4": "坏。好。"}, "", ro)
+        V2.assemble("", {"p1": s20, "p2": s20, "p3": s20 + "好。", "p4": "坏。好。"}, "", ro)
     assert str(e.value) == "text_too_long"
+
+
+def test_last_resort_cuts_best_and_worst_to_their_first_sentence():
+    """【实现 01-02】第一次真跑 356/600 局砍完还超 40 秒：砍到最强 / 最坑只剩 2 句还超，就再砍到 1 句，仍超才整段退回。
+    砍完真念的每一行写进 out（评测按它查「超时长」，不按砍前的；那次 139 条「事故」全是按砍前算的）。"""
+    ro = _ro_fake()
+    s20 = "一二三四五六七八九十" * 8 + "。"
+    out = {}
+    text, _cuts = V2.assemble("", {"p1": s20, "p2": s20, "p3": "好。" + s20, "p4": "坏。好。"}, "", ro, out)
+    assert VS.estimate(text, "zh") <= V2.AI_MAX_S and out["top_one"] == 2 and out["p3"] == "好。" and out["p4"] == "坏。"
+    assert VS.estimate(V2.join([out["open"], out["p1"], out["p2"], out["p3"], out["p4"], out["close"]], "zh"), "zh") <= V2.AI_MAX_S
+
+
+def test_a_line_far_over_its_cap_is_rejected_not_the_whole_script():
+    rep = rep_of("aram_loss")
+    ro, ctx = ro_ctx(rep)
+    r = ro["rows"][0]
+    long = r["call"] + "这一局" + "打得很凶" * 10 + "。"
+    assert V2.units(long, "zh") > V2.ROW_HARD * V2.row_cap(r["role"], "zh")
+    with pytest.raises(V2.Bad) as e:
+        V2.check_line(long, r, ro, ctx)
+    assert str(e.value) == "row_long"
 
 
 def test_short_five_player_game_is_recorded_not_rejected():
@@ -674,6 +700,25 @@ def test_prompt_examples_share_no_4_char_phrase_with_the_calibration_set():
     tri = lambda w: {" ".join(w[i:i + 4]) for i in range(len(w) - 3)}  # noqa: E731
     assert not (tri(en_ex) & tri(en_cal))
     assert "菩萨" not in V2.examples_all("zh") and "菩萨" not in V2.SYSTEM["zh"]
+
+
+def test_harsh_judge_prompt_shares_no_4_char_phrase_with_the_calibration_set():
+    """判定提示词里的说明例子不许搬定标集的句子（不然定标就量不出判定模型准不准）。"""
+    with open(CALIB, encoding="utf-8") as f:
+        cal = json.load(f)
+    calib = "".join(r["text"] for r in cal["lines"])
+    assert not (_grams(EV.HARSH_PROMPT) & _grams(calib) - _grams("全队最高全队最低")), _grams(EV.HARSH_PROMPT) & _grams(calib)
+
+
+def test_harsh_logs_every_calibration_row_scores_only(tmp_path, monkeypatch):
+    with open(CALIB, encoding="utf-8") as f:
+        cal = json.load(f)
+    monkeypatch.setattr(EV, "live_settings", lambda: S)
+    monkeypatch.setattr(EV.AI, "text_ready", lambda s: True)
+    monkeypatch.setattr(EV, "_harsh_call", lambda s, items: {i: (0, False) for i in range(1, len(items) + 1)})
+    res = EV._harsh(str(tmp_path), 60, "")
+    assert res["calib_failed"] and len(res["calib_rows"]) == len(cal["lines"])
+    assert set(res["calib_rows"][0]) == {"i", "tone", "human", "judge"} and res["calib_rows"][0]["judge"] == 0
 
 
 def test_calibration_set_has_22_scored_lines():
@@ -1463,3 +1508,63 @@ def test_harsh_too_few_sentences_scored_is_a_rerun(monkeypatch, tmp_path):
     assert r["infra_error"] and not r["pass"] and r["scored"] < 0.8 * r["wanted"]
     assert any("补跑" in x for x in E.gate_harsh(str(tmp_path)))
     assert E.main(["harsh", str(tmp_path), "--out", str(tmp_path / "harsh.json")]) == 3
+
+
+# ================================================================ 【01-02】第一次真跑：太长的诊断和砍完的行
+def _long_but_valid(extra: str = "") -> dict:
+    """每一行都在 2 倍上限以内、都合格，但合起来约 45 秒（砍前超 40 秒）。"""
+    f = "整局都在场上忙来忙去"
+    d = dict(GOOD)
+    d["open"] = "这局赢得像在对面家里开会，热热闹闹。"
+    d["close"] = "四个人在打架，一个人在看复活读秒，挺好。"
+    for k in ("p1", "p2", "p3", "p4"):
+        d[k] = GOOD[k][:-1] + "，" + f + extra + "。"
+    d["p5"] = GOOD["p5"] + "这一局他" + f + "，一直没停下来。"
+    return d
+
+
+def test_script_returns_the_lines_as_read_after_cutting():
+    """评测按砍完真念的行查「超时长」：第一次真跑 139 条「事故」全是按砍前的 lines 算的（念出去的稿子其实不超）。"""
+    d = _long_but_valid("，很忙")
+    d["p5"] = GOOD["p5"] + "这一局他整局都在场上忙来忙去，一直没停下来，跑来跑去，从头忙到尾。"
+    out = V2.script(rep_of(), "zh", S, ask=Asker(d))
+    assert "忙来忙去" not in out["lines"]["p5"] and out["lines"]["open"] == ""        # 砍掉的第 3 句和开场不在「真念的行」里
+    ro = V2.roster(rep_of(), "zh")
+    said = V2.join([out["lines"]["open"]] + [out["lines"][r["id"]] for r in ro["rows"]] + [out["lines"]["close"]], "zh")
+    assert said == out["text"] and VS.estimate(said, "zh") <= V2.AI_MAX_S
+    assert out["meta"]["est_raw_s"] > V2.AI_MAX_S >= out["meta"]["est_s"] and out["meta"]["cuts"] > 0
+    assert set(out["meta"]["len_by_role"]) <= {"mid", "top", "afk", "edge"}
+
+
+def test_too_long_fallback_carries_length_numbers_only():
+    d = _long_but_valid("，很忙")                                # 每人第一句都长、砍不动：砍完还超 → 整段经典版
+    d["p5"] = "墨菲特五个头只倒一次，本局最佳，这一局他整局都在场上忙来忙去，一直没停下来，跑来跑去，忙前忙后，从头忙到尾，一刻不停，来回奔走。"
+    d.update({k + "b": d[k] for k in ("p1", "p2", "p3", "p4", "p5")})
+    with pytest.raises(AV.AIError) as e:
+        V2.script(rep_of(), "zh", S, ask=Asker(d))
+    m = e.value.meta
+    assert e.value.detail == "text_too_long" and m["est_raw_s"] > V2.AI_MAX_S
+    flat = json.dumps(m, ensure_ascii=False)
+    for r in V2.roster(rep_of(), "zh")["rows"]:
+        assert r["call"] not in flat                                # 只有数字和原因码，没有台词、名字
+    assert "忙来忙去" not in flat
+
+
+def test_rank_errors_carry_which_claim_was_wrong():
+    rep = rep_of("blowout_win")
+    ro, ctx = ro_ctx(rep)
+    r = row(ro, "p1")
+    with pytest.raises(V2.Bad) as e:
+        V2.check_line(r["call"] + "伤害全队最低，打得很差。", r, ro, ctx)
+    assert str(e.value) == "rank" and e.value.sub == "rank:damage:min:team"
+
+
+def test_length_diag_counts_numbers_by_player_count():
+    games = [{"result": {"verdict": "ok", "meta": {"n": 5, "est_raw_s": 45.0, "len_by_role": {"mid": [[15, 1], [17, 1]]},
+                                                   "first_sub": {"p1": "rank:damage:max:team"}}}},
+             {"result": {"verdict": "text_too_long", "meta": {"n": 5, "est_raw_s": 55.0}}},
+             {"result": {"verdict": "ok", "meta": {"n": 3, "est_raw_s": 20.0}}}]
+    d = EV.length_diag(games)
+    assert d["length_by_players"]["5"] == {"games": 2, "too_long_rate": 0.5, "est_raw_p50": 45.0, "est_raw_p95": 55.0}
+    assert d["est_raw_over_40"] == round(2 / 3, 4) and d["length_by_role"]["mid"] == {"rows": 2, "units_mean": 16.0, "sentences_mean": 1.0}
+    assert d["first_bad_sub"] == {"rank:damage:max:team": 1}

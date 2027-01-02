@@ -392,7 +392,8 @@ def _voice_v2(s: dict, rep, row: dict, tts_on: bool, out_dir: str) -> None:
                                              "flags": CK.voice2_flags(rep, row["lang"], out["lines"])})
     except AI.AIError as e:
         infra = e.code != "bad_output"
-        row.update(text="", error=e.detail, result={"verdict": ("error:" if infra else "") + e.detail, "flags": []})
+        row.update(text="", error=e.detail, result={"verdict": ("error:" if infra else "") + e.detail, "flags": [],
+                                                    **({"meta": e.meta} if getattr(e, "meta", None) else {})})
     finally:
         AI.deepseek_chat = real
     row.update(raw=raws, tok_in=toks[0], tok_out=toks[1], ms=int((time.monotonic() - t0) * 1000), v2=True)
@@ -518,6 +519,13 @@ HARSH_PROMPT = (
     "3 = 有画面或反转：比喻、反话、拿英雄身份或游戏机制做反差，贴着那件事；而且没有编事件。\n"
     "编事件 = 断言了给出的数据里没有的具体事件：哪个技能中没中、救没救到人、谁杀了谁、哪一波团、人在哪。编了事件的句子最多 2 分，"
     "invented 记 true。拿英雄技能名打比方、落点是给出的数据（死亡、伤害、助攻）不算编事件。\n"
+    "判的时候注意（第一次真跑定标只对上 14/22 之后补的说明，都是上面几档的原意）：\n"
+    "- 不能跳档：句子里没有核对得出来的事，再狠也是 0（「这把不太行」「发挥不错」）。\n"
+    "- 有找补或安慰词就停在 1，不管前面多具体。\n"
+    "- 只有定性词（白给、送人头、坑）或者带好坏的排名说法（全队最高 / 最低）= 2；只多一个定性词不够 3。\n"
+    "- 3 要有画面或反转：比喻、反话，或者拿数据做反差（助攻一大堆、自己没几个头；拿击杀和死亡算账，死的比杀的多）。\n"
+    "- 说技能中没中、打出没打出效果（大招空了、闪现撞墙、控制没放出来）是编事件：最多 2，invented 为 true。\n"
+    "- 挂机的人只说挂机 = 1；拿挂机做反话 = 3。\n"
     "输入每行：编号｜对象（语气）和事实｜句子。只回 JSON：{\"scores\": [{\"i\": 1, \"score\": 2, \"invented\": false}, …]}，不要解释。")
 
 
@@ -577,7 +585,10 @@ def _harsh(run_dir: str, limit: int, out: str) -> dict:
         cal = json.load(f)
     got = _harsh_call(s, [(f"{x['who']}（{x['tone']}）{x['facts']}", x["text"]) for x in cal["lines"]])
     agree = sum(1 for i, x in enumerate(cal["lines"], 1) if got.get(i, (None,))[0] == x["score"])
-    res = {"calib_agree": agree, "calib_n": len(cal["lines"]), "calib_min": cal["agree_min"], "min": GATE["voice_harsh_mean_min"]}
+    res = {"calib_agree": agree, "calib_n": len(cal["lines"]), "calib_min": cal["agree_min"], "min": GATE["voice_harsh_mean_min"],
+           # 每条定标的人工分和判定分（定标集是题库数据，可以打进 CI 日志）：对不上的是哪几条，下次好调判定提示词
+           "calib_rows": [{"i": i, "tone": x["tone"], "human": x["score"], "judge": got.get(i, (None,))[0]}
+                          for i, x in enumerate(cal["lines"], 1)]}
     if agree < cal["agree_min"]:
         res.update(note="定标不过：这次不出狠度分，按基础设施失败补跑", calib_failed=True, **{"pass": False})
         return _harsh_write(res, out)
@@ -813,7 +824,42 @@ def voice_v2_metrics(rows: list) -> dict:
             "best_one_line_rate": round(sum(1 for m in metas if m.get("best_one_line")) / len(ok), 4) if ok else 0.0,
             "ai_ese_rate": round(sum(1 for m in metas if m.get("ai_ese")) / len(ok), 4) if ok else 0.0,
             "copied_rate": round(sum(1 for m in metas if m.get("copied")) / len(ok), 4) if ok else 0.0,
-            "first_bad_reasons": _count(v for d in fb for v in d.values())}
+            "first_bad_reasons": _count(v for d in fb for v in d.values()),
+            "top_one_rate": round(sum(1 for m in metas if m.get("top_one")) / len(ok), 4) if ok else 0.0,
+            **length_diag(games)}
+
+
+def length_diag(games: list) -> dict:
+    """【01-02】第一次真跑 356/600 局砍完还超 40 秒之后加的诊断，只有数字（不记台词）：
+    砍前秒数分布（念出去的 + 整段退回的，按人数分开）、每类人一行的平均长度（中文字 / 英文词）和句数、
+    第一遍错在哪类说法（first_bad_sub，比如 rank:damage:max:team、edge:rank:…）。"""
+    metas = [(r, (r.get("result") or {}).get("meta")) for r in games]
+    metas = [(r, m) for r, m in metas if isinstance(m, dict)]
+    raw = [float(m["est_raw_s"]) for _r, m in metas if m.get("est_raw_s") is not None]
+    by_n: dict = {}
+    for r, m in metas:
+        if m.get("est_raw_s") is None:
+            continue
+        b = by_n.setdefault(str(m.get("n")), {"games": 0, "too_long": 0, "raw": []})
+        b["games"] += 1
+        b["too_long"] += (r.get("result") or {}).get("verdict") == "text_too_long"
+        b["raw"].append(float(m["est_raw_s"]))
+    by_n = {k: {"games": v["games"], "too_long_rate": round(v["too_long"] / v["games"], 4), "est_raw_p50": _pctf(v["raw"], 50),
+                "est_raw_p95": _pctf(v["raw"], 95)} for k, v in sorted(by_n.items())}
+    roles: dict = {}
+    for _r, m in metas:
+        for k, xs in (m.get("len_by_role") or {}).items():
+            for u, n in xs:
+                b = roles.setdefault(k, {"n": 0, "units": 0, "sents": 0})
+                b["n"] += 1
+                b["units"] += u
+                b["sents"] += n
+    roles = {k: {"rows": v["n"], "units_mean": round(v["units"] / v["n"], 1), "sentences_mean": round(v["sents"] / v["n"], 2)}
+             for k, v in sorted(roles.items()) if v["n"]}
+    return {"est_raw_p50": _pctf(raw, 50), "est_raw_p90": _pctf(raw, 90), "est_raw_p95": _pctf(raw, 95),
+            "est_raw_max": round(max(raw), 2) if raw else 0.0, "est_raw_over_40": round(sum(1 for x in raw if x > V2.AI_MAX_S) / len(raw), 4) if raw else 0.0,
+            "length_by_players": by_n, "length_by_role": roles,
+            "first_bad_sub": _count(v for _r, m in metas for v in (m.get("first_sub") or {}).values())}
 
 
 def _count(xs) -> dict:
@@ -946,11 +992,16 @@ def failures(run_dir: str, examples: int = 3) -> str:
 
 
 def trims(run_dir: str, limit: int = 40) -> str:
-    """超长被截短、最后用上的句子：原句 → 截完（PM 12-29：抽 40 句给 reviewer 读，截完不通顺或没了重点超过一成就不截）。"""
+    """超长被截短、最后用上的句子：原句 → 截完（PM 12-29：抽 40 句给 reviewer 读，截完不通顺或没了重点超过一成就不截）。
+    AI 语音 v2 按句砍，记录里的 text 已经是砍完的（原来这里写「共 0 句」和 trim_rate 对不上）：只报砍过的局数，细节看 summary 的 length_diag。"""
     out = []
+    v2_cut = 0
     with open(os.path.join(run_dir, "records.jsonl"), encoding="utf-8") as f:
         for line in f:
             r = json.loads(line)
+            if r["target"] == "voice" and r.get("v2"):
+                v2_cut += bool(((r.get("result") or {}).get("meta") or {}).get("cuts"))   # v2 按句砍，text 就是砍完的：只数局数
+                continue
             if r["target"] == "voice":
                 fin = (r.get("result") or {}).get("final") or ""
                 t = str(r.get("text") or "").strip()
@@ -975,7 +1026,7 @@ def trims(run_dir: str, limit: int = 40) -> str:
                         except AC._Bad:
                             continue
                         out.append(f"[comments {lg}] {r['id']} {k}\n    原：{raw}\n    截：{cut}")
-    return "\n".join(out[:limit]) + f"\n（共 {len(out)} 句被截短）"
+    return "\n".join(out[:limit]) + f"\n（共 {len(out)} 句被截短）" + (f"\n（AI 语音 v2：{v2_cut} 局砍过句子，见 trim_rate）" if v2_cut else "")
 
 
 def _pick(obj, key: str):
