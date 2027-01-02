@@ -1865,7 +1865,8 @@ html[data-look="poster"] .lg-card{--edge:color-mix(in srgb,var(--grp) 40%,transp
    由 stage.js fitText 把所有卡名一起缩到字框离圆钮 ≥ 8px（looks.poster.actClear），最小到原来的下限。
    PR-8d（评审 pr8d：1280 韩 / 英 30/30 票选 26px，卡名字号更大、好读；圆钮 26 / 28 肉眼几乎分不出）：这一档圆钮 28 → 26，
    名字到圆钮多出 2px，fitText 少缩一点（1280 卡名字号 PR-8c → PR-8d：中 17.5 → 18.5、英 14.5 → 16.5、韩 14.5 → 18px；日 14.5、西 14.06 由列宽决定，不变） */
-@container (max-height:739.98px){html[data-look="poster"] .lg-card{padding-bottom:calc(var(--tile-h) * .08);--act:26px}}
+@container (max-height:739.98px){html[data-look="poster"] .lg-card{padding-bottom:calc(var(--tile-h) * .08)}}
+@container (min-width:1200px) and (max-height:739.98px){html[data-look="poster"] .lg-card{--act:26px}}   /* 只在 ≥ 1200 档：960 / 720 的圆钮（24 / 18）由各自档的 .lkr 管 */
 html[data-look="poster"] .lg-card>*{overflow-wrap:normal}
 html[data-look="poster"] .lg-card::before,html[data-look="poster"] .lg-card::after{content:"";position:absolute;z-index:-1;pointer-events:none}
 html[data-look="poster"] .lg-card::before{inset:0;border-radius:var(--r-md);background:var(--edge);clip-path:polygon(0 0,calc(100% - var(--fd)) 0,100% var(--fd),100% 100%,0 100%)}

@@ -1186,19 +1186,20 @@ def test_card_names_clear_of_fold_and_button(env, real, w, h, lang):
 
 # ≥ 1200 档卡片圆钮的边长。PR-8c：评审 pr8b 选旧版，1280 不再缩到 24、回到 28；
 # PR-8d：评审 pr8d 1280 韩 / 英 30/30 票选 26（卡名字号更大；26 / 28 肉眼几乎分不出），1280（内容区矮于 740）26、1440 / 1920 仍 28
-ACT_PX = {(1280, 800): 26, (1440, 900): 28, (1920, 1080): 28}
+# 960 / 720 两档照旧 24 / 18（各自档的 .lkr 管；PR-8d 第一版把 26 挂在「内容区矮于 740」上，漏到了这两档，CI 720 四个用例红）
+ACT_PX = {(720, 450): 18, (960, 680): 24, (1280, 800): 26, (1440, 900): 28, (1920, 1080): 28}
 ACT_SIZE = r"""() => [...document.querySelectorAll('#lgroups .lg-card:not([data-state=empty]) .lg-act')].filter(a => !a.hidden && a.offsetWidth > 0)
   .map(a => { const r = a.getBoundingClientRect(); return [a.closest('.lg-card').dataset.scene, Math.round(r.width * 100) / 100, Math.round(r.height * 100) / 100]; })"""
 
 
-@pytest.mark.parametrize("w,h", [(1280, 800), (1440, 900), (1920, 1080)])
+@pytest.mark.parametrize("w,h", SIZES)
 @pytest.mark.parametrize("lang", ["zh", "ja", "en"])
 def test_card_button_28(env, real, w, h, lang):
     """评审 pr8b（ink 4/5、蓝白 5/5 选旧版）：PR-8b 为了名字到圆钮 ≥ 8px 把 1280 的圆钮缩到 24，评委说偏小、要 ≥ 28。
     PR-8d（评审 pr8d 30/30）：1280 改成 26（名字字号更大），1440 / 1920 仍 28。
-    ≥ 1200 三个尺寸 × 中 / 日 / 英：每块的试听 / 暂停圆钮都是 ACT_PX[尺寸] 见方（8px 间距另由 test_card_names_clear_of_fold_and_button 管）。
+    5 个尺寸 × 中 / 日 / 英：每块的试听 / 暂停圆钮都是 ACT_PX[尺寸] 见方（8px 间距另由 test_card_names_clear_of_fold_and_button 管）；960 / 720 照旧 24 / 18，26 不漏过去。
     反例（1280）：换回 PR-8b 的 --act = clamp(24, 块高 − 45.5, 28) → 量得出 < 26；去掉「内容区矮于 740」那一档的 26（回到 PR-8c 的 28）→ 量得出 ≠ 26。
-    反例（1440）：把 26 那一档的条件放宽到所有高度 → 1440 量得出 ≠ 28。"""
+    反例（1440 / 1920 / 960 / 720）：把 26 放到所有尺寸 → 量得出 ≠ 本档的值。"""
     want = ACT_PX[(w, h)]
     S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
     S.polls(2)
@@ -1216,7 +1217,7 @@ def test_card_button_28(env, real, w, h, lang):
     else:
         S.js("() => { const s = document.createElement('style'); s.id = 'mc'; s.textContent = 'html[data-look=poster] .lg-card{--act:26px!important}'; document.head.append(s); }")
         _frame(S)
-        assert any(x[1] != want for x in S.js(ACT_SIZE)), "反例：26 那一档放宽到所有高度应该量得出 ≠ 28"
+        assert any(x[1] != want for x in S.js(ACT_SIZE)), "反例：26 放到所有尺寸应该量得出 ≠ 本档的值"
         S.js("() => document.getElementById('mc').remove()")
     assert S.P.errs == []
     S.close()
