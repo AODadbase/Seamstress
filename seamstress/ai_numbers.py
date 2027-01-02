@@ -108,6 +108,10 @@ _ZH_RULES = (
     (re.compile(r"(?:死亡|阵亡)\s*" + _NZ + r"\s*次"), "d"),
     (re.compile(_NZ + r"\s*杀(?![人手意气死掉])"), "k"),
     (re.compile(_NZ + r"\s*(?:次|回)\s*" + _D_WORD), "d"),
+    # 「十四次倒」「四个头六次倒」：单字「倒」是死亡；排除「倒是 / 倒也 / 倒霉 / 倒数 / 倒车…」（01-02：v2 样稿一直这么写，原来漏核）
+    (re.compile(_NZ + r"\s*(?:次|回)\s*倒(?![是也好挺还霉数车退贴立转戈影计卖腾过来去给])"), "d"),
+    # 「送了十次」：死亡；「送了三次助攻 / 节奏 / 快递」不算
+    (re.compile(r"(?:送了|白送了)\s*" + _NZ + r"\s*(?:次|回)(?!\s*(?:助攻|节奏|快递|外卖|龙|大龙|小龙|塔|视野|眼|控制|治疗|盾))"), "d"),
     (re.compile(_NZ + r"\s*" + r"(?:死亡|阵亡|死)(?![了亡去活心磕守一])"), "d"),
     (re.compile(r"(?:死了|倒了|阵亡了|白给了|跪了|躺了|倒下|倒|死|白给|阵亡)\s*(?:整整|足足)?\s*" + _NZ + r"\s*(?:次|回)"), "d"),
     (re.compile(r"被(?:杀|击杀|单杀|秒)了?\s*" + _NZ + r"\s*(?:次|回)"), "d"),
@@ -141,6 +145,10 @@ _EN_RULES = (
 )
 # "went 0 and 13" / "went 3-6"：击杀和死亡（玩家都这么说 K-D）
 _EN_KD = re.compile(r"\bwent\s+" + _NE + r"\s*(?:and|-|–)\s*" + _NE + r"\b(?!\s*(?:/|-|and)\s*\d)", re.I)
+# 「Yasuo, nine and two」「Lee Sin, zero and seven.」：句首的名字（大写开头，1～3 个词）+ 逗号 + A and B，后面不接 assists / 第三个数
+#  → 击杀和死亡（01-02：v2 英文样稿这么写，原来漏核）。不在句首的「, two and two」不认（可能是别的并列）
+_EN_NAME_KD = re.compile(r"(?:^|(?<=[.!?;:]\s)|(?<=[.!?;:]))\s*(?:And\s+|Then\s+|Also\s+)?(?!(?:Still|Well|So|Yes|No|Nope|Okay|OK|Honestly|Sure|Look|Oh|Hey|But|Plus|Then|Also|And|Again|Anyway|Sadly|Somehow|Basically|Overall|Meanwhile|Finally|Later|First|Second|Now|Today|Tonight|Here|There|Fine|Right|Wow|Damn|Sorry|Seriously|Literally|Together|Combined|Between)\b)(?:＿+|[A-Z][A-Za-z'’.]*(?:\s+[A-Z][A-Za-z'’.]*){0,2}),\s+"
+                         + _NE + r"\s+and\s+" + _NE + r"\b(?!\s*(?:assists?|takedowns?|kills?|deaths?|,\s*" + _NE + r"\b|and\b|/|-))")
 _EN_ZERO = (
     (re.compile(r"\b(?:never\s+died|didn'?t\s+die(?:\s+once)?|deathless|zero[\s-]death|not\s+a\s+single\s+death|"
                 r"without\s+(?:a\s+single\s+)?dying|unkilled)\b", re.I), "d"),
@@ -161,6 +169,18 @@ _SUM_EN = re.compile(r"\b(combined|between\s+them|together|in\s+total|total|alto
                      r"the\s+(?:two|three|four|five)\s+of\s+them|between\s+(?:you|us|the\s+two)|lead|gap|deficit|more\s+than|(?<!\bother\s)(?<!\brather\s)than|"
                      r"involved\s+in|participated\s+in|assisted\s+on|assisted|set\s+up|hand\s+in|part\s+in|in\s+on|teammates|team\s*mates)\b", re.I)
 _STAT_EN = {"kill": "k", "kills": "k", "death": "d", "deaths": "d", "assist": "a", "assists": "a"}
+
+
+@dataclass
+class _Span:
+    a: int
+    b: int
+
+    def start(self, *_g) -> int:
+        return self.a
+
+    def end(self, *_g) -> int:
+        return self.b
 
 
 def extract(text: str, lang: str) -> list:
@@ -217,10 +237,12 @@ def extract(text: str, lang: str) -> list:
         for rx, stat in _EN_ZERO:
             for m in rx.finditer(s):
                 add(stat, 0, m)
-        for m in _EN_KD.finditer(s):
-            k, d = en_int(re.sub(r"\s+", " ", m.group(1).lower())), en_int(re.sub(r"\s+", " ", m.group(2).lower()))
-            if k is not None and d is not None:
-                add("kd", (k, d), m)
+        for rx in (_EN_KD, _EN_NAME_KD):
+            for m in rx.finditer(s):
+                k, d = en_int(re.sub(r"\s+", " ", m.group(1).lower())), en_int(re.sub(r"\s+", " ", m.group(2).lower()))
+                if k is not None and d is not None:
+                    # 「Yasuo, nine and two」：提法从数开始（名字那一段是标签小句，按 _LABEL 归到这个人）
+                    add("kd", (k, d), m if rx is _EN_KD else _Span(m.start(1), m.end(2)))
         for rx, stat in _EN_RULES:
             for m in rx.finditer(s):
                 raw = m.group(1)

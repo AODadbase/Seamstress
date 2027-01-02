@@ -1047,3 +1047,33 @@ def test_round29_rest_mismatch_still_named(t):
 def test_round29_else_only_subtracts_people_seen(t):
     """else 只能再减本人或前面说到的人，不能是没出现过的队友，也不能把 Jinx 减两次（变异：seen 改成所有队友 / 去掉 p is not who，这里要红）。"""
     assert N.check(t, "en", T9), t
+
+
+# ---------------------------------------------------------------- 01-02：v2 样稿里的「N 次倒」「Name, A and B」原来漏核
+_V2P = [P(("Yasuo", "亚索"), 9, 2, 6), P(("Malphite", "墨菲特", "石头人"), 0, 14, 4), P(("Lee Sin", "盲僧"), 4, 5, 9)]
+
+
+@pytest.mark.parametrize("t,lg,bad", [
+    ("墨菲特十四次倒。", "zh", False), ("墨菲特十三次倒。", "zh", True),
+    ("亚索九个头两次倒。", "zh", False), ("亚索九个头三次倒。", "zh", True),
+    ("盲僧四个头五次倒，血亏一条命。", "zh", False), ("盲僧四个头九次倒。", "zh", True),
+    ("墨菲特送了十四次。", "zh", False), ("墨菲特送了十三次。", "zh", True),
+    ("墨菲特倒了十四次。", "zh", False), ("墨菲特倒了十次。", "zh", True),
+    ("Yasuo, nine and two.", "en", False), ("Yasuo, nine and three.", "en", True),
+    ("And Lee Sin, four and five.", "en", False), ("Lee Sin, four and six; ouch.", "en", True),
+    ("Malphite, zero and fourteen. Smooth bus.", "en", False), ("Malphite, one and fourteen.", "en", True),
+    ("Lee Sin went four and five.", "en", False), ("Lee Sin went four and six.", "en", True),
+])
+def test_v2_death_and_name_pair_forms_are_checked(t, lg, bad):
+    assert bool(N.check(t, lg, _V2P)) is bad, N.check(t, lg, _V2P)
+
+
+@pytest.mark.parametrize("t,lg", [
+    ("这是墨菲特第三次倒下。", "zh"), ("墨菲特三次倒是都挺冤。", "zh"), ("墨菲特十次上去，回回都被抓。", "zh"),
+    ("盲僧送了三次助攻。", "zh"), ("亚索倒也没那么菜。", "zh"),
+    ("Still, two and two make four.", "en"), ("Honestly, one and one.", "en"),
+    ("Thresh, one, three and eighteen assists.", "en"), ("Yasuo, nine and two assists.", "en"),
+])
+def test_v2_new_forms_do_not_misread_other_phrases(t, lg):
+    got = [m for m in N.extract(N.mask_names(t, [nm for p in _V2P for nm in p.names]), lg) if m.stat in ("d", "kd")]
+    assert not got, got
