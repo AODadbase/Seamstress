@@ -204,7 +204,7 @@ def test_slide_timeline(env, lang, scene, name, how):
 @pytest.mark.parametrize("lang,scene,name", CASES)
 def test_slide_offset_and_curtain(env, lang, scene, name, w, h):
     """四个窗口宽 × zh / en / ja（按下换场景）：产品用的位移 = 独立量的期望（含 0.15H 以下不平移）；平移中每一帧大字文字框不碰幕线
-    （静止时本来就压线的 960 / 1024 长标题：期望是 0 = 硬切，这里只核位移，不核幕线）。"""
+    （PR 199 起 960 的大字盒也收进幕线 + 14px 以内，英 / 日长标题在 960 也平移；夹过以后 < 0.15H 的是 1920 英文「Draft / Loading」= 硬切，只核位移）。"""
     S, pre, fr, c = run(env, scene, "press", lang=lang, w=w, h=h,
                         probe=lambda S: dict(S.js(PROBE), hit=S.js(HIT)))
     settle(S)
