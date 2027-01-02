@@ -98,8 +98,10 @@ def setup(env, lv):
     return S
 
 
-def run(env, lv, what, probe):
-    """0 = pointerdown，100ms 松手，150ms（DATA_AT）喂后端回话（新歌从 0:00 起）。返回 (按下前, 每一帧, 落定, 数据帧下标)；帧 i = 推了 i 帧以后。"""
+def run(env, lv, what, probe, then=None, before=None):
+    """0 = pointerdown，100ms 松手，150ms（DATA_AT）喂后端回话（新歌从 0:00 起）。返回 (按下前, 每一帧, 落定, 数据帧下标)；帧 i = 推了 i 帧以后。
+    then = (帧, (场景, 第几首))：那一帧再喂一次回话（第二次换歌，落在第一次的变形还在跑的时候）；
+    before（list）：那一帧推完时钟、喂回话之前（= 数据到之前屏上最后画的那一帧）再量一次，放进去。"""
     sel, (sc, i), _ = ACTS[what]
     S = setup(env, lv)
     pre = probe(S)
@@ -114,6 +116,10 @@ def run(env, lv, what, probe):
         S.js(ADV, STEP)
         if k == DATA_AT:
             S.js(FEED, state(S, sc, i, 0))                 # 回话到了：同一个任务里 onState → STAGE.commit（数据帧）
+        if then and k == then[0]:
+            if before is not None:
+                before.append(probe(S))
+            S.js(FEED, state(S, then[1][0], then[1][1], 0))
         fr.append(probe(S))
     for _ in range(40):
         S.js(ADV, STEP)
@@ -157,6 +163,51 @@ def test_wave_never_flat_after_data_frame(env, what):
     k = next(i for i, x in enumerate(fr[c:], c) if x["base"] == 1)                       # 针走完、门控复位的那一帧
     mean = [round(float(_alpha(x).mean()), 2) for x in fr[k - 4:k + 1]]
     assert max(abs(b - a) for a, b in zip(mean, mean[1:])) <= SWEEP_END, mean              # 收尾几帧一帧的变化小：淡到静止，不是一步掉回去
+
+
+@pytest.mark.parametrize("gap", [1, 2, 3])
+def test_second_song_during_morph_starts_from_screen(env, gap):
+    """pr6o（PM 合并复审，变异 1：ribbonSnap 只拍 RB.v 没红）：第一次换歌的变形还在跑（数据帧后 gap 帧）又换一首——
+    第二次的数据帧照旧在变形（lo > 0、x < 1），变形的起点 = 屏上正在画的那一条（变形到一半），不是第一次的目标形状、也不是旧的静止形状：
+    和数据到之前屏上最后画的那一帧比，第二次数据帧走了全程的多少 ≤ .35（同 test_wave_never_flat_after_data_frame 的量法，
+    全程 = 那一帧 → 落定；之后几帧是第二趟自己的变形曲线，和单次换歌同一条，由上面那条管）。原来第二次换歌时上一趟到 MO.TL('song') 才被 finish、把门控复位，直接硬切；只拍 RB.v 一帧跳 ≈ .8。"""
+    b4 = []
+    pre, fr, end, c = run(env, "full", "song", lambda S: S.js(CV), then=(DATA_AT + gap, ("lobby", 2)), before=b4)
+    c2 = c + gap
+    assert fr[c]["x"] < 1 and fr[c2 - 1]["lo"] > 0 and fr[c2 - 1]["x"] < 1, [(x["lo"], x["x"]) for x in fr[c:c2]]   # 第二次到的时候第一次还在变形
+    assert fr[c2]["track"] == end["track"] != fr[c]["track"], (fr[c]["track"], fr[c2]["track"], end["track"])
+    assert fr[c2]["lo"] > 0 and fr[c2]["x"] < 1 and fr[c2]["live"], (fr[c2]["lo"], fr[c2]["x"])               # 第二次也在变形（不是硬切）
+    p0, p1 = _alpha(b4[0]), _alpha(end)
+    d = p1 - p0
+    m = np.abs(d) > 12
+    assert m.sum() > 500, m.sum()
+    prog = [round(float(np.clip(np.abs(_alpha(x) - p0)[m] / np.abs(d)[m], 0, 1).mean()), 3) for x in fr[c2:c2 + 4]]
+    assert prog[0] <= .35, prog                            # 第二次数据帧：从屏上那一条起变，不跳
+
+
+# pr6o（PM 合并复审，变异 2：静态重画的 key 去掉 MO.G.x 没红）：不在逐帧画（lite / 暂停 / 冻结时钟下动效补画）时，stageDraw 按 key 决定画不画。
+# 丝带读的每一个门控都得让 key 变：设好一套变形中的门控（旧形状 = 现在这条压一半），只改一个字段、补画一次，必须真的重画、画出来不一样
+GATE = """([f, v]) => { const G = MO.G;
+  if (f === 'init') { const gh = MUSIC.ribbonSnap(); Object.assign(G, {lo: 1, base: 0, front: .5, x: .2, hl: .6, dim: .9, swell: 1, ghost: gh && gh.map(a => a * .5)}); }
+  else if (f === 'reset') Object.assign(G, {lo: 0, base: 1, front: 1, x: 1, hl: 1, dim: 1, swell: 1, ghost: null});
+  else G[f] = v;
+  const n = MUSIC._SG.draws; STAGE.repaint(); return {drew: MUSIC._SG.draws - n, live: MUSIC.stageLive()}; }"""
+
+
+def test_static_redraw_key_covers_every_gate(env):
+    """lite 下（没有逐帧画面，只有补画）：变形中的门控 x（变形进度）/ hl / dim / swell / front 各自单独变一次，STAGE.repaint() 都真的重画、像素不同。
+    现在的时间轴上 x 变的那几帧 front 也在变，少了 x 碰巧看不出来；这条钉住「key 覆盖丝带读的全部门控」，不靠碰巧。"""
+    S = setup(env, "lite")
+    r = S.js(GATE, ["init", 0])
+    assert not r["live"] and r["drew"] == 1, r
+    for f, v in (("x", .6), ("hl", .2), ("dim", .5), ("swell", .4), ("front", .8)):
+        a = S.js(CV)["px"]
+        r = S.js(GATE, [f, v])
+        assert r["drew"] == 1, (f, r)                                   # key 变了：真的重画
+        assert S.js(CV)["px"] != a, f                                   # 画出来的不一样（这个门控确实在画里）
+        assert S.js(GATE, [f, v])["drew"] == 0, f                       # 门控没变：不重画（缓存还在起作用）
+    S.js(GATE, ["reset", 0])
+    S.close()
 
 
 SWEEP = """() => { const n = document.querySelector('.sx-nd');
