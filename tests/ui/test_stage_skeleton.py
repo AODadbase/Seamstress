@@ -380,8 +380,10 @@ def test_fit_title_measured_before_commit_and_box_width_fixed(env):
     S = Stage(env, motion="off", w=960, h=680)
     S.js("() => { const s = document.createElement('style'); s.textContent = 'html[data-look=\"silk\"] .st-name{font-size:120px}'; document.head.append(s); }")
     S.js("() => STAGE.onCards()")
+    # 「缩了但放得下」那一条：2027-01 起 960 的大字盒收进幕线 + 14px 以内（宽 ≈ 665，原来是整个舞台宽 896），
+    # 120px 的「Champion Select」（这里按中文排，带 .06em 字距，宽 ≈ 1087）缩到 0.74× 也放不下了；换成同样要缩、缩完放得下的「Elder Dragon」（宽 ≈ 829，约 0.80×）
     r = S.js("""() => { const n = document.querySelector('#st-name'), out = [];
-        for (const [s, name] of [['lobby', '大厅'], ['champ_select', 'BP / 载入'], ['rift', 'Champion Select'], ['dragon', 'X'.repeat(80)]]) {
+        for (const [s, name] of [['lobby', '大厅'], ['champ_select', 'BP / 载入'], ['rift', 'Elder Dragon'], ['dragon', 'X'.repeat(80)]]) {
           SCENE_NAMES.zh[s] = name; MUSIC._S.playing = s; STAGE.commit();
           out.push({fs: parseFloat(getComputedStyle(n).fontSize), w: n.getBoundingClientRect().width, clip: n.classList.contains('st-clip'), title: n.title,
                     sw: n.scrollWidth, cw: n.clientWidth, fit: document.querySelector('.st-fit').textContent}); }
