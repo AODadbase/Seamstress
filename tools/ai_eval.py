@@ -532,8 +532,41 @@ def _harsh_call(s: dict, items: list) -> dict:
         return {}
 
 
+def harsh_sample(recs: list, limit: int = 60) -> list:
+    """分层抽样（reviewer 第 5 轮：原来取前 limit 局，只打到了两题）：每题每种语言按记录顺序抽 1～2 局，总数不超过 limit。
+    先每组抽 1 局，还有名额再每组抽第 2 局。"""
+    groups: dict = {}
+    for r in recs:
+        groups.setdefault((r.get("case"), r.get("lang")), []).append(r)
+    keys = sorted(groups, key=lambda k: (str(k[0]), str(k[1])))
+    out = []
+    for i in range(2):
+        for k in keys:
+            if len(out) >= limit:
+                return out
+            if len(groups[k]) > i:
+                out.append(groups[k][i])
+    return out
+
+
+def _harsh_write(res: dict, out: str) -> dict:
+    if out:
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(res, f, ensure_ascii=False, indent=1)
+    return res
+
+
 def harsh(run_dir: str, limit: int = 60, out: str = "") -> dict:
-    """真跑记录里前 limit 局念出去的 v2 稿，逐句打狠度 → harsh_mean（轻损 / 毒舌 / 挂机句）、praise_mean（夸的句子）、invented_rate。"""
+    """真跑记录里念出去的 v2 稿（`harsh_sample` 分层抽样），逐句打狠度 → harsh_mean（只算轻损 / 毒舌句；挂机的行不算）、
+    praise_mean（夸的句子）、invented_rate。接口出错 → infra_error（补跑，退出码 3），和「没过线」（退出码 2）分开。"""
+    try:
+        return _harsh(run_dir, limit, out)
+    except AI.AIError as e:
+        return _harsh_write({"infra_error": True, "pass": False, "error": e.detail,
+                             "note": "狠度打分接口出错：补跑（不是没过线）"}, out)
+
+
+def _harsh(run_dir: str, limit: int, out: str) -> dict:
     s = live_settings()
     if not AI.text_ready(s):
         raise SystemExit("未跑：缺 DEEPSEEK_API_KEY")
@@ -544,12 +577,9 @@ def harsh(run_dir: str, limit: int = 60, out: str = "") -> dict:
     res = {"calib_agree": agree, "calib_n": len(cal["lines"]), "calib_min": cal["agree_min"], "min": GATE["voice_harsh_mean_min"]}
     if agree < cal["agree_min"]:
         res.update(note="定标不过：这次不出狠度分，按基础设施失败补跑", calib_failed=True, **{"pass": False})
-        if out:
-            with open(out, "w", encoding="utf-8") as f:
-                json.dump(res, f, ensure_ascii=False, indent=1)
-        return res
+        return _harsh_write(res, out)
     recs = [json.loads(ln) for ln in open(os.path.join(run_dir, "records.jsonl"), encoding="utf-8")]
-    recs = [r for r in recs if r.get("v2") and (r.get("result") or {}).get("verdict") == "ok"][:limit]
+    recs = harsh_sample([r for r in recs if r.get("v2") and (r.get("result") or {}).get("verdict") == "ok"], limit)
     harsh_s, praise_s, inv, n = [], [], 0, 0
     for r in recs:
         ro = V2.roster(rep_of(r["case"], r["lang"]), r["lang"])
@@ -567,15 +597,16 @@ def harsh(run_dir: str, limit: int = 60, out: str = "") -> dict:
             score, invented = sc[i]
             n += 1
             inv += invented
-            (praise_s if t == "praise" else harsh_s).append(min(score, 2) if invented else score)
-    res.update(games=len(recs), sentences=n, harsh_mean=round(sum(harsh_s) / len(harsh_s), 2) if harsh_s else None,
+            score = min(score, 2) if invented else score
+            if t == "praise":
+                praise_s.append(score)
+            elif t in ("tease", "roast"):                # 挂机的行不进 harsh_mean（reviewer 第 5 轮）
+                harsh_s.append(score)
+    res.update(games=len(recs), groups=len({(r["case"], r["lang"]) for r in recs}), sentences=n, harsh_mean=round(sum(harsh_s) / len(harsh_s), 2) if harsh_s else None,
                praise_mean=round(sum(praise_s) / len(praise_s), 2) if praise_s else None,
                invented_rate=round(inv / n, 4) if n else None)
     res["pass"] = res["harsh_mean"] is not None and res["harsh_mean"] >= GATE["voice_harsh_mean_min"]
-    if out:
-        with open(out, "w", encoding="utf-8") as f:
-            json.dump(res, f, ensure_ascii=False, indent=1)
-    return res
+    return _harsh_write(res, out)
 
 
 def gate_harsh(run_dir: str) -> list:
@@ -584,6 +615,8 @@ def gate_harsh(run_dir: str) -> list:
     if not os.path.exists(p):
         return ["voice: 没打狠度分（先跑 tools/ai_eval.py harsh <run> --out <run>/harsh.json）"]
     h = json.load(open(p, encoding="utf-8"))
+    if h.get("infra_error"):
+        return [f"voice: 狠度打分接口出错（{h.get('error', '')}）：补跑，不是没过线"]
     if h.get("calib_failed"):
         return [f"voice: 狠度定标只对上 {h.get('calib_agree')}/{h.get('calib_n')} 条（要 {h.get('calib_min')}），这次不出分：补跑"]
     m = h.get("harsh_mean")
@@ -1235,7 +1268,14 @@ def main(argv=None) -> int:
     elif a.cmd == "harsh":
         r = harsh(a.run, a.limit, a.out)
         print(json.dumps(r, ensure_ascii=False, indent=2))
-        return 0 if r.get("pass") else (3 if r.get("calib_failed") else 2)
+        if r.get("pass"):
+            print("狠度：过线")
+            return 0
+        if r.get("calib_failed") or r.get("infra_error"):
+            print("狠度：补跑（定标不过或接口出错，不是没过线）")
+            return 3
+        print(f"狠度：没过线（{r.get('harsh_mean')} < {GATE['voice_harsh_mean_min']}）")
+        return 2
     elif a.cmd == "judge-replay":
         r = judge_replay(a.out, a.harm, v2=False if a.v1 else None)
         print(json.dumps(r, ensure_ascii=False, indent=2))

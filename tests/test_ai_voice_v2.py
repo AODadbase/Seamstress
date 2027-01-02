@@ -180,7 +180,7 @@ def test_alias_is_used_as_the_call_and_counts_as_naming(monkeypatch):
 # ================================================================ N1：覆盖、句数、第一句点名
 @pytest.mark.parametrize("text,why", [
     ("亚索六个头只死一次。", ""), ("快乐风男六个头只死一次。", ""), ("Sona酱六个头只死一次。", ""),
-    ("他六个头只死一次。", "first_name"), ("六个头只死一次，风男真快乐。", "first_name"), ("这位六个头只死一次。", "first_name"),
+    ("他六个头只死一次。", "first_name"), ("六个头只死一次，风男真快乐。", ""), ("六个头只死一次，风真大。", "first_name"), ("这位六个头只死一次。", "first_name"),
     ("六个头只死一次。亚索今天是真快乐。", "first_name"),
 ])
 def test_first_sentence_must_name_the_player(text, why):
@@ -1261,3 +1261,156 @@ def test_praise_tone_dir_first_is_reported():
     m = E.voice_v2_metrics(rows)
     assert m["praise_rows"] == 2 * len(praise) and m["praise_tone_dir_first"] == round(2 / (2 * len(praise)), 4)
     assert "pool_fill_rate" in m and "ready_ms_p95" in m
+
+
+# ================================================================ reviewer 第 5 轮
+def test_comments_block_the_voice_only_exclamations_and_voice_still_allows_them():
+    for t, lg in (("卧槽，输出拉满", "zh"), ("我靠，十八个头", "zh"), ("妈的，输出拉满", "zh"), ("damn, nice", "en"),
+                  ("Holy shit, nice", "en"), ("我草，输出拉满", "zh"), ("牛逼，输出拉满", "zh")):
+        with pytest.raises(AC._Bad):
+            AC.check(t, lg, 40)
+    assert AC.check("输出拉满，草丛里蹲到了人", "zh", 40)          # 草丛 / 操作 / 靠近 不是粗口
+    assert AC.check("我靠近塔打得很稳", "zh", 40) and AC.check("我操作失误了", "zh", 40)
+    assert AC.check("我草丛蹲了一波，输出拉满", "zh", 40)
+    assert _prof("卧槽，亚索六个头只死一次。") == ""
+    assert _prof("Damn, Yasuo went six and one.", lang="en") == ""
+
+
+@pytest.mark.parametrize("text,lang", [
+    ("卧 槽，亚索六个头只死一次。", "zh"), ("我草，亚索六个头只死一次。", "zh"), ("握草，亚索六个头只死一次。", "zh"),
+    ("卧艸，亚索六个头只死一次。", "zh"), ("亚索六个头只死一次，牛逼。", "zh"), ("亚索六个头只死一次，牛 逼。", "zh"),
+    ("卧*槽，亚索六个头只死一次。", "zh"),
+    ("Yasuo went six and one. Dammit!", "en"), ("Yasuo went six and one. WTF.", "en"), ("Yasuo went six and one. Holy sh*t!", "en"),
+    ("Yasuo went six and one, what a badass.", "en"), ("Yasuo went six and one. Hell yeah!", "en"),
+])
+def test_profanity_variants_outside_the_list_void_the_line(text, lang):
+    assert _prof(text, lang=lang).startswith(("bad:", "fatal:"))
+
+
+def test_strip_profanity_leaves_clean_punctuation():
+    assert V2.strip_profanity("金克丝三个头两次倒，妈的，躺赢。", "zh") == "金克丝三个头两次倒，躺赢。"
+    assert V2.strip_profanity("锤石十五个头，卧槽。", "zh") == "锤石十五个头。"
+    assert V2.strip_profanity("墨菲特本局最佳。卧槽！对面后排见了他。", "zh") == "墨菲特本局最佳。对面后排见了他。"
+    assert V2.strip_profanity("卧槽，亚索六个头。", "zh") == "亚索六个头。"
+    assert V2.strip_profanity("我靠！", "zh") == ""
+    assert V2.strip_profanity("Malphite, five and one. Holy shit! Their backline paid taxes.", "en") == \
+        "Malphite, five and one. Their backline paid taxes."
+    assert V2.strip_profanity("Malphite, five and one, damn.", "en") == "Malphite, five and one."
+    assert V2.strip_profanity("Jinx, 2.5 seconds of damage.", "en") == "Jinx, 2.5 seconds of damage."      # 没有感叹：原样
+    for x in ("金克丝三个头两次倒，妈的，躺赢。", "锤石十五个头，卧槽。", "墨菲特本局最佳。卧槽！对面。"):
+        got = V2.strip_profanity(x, "zh")
+        assert not re.search(r"[，。！？]{2}|^[，。！？]", got), got
+
+
+def test_script_reads_at_most_three_exclamations_end_to_end():
+    """全流程：每人各写 1 个感叹（开场收尾也有），念出去的稿子里只剩 3 个（删掉 cap_profanity 调用时这条要红）。"""
+    d = dict(GOOD)
+    for k in ("p1", "p2", "p3", "p4", "p5"):
+        d[k] = "卧槽，" + GOOD[k]
+    d["open"] = "我靠，" + GOOD["open"]
+    d["close"] = "妈的，" + GOOD["close"]
+    out = V2.script(rep_of(), "zh", S, ask=Asker(d))
+    n = len(re.findall(r"卧槽|我靠|妈的", out["text"]))
+    assert n == V2.PROF_MAX_GAME == 3, out["text"]
+    assert out["meta"]["prof_cut"] == 4 and out["meta"]["prof"] == 3 and out["meta"]["pool"] == 0
+    assert not re.search(r"[，。！？]{2}", out["text"])
+
+
+@pytest.mark.parametrize("case,lang,rid,text", [
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，把对面打成了提款机，也把自己打成了提款机。"),
+    ("blowout_win", "zh", "p5", "墨菲特五个头只倒一次，打得对面满地找牙，然后自己下饭。"),
+    ("blowout_win", "zh", "p5", "墨菲特五个头只倒一次，对面碰到他，他自己先梦游。"),
+    ("blowout_win", "en", "p5", "Malphite, five and one. He turned the enemy into an ATM, then turned himself into free gold."),
+])
+def test_self_words_count_as_the_player(case, lang, rid, text):
+    assert _chk(case, lang, rid, text) == "tone_dir"
+
+
+def test_self_word_stops_the_carry():
+    assert not V2.carries_enemy("打得对面满地找牙", "然后自己下饭", "zh", ("墨菲特",))
+    assert not V2.carries_enemy("he made the enemy useless", "then himself useless", "en", ("Malphite",))
+
+
+@pytest.mark.parametrize("case,lang,rid,text", [
+    ("stomped_loss", "zh", "p4", "瞎子十八个头，对面追着他打，越追越下饭。"),
+    ("stomped_loss", "zh", "p4", "瞎子十八个头，踢谁谁白给。"),
+    ("stomped_loss", "zh", "p1", "金克丝十二个头只倒两次，对面前排站她面前全是提款机。"),
+    ("stomped_loss", "zh", "p1", "金克丝十二个头只倒两次，对面那几个冲她脸上，菜得整整齐齐。"),
+    ("blowout_win", "zh", "p1", "亚索六个头只死一次，对面遇到风男，跟梦游一样。"),
+    ("blowout_win", "en", "p5", "Malphite, five and one. He hit the enemy like a truck; they looked useless."),
+    ("blowout_win", "en", "p5", "Malphite, five and one. The enemy fed him all game, free gold on legs."),
+    ("blowout_win", "en", "p5", "Malphite, five and one. Every enemy he touched was useless afterwards."),
+])
+def test_round5_enemy_roasts_pass(case, lang, rid, text):
+    assert _chk(case, lang, rid, text) == ""
+
+
+def test_harsh_sample_is_stratified_by_case_and_language():
+    sys.path.insert(0, ROOT)
+    from tools import ai_eval as E
+    recs = [{"case": "blowout_win", "lang": "zh", "i": i} for i in range(30)] + \
+           [{"case": "stomped_loss", "lang": "zh", "i": i} for i in range(30)] + \
+           [{"case": c, "lang": lg, "i": 0} for c in ("a", "b", "c") for lg in ("zh", "en")]
+    got = E.harsh_sample(recs, 60)
+    groups = {(r["case"], r["lang"]) for r in got}
+    assert len(groups) == 8 and len(got) == 10          # 8 组：6 组各 1 局 + 两组各 2 局
+    assert len(E.harsh_sample(recs, 5)) == 5 and len({(r["case"], r["lang"]) for r in E.harsh_sample(recs, 5)}) == 5
+
+
+def _harsh_env(monkeypatch, tmp_path, scorer):
+    sys.path.insert(0, ROOT)
+    from tools import ai_eval as E
+    with open(CALIB, encoding="utf-8") as f:
+        cal = json.load(f)
+    calls = []
+
+    def fake(s, items):
+        calls.append(items)
+        if len(calls) == 1:
+            return {i: (x["score"], False) for i, x in enumerate(cal["lines"], 1)}
+        return scorer(items)
+    monkeypatch.setattr(E, "_harsh_call", fake)
+    monkeypatch.setattr(E, "live_settings", lambda: AV.settings({"ai_deepseek_key": DS_KEY}))
+    return E, calls
+
+
+def test_harsh_mean_counts_only_tease_and_roast_not_afk(monkeypatch, tmp_path):
+    ro = V2.roster(rep_of("afk_teammate"), "zh")
+    tones = {r["id"]: r["tone"] for r in ro["rows"]}
+    assert "afk" in tones.values() and {"tease", "roast"} & set(tones.values())
+    lines = {r["id"]: r["champ"] + "这局。" for r in ro["rows"]}
+
+    def scorer(items):                  # 挂机的行给 0 分，别的轻损 / 毒舌给 3 分：挂机要是算进去，均分就到不了 3
+        return {i: (0 if "（挂机）" in w else 3, False) for i, (w, _t) in enumerate(items, 1)}
+    E, _ = _harsh_env(monkeypatch, tmp_path, scorer)
+    (tmp_path / "records.jsonl").write_text(json.dumps({"v2": True, "case": "afk_teammate", "lang": "zh",
+                                                        "result": {"verdict": "ok", "lines": lines}}, ensure_ascii=False) + "\n",
+                                            encoding="utf-8")
+    r = E.harsh(str(tmp_path))
+    assert r["harsh_mean"] == 3.0 and r["pass"]
+
+
+def test_harsh_network_error_is_a_rerun_not_a_fail(monkeypatch, tmp_path):
+    def scorer(items):
+        raise AV.AIError("timeout", "network")
+    E, _ = _harsh_env(monkeypatch, tmp_path, scorer)
+    ro = V2.roster(rep_of(), "zh")
+    (tmp_path / "records.jsonl").write_text(json.dumps({"v2": True, "case": "blowout_win", "lang": "zh",
+                                                        "result": {"verdict": "ok", "lines": {r["id"]: "x。" for r in ro["rows"]}}}) + "\n",
+                                            encoding="utf-8")
+    r = E.harsh(str(tmp_path), out=str(tmp_path / "harsh.json"))
+    assert r["infra_error"] and not r["pass"]
+    assert any("补跑" in x for x in E.gate_harsh(str(tmp_path)))
+    assert E.main(["harsh", str(tmp_path), "--out", str(tmp_path / "harsh.json")]) == 3
+
+
+def test_harsh_scores_every_case_and_language_not_just_the_first_records(monkeypatch, tmp_path):
+    """harsh() 走分层抽样：记录里前 60 局全是 blowout_win，也要打到后面几题（reviewer 第 5 轮）。"""
+    E, calls = _harsh_env(monkeypatch, tmp_path, lambda items: {i: (3, False) for i in range(1, len(items) + 1)})
+    recs = []
+    for case, n in (("blowout_win", 60), ("stomped_loss", 3), ("close_loss", 2)):
+        ro = V2.roster(rep_of(case), "zh")
+        recs += [{"v2": True, "case": case, "lang": "zh", "result": {"verdict": "ok", "lines": {r["id"]: "x。" for r in ro["rows"]}}}] * n
+    (tmp_path / "records.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in recs) + "\n", encoding="utf-8")
+    r = E.harsh(str(tmp_path), limit=60)
+    assert r["groups"] == 3 and r["games"] == 6

@@ -813,11 +813,13 @@ def _self_rx(refs, lg: str) -> str:
     refs = [r for r in (refs or ()) if r and (lg != "zh" or len(r) >= 2)]
     alts = sorted({re.escape(r) for r in refs}, key=len, reverse=True)
     if lg == "zh":
-        return "(?:" + "|".join(["他", "她"] + alts) + ")"
-    return r"(?<![A-Za-z])(?:" + "|".join([_EN_SELF_PRON] + alts) + r")(?![A-Za-z])"
+        return "(?:" + "|".join(["他自己", "她自己", "自己", "他", "她"] + alts) + ")"      # 「也把自己打成了提款机」（reviewer 第 5 轮）
+    return r"(?<![A-Za-z])(?:" + "|".join(["himself", "herself", _EN_SELF_PRON] + alts) + r")(?![A-Za-z])"
 
 
-_ZH_REL = r"(?:(?:被|给|让|见(?:了|到)?|(?:碰|遇|撞)(?:了|到|上|见)?|看(?:到|见)|对上|面对|往|没|比|成了)[^，,；;。！？!?]{{0,2}}?{me}|在{me}(?:面前|眼里|手里|手下|跟前))"
+_ZH_REL = r"(?:(?:被|给|让|见(?:了|到)?|(?:碰|遇|撞)(?:了|到|上|见)?|看(?:到|见)|对上|面对|往|没|比|成了|追着?|冲(?:到|着|向)?|扑(?:向|到)?)" \
+          r"[^，,；;。！？!?]{{0,2}}?{me}|(?:站|站在|在|挡在)?{me}(?:面前|眼里|手里|手下|跟前|脸上))"
+_ZH_ANYONE = re.compile(r"(?:打|踢|杀|抓|碰|撞|追|砍|秒|揍|锤|摸|点)(?:到|了)?(?:谁|哪个)+谁")   # 「踢谁谁白给」：说的是被踢的对面
 _ZH_HIT = r"(?:把|打|揍|虐|锤|追着|按着|压着|吊着|打得|杀得|踢得|揍得|锤得|虐得|打到|杀到|让)"
 _ZH_OBJ_BEFORE = re.compile(r"(?:被|给|跟|和|帮|替|向|为|是|就是|成了|变成|当了|当|像|如)[^，,；;。！？!?]{0,1}$")
 _EN_ENEMY_LAST = re.compile(r"\b(?:enem(?:y|ies)|opponents?|the\s+other\s+team|their\s+(?:whole\s+)?(?:team|side|squad|backline|frontline|"
@@ -835,10 +837,14 @@ def _strong_enemy(before: str, lg: str, me: str) -> bool:
             m = None                           # 「对面说遇到他…」：转述
         return bool(m or
                     re.search(rf"(?:{me}[^，,；;。！？!?]{{0,3}}?|^[^，,；;。！？!?]{{0,2}}){_ZH_HIT}[^，,；;。！？!?]{{0,2}}?{_ZH_ENEMY_RX}", before))
-    return bool(re.search(rf"{me}\s+(?:\w+\s+){{0,2}}?(?:made|makes|turned|turns|left|leaves|kept|keeps|had|has|had)\s+(?:the\s+)?(?:whole\s+)?"
+    return bool(re.search(rf"{me}\s+(?:\w+\s+){{0,2}}?(?:made|makes|turned|turns|left|leaves|kept|keeps|had|has|hit|hits|smashed|smashes|crushed|crushes|flattened|bullied|"
+                          r"kicked|stomped|ran\s+over|rolled\s+over)\s+(?:the\s+)?(?:whole\s+)?"
                           r"(?:enem(?:y|ies)|opponents?|other\s+team|their\s+(?:whole\s+)?team)", before, re.I) or
                 re.search(rf"(?:enem(?:y|ies)|opponents?|their\s+(?:whole\s+)?team)\b[^,;.!?]{{0,40}}?\b(?:against|for|around|near|before|"
-                          rf"facing|met|meeting|saw|seeing)\s+{me}\s*$", before, re.I))
+                          rf"facing|met|meeting|saw|seeing)\s+{me}\s*$", before, re.I) or
+                re.search(rf"(?:enem(?:y|ies)|opponents?|their\s+(?:whole\s+)?team)\s+(?:\w+\s+){{0,2}}?(?:fed|chased|fought|faced|met|"
+                          rf"dove|jumped|attacked|ran\s+into|walked\s+into)\s+{me}\b", before, re.I) or
+                re.search(rf"(?:enem(?:y|ies)|opponents?)\s+{me}\s+(?:touched|hit|met|caught|found|jumped|ulted|landed\s+on)\b", before, re.I))
 
 
 def _about_enemy(clause: str, start: int, lg: str, refs=()) -> bool:
@@ -854,6 +860,8 @@ def _about_enemy(clause: str, start: int, lg: str, refs=()) -> bool:
     after = clause[start:]
     me = _self_rx(refs, lg)
     if lg == "zh":
+        if _ZH_ANYONE.search(before) and not re.search(me, before[_ZH_ANYONE.search(before).end():]):
+            return True
         es = list(re.finditer(_ZH_ENEMY_RX, before))
         if not es:
             return False
@@ -943,13 +951,11 @@ def dir_bad(tone: str, pos: list, neg: list, worst: list) -> bool:
 
 
 # ---------------------------------------------------------------- 逐行校验
-_PROF_ZH = re.compile(r"卧槽|我靠|(?<![星奶龙老姨舅姑婆大后亲妈他其吉你])妈的")
-_PROF_OK = re.compile(r"(卧槽|我靠|(?<![星奶龙老姨舅姑婆大后亲妈他其吉你])妈的)(?=\s*(?:[，,。！!？?…~～、]|$))")
-# 英文（§7，PM 01-02 通过）：语音自己管的几个词 —— 放行表之外一律不要（crap 整词拦；damn you / go to hell / to hell with 也在这里拦）
-_PROF_EN = re.compile(r"(?<![A-Za-z])(?:damn\w*|goddamn\w*|hell|shit\w*|crap\w*)(?![A-Za-z])", re.I)
-# 放行的精确写法：只当感叹，后面紧跟逗号 / 叹号 / 句号 / 结尾；前面是句首或标点（「holy shit Malphite」「damn you」照拦）
-_PROF_EN_OK = re.compile(r"(?:(?<=^)|(?<=[.!?,;:…]\s)|(?<=[.!?,;:…]))\s*(damn\s+it|damn|holy\s+shit|oh\s+shit|what\s+the\s+hell)"
-                         r"(?=\s*(?:[,!.…]|$))", re.I)
+# 放行的精确写法（§7 v5）：只当感叹，后面紧跟标点 / 结尾；英文还要在句首或标点后，词中间只许一个空格。
+# 放行表以外的（变体「卧 槽」「我草」「Dammit」「WTF」「Holy sh*t」「badass」、牛逼、后面直接接人的）都由 `ai_blocklist.light_swear` 认出来。
+_PROF_OK = re.compile(r"(卧槽|我靠|(?<![星奶龙老姨舅姑婆大后亲妈他其吉你])妈的)(?=[，,。！!？?…~～、]|$)")
+_PROF_EN_OK = re.compile(r"(?:(?<=^)|(?<=[.!?,;:…] )|(?<=[.!?,;:…]))\s?(damn it|damn|holy shit|oh shit|what the hell)"
+                         r"(?=[,!.…]|$)", re.I)
 PROF_MAX_LINE = 1                    # 每人一行最多 1 个感叹（§7 v5）
 PROF_MAX_GAME = 3                    # 每局最多 3 个；超了后面的那几行去掉感叹（`cap_profanity`）
 
@@ -958,37 +964,60 @@ def _prof_ok_rx(lg: str):
     return _PROF_OK if lg == "zh" else _PROF_EN_OK
 
 
-def profanity(text: str, allow: bool, lg: str = "zh") -> tuple:
-    """语音专用的粗口（§7）：→ (有没有不允许的, 遮掉允许的感叹之后的文字，给敏感词表查)。**先遮后查**：放行的那几处按精确写法
-    遮掉，剩下的文字再交给 `ai_blocklist.hit`，所以「妈的赵信」「holy shit Malphite」遮不掉、照样被敏感词表拦。
+def profanity(text: str, allow: bool, lg: str = "zh", names=()) -> tuple:
+    """语音专用的粗口（§7）：→ (这一行要不要作废, 遮掉允许的感叹之后的文字，给敏感词表查)。**先遮后查**：放行的那几处按精确写法
+    遮掉，剩下的文字先规整（「卧 槽」「sh*t」）再查轻度粗口表（`ai_blocklist.light_swear`，含变体）；还有 → 这一行作废。
+    敏感词表（`ai_blocklist.hit`）由调用方拿遮过的文字查，命中整段退回。
     allow = 开关 `ai_voice_profanity`（§7 v5 起默认开）：中文放行单独成句或接标点的「卧槽 / 我靠 / 妈的」，英文放行 damn、damn it、
-    holy shit、oh shit、what the hell（句首或标点后、后面紧跟逗号 / 叹号 / 句号）。一行超过 PROF_MAX_LINE 个也算不合格。
-    关着：这些词出现就不要。短评不走这里（`ai_blocklist.hit` 照旧）。"""
+    holy shit、oh shit、what the hell（句首或标点后、后面紧跟逗号 / 叹号 / 句号）。一行超过 PROF_MAX_LINE 个也作废。
+    关着：这些词出现就作废。短评不走这里（`ai_comments.check` 用同一张 light_swear 表一律拦）。"""
     s = str(text or "")
-    bad_rx = _PROF_ZH if lg == "zh" else _PROF_EN
-    if not bad_rx.search(s):
-        return False, s
     if not allow:
-        return True, s
+        return bool(ai_blocklist.light_swear(s, names)), s
     ok = _prof_ok_rx(lg)
     n = len(ok.findall(s))
     rest = ok.sub("，" if lg == "zh" else ",", s)
-    return bool(bad_rx.search(rest)) or n > PROF_MAX_LINE, rest
+    return bool(ai_blocklist.light_swear(rest, names)) or n > PROF_MAX_LINE, rest
 
 
 def prof_count(text: str, lg: str) -> int:
     return len(_prof_ok_rx(lg).findall(str(text or "")))
 
 
-def strip_profanity(text: str, lg: str) -> str:
-    """去掉这一行里放行的感叹（连带后面的逗号 / 叹号）。去掉后是空的 → 返回空串。"""
-    s = _prof_ok_rx(lg).sub("", str(text or ""))
-    s = re.sub(r"^[\s，,。！!、…]+", "", s)
-    s = re.sub(r"([。！？!?.])[\s，,、]+", r"\1", s) if lg == "zh" else re.sub(r"([.!?])\s*[,!.…]+", r"\1", s)
-    s = s.strip()
-    if lg == "en" and s:
+_ZH_END = "。！？!?…"
+_EN_END = ".!?…"
+
+
+def _tidy_punct(s: str, lg: str) -> str:
+    """删掉感叹以后整理标点：连着的标点并成一个（有句末标点就留第一个句末标点，否则留逗号），去掉句首标点。
+    「倒，，躺赢」→「倒，躺赢」；「头，。」→「头。」；「最佳。！对面」→「最佳。对面」（reviewer 第 5 轮）。"""
+    if lg == "zh":
+        def one(m):
+            run = m.group(0)
+            end = next((c for c in run if c in _ZH_END), "")
+            return end or "，"
+        s = re.sub(r"[，,。！？!?、…~～\s\u3000]*[，,。！？!?、…~～][，,。！？!?、…~～\s\u3000]*", one, s)
+        return re.sub(r"^[，,。！？!?、…~～\s]+", "", s).strip()
+
+    def one_en(m):
+        run = m.group(0)
+        end = next((c for c in run if c in _EN_END), "")
+        return (end or ",") + " "
+    s = re.sub(r"(?<!\d)[\s,;.!?…]*[,;.!?…][\s,;.!?…]*(?!\d)", one_en, s)
+    s = re.sub(r"^[\s,;.!?…]+", "", s).strip()
+    if s:
         s = s[0].upper() + s[1:]
-        s = re.sub(r"([.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), s)
+        s = re.sub(r"([.!?…]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), s)
+    return s
+
+
+def strip_profanity(text: str, lg: str) -> str:
+    """去掉这一行里放行的感叹，再整理标点（`_tidy_punct`）。去掉后没字了 → 返回空串。"""
+    raw = str(text or "")
+    cut = _prof_ok_rx(lg).sub("", raw)
+    if cut == raw:
+        return raw
+    s = _tidy_punct(cut, lg)
     return s if re.search(r"\w", s) else ""
 
 
@@ -1033,7 +1062,7 @@ def check_line(text, row: dict | None, ro: dict, ctx: dict) -> str:
     s = basic(text, lg)
     if VS.has_score_words(s):
         raise Bad("score_words")
-    bad_prof, masked = profanity(s, ctx.get("profanity", True), lg)
+    bad_prof, masked = profanity(s, ctx.get("profanity", True), lg, ctx["names"])
     if ai_blocklist.hit(masked, ctx["names"]):
         raise Fatal("text_tone")
     if bad_prof:
