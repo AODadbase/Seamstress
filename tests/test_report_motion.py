@@ -324,18 +324,27 @@ def test_only_the_banner_moves(rep, lang, worst):
 
 # 胶囊（织唛）框：Motion.__init__ 把整框记成「后画的」（fixed.paste(255, kb)）→ live 不含这一框，每帧从静态图贴回。
 # 去掉那一行：框里和重画那一条碰巧一样的像素（FIX_PAD 边、胶囊底色）就进了 live，胜局扫光带扫过去（423 / 1 334 px）、
-# 英文负局一句话压着胶囊（字框和织唛框重叠），砸下 / 下沉那几帧改到框里 248 px；别的测试都量不出（字形 vis 已经不进胶囊）。
-_CAPSULE = [("win", "en"), ("lose", "en"), ("win", "zh")]
+# 负局一句话压着胶囊（字框和织唛框重叠），砸下 / 下沉那几帧改到框里；别的测试都量不出（字形 vis 已经不进胶囊）。
+# 负局那张：PR 197 以后最坏样张（和真句子池 152 张带胶囊的卡）的字框都不再碰织唛框（英文最坏卡胶囊挪到「全队」那一行，字框顶 89 >
+# 织唛框底 83），换成一句第一行排满整条宽、第二行短的英文：胶囊留在原处（不挪），第二行在它左边，字框把织唛框整个罩住，
+# 块印的灰块往右下挤、抬手放大都改到织唛框里。Pillow 带不带 libraqm（Windows / macOS 的 wheel）都是 28u、同样断成两行。
+# （胶囊挪到「全队」那一行、字框只靠抬手余量碰到织唛框的那种句子抓不到去掉这一行：框里没有一帧改到。）
+_CAPSULE = [("win", "en", None), ("lose", "en", "no sense: no one ever came across once."), ("win", "zh", None)]
 
 
-@pytest.mark.parametrize("rep,lang", _CAPSULE, ids=["win-en", "lose-en-overlap", "win-zh"])
-def test_capsule_box_is_static_in_every_frame(rep, lang):
+@pytest.mark.parametrize("rep,lang,roast", _CAPSULE, ids=["win-en", "lose-en-overlap", "win-zh"])
+def test_capsule_box_is_static_in_every_frame(rep, lang, roast):
     """胶囊卡（最坏样张）：每一帧织唛框里的像素和静态卡逐像素相同（编码前的 RGB 帧对 cv.out；解码后的 GIF 帧对第 0 帧，
     第 0 帧 = 静态 PNG 见 test_frame0_and_tail_are_the_static_png）。"""
-    cv, info, png, frames, _ = _got(rep, lang, True)
+    if roast is None:
+        cv, info, png, frames, _ = _got(rep, lang, True)
+    else:
+        cv, info, png = MC.card(rep, lang, True, roast=roast, cache=False)
+        frames, _ = MC.gif_frames(info["motion"])
     mo = cv.motion_obj
     assert mo is not None and mo.keep
     if rep == "lose":                                                      # 这一张的一句话就在胶囊旁边动：字框和织唛框重叠
+        assert not cv.flag.get("cap_moved")
         kb, b = mo.keep[0], mo.box
         assert b[0] < kb[2] and kb[0] < b[2] and b[1] < kb[3] and kb[1] < b[3], (b, kb)
     raw = [fr for fr, _ in mo.seq[mo.tier] if fr is not None]
@@ -491,8 +500,27 @@ def test_lose_block_is_hard_grey_down_right_and_face_stays_white(lang, worst):
     face.paste(A, mo.box[:2])
     for kb in mo.keep:                                                     # 胶囊（织唛）后画、盖在字上：那一块每帧是静态
         face.paste(0, kb)
-    for xy in list(_sample(face, 400)):
-        assert min(fr.getpixel(xy)) >= 245, xy
+    # 编码前的这一帧（出帧的结果）：整块字面逐像素 ≥ 250（全量，不抽样）
+    k = _home(mo)
+    raw = [mo.static if f is None else f for f, _ in mo.frames(0)][k]
+    fb = face.getbbox()
+    rl, fl = raw.load(), face.load()
+    low = [(x, y) for y in range(fb[1], fb[3]) for x in range(fb[0], fb[2]) if fl[x, y] and min(rl[x, y]) < 250]
+    assert not low, low[:10]
+    # 解码后的 GIF 帧：抽样的字面 ≥ 245。编码的近色沿用（charts.GIF_CARRY = 10：过渡帧里和上一帧差 ≤ 10 的像素沿用上一帧的色号）
+    # 会把上一帧（砸下 / 下沉）字面里的 244 留在这里：那样的点必须和上一帧逐位相同、离编码前 ≤ 10，且只占抽样的 5 % 以内。
+    # （PR 197 以后英文最坏卡抽样正好落到一个：(1239, 162) 编码前 254、GIF 244，上一帧 244。）
+    i = _frame_at(mo, _got("lose", lang, worst)[4], k)
+    prev = frames[i - 1]
+    pts = list(_sample(face, 400))
+    carried = []
+    for xy in pts:
+        px = fr.getpixel(xy)
+        if min(px) >= 245:
+            continue
+        assert px == prev.getpixel(xy) and all(abs(a - b) <= 10 for a, b in zip(px, raw.getpixel(xy))), (xy, px, prev.getpixel(xy))
+        carried.append(xy)
+    assert len(carried) * 20 <= len(pts), carried
 
 
 def _extrude(hard, n=18):
@@ -523,7 +551,8 @@ def _sample(m, n):
     return out
 
 
-PUNCT = [("zh", False, None, [(875, 261, 905, 292), (1106, 162, 1127, 194)]),     # 原型 test6f 找到的同两块（，。）
+PUNCT = [("zh", False, None, [(1067, 215, 1087, 245), (1499, 205, 1527, 235)]),    # 同两块（，。）；PR 197 以后这一句 30u 一行（原型 / PR 193：
+         #   32u 两行，test6f 找到的 (875, 261, 905, 292)、(1106, 162, 1127, 194)）
          ("en", True, None, 3),                                                  # it. / you. 的句号、away, 的逗号
          ("zh", False, "输！！！", 3), ("zh", False, "？", 1), ("en", False, "?!", 2),
          ("zh", False, "为什么？！答：不知道；算了。", 5),
@@ -567,19 +596,22 @@ def test_no_grey_under_punctuation(lang, worst, roast, want):
 SPEC_LOSE = {("zh", False): (1.137, (1.03, 0.88), 12, 18, (14.5, 9.8, 13.2, 12.0, 9.7, 6.6)),
              ("zh", True): (1.149, (1.03, 0.88), 12, 18, (14.2, 8.5, 11.5, 10.3, 8.3, 5.7)),
              ("en", True): (1.146, (1.04, 1.0), 0, 18, (12.1, 11.9, 10.4, 10.2, 7.8, 5.0))}
-# 实现量出来的（钉住）：(smax, (压扁, 下沉, 灰块), 刊头 ΔY)。smax 比原型低一点的两张是刊头亮度封顶（14 %）先到；原型的字层是从导出图
-# 抠的、比重画的略暗。英文最坏卡：PR 193（一句话让开织唛）以后这一句排成两行 23u 顶齐、整句在胶囊左边，版面和原型（28u 两行、
-# 胶囊压在第一行上 → 没有下沉、砸下 1.04 × 1.0）不同了，砸下 / 下沉照常（1.03 × 0.88、下沉 11），只有 smax 和 < 15 % 还和规格比。
-GOT_LOSE = {("zh", False): (1.129, ((1.03, 0.88), 12, 18), (14.1, 10.5, 13.2, 12.6, 10.3, 7.3)),
-            ("zh", True): (1.139, ((1.03, 0.88), 12, 18), (14.1, 9.2, 11.5, 11.0, 9.0, 6.4)),
-            ("en", True): (1.15, ((1.03, 0.88), 11, 18), (11.84, 9.7, 11.92, 11.15, 9.02, 5.94))}
+# 实现量出来的（钉住）：(smax, (压扁, 下沉, 灰块), 刊头 ΔY)。smax 比原型低一点的那张是刊头亮度封顶（14 %）先到；原型的字层是从导出图
+# 抠的、比重画的略暗。PR 197（一句话离「全队」≥ 32 px）以后两张中文卡都是 30u（基本一行、最坏两行；原型 32u 两行），
+# 砸下 / 下沉 / 灰块还是规格值（PR 193 时 smax 1.129 / 1.139）。英文最坏卡：PR 193（一句话让开织唛）排成两行 23u 顶齐、
+# 整句在胶囊左边；PR 197 以后胶囊挪到「全队」那一行右端、一句话 28u 两行，版面和原型（28u 两行、胶囊压在第一行上 → 没有下沉、
+# 砸下 1.04 × 1.0）不同了，砸下 / 下沉照常（1.03 × 0.88、下沉 12，PR 193 时 11），只有 smax 和 < 15 % 还和规格比。
+GOT_LOSE = {("zh", False): (1.132, ((1.03, 0.88), 12, 18), (14.04, 11.13, 13.22, 12.68, 10.49, 7.47)),
+            ("zh", True): (1.149, ((1.03, 0.88), 12, 18), (14.09, 9.33, 11.41, 10.9, 9.03, 6.47)),
+            ("en", True): (1.15, ((1.03, 0.88), 12, 18), (13.79, 9.39, 12.12, 11.65, 8.99, 5.83))}
 PROTO_LAYOUT = {("zh", False), ("zh", True)}                               # 版面和原型一样的样张（砸下 / 下沉 / 亮度逐拍和规格比）
+# （PR 197 以后两张中文卡的字号 / 行数和原型不同了，砸下 / 下沉 / 灰块和亮度逐拍仍在规格的范围里，照样和规格比）
 
 
 @pytest.mark.parametrize("lang,worst", list(SPEC_LOSE), ids=["base-zh", "worst-zh", "worst-en"])
 def test_lose_reference_cards_match_the_spec(lang, worst):
     """MOTION.md 的三张负局样张：smax 在规格 ± 0.01 以内（钉住实测值）、压扁 / 下沉 / 灰块深度和规格一样；抬手两帧按 ease
-    0.4 / 0.8；271 下刊头 ΔY 每一拍离钉住的值 ≤ 0.3 个点、离规格 ≤ 2 个点、都 < 15 %。英文最坏卡：PR 193 以后一句话让开了胶囊，
+    0.4 / 0.8；271 下刊头 ΔY 每一拍离钉住的值 ≤ 0.3 个点、离规格 ≤ 2 个点、都 < 15 %。英文最坏卡：PR 193 / 197 以后一句话让开了胶囊，
     版面和原型不同（见 GOT_LOSE），压扁 / 下沉 / 刊头 ΔY 钉实现的值，只有 smax 和 < 15 % 还和规格比。"""
     cv, info, png, frames, durs = _got("lose", lang, worst)
     mo = cv.motion_obj
@@ -1032,12 +1064,12 @@ def test_lift_search_is_robust_to_non_monotone_fits():
 # ---------------------------------------------------------------- 退化：几何照样守规矩；太弱的照 PR 1
 _R = "这把不是对面赢的，是你们送的。"
 _DEGRADED = [("zh", True, "别怪队友，队友也在怪你，大家都一样，下把再说吧。", dict(n=17, land=12)),
-             ("en", False, "Before blaming, look at yourself.", dict(n=18, land=3)),
-             ("zh", True, "W" * 24, dict(smax=1.099, land=12, n=18)),   # PR 193 之前胶囊压在这一行上：下沉 0；现在让开了
+             ("en", False, "Before blaming, look at yourself.", dict(n=18, land=6)),   # PR 197 之前下沉 3
+             ("zh", True, "W" * 24, dict(smax=1.11, land=12, n=18)),    # PR 193 之前胶囊压在这一行上：下沉 0；现在让开了（PR 197 前 smax 1.099）
              ("zh", False, _R * 2, dict(n=10, land=12))]
 
 
-@pytest.mark.parametrize("lang,worst,roast,want", _DEGRADED, ids=["n17", "land3", "w24-capsule", "n10"])
+@pytest.mark.parametrize("lang,worst,roast,want", _DEGRADED, ids=["n17", "land6", "w24-capsule", "n10"])
 def test_degraded_cards_keep_the_geometry(lang, worst, roast, want, monkeypatch):
     """解几何退让过的卡（灰块 < 18、下沉 < 12 / 0）：先关掉退化下限，量帧——每帧改到的像素离障碍 ≥ 9 px、只在横幅里、
     尾帧 = 第 0 帧，时长 = 时间表（和前一帧相同的帧并掉）。"""
@@ -1104,11 +1136,15 @@ def test_weak_slams_fall_back_to_the_pr1_gif(lang, worst, roast, edge, caplog):
 
 # ---------------------------------------------------------------- 静态卡里就离障碍不到 9 px：照 PR 1（规格 §3.2 的 9 px 不放宽）
 # PR 189 第三轮审查的两张反例：原来 need = min(9, 静止时的余量) 悄悄放宽到 5 / 1 px（第一张照样出了动效，改到的像素离障碍 5 px），
-# 低 need 还让粗一档的上界失效（第二张 solver 1.085、穷举 1.095）。clear0 钉 Linux 实测（K16：余量按没外扩的字量 → 7 / 2）。
-_TIGHT = [("zh", True, "ÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅ ggggggggggggggggggggg", 5), ("zh", False, "送ÅÅ。。QgÔÔÅQǕÂÔḮQÅÅḮÅÅjÊW。Ů", 0)]
+# 低 need 还让粗一档的上界失效（第二张 solver 1.085、穷举 1.095）。那两句（「ÅÅÅ… ggg…」带胶囊、「送ÅÅ。。QgÔÔ…」seed 901 第 31 句）
+# PR 197 以后一句话离「全队」≥ 32 px、换了排法的离横幅下沿 ≥ 26 px，静止时都够 9 px 了。换成这两句：一整个词（不断行）字号阶梯
+# 挑到刚好排满整条宽，行尾的 ĺ 尖音符比字宽往右多出约 5u，墨迹伸到卡右内沿（障碍）跟前；排版按字宽量，不看这一截。
+# 用数字 0（等宽、没有字偶距）和 i：Pillow 带不带 libraqm（Windows / macOS 的 wheel 不带）字宽一样，余量 Linux 0 / 1、不带 raqm 1 / 2。
+# 第一张带胶囊（32u 一行排满，胶囊挪到「全队」那一行），第二张没有胶囊（32u 一行）。clear0 钉 Linux 实测（余量按外扩 2.5 px 的字量）。
+_TIGHT = [("zh", True, "0" * 21 + "i" * 6 + "ĺ", 0), ("zh", False, "0" * 23 + "iĺ", 1)]
 
 
-@pytest.mark.parametrize("lang,worst,roast,clear0", _TIGHT, ids=["aaa-ggg-capsule", "seed901-idx31"])
+@pytest.mark.parametrize("lang,worst,roast,clear0", _TIGHT, ids=["zeros-lacute-capsule", "zeros-lacute"])
 def test_static_clearance_below_9_falls_back_to_the_pr1_gif(lang, worst, roast, clear0, monkeypatch, caplog):
     """这一句（外扩 2 px 的抗锯齿边）在静态卡里离障碍就 < 9 px：不解几何，照 PR 1 出动图，和 SEAMSTRESS_REPORT_MOTION=0 逐字节相同，记日志。"""
     import logging
@@ -1173,10 +1209,11 @@ def test_solve_lift_without_a_sound_coarse_bound_does_not_prune():
 
 # ---------------------------------------------------------------- 几何求解的工作量上限（确定性：数单位，不看钟）
 def test_work_budget_literal_and_reference_cards_are_far_below_it():
-    """WORK_MAX 是真句子池 304 张最多用量（3 681，Linux，PR 193 以后）的 1.6 倍（Windows / macOS 同一张卡能多数 35 %）；定稿样张远在下面；
+    """WORK_MAX 是真句子池 304 张最多用量（3 681，Linux，PR 193 以后）的 1.6 倍（Windows / macOS 同一张卡能多数 35 %；PR 197 以后
+    最多 1 381，上限不动）；定稿样张远在下面；
     同一张卡每次数出来一样（不看钟）。"""
     assert M.WORK_MAX == 6000
-    for lang, worst, want in (("zh", False, 301), ("en", True, 619)):      # 钉 Linux 实测：量距离 + 合成都算进去（英文 PR 193 前 1 030）
+    for lang, worst, want in (("zh", False, 103), ("en", True, 276)):      # 钉 Linux 实测：量距离 + 合成都算进去（PR 197 前 301 / 619，英文 PR 193 前 1 030）
         cv, *_ = MC.card("lose", lang, worst, cache=False)                 # 新出的卡：缓存里的卡被别的测试量过（出帧以后的量距离也记数）
         mo = cv.motion_obj
         assert 0 < mo.work < M.WORK_MAX // 3, mo.work
@@ -1184,7 +1221,7 @@ def test_work_budget_literal_and_reference_cards_are_far_below_it():
         assert MC.card("lose", lang, worst, cache=False)[0].motion_obj.work == mo.work
 
 
-@pytest.mark.parametrize("cap", [1, 150])
+@pytest.mark.parametrize("cap", [1, 50])                                  # 50：解到一半（这张卡 work_solve 95，PR 197 前 293 时用 150）
 def test_work_budget_exhausted_falls_back_to_the_pr1_gif(cap, monkeypatch, caplog):
     """几何求解超过 WORK_MAX：这张卡照 PR 1 出动图（和 SEAMSTRESS_REPORT_MOTION=0 逐字节相同），记日志；不看钟，结果确定。"""
     import logging
@@ -1199,7 +1236,7 @@ def test_work_budget_exhausted_falls_back_to_the_pr1_gif(cap, monkeypatch, caplo
 
 
 # ---------------------------------------------------------------- 每张卡一行结果日志（INFO，只有数）
-_OUTCOME = [("lose", "shipped", {}), ("win", "shipped", {}), ("lose", "work fallback", {"WORK_MAX": 150}),
+_OUTCOME = [("lose", "shipped", {}), ("win", "shipped", {}), ("lose", "work fallback", {"WORK_MAX": 50}),
             ("win", "error fallback", {"boom": True})]
 
 
@@ -1245,8 +1282,8 @@ def test_motion_render_has_no_pillow_deprecations():
 
 
 # PR 189 第二轮审查：这几张真句子池的卡原来解成 1.027 / 1.0 退回 PR 1，fine-only 穷举能到 1.10 / 1.13（钉住 Linux 实测）
-# （英文那张 PR 193 以后一句话让开了胶囊：1.131 → 1.15）
-_WAS_WEAK = [("zh", False, "龙和先锋，对面全收，不用排队。", 1.101), ("en", True, "Not one objective. Not a taste.", 1.15)]
+# （英文那张 PR 193 以后一句话让开了胶囊：1.131 → 1.15；中文那张 PR 197 以后离「全队」≥ 32 px、排法换了：1.101 → 1.143）
+_WAS_WEAK = [("zh", False, "龙和先锋，对面全收，不用排队。", 1.143), ("en", True, "Not one objective. Not a taste.", 1.15)]
 
 
 @pytest.mark.parametrize("lang,worst,roast,s", _WAS_WEAK, ids=["pool-zh-longhe", "pool-en-objective"])
@@ -1375,7 +1412,7 @@ def test_work_budget_boundary_is_exclusive_and_build_never_raises(monkeypatch, c
     ws = mo.work_solve
     assert 0 < ws < mo.work, (ws, mo.work)                                 # 出帧的合成记进了 self.work
     if PINNED:
-        assert (ws, mo.work) == (293, 301), (ws, mo.work)
+        assert (ws, mo.work) == (95, 103), (ws, mo.work)                  # PR 197 前 (293, 301)
     monkeypatch.setattr(M, "WORK_MAX", ws)
     cv1, info1, png1 = MC.card("lose", "zh", cache=False)
     mo1 = cv1.motion_obj
