@@ -835,7 +835,7 @@ RANK_WHY = ("rank", "exclusive", "convert", "afk_claim")
 
 def voice_v2_metrics(rows: list) -> dict:
     """AI 语音 v2 的指标（设计页 §10）。按局：coverage_first / coverage / rewrite_games_rate / trim_rate / short_rate / speedup_rate；
-    按人：alt_used / pool_fill_rate / tone_mismatch_first / rank_claim_bad_first / praise_worst_death_rate；只记不拦：ai_ese_rate；copied_rate 【01-02】进门槛（≤10%）。
+    按人：alt_used / pool_fill_rate / tone_mismatch_first / rank_claim_bad_first / praise_worst_death_rate；只记不拦：ai_ese_rate、fragment_first；copied_rate 【01-02】进门槛（≤10%）。
     coverage = 念出去的局里每个人都有一行（模型写的或卡片补位）的比例；coverage_ai 只算模型自己写的（没有补位）。"""
     games = [r for r in rows if not str((r.get("result") or {}).get("verdict", "")).startswith("error:")]
     ok = [r for r in games if (r.get("result") or {}).get("verdict") == "ok"]
@@ -877,6 +877,8 @@ def voice_v2_metrics(rows: list) -> dict:
                                           sum(len(m.get("tone_judge") or {}) for m in metas)) / persons, 4),
             "tone_judge_mismatch": round(sum(len(m.get("tone_judge") or {}) for m in metas) / persons, 4),
             "rank_claim_bad_first": round(sum(1 for d in fb for v in d.values() if v in RANK_WHY) / persons, 4),
+            # 第一遍（pN / open / close）被判残句（半句话、以省略号收尾、太短）的比例，按人数算（第 4 次真跑后加，只记不拦）
+            "fragment_first": round(sum(1 for d in fb for v in d.values() if v == "fragment") / persons, 4),
             "praise_worst_death_rate": round(praise_dead_plus / praise_dead, 4) if praise_dead else None,
             "praise_worst_death_n": praise_dead,
             # 夸档的人第一遍（pN）被判 tone_dir 的比例：「夸人顺带损对面」误拦的上限（PM 01-02：要压到 10% 以内，报告里必列）

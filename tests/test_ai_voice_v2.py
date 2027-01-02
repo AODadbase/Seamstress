@@ -352,8 +352,8 @@ def test_english_rank_conversion_and_multikill():
     assert ok("Lee Sin went two and three, broke even.", "p2", ro, ctx) == "convert"
     assert ok("Yasuo had the most damage on the team.", "p1", ro, ctx) == "rank"
     assert ok("Malphite got a pentakill.", "p5", ro, ctx) == "rank"
-    assert ok("Malphite, MVP. Their backline reached for their wallets.", "p5", ro, ctx) == ""
-    assert ok("Jinx was AFK.", "p3", ro, ctx) == "afk_claim"
+    assert ok("Malphite was the MVP. Their backline reached for their wallets.", "p5", ro, ctx) == ""
+    assert ok("Jinx was AFK the whole game.", "p3", ro, ctx) == "afk_claim"
 
 
 def test_afk_can_only_be_said_about_the_flagged_player():
@@ -891,10 +891,10 @@ def _chk(case, lang, rid, text):
 
 
 @pytest.mark.parametrize("case,lang,rid,text", [
-    ("close_loss", "zh", "p4", "亚索四个头六次倒。打平。"),
+    ("close_loss", "zh", "p4", "亚索四个头六次倒。这把算是打平了。"),
     ("close_loss", "zh", "p4", "亚索四个头六次倒。一换一，不亏。"),
     ("blowout_win", "zh", "p3", "金克丝三个头两次倒。这买卖血亏。"),
-    ("blowout_win", "en", "p5", "Malphite went five and one. Broke even."),
+    ("blowout_win", "en", "p5", "Malphite went five and one. He basically broke even."),
     ("blowout_win", "en", "p2", "Lee Sin went two and three and they broke even."),
 ])
 def test_trade_talk_is_checked_across_the_whole_line(case, lang, rid, text):
@@ -1105,7 +1105,7 @@ def test_first_blood_and_first_death_are_not_rankings(case, rid, text):
     assert _chk(case, "zh", rid, text) == ""
 
 
-@pytest.mark.parametrize("text", ["Lee Sin went two and three. They broke even.",
+@pytest.mark.parametrize("text", ["Lee Sin went two and three. They broke even in the end.",
                                   "Lee Sin went two and three. On the trade, they're in the green.",
                                   "Malphite went five and one. They were down a life every fight and never recovered.",
                                   "Yasuo went six and one. They lost the trade every time he showed up."])
@@ -1585,7 +1585,7 @@ def test_closers_get_forty_chars_taken_from_open_and_close():
     assert V2.ROW_CAP["en"]["top"] == 22 and V2.ROW_CAP["en"]["edge"] == 5
     sys_zh, _ = V2.prompt(rep_of(), "zh")
     sys_en, _ = V2.prompt(rep_of(), "en")
-    assert "写 3 句（至少 2 句" in sys_zh and "get 3 sentences (2 at the very least" in sys_en
+    assert "写 2～3 句" in sys_zh and "get 2-3 sentences" in sys_en
     assert "「最强」不等于伤害最高" in sys_zh and "'Best' doesn't mean most damage" in sys_en
     assert "画面或反转" in sys_zh and "an image or a twist" in sys_en
 
@@ -1706,3 +1706,43 @@ def test_harsh_examples_cover_every_score_band():
         assert all(x["text"].startswith(t) for x in ex[t])
     few = EV.harsh_examples([("roast", 2, "c", "zh", "worst", "a")])
     assert few == {"roast": [{"score": 2, "case": "c", "lang": "zh", "role": "worst", "text": "a"}], "tease": []}
+
+
+# ================================================================ 残句（§4 N4，第 4 次真跑后）
+@pytest.mark.parametrize("text,lg", [("In the dark.", "en"), ("Not ranking.", "en"), ("纯肉体抗压，尚……", "zh"),
+                                     ("Jinx, twelve kills... and then nothing.", "en"), ("金克丝十二个头。真猛。", "zh"),
+                                     ("And Malphite. Zero kills, six deaths, least damage.", "en")])
+def test_fragments_are_caught(text, lg):
+    assert V2.fragment(text, lg)
+
+
+@pytest.mark.parametrize("text,lg", [("Her lane was their gold mine.", "en"), ("盲僧零个头，承伤倒是最贵的棺材板。", "zh"),
+                                     ("卧槽，亚索六个头只死一次。", "zh"), ("Damn, Jinx went twelve and one.", "en"),
+                                     ("妈的！金克丝十二个头只倒一次。", "zh"), ("Four of us fought.", "en")])
+def test_complete_sentences_and_allowed_exclamations_are_not_fragments(text, lg):
+    assert not V2.fragment(text, lg)
+
+
+def test_a_fragment_line_is_rejected_for_players_afk_and_edges():
+    ro, ctx = ro_ctx(rep_of())
+    # 点名引子（样稿 §8.4「And Malphite.」）不算残句；光秃秃的名字收尾、没点名的短句照算
+    assert not V2.fragment("And Malphite. Zero kills, six deaths, least damage.", "en", ["Malphite"])
+    assert not V2.fragment("Malphite, MVP. Their backline was an ATM with legs.", "en", ["Malphite"])
+    assert V2.fragment("Zero kills, six deaths, least damage. And Malphite.", "en", ["Malphite"])
+    assert V2.fragment("In the dark. Zero kills, six deaths, least damage.", "en", ["Malphite"])
+    assert V2.fragment("Malphite... Zero kills, six deaths, least damage.", "en", ["Malphite"])
+    assert ok("亚索六个头只死一次，风男今天是真快乐。", "p1", ro, ctx) == ""
+    assert ok("亚索六个头只死一次。尚……", "p1", ro, ctx) == "fragment"
+    assert ok("亚索六个头只死一次。真猛。", "p1", ro, ctx) == "fragment"
+    assert ok("这局赢得太轻松了。", None, ro, ctx) == ""
+    assert ok("赢麻了。", None, ro, ctx) == "fragment"
+    ro2, ctx2 = ro_ctx(rep_of("afk_aram"))
+    afk = next(r for r in ro2["rows"] if r["role"] == "afk")
+    assert ok(afk["call"] + "全程挂机，操作就是没有操作。", afk["id"], ro2, ctx2) == ""
+    assert ok(afk["call"] + "全程挂机，操作就是……", afk["id"], ro2, ctx2) == "fragment"
+    assert "fragment" in V2.WHY["zh"] and "fragment" in V2.WHY["en"]
+
+
+def test_v2_temperature_is_its_own_and_v1_is_untouched():
+    assert V2.TEMPERATURE == 1.0 and AV.TEMPERATURE == 1.3
+    assert EV.fingerprint(v1=True) == "3d2c71b6c55d"

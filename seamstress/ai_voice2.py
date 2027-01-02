@@ -32,7 +32,7 @@ AI_MAX_S = 40.0                     # AI 版语音稿的硬上限（经典版 VS
 BASE_S, PER_S, AFK_WEIGHT = 6.0, 5.0, 0.5   # 目标时长 = 6 + 5 × 要点评的人数（挂机的人算 0.5 个）
 SHORT_S = 20.0                      # 5 人局少于这么多秒：不作废，记 short_rate
 MAX_TOKENS = 900                    # 正文约 130 字 + 每人一句备选 + JSON 键（真跑后按 tok_out 调）
-TEMPERATURE = AI.TEMPERATURE
+TEMPERATURE = 1.0                   # v2 自己的温度（v1 是 AI.TEMPERATURE = 1.3）：第 4 次真跑 1.3 下出了生造词组和半句话（「fairy playlike vending」「尚……」）
 TEXT_TIMEOUT_S = 10.0               # 单次写词调用的上限（v1 是 8）
 TEXT_PHASE_S = 13.0                 # 写词阶段（第一次 + 判定 + 重写 + 再判定）共用的截止时间
 AI_BUDGET_S = TEXT_PHASE_S + AI.TTS_TIMEOUT_S     # 23 秒：写词阶段 + 配音阶段
@@ -308,8 +308,8 @@ SYSTEM = {
            "规则：\n"
            "1. 每人一个键 pN，编号就是念的顺序（已经排好：中间的人、最强、最坑、挂机），照着写，别调换。每个 pN 再给一句备选 pNb：换个角度的一句，不是换个词。\n"
            "2. 每个 pN 的第一句必须点到这个人：用给出的称呼、英雄名，或者你有把握的英雄外号；不许用「他」「她」「这位」起头。后面的句子可以用「他」。\n"
-           "3. 句数和长度是硬规定，超了会被删句或整段作废：标了「压轴」的人写 3 句（至少 2 句，只写 1 句算没写完），合计不超过 {top} 字："
-           "第一句点名带事实，第二句定性，第三句给画面或反转；"
+           "3. 句数和长度是硬规定，超了会被删句或整段作废：标了「压轴」的人写 2～3 句（只写 1 句算没写完），合计不超过 {top} 字："
+           "第一句点名带事实，第二句定性，第三句给画面或反转；第三句写不出贴着事实的画面就别写，2 句也算完整；"
            "其余每人 1 句，不超过 {mid} 字；挂机的人 1 句，不超过 {afk} 字；open 给整局定性 1 句、close 收尾 1 句，各不超过 {edge} 字。"
            "全段合计不超过 {chars} 个汉字（约 {sec} 秒，硬上限 {max_sec} 秒）。宁可短、别写长：短句才狠。\n"
            "4. 要狠，每一句都要同时有这三样：\n"
@@ -317,6 +317,7 @@ SYSTEM = {
            "   - 明确的定性：好就说服、坏就说拉（白给、提款机、上供、躺赢、带飞这类），不许只报数据不表态；\n"
            "   - 画面或反转：比喻、反话、拿英雄身份或技能机制做反差，落点还是那件事。\n"
            "   损就损到底：不找补（不过、还行、也算、辛苦了），不鼓励、不安慰、不展望下一把。\n"
+           "   每句都要有主语、是完整的一句话，不用省略号收尾；不许硬凑比喻，不许用生造的词组，读不通的句子宁可不写。\n"
            "5. 按每个人的「语气」说：\n{tone_guide}"
            "6. 事实从严：\n"
            "   - 数字只许说击杀、死亡、助攻，照给出的写；\n"
@@ -343,8 +344,8 @@ SYSTEM = {
            "2. The first sentence of every pN must name that player: the given name, the champion, or a nickname you're sure of. "
            "Never start with he / she / they. Later sentences may use he / she.\n"
            "3. Sentence counts and lengths are hard limits; going over gets lines cut or the whole thing thrown out. Players marked "
-           "'closer' get 3 sentences (2 at the very least; 1 sentence counts as unfinished), {top} words max in total: sentence one names "
-           "them with a fact, two gives the verdict, three lands an image or a twist; everyone else 1 sentence, {mid} words max; AFK players 1 "
+           "'closer' get 2-3 sentences (1 sentence counts as unfinished), {top} words max in total: sentence one names "
+           "them with a fact, two gives the verdict, three lands an image or a twist (skip the third if no image fits the facts; 2 sentences is complete); everyone else 1 sentence, {mid} words max; AFK players 1 "
            "sentence, {afk} words max; 'open' sums up the game and 'close' is a closing line, one sentence each, {edge} words max. "
            "The whole thing stays under {words} words (about {sec} seconds; hard cap {max_sec} seconds). Shorter beats longer: short "
            "lines hit harder.\n"
@@ -352,7 +353,8 @@ SYSTEM = {
            "given on their own line, the title, AFK) so it wouldn't fit anyone else; a clear verdict (carried, fed, free gold, "
            "passenger), never just numbers with no opinion; and an image or a twist (metaphor, sarcasm, a contrast with the champion's "
            "identity or kit) that still lands on that fact. Roast all the way: no softening ('but', 'not bad', 'decent'), no "
-           "encouragement, no comfort, no 'next game'.\n"
+           "encouragement, no comfort, no 'next game'. Every sentence has a subject and is a complete sentence, no trailing ellipsis; "
+           "don't force a metaphor and don't make up word salad: if it doesn't read cleanly, leave it out.\n"
            "5. Match each player's tone:\n{tone_guide}"
            "6. Facts are strict:\n"
            "   - the only numbers allowed are kills, deaths and assists, exactly as given;\n"
@@ -468,8 +470,9 @@ WHY = {
            "tone_dir": "语气方向不对：照给的语气写（夸的别损，轻损和毒舌别夸）",
            "tone_judge": "整体听起来和给的语气相反：照给的语气写",
            "first_name": "第一句没点到这个人：第一句要带他的称呼或英雄名",
-           "sentences": "句数不够：标了压轴的人要写 3 句（至少 2 句）",
+           "sentences": "句数不够：标了压轴的人要写 2～3 句",
            "row_long": "太长了：照给出的字数上限写，宁可短",
+           "fragment": "有半句话或太短的句子：每句都要有主语、是完整的一句话，不用省略号收尾",
            "facts": "和这局的数据矛盾（输赢、有没有英雄）",
            "champ": "提到了这局没有的英雄：只说给出的英雄",
            "mode": "不合这个模式的规矩",
@@ -487,8 +490,9 @@ WHY = {
            "tone_dir": "wrong direction: follow the given tone (don't roast praise, don't praise tease / roast)",
            "tone_judge": "the line reads opposite to the given tone",
            "first_name": "the first sentence doesn't name the player",
-           "sentences": "too few sentences: closers need 3 (2 at the very least)",
+           "sentences": "too few sentences: closers need 2-3",
            "row_long": "too long: stay under the given word limit, shorter is better",
+           "fragment": "a fragment or a too-short sentence: every sentence needs a subject and must be complete, no trailing ellipsis",
            "facts": "contradicts the game (result, champions)",
            "champ": "mentions a champion who wasn't in this game",
            "mode": "breaks this mode's rules",
@@ -585,6 +589,28 @@ def mentions(text: str, rows: list, lg: str, min_len: int = 2) -> list:
         if rid not in out:
             out.append(rid)
     return out
+
+
+FRAG_MIN = {"zh": 5, "en": 4}       # 一句里有效字（中文按字，英文按词）少于这么多 → 残句（fragment）
+_ELLIPSIS_END = re.compile(r"(?:……|…|\.\.\.)\s*[\"'”’」]?\s*$")
+_ZH_UNIT = re.compile(r"[\u3400-\u9fff0-9A-Za-z]")
+_EN_WORD = re.compile(r"[A-Za-z0-9]+(?:['’][A-Za-z]+)?")
+
+
+def fragment(text: str, lg: str, refs=()) -> bool:
+    """残句（§4 N4，第 4 次真跑）：先去掉放行的感叹（「卧槽，」单独一句不算），再逐句看——
+    以省略号收尾，或者中文有效字 < 5 / 英文 < 4 个词 → True。挂机行、开场、收尾同样查。
+    例外：点名引子（「And Yasuo.」「Malphite, MVP.」，样稿 §8.4 就这么写）——短句里点到了本局某个人（refs），
+    而且后面还有句子，不算太短；以省略号收尾的照算。"""
+    t = strip_profanity(str(text or ""), lg)
+    ss = sentences(t, lg)
+    for i, se in enumerate(ss):
+        if _ELLIPSIS_END.search(se):
+            return True
+        n = len(_ZH_UNIT.findall(se)) if lg == "zh" else len(_EN_WORD.findall(se))
+        if n < FRAG_MIN[lg] and not (i < len(ss) - 1 and any(_find(se, ref, lg) for ref in refs if ref)):
+            return True
+    return False
 
 
 def clauses(text: str, lg: str) -> list:
@@ -1165,6 +1191,8 @@ def check_line(text, row: dict | None, ro: dict, ctx: dict) -> str:
         raise Fatal("text_tone")
     if bad_prof:
         raise Bad("profanity")
+    if fragment(s, lg, [ref for r in rows for ref in r["refs"]]):
+        raise Bad("fragment")
     cjk = len(AI._CJK_RE.findall(s))
     if (lg == "en" and cjk) or (lg == "zh" and cjk < 2):
         raise Bad("lang")
