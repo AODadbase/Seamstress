@@ -122,7 +122,12 @@ if (ON && W.STAGE && W.MO && MO.TL) {
   //   丝带不再在针前面收成 0 高、也不再退成 .6 的淡影——一直是满亮、满高的一条，形状 --d-fast --ease-sew 从旧丝带变成新丝带（MO.G.x 0 → 1）；
   //   针照旧从左端走 --d-base，只负责针后那段提亮。
   // pr6k（评审 landing-pr6j-motion song，5/5 读成「第二条波形」）：pr6j 数据帧起另描的那道新形状 .3 轮廓拿掉——G.lo 只是「变形中」的开关（1），屏上任何一帧只有一条丝带
-  const morphOn = () => { const G = MO.G; G.ghost = W.MUSIC && MUSIC.ribbonSnap ? MUSIC.ribbonSnap() : null; G.lo = 1; G.x = 0; G.hl = 1; G.base = 0; G.front = 0; G.dim = 1; };
+  // pr6o（PM 合并复审，变异 3：这里 G.x 初值 0 → 1 没有测试红）——初值画不到屏上，两个值等价：
+  //   morphOn 只在 STAGE.fx.pre 里、lvl() === 'full' 时调；同一次同步的 STAGE.commit 里接着调 fx.commit（on 和 pre 同一组条件，提交不改其中任何一个）→ songFx / sceneFx，
+  //   full 下两者都无条件 stitchSegs → MO.TL(...)，MO.TL 建好就同步跑第 1 步（t = LEAD 16.7ms ≥ 变形段的 t = 0），变形段 G.x = --ease-sew(16.7 / --d-fast)；
+  //   然后 fx.commit 再 STAGE.repaint(true) 补画。中间读到初值的只有同一个任务里的 commit 自己那次 paint，被最后这次补画盖掉，浏览器不会把它呈现出来。
+  //   写 0 只是语义（「变形的起点 = 旧形状」），提交帧画的是第 1 步的 x（test_wave_never_flat_after_data_frame 量提交帧 ≤ .35）
+  const morphOn = gh => { const G = MO.G; G.ghost = gh; G.lo = 1; G.x = 0; G.hl = 1; G.base = 0; G.front = 0; G.dim = 1; };
   const gClear = () => { const G = MO.G; G.base = 1; G.front = 1; G.dim = 1; G.lo = 0; G.x = 1; G.hl = 1; G.ghost = null; G.swell = 1; STAGE.repaint(); };
   // 大字下面缝一道（pr6b，评审「变暗 → 换字 → 变亮是普通网页」）：提交那一帧，一道 --mist 平针（虚线 6 / 4）从字的左端 scaleX 0 → 1（--d-fast --ease-out，和提亮同长），
   // 然后 --d-fold 淡出。量一次字的文字框（提交后、不在提交里），只写 transform / opacity
@@ -303,7 +308,9 @@ if (ON && W.STAGE && W.MO && MO.TL) {
     if (p.playing && m.playing && p.playing !== m.playing) PRE = 'scene';
     else if (p.playing && m.playing === p.playing && p.track && m.track && p.track !== m.track) PRE = 'song';
     if (PRE) MO.TL.finish('entry');                                   // 进场的针还在缝丝带：先到终态（它收尾时会把门控复位），再拍淡影
-    if (PRE && lvl() === 'full') morphOn();
+    // pr6o（PM 合并复审：上一次换歌 / 换场景的变形还在跑时又来一次）：先拍屏上正在画的那一条（变形到一半），再把上一趟收掉——
+    //   原来上一趟要到 songFx / sceneFx 里 MO.TL('song') 才被 finish，它的终态把门控（lo / x / ghost）复位，第二次换歌就直接硬切成新形状
+    if (PRE && lvl() === 'full') { const gh = W.MUSIC && MUSIC.ribbonSnap ? MUSIC.ribbonSnap() : null; MO.TL.finish('song'); MO.TL.finish('scene'); morphOn(gh); }
     // pr6i：换场景 / 换歌 / 开始放 / 继续——标题区的字要换：提交后在没有过渡下结算一次（见 7.，字连颜色一起硬切）
     if (PRE || (!p.playing && m.playing) || (p.playing && m.playing === p.playing && p.paused && !m.paused)) SNAP = true;
   };
