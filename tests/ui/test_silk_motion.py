@@ -40,11 +40,11 @@ FREEZE = ("() => { window.__flowHold = true; window.__moManual = true; MUSIC.cur
 PROBE = """() => { const q = s => document.querySelector(s), e = STAGE._ST.el, o = n => n.style.opacity;
   const pc = [...document.querySelectorAll('.lg-card[data-state=playing]')].map(c => c.dataset.scene).join(',');
   // pr6g：眉标的透明度写在三段（组标签 / 状态 / 第几首）上，eop = 眉标和三段里最低的那个行内值（都没写 = ''）；gh = 换字的淡影（.sx-gh，pr6i 起不该再有）几层、最亮多少；
-  // ttf = 标题区的字（大字 / 歌名行 / 说明）上写着的行内 transform（pr6i：字在数据帧硬切，不缩不移）
+  // ttf = 歌名行 / 说明上写着的行内 transform（pr6i：字在数据帧硬切，不缩不移）；ntf = 大字的（titleslide：full 换场景只许 translateX ≤ 0，见 _ntf_ok）
   const eo = [e.eb, e.grp, e.kk, e.ord].map(o).filter(v => v !== '');
   return {name: e.name.textContent, title: e.title.textContent, nop: o(e.name), sop: o(e.song), eop: eo.length ? String(Math.min(...eo.map(Number))) : '', stf: e.song.style.transform,
     gh: document.querySelectorAll('.sx-gh').length, ghop: Math.max(0, ...[...document.querySelectorAll('.sx-gh')].map(g => +getComputedStyle(g).opacity)),
-    ttf: [e.name, e.song, e.msg].map(n => n.style.transform).join(''),
+    ttf: [e.song, e.msg].map(n => n.style.transform).join(''), ntf: e.name.style.transform,
     nd: document.querySelectorAll('.sx-nd:not(.sx-ndf)').length, was: document.querySelectorAll('.sx-was').length, card: pc, stage: e.st.dataset.scene,
     base: MO.G.base, front: MO.G.front, ghost: !!MO.G.ghost, dim: MO.G.dim == null ? 1 : MO.G.dim, live: MO.TL.live(), chip: q('#phase').textContent,
     hl: [...document.querySelectorAll('#lkr .lg-card[data-state=playing]')].filter(c => +getComputedStyle(c, '::after').opacity > .5).length,
@@ -110,6 +110,14 @@ def step_until_done(S, limit=1200):
     return fr
 
 
+def _ntf_ok(v, slide):
+    """titleslide（PM 01-02）：大字的行内 transform——不平移的换法一直是空；full 换场景只许纯 translateX（≤ 0，往右回到 0，细节在 test_silk_title_slide）。"""
+    if v == "":
+        return True
+    m = re.fullmatch(r"translateX\((-?[\d.]+)px\)", v)
+    return bool(slide and m and float(m.group(1)) <= 0)
+
+
 # ---------------- ① 冻结时钟：第一帧不闪、逐帧一套数据、最后一帧 = 静态 ----------------
 @pytest.mark.parametrize("lv", ["full", "lite", "off"])
 @pytest.mark.parametrize("what", ["scene", "song"])
@@ -135,6 +143,7 @@ def test_frozen_clock_first_frame_and_last_frame(env, lv, what):
         # pr6i（PM 12-31 终裁 1，替换 pr6g 的淡影 + .3 起提亮）：字在数据帧硬切——新字这一帧就满亮、在终位（不写行内透明度 / transform），旧字一点不留（没有 .sx-gh）
         assert f0["title"] == new_title and f0["name"] == new_name and f0["card"] == ("dragon" if what == "scene" else "lobby"), f0
         assert f0["nop"] == "" and f0["sop"] == "" and f0["eop"] == "" and f0["ttf"] == "" and f0["gh"] == 0 and f0["cop"] >= .999, f0
+        assert _ntf_ok(f0["ntf"], lv == "full" and what == "scene"), f0
         fr = step_until_done(S)
         assert fr and not fr[-1]["live"] and len(fr) * 16 <= (650 if lv == "full" else 260), len(fr)
         for x in [f0] + fr:
@@ -142,6 +151,7 @@ def test_frozen_clock_first_frame_and_last_frame(env, lv, what):
             assert x["card"] == x["stage"], x
             assert x["title"] == new_title and x["card"] == ("dragon" if what == "scene" else "lobby"), x
             assert x["nop"] == "" and x["sop"] == "" and x["eop"] == "" and x["ttf"] == "" and x["gh"] == 0 and x["cop"] >= .999, x   # pr6i：字任何一帧都是满亮的新字
+            assert _ntf_ok(x["ntf"], lv == "full" and what == "scene"), x                  # titleslide：大字只许 full 换场景时平移
             # 画出来的就是时间轴写的那个值：没有 CSS 过渡再拖一遍（lite 档全局有透明度过渡，时间轴写值时要压掉）
             assert x["lag"] < .01, x
             if lv == "lite":                           # lite：只有透明度（不写 transform、没有针、丝带门控不动、幕布不动）
@@ -160,7 +170,7 @@ def test_frozen_clock_first_frame_and_last_frame(env, lv, what):
     assert end["name"] == new_name and end["title"] == new_title, end
     assert (end["nop"], end["sop"], end["eop"], end["stf"], end["nd"], end["was"], end["hi"], end["fold"], end["ctf"], end["th"], end["gh"]) == ("", "", "", "", 0, 0, 0, "|", "", 0, 0), end
     assert [end["base"], end["front"], end["ghost"], end["dim"]] == [1, 1, False, 1]
-    assert end["cop"] >= .999, end                       # 收尾那一刻画出来的就是终态：没有 lite 的全局过渡再从最后一帧淡一遍
+    assert end["cop"] >= .999 and end["ntf"] == "", end                       # 收尾那一刻画出来的就是终态：没有 lite 的全局过渡再从最后一帧淡一遍
     # 新场景的播放列表（第几首 / 下一首）是换场景后另取的：等它回来、再走完一次轮询，再拍「动画最后一帧」和静态参照
     n = len(SK.SONGS["dragon" if what == "scene" else "lobby"])
     S.P.p.wait_for_function("(n) => { const m = STAGE._ST.last; return !!m.ord && m.ord.n === n && !MO.TL.live(); }", arg=n)
