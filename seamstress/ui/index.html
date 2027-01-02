@@ -1222,12 +1222,12 @@ html[data-look="silk"] .lkr{--wh:clamp(40px,14.3cqh,120px);--lbl:22px;--pp:clamp
   /* 幕布让位（PR 171 复比 pr4b 第 1 条：左下「开始匹配时」被幕线穿过）：幕布 SVG 横向随舞台宽拉伸，最里面那条幕线（.sk-l1）在下半段（波形 / 时间 / 播放控制那几行）
      最多到舞台宽的 9.2%、上半段（眉标 / 大字）最多到 13.9%。舞台内容的左右内边距 = 幕线 + 14px 留白（不小于 --padx）；眉标和大字的盒子再往里收到上半段的幕线以内。
      test_silk_static.test_no_text_crosses_curtain_lines 逐点量幕线和每个文字框 */
-  --stx:max(var(--padx),calc(9.2cqw + 14px));--sth:var(--padx);
+  --stx:max(var(--padx),calc(9.2cqw + 14px));--sth:max(var(--padx),calc(13.9cqw + 14px));
   --card-h:calc(3.6cqh + 22px);--row-gap:calc(1cqh + 2px);--col-gap:24px;--grp-gap:40px;--act:28px;
   --pen:polygon(0 0,100% 0,100% 100%,50% calc(100% - var(--tail) * .5),0 100%);gap:0;padding:0}
 @container (min-height:900px){html[data-look="silk"] .lkr{--card-h:calc(3.6cqh + 26px);--act:32px}}
-/* 上半段的让位只在 ≥ 1200 宽（1280 / 1440 / 1920 三档）：960 / 720 两档的版式在 PR-5，那里大字盒先保持原宽（窄档大字缩到 0.74× 也放不下长名字） */
-@container (min-width:1200px){html[data-look="silk"] .lkr{--sth:max(var(--padx),calc(13.9cqw + 14px))}}
+/* 上半段的让位（--sth）每一档都一样：只要画幕布（≥ 840），大字盒和眉标就收在上半段的幕线 + 14px 以内（720 档不画幕布，下面把 --sth 改回 24px）。
+   原来只在 ≥ 1200 让位，960 / 1024 的大字盒还是舞台宽：英 / 日长名字（「Draft / Loading」「ピック / ロード」）静止时压过左边幕线 83–100px */
 /* 中 / 日 / 韩：全角标点用半宽字形（halt）。思源 / 苹方的「·」是全角的，再加上「 · 」两边的空格，元信息行和卡片状态里点号两边就偏宽（pr4b 复比第 2 条）；
    「」也收成半宽，「歌单「…」 · 120 BPM」点号两边才一样。只换字形宽度，不改文案（文案里的分隔照旧是五种语言同一个「 · 」） */
 html[data-look="silk"]:is(:lang(zh),:lang(ja),:lang(ko)) .lkr{font-feature-settings:"halt"}
@@ -1491,6 +1491,10 @@ html[data-look="silk"] .st-nsk{font-size:var(--fs-md);color:var(--muted)}
 html[data-look="silk"] .st-nsv{font-size:var(--fs-xl);line-height:var(--fs-2xl)}
 html[data-look="silk"] .st-nsw{font-size:var(--fs-md);overflow:visible;text-overflow:clip;max-width:100%}   /* 第三行（为什么 / 跳过了谁）不用省略号：省略号会把原因吃掉（PR-5 截断检查）。放不下先缩字（fitText），缩到底才折行 */
 html[data-look="silk"] .st-nsw.st-wrap{white-space:normal}
+/* 下一站第三行（原因）让宽、缩到底还放不下就折成两行（960 音量已经收成喇叭没宽可让；1280 日文也会折），整块比播放键还高、撑到播放控制那一行的底；
+   舞台下摆在内容左缘只比舞台底高 12–19px（舞台底内边距 12），折出来的最后一行就压在下摆上（960 英文「BP / 载入」、1280 日文）。
+   底下留 8px：只有它比播放键高时才撑高这一行，平常不动版面。720 档不画幕布、下一站另排，不加 */
+@container (min-width:840px){html[data-look="silk"] .st-ns{margin-bottom:8px}}
 /* 「下一首」的歌名：两个图标的位子一直留着（不跳）以后，960 档英文长歌名缩到最小字号仍放不下时折成两行（不省略；播放键 66px 高，三行字放得下） */
 html[data-look="silk"] .st-nxv.st-wrap{white-space:normal;overflow-wrap:anywhere;text-overflow:clip}
 @container (min-height:740px){html[data-look="silk"] .st-nsv{font-size:var(--fs-2xl);line-height:var(--fs-3xl)}html[data-look="silk"] :is(.st-nsk,.st-nsw){font-size:var(--fs-lg)}}
@@ -1557,6 +1561,9 @@ html[data-look="silk"] .lg-stp:empty{display:none}
   html[data-look="silk"] .st-pbs{--pbw:32px;--pbg:6px}                                            /* 两个图标的位子一直留着（不跳）：窄档把圆钮和间距收一点，给「下一首」留宽 */
   html[data-look="silk"] .st-sw{height:40px;padding:0 14px 0 16px;font-size:var(--fs-lg);gap:8px}
   html[data-look="silk"] .lg-stp{display:none}                                                     /* 状态只留「5 首」；「歌单 · 」在读屏名字里 */
+  /* 大字（例外 ①）：--fs-stage-silk 只跟高走，这一档宽比高缩得快（1024 × 768 的大字和 1280 一样大，幕线以内的盒子却窄 20%）。字号再按宽封顶 12cqw
+     （§3.1：960 → 115，1024 → 123），大字 / 盒宽和 1280 一样（≈ .17）：1280 放得下的名字这里照样放得下，放不下的仍走 fitTitle 的缩到 0.74× → 省略 */
+  html[data-look="silk"] .st-name{font-size:min(var(--fs-stage-silk),12cqw);line-height:min(var(--fs-stage-silk),12cqw)}
 }
 @media (max-width:1099.98px){html[data-look="silk"] .st-ctl{--volw:36px}}                             /* 音量收成喇叭（music.js 同一条 1100 断点）：不再给它留 220px */
 
