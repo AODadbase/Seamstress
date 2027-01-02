@@ -1878,8 +1878,9 @@ html[data-look="poster"] .lg-card::after{inset:var(--bw);border-radius:calc(var(
    PR-8b（评审 pr8a 2，日文 5/5「还是贴着」）：块右内边距 10 + 名字右外边距 --fd − 2px = 折角宽 + 8px：字框到折角 ≥ 8px（原来 5px）。
    PR-8b（评审 pr8a 1，1440 zh 3/5 选旧版「卡名离卡顶更近、更挤」）：名字行往下让回来，让多少 = min(原来的 .02 块高 + .2 折角, 竖向余量)；
    余量 = 圆钮顶（.9 块高 − --act）− 8px − 名字行顶到 19px 字框底的 22px（取 30.5 留半像素）− 上内边距 .12 块高，不够就是 0。
-   1920 / 1440 回到（几乎）PR-8a 以前的位置（1440 差 ~1px），1280 块高只有 ~70，仍贴上内边距（圆钮那边没有余量） */
-html[data-look="poster"] .lg-name{grid-area:1/1/2/3;justify-self:start;max-width:calc(100% - var(--fd) + 2px);
+   1920 / 1440 回到（几乎）PR-8a 以前的位置（1440 差 ~1px），1280 块高只有 ~70，仍贴上内边距（圆钮那边没有余量）
+   PR 190 合并评审：不设 max-width——卡片列是 minmax(max-content, 1fr)，名字这一格永远 ≥ 名字 max-content + 右外边距，折角的间距只靠右外边距（超长名字见 test_card_name_floor_holds_when_button_clearance_cannot） */
+html[data-look="poster"] .lg-name{grid-area:1/1/2/3;justify-self:start;
   margin:clamp(0px,calc(var(--tile-h) * .78 - var(--act) - 30.5px),calc(var(--tile-h) * .02 + var(--fd) * .2)) calc(var(--fd) - 2px) 0 0;font-size:var(--fs-2xl);line-height:var(--fs-3xl);
   font-weight:var(--fw-semibold);color:var(--text);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:var(--r-sm)}
 @container (min-height:900px){html[data-look="poster"]:is(:lang(zh),:lang(ja),:lang(ko)) .lg-name{font-size:var(--fs-3xl);line-height:var(--fs-4xl)}}

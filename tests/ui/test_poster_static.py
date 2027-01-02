@@ -1147,10 +1147,10 @@ def test_card_names_clear_of_fold_and_button(env, real, w, h, lang):
         if lang != "zh":
             # 折角这两条反例量的是名字右边留多少：先关掉圆钮避让的一起缩字（韩文缩到 14.5px 以后最宽的名字碰不到折角，反例就量不出东西），量完再打开
             S.js("() => { STAGE.looks.poster.actClear = 0; STAGE._FIT.key = ''; STAGE.commit(); }")
-            S.js("() => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-name{max-width:calc(100% - var(--fd) * .35)!important;margin-right:calc(var(--fd) * .35)!important}'; }")
+            S.js("() => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-name{margin-right:calc(var(--fd) * .35)!important}'; }")
             _frame(S)
             assert min(x["fold"] for x in S.js(CARD_CLEAR)) < FOLD_CLEAR, "反例：右边只留 .35 折角应该量得出压折角"
-            S.js("() => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-name{max-width:calc(100% - var(--fd) + 5px)!important;margin-right:calc(var(--fd) - 5px)!important}'; }")
+            S.js("() => { document.getElementById('mc').textContent = 'html[data-look=poster] #lgroups .lg-name{margin-right:calc(var(--fd) - 5px)!important}'; }")
             _frame(S)
             assert min(x["fold"] for x in S.js(CARD_CLEAR)) < FOLD_CLEAR, "反例：PR-8a 的折角宽 + 5px 应该量得出 < 8"
             S.js("() => { document.getElementById('mc').textContent = ''; STAGE.looks.poster.actClear = 8; STAGE._FIT.key = ''; STAGE.commit(); }")
@@ -1233,6 +1233,41 @@ NAME_TOP = r"""() => [...document.querySelectorAll('#lgroups .lg-card')].map(c =
     const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, i + 1); const r = rg.getBoundingClientRect(); if (r.width > 0) top = Math.min(top, r.top); }
   return {t: n.textContent, gap: top - cr.top - band};
 })"""
+# PM 合并评审（PR 190）：actClear 缩卡名也有下限——卡名最小 max(14px, .74 × 基准)（fitText 的 floor），到圆钮的 8px 量不够时停在 floor、不再往下缩。
+# 注入一个放不下的超长名字（整行缩到 floor 还放不下），再把圆钮放大到块高的 .6（1280 ~42px、1920 ~68px）（名字缩到 floor 也离不开 8px），这时 actClear 必须停在 floor。
+# 超长名字的现状（写在这里备查）：不省略、不截字——卡片列宽是 minmax(max-content, 1fr)，布块跟着名字变宽，整行伸出下半屏右边；
+# 卡名这一格的宽永远 ≥ 名字 max-content + 右外边距，所以名字离折角的 8px 只靠右外边距（--fd − 2px），.lg-name 不需要 max-width（已删）。
+LONG_NAME = {"en": "Supercalifragilistic Extraordinarily Long Objective Name " * 3, "zh": "这是一个特别特别特别特别长的场景名字用来撑满整行" * 3}
+# base = 不带 fitText 行内字号时的卡名字号（和 stage.js 的 nb 同一个量法）
+NAME_FLOOR = r"""() => [...document.querySelectorAll('#lgroups .lg-name')].map(n => { const v = n.style.fontSize; n.style.fontSize = ''; const base = parseFloat(getComputedStyle(n).fontSize);
+  n.style.fontSize = v; return {t: n.textContent, base, fs: parseFloat(getComputedStyle(n).fontSize), sw: n.scrollWidth, cw: n.clientWidth}; })"""
+
+
+@pytest.mark.parametrize("w,h", [(1280, 800), (1440, 900), (1920, 1080)])
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_card_name_floor_holds_when_button_clearance_cannot(env, real, w, h, lang):
+    S = SK.Stage(env, look="poster", w=w, h=h, motion="off", lang=lang)
+    S.polls(2)
+    long = LONG_NAME[lang].strip()
+    S.js("""(nm) => { for (const k in SCENE_NAMES) SCENE_NAMES[k].matchmaking = nm;
+      const s = document.createElement('style'); s.id = 'mc'; s.textContent = 'html[data-look=poster] #lgroups .lg-card{--act:calc(var(--tile-h) * .6)!important}'; document.head.append(s);
+      STAGE._FIT.key = ''; STAGE.commit(); }""", long)
+    _frame(S)
+    r = S.js(NAME_FLOOR)
+    assert len(r) == 15 and any(x["t"] == long for x in r), r          # 超长名字真的上了卡
+    for x in r:
+        floor = max(14, .74 * x["base"])
+        assert x["base"] >= 19 and x["fs"] >= 14 and abs(x["fs"] - floor) < .02, (floor, x)   # 停在 floor：不低于 14px，也不低于 floor
+        assert x["sw"] <= x["cw"] + 1, x                                 # 不省略（布块跟着名字变宽）
+    # 前提：缩到 floor 离圆钮仍不够 8px——不然 actClear 根本不用停，这条测不到下限
+    cc = S.js(CARD_CLEAR)
+    assert min(d for x in cc for k, d in x["slots"] if k == "btn") < BTN_CLEAR, "前提：放大的圆钮下 floor 字号应该够不到 8px"
+    assert min(x["fold"] for x in cc) >= FOLD_CLEAR and not any(x["trunc"] for x in cc), cc   # 超长名字离折角照样 ≥ 8（只靠右外边距，没有 max-width）
+    S.js("() => { document.getElementById('mc').remove(); STAGE._FIT.key = ''; STAGE.commit(); }")
+    assert S.P.errs == []
+    S.close()
+
+
 NAME_BAND_CLEAR = 4     # ≥ 1440 档：名字字框顶到布边底 ≥ 4px（PR-8a 把名字行贴上内边距后 1440 只剩 ~1px；PR-8a 以前 ~6px）
 
 
