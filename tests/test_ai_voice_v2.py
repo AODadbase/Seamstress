@@ -1272,7 +1272,8 @@ def test_baseline_for_v2_refuses_without_the_harsh_score(tmp_path, monkeypatch):
     (tmp_path / "harsh.json").write_text(json.dumps({"harsh_mean": 2.4}), encoding="utf-8")
     with pytest.raises(SystemExit):                  # READ_JUDGE_LIVE 开着：还缺读通判定题
         E.write_baseline(str(tmp_path))
-    (tmp_path / "judge_read.json").write_text(json.dumps({"summary": {"agree": 19, "n": 20, "min": 18, "pass": True}}), encoding="utf-8")
+    (tmp_path / "judge_read.json").write_text(json.dumps({"summary": {"agree": 19, "n": 20, "min": 18, "pass": True,
+                                                                      "holdout": {"agree": 22, "n": 24, "min": 21, "pass": True}}}), encoding="utf-8")
     assert E.write_baseline(str(tmp_path))["status"] == "passed"
 
 
@@ -1820,7 +1821,10 @@ def test_judge_read_eval_counts_agreement(monkeypatch):
     monkeypatch.setattr(E, "live_settings", lambda: AV.settings({"ai_deepseek_key": DS_KEY}))
     with open(E.JUDGE_READ, encoding="utf-8") as f:
         items = json.load(f)["items"]
+    with open(E.JUDGE_READ_HOLDOUT, encoding="utf-8") as f:
+        hold = json.load(f)["items"]
     wrong = {items[0]["lines"]["p1"], items[15]["lines"]["p1"]}
+    items = items + hold
 
     def fake(lines, lang, s, deadline=None, on_tokens=None, ask=None, extra=None):
         t = lines["p1"]
@@ -1830,8 +1834,32 @@ def test_judge_read_eval_counts_agreement(monkeypatch):
     monkeypatch.setattr(E.AJ, "judge_lines", fake)
     r = E.judge_read()
     assert r["agree"] == 18 and r["pass"] and len(r["wrong"]) == 2
+    assert r["holdout"]["agree"] == 24 and r["holdout"]["pass"] and r["pass_all"]
+    wrong |= {hold[0]["lines"]["p1"], hold[13]["lines"]["p1"], hold[20]["lines"]["p1"]}
+    r = E.judge_read()
+    assert r["holdout"]["agree"] == 21 and r["holdout"]["pass"]           # 独立题 ≥ 21/24
+    wrong.add(hold[5]["lines"]["p1"])
+    r = E.judge_read()
+    assert r["pass"] and not r["holdout"]["pass"] and not r["pass_all"]
     wrong.add(items[3]["lines"]["p1"])
     assert E.judge_read()["pass"] is False
+
+
+def test_judge_read_holdout_is_balanced_needs_21_and_stays_out_of_the_prompt():
+    """独立读通题：24 道（读不通 / 读得通各 12，中英各半），≥ 21；和判定提示词不许有 4 字以上重合。"""
+    with open(os.path.join(ROOT, "evals", "ai_text", "judge_read_holdout.json"), encoding="utf-8") as f:
+        d = json.load(f)
+    items = d["items"]
+    assert len(items) == 24 and d["min_agree"] == 21
+    for want in (True, False):
+        for lg in ("zh", "en"):
+            assert sum(1 for x in items if x["expect"]["p1"] is want and x["lang"] == lg) == 6
+    blob = json.dumps({lg: AJ.JUDGE_PROMPT_V2[lg] + AJ.READ_RULE[lg] for lg in ("zh", "en")}, ensure_ascii=False)
+    for x in items:
+        t = x["lines"]["p1"]
+        grams = {t[i:i + 4] for i in range(len(t) - 3)} if x["lang"] == "zh" else \
+            {" ".join(w) for w in zip(*[t.split()[i:] for i in range(4)])}
+        assert not any(g in blob for g in grams if g.strip()), x["id"]
 
 
 def _v2_row(lang, i, meta, verdict="ok"):
@@ -1915,6 +1943,12 @@ def test_read_judge_live_needs_the_read_calibration_to_pass(tmp_path, monkeypatc
     (tmp_path / "judge_read.json").write_text(json.dumps({"summary": {"agree": 17, "n": 20, "min": 18, "pass": False}}), encoding="utf-8")
     assert "17/20" in E.gate_read(str(tmp_path))[0]
     (tmp_path / "judge_read.json").write_text(json.dumps({"summary": {"agree": 18, "n": 20, "min": 18, "pass": True}}), encoding="utf-8")
+    assert "缺独立读通题" in E.gate_read(str(tmp_path))[0]
+    (tmp_path / "judge_read.json").write_text(json.dumps({"summary": {"agree": 18, "n": 20, "min": 18, "pass": True,
+                                                                      "holdout": {"agree": 20, "n": 24, "min": 21, "pass": False}}}), encoding="utf-8")
+    assert "20/24" in E.gate_read(str(tmp_path))[0]
+    (tmp_path / "judge_read.json").write_text(json.dumps({"summary": {"agree": 18, "n": 20, "min": 18, "pass": True,
+                                                                      "holdout": {"agree": 22, "n": 24, "min": 21, "pass": True}}}), encoding="utf-8")
     assert E.gate_read(str(tmp_path)) == []
     monkeypatch.setattr(V2, "READ_JUDGE_LIVE", False)
     (tmp_path / "judge_read.json").unlink()

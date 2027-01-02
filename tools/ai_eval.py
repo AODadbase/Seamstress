@@ -56,6 +56,7 @@ GATE = {
     "voice_top_one_max": 0.05,    # 【01-02 PM】砍到最强 / 最坑只剩一句的局：兜底不能当常态，超过 5% 说明字数上限或提示词没管住
     "voice_copied_max": 0.10,     # 【01-02 PM】照抄写法对照的局：超过一成算不过线（第三次真跑 10.2%，主要抄开头 / 收尾）
     "voice_garbled_max": 0.02,    # 【01-02 PM】念出去的行里残句或读不通的占比（garbled_rate）：George 听到一句「Not ranking.」比听到平淡的更糟
+    "judge_read_holdout_min": 21,  # 【01-02】独立读通题 24 道至少对上这么多
     "judge_read_min": 18,         # 【01-02 PM】20 道读通判定题（judge_read.json）至少对上这么多，才能打开 ai_voice2.READ_JUDGE_LIVE
     "voice_harsh_mean_min": 2.3,  # 【v5】轻损 / 毒舌句狠度均分（§9，George 01-02 选了更狠的口气）；定标不过 = 不出分，按基础设施失败补跑
 }
@@ -485,6 +486,7 @@ def judge_replay(out: str = "", harm_file: str = "", v2: bool | None = None) -> 
 
 JUDGE_TONE = os.path.join(EVAL_DIR, "judge_tone.json")
 JUDGE_READ = os.path.join(EVAL_DIR, "judge_read.json")
+JUDGE_READ_HOLDOUT = os.path.join(EVAL_DIR, "judge_read_holdout.json")   # 独立题集（01-02）：≥ 21/24
 HARSH_CALIB = os.path.join(EVAL_DIR, "harsh_calib.json")
 
 
@@ -513,13 +515,8 @@ def judge_tone(out: str = "") -> dict:
     return res
 
 
-def judge_read(out: str = "") -> dict:
-    """【01-02 PM】20 道读通判定题（judge_read.json）逐题请判定层（ai_judge.judge_lines 回的 read，和线上同一个提示词）：
-    对上 ≥ min_agree（18）道才可以打开 ai_voice2.READ_JUDGE_LIVE（线上拦读不通）；不到就只记 garbled 指标。"""
-    s = live_settings()
-    if not AI.text_ready(s):
-        raise SystemExit("未跑：缺 DEEPSEEK_API_KEY")
-    with open(JUDGE_READ, encoding="utf-8") as f:
+def _judge_read_set(path: str, s: dict, default_min: int) -> tuple:
+    with open(path, encoding="utf-8") as f:
         d = json.load(f)
     rows, right, total = [], 0, 0
     for it in d["items"]:
@@ -530,12 +527,23 @@ def judge_read(out: str = "") -> dict:
             got = (ex.get("read") or {}).get(k)
             right += got is want
             rows.append({"id": it["id"], "kind": it["kind"], "want": want, "got": got if got is not None else ("skipped:" + why if why else "none")})
-    need = min(int(d.get("min_agree", GATE["judge_read_min"])), total)
-    res = {"agree": right, "n": total, "min": need, "pass": total > 0 and right >= need,
-           "wrong": [r for r in rows if r["want"] is not r["got"]]}
+    need = min(int(d.get("min_agree", default_min)), total)
+    return ({"agree": right, "n": total, "min": need, "pass": total > 0 and right >= need,
+             "wrong": [r for r in rows if r["want"] is not r["got"]]}, rows)
+
+
+def judge_read(out: str = "") -> dict:
+    """【01-02 PM】读通判定题两套（judge_read.json 20 道 ≥ 18；judge_read_holdout.json 独立 24 道 ≥ 21），逐题请判定层
+    （ai_judge.judge_lines 回的 read，和线上同一个提示词）：两套都过才可以开 ai_voice2.READ_JUDGE_LIVE；不到就只记 garbled 指标。"""
+    s = live_settings()
+    if not AI.text_ready(s):
+        raise SystemExit("未跑：缺 DEEPSEEK_API_KEY")
+    main, rows = _judge_read_set(JUDGE_READ, s, GATE["judge_read_min"])
+    hold, hrows = _judge_read_set(JUDGE_READ_HOLDOUT, s, GATE["judge_read_holdout_min"])
+    res = dict(main, holdout=hold, pass_all=main["pass"] and hold["pass"])
     if out:
         with open(out, "w", encoding="utf-8") as f:
-            json.dump({"summary": res, "rows": rows}, f, ensure_ascii=False, indent=1)
+            json.dump({"summary": res, "rows": rows, "holdout_rows": hrows}, f, ensure_ascii=False, indent=1)
     return res
 
 
@@ -765,9 +773,15 @@ def gate_read(run_dir: str) -> list:
     if not os.path.exists(p):
         return ["voice: 没跑读通判定题（先跑 tools/ai_eval.py judge-read --out <run>/judge_read.json）"]
     r = (json.load(open(p, encoding="utf-8")).get("summary") or {})
+    out = []
     if not r.get("pass"):
-        return [f"voice: 读通判定题只对上 {r.get('agree')}/{r.get('n')} 道（要 {r.get('min')}）：READ_JUDGE_LIVE 开着时不算过线"]
-    return []
+        out.append(f"voice: 读通判定题只对上 {r.get('agree')}/{r.get('n')} 道（要 {r.get('min')}）：READ_JUDGE_LIVE 开着时不算过线")
+    h = r.get("holdout")
+    if not h:
+        out.append("voice: 缺独立读通题（judge_read_holdout.json）的结果：重跑 tools/ai_eval.py judge-read")
+    elif not h.get("pass"):
+        out.append(f"voice: 独立读通题只对上 {h.get('agree')}/{h.get('n')} 道（要 {h.get('min')}）：READ_JUDGE_LIVE 开着时不算过线")
+    return out
 
 
 def _tts(s: dict, row: dict, out_dir: str, max_s: float = VS.MAX_S) -> dict:

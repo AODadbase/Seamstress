@@ -1,0 +1,270 @@
+{
+ "about": "读通判定题（独立题集）：由没看过判定提示词的人另写 24 道（读不通 12、读得通 12，中英各半），01-02 第 6 次真跑后加。不许拿它调判定提示词；和判定提示词不许有 4 字以上重合（测试钉住）。",
+ "min_agree": 21,
+ "items": [
+  {
+   "id": "h01",
+   "lang": "zh",
+   "lines": {
+    "p1": "亚索 2/9/1，整局都在把失误打得很宽敞。"
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "搭配错"
+  },
+  {
+   "id": "h02",
+   "lang": "zh",
+   "lines": {
+    "p1": "盲僧 3/7/4，开局反蓝失败以后，一整局都被对面打野在河道。"
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "成分缺失"
+  },
+  {
+   "id": "h03",
+   "lang": "zh",
+   "lines": {
+    "p1": "金克丝 8/6/5，输出了却的确站位没站对在团战里。"
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "词序乱"
+  },
+  {
+   "id": "h04",
+   "lang": "zh",
+   "lines": {
+    "p1": "锤石 0/8/12，每个钩子都打出了很稳定的落空率收益。"
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "生造词组"
+  },
+  {
+   "id": "h05",
+   "lang": "zh",
+   "lines": {
+    "p1": "墨菲特 1/6/3，大招是一座沉进潮汐的山，落在后排的钟声上结账。"
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "意象硬拼"
+  },
+  {
+   "id": "h06",
+   "lang": "zh",
+   "lines": {
+    "p1": "亚索 4/10/2，风墙了吃被的很人头掉。"
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "明显乱码"
+  },
+  {
+   "id": "h07",
+   "lang": "zh",
+   "lines": {
+    "p1": "亚索 2/11/3，送完人头就回泉水泡澡，节奏稳定得很。"
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "反话+省略主语"
+  },
+  {
+   "id": "h08",
+   "lang": "zh",
+   "lines": {
+    "p1": "盲僧 12/3/8，反野、回旋踢、开团收头，这局 Carry 跑不了。"
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "游戏黑话"
+  },
+  {
+   "id": "h09",
+   "lang": "zh",
+   "lines": {
+    "p1": "金克丝 3/9/4，站位像把自己放进了对面的购物车，谁路过都能顺手拿走。"
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "新奇比喻"
+  },
+  {
+   "id": "h10",
+   "lang": "zh",
+   "lines": {
+    "p1": "墨菲特 0/7/2，上路提款机，对面上单这局全靠你发工资。"
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "黑话+比喻"
+  },
+  {
+   "id": "h11",
+   "lang": "zh",
+   "lines": {
+    "p1": "锤石 1/6/10，好钩子，钩一个进来，我们先倒一个。"
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "反话"
+  },
+  {
+   "id": "h12",
+   "lang": "zh",
+   "lines": {
+    "p1": "盲僧 2/8/5，倒了八次还说在控节奏，节奏是控住了，控到对面手里了。"
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "口语+反话"
+  },
+  {
+   "id": "h13",
+   "lang": "en",
+   "lines": {
+    "p1": "Jinx 5/8/6, you dealt your damage at a very loud distance all game."
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "搭配错"
+  },
+  {
+   "id": "h14",
+   "lang": "en",
+   "lines": {
+    "p1": "Lee Sin 2/7/5 spent the whole game trying to the enemy jungler near river."
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "成分缺失"
+  },
+  {
+   "id": "h15",
+   "lang": "en",
+   "lines": {
+    "p1": "Thresh 0/9/11, hooks landed rarely, and the ones that did into the wrong target pulled."
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "词序乱"
+  },
+  {
+   "id": "h16",
+   "lang": "en",
+   "lines": {
+    "p1": "Malphite 1/6/4, your ult carried a strong unstoppable-backward feeling of engage."
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "生造词组"
+  },
+  {
+   "id": "h17",
+   "lang": "en",
+   "lines": {
+    "p1": "Yasuo 6/9/3, the wind was a ledger folding into the minion tide's spine."
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "意象硬拼"
+  },
+  {
+   "id": "h18",
+   "lang": "en",
+   "lines": {
+    "p1": "Jinx 4/8/2 rocket very the of feed teamfight die."
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "明显乱码"
+  },
+  {
+   "id": "h19",
+   "lang": "en",
+   "lines": {
+    "p1": "Yasuo 2/12/1, pure int. Walked into their jungle alone six times."
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "游戏黑话+省略主语"
+  },
+  {
+   "id": "h20",
+   "lang": "en",
+   "lines": {
+    "p1": "Lee Sin 14/2/9. Kicked, flashed, won. Carried the whole thing."
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "省略主语+黑话"
+  },
+  {
+   "id": "h21",
+   "lang": "en",
+   "lines": {
+    "p1": "Jinx 3/9/5, you played like a lighthouse: bright, loud, and easy for everyone to find."
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "新奇比喻"
+  },
+  {
+   "id": "h22",
+   "lang": "en",
+   "lines": {
+    "p1": "Malphite 0/8/2, basically a free ATM for their top laner."
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "黑话+比喻"
+  },
+  {
+   "id": "h23",
+   "lang": "en",
+   "lines": {
+    "p1": "Thresh 1/7/12, great hooks. Every single one dragged us into a worse fight."
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "反话"
+  },
+  {
+   "id": "h24",
+   "lang": "en",
+   "lines": {
+    "p1": "Nine deaths and still flashing in first? Bold, Malphite. 1/9/3 bold."
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "口语+反话"
+  }
+ ]
+}
