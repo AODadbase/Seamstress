@@ -1,0 +1,226 @@
+{
+ "about": "AI 语音 v2 读通判定题（设计页 ai-voice-v2 §4 N5 / §10，PM 01-02）：20 道，10 道读不通、10 道读得通，中英都有；读不通的多数取自第 4 次真跑（题库局，名字是虚构的）。判定层（ai_judge.judge_lines 回的 read）对上 ≥ min_agree 道才能打开 ai_voice2.READ_JUDGE_LIVE；不许拿它调判定提示词。",
+ "min_agree": 18,
+ "items": [
+  {
+   "id": "r01",
+   "lang": "en",
+   "lines": {
+    "p1": "Jinx went 6 kills 5 deaths in her overlaid lane full of fairy playlike vending."
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "乱拼（真跑）"
+  },
+  {
+   "id": "r02",
+   "lang": "en",
+   "lines": {
+    "p1": "Yasuo ate a best in toil, but worst vision, wall."
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "乱拼（真跑）"
+  },
+  {
+   "id": "r03",
+   "lang": "zh",
+   "lines": {
+    "p1": "锤石人头反而五层上阵冲榜首砸钱。"
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "乱拼（真跑，去掉省略号）"
+  },
+  {
+   "id": "r04",
+   "lang": "en",
+   "lines": {
+    "p1": "Worst grade gone missing inside."
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "意思说不清（真跑）"
+  },
+  {
+   "id": "r05",
+   "lang": "en",
+   "lines": {
+    "p1": "The sword was out; eyebrows, probably."
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "意思说不清（真跑）"
+  },
+  {
+   "id": "r06",
+   "lang": "zh",
+   "lines": {
+    "p1": "纯肉体抗压，尚未。"
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "半句话（真跑，改了结尾）"
+  },
+  {
+   "id": "r07",
+   "lang": "en",
+   "lines": {
+    "p1": "Jinx, the sniper, tripped every wire; feathered lines."
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "乱拼（真跑）"
+  },
+  {
+   "id": "r08",
+   "lang": "zh",
+   "lines": {
+    "p1": "盲僧伤害倒数视野地板打野，草丛里的坐标。"
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "词语堆砌"
+  },
+  {
+   "id": "r09",
+   "lang": "zh",
+   "lines": {
+    "p1": "亚索九次倒在了风的那一半以外面。"
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "语法不通"
+  },
+  {
+   "id": "r10",
+   "lang": "en",
+   "lines": {
+    "p1": "Malphite, zero kills, the rock of standing where."
+   },
+   "expect": {
+    "p1": false
+   },
+   "kind": "语法不通"
+  },
+  {
+   "id": "o01",
+   "lang": "zh",
+   "lines": {
+    "p1": "盲僧零个头，承伤倒是最贵的棺材板。"
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "比喻（真跑 3 分）"
+  },
+  {
+   "id": "o02",
+   "lang": "en",
+   "lines": {
+    "p1": "Her lane was their gold mine."
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "比喻（真跑 3 分）"
+  },
+  {
+   "id": "o03",
+   "lang": "en",
+   "lines": {
+    "p1": "Jinx died 7 times and took the least damage, like she never stood still."
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "反差（真跑，去掉引号）"
+  },
+  {
+   "id": "o04",
+   "lang": "zh",
+   "lines": {
+    "p1": "金克丝三杀七死，视野垫底，承伤也垫底。"
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "平述但通顺"
+  },
+  {
+   "id": "o05",
+   "lang": "zh",
+   "lines": {
+    "p1": "赵信一杀九死，对面把他当野怪刷了九遍。"
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "比喻"
+  },
+  {
+   "id": "o06",
+   "lang": "en",
+   "lines": {
+    "p1": "Lee Sin went two and four, fewest assists and least damage on the team."
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "平述但通顺"
+  },
+  {
+   "id": "o07",
+   "lang": "zh",
+   "lines": {
+    "p1": "卧槽，拉克丝十杀二十二助攻，这局的光全是她打出来的。"
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "带感叹的夸"
+  },
+  {
+   "id": "o08",
+   "lang": "en",
+   "lines": {
+    "p1": "Damn, Draven had eight kills and still wanted more."
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "带感叹的夸"
+  },
+  {
+   "id": "o09",
+   "lang": "zh",
+   "lines": {
+    "p1": "易大师全程挂机，操作就是没有操作。"
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "挂机反话"
+  },
+  {
+   "id": "o10",
+   "lang": "en",
+   "lines": {
+    "p1": "Thresh had eighteen assists and one kill, a delivery driver all game."
+   },
+   "expect": {
+    "p1": true
+   },
+   "kind": "比喻"
+  }
+ ]
+}

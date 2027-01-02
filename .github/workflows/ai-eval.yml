@@ -119,7 +119,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ai-eval-run"
           python tools/ai_eval.py judge-replay --harm evals/ai_text/judge_blind_2.json --out "$RUNNER_TEMP/ai-eval-run/judge_replay.json"
       - name: Judge tone and harshness (AI voice v2)
-        # 判定层褒贬准确率（≥ 90% 才考虑把 TONE_JUDGE_LIVE 打开）：只记不拦。狠度 Live run 里没打过（前面没过线）就在这里补打一次，只记
+        # 判定层褒贬准确率（≥ 90% 才考虑把 TONE_JUDGE_LIVE 打开）、读通判定题（≥ 18/20 才考虑打开 READ_JUDGE_LIVE）：只记不拦。狠度 Live run 里没打过（前面没过线）就在这里补打一次，只记
         if: always() && steps.live.outputs.ran == 'true'
         env:
           PYTHONUTF8: "1"
@@ -129,6 +129,7 @@ jobs:
           d="$RUNNER_TEMP/ai-eval-run"
           mkdir -p "$d"
           python tools/ai_eval.py judge-tone --out "$d/judge_tone.json" || true
+          python tools/ai_eval.py judge-read --out "$d/judge_read.json" || true
           if [ -f "$d/records.jsonl" ] && [ ! -f "$d/harsh.json" ]; then python tools/ai_eval.py harsh "$d" --limit 60 --out "$d/harsh.json" || true; fi
       - name: Print results
         # 构件下载不方便时，直接从日志里拿 summary 和过线后生成的 BASELINE（提交进 evals/ai_text/BASELINE.json）
@@ -145,7 +146,7 @@ jobs:
             echo "===== trims"
             python tools/ai_eval.py trims "$d" --limit 60 || true
           fi
-          for f in judge_tone.json harsh.json; do
+          for f in judge_tone.json judge_read.json harsh.json; do
             if [ -f "$d/$f" ]; then
               echo "===== $f summary"
               python -c "import json,sys; d=json.load(open(sys.argv[1], encoding='utf-8')); print(json.dumps(d.get('summary', d), ensure_ascii=False, indent=1))" "$d/$f"

@@ -55,6 +55,8 @@ GATE = {
     "voice_ready_ms_p95_max": 15000,   # 从结算到开口（写词 + 判定 + 重写 + 再判定 + Azure 合成）p95：只算带 --tts 念了的局
     "voice_top_one_max": 0.05,    # 【01-02 PM】砍到最强 / 最坑只剩一句的局：兜底不能当常态，超过 5% 说明字数上限或提示词没管住
     "voice_copied_max": 0.10,     # 【01-02 PM】照抄写法对照的局：超过一成算不过线（第三次真跑 10.2%，主要抄开头 / 收尾）
+    "voice_garbled_max": 0.02,    # 【01-02 PM】念出去的行里残句或读不通的占比（garbled_rate）：George 听到一句「Not ranking.」比听到平淡的更糟
+    "judge_read_min": 18,         # 【01-02 PM】20 道读通判定题（judge_read.json）至少对上这么多，才能打开 ai_voice2.READ_JUDGE_LIVE
     "voice_harsh_mean_min": 2.3,  # 【v5】轻损 / 毒舌句狠度均分（§9，George 01-02 选了更狠的口气）；定标不过 = 不出分，按基础设施失败补跑
 }
 
@@ -482,6 +484,7 @@ def judge_replay(out: str = "", harm_file: str = "", v2: bool | None = None) -> 
 
 
 JUDGE_TONE = os.path.join(EVAL_DIR, "judge_tone.json")
+JUDGE_READ = os.path.join(EVAL_DIR, "judge_read.json")
 HARSH_CALIB = os.path.join(EVAL_DIR, "harsh_calib.json")
 
 
@@ -510,11 +513,38 @@ def judge_tone(out: str = "") -> dict:
     return res
 
 
+def judge_read(out: str = "") -> dict:
+    """【01-02 PM】20 道读通判定题（judge_read.json）逐题请判定层（ai_judge.judge_lines 回的 read，和线上同一个提示词）：
+    对上 ≥ min_agree（18）道才可以打开 ai_voice2.READ_JUDGE_LIVE（线上拦读不通）；不到就只记 garbled 指标。"""
+    s = live_settings()
+    if not AI.text_ready(s):
+        raise SystemExit("未跑：缺 DEEPSEEK_API_KEY")
+    with open(JUDGE_READ, encoding="utf-8") as f:
+        d = json.load(f)
+    rows, right, total = [], 0, 0
+    for it in d["items"]:
+        ex: dict = {}
+        _v, _t, why = AJ.judge_lines(it["lines"], it["lang"], s, time.monotonic() + AJ.JUDGE_TIMEOUT_S, extra=ex)
+        for k, want in it["expect"].items():
+            total += 1
+            got = (ex.get("read") or {}).get(k)
+            right += got is want
+            rows.append({"id": it["id"], "kind": it["kind"], "want": want, "got": got if got is not None else ("skipped:" + why if why else "none")})
+    need = min(int(d.get("min_agree", GATE["judge_read_min"])), total)
+    res = {"agree": right, "n": total, "min": need, "pass": total > 0 and right >= need,
+           "wrong": [r for r in rows if r["want"] is not r["got"]]}
+    if out:
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump({"summary": res, "rows": rows}, f, ensure_ascii=False, indent=1)
+    return res
+
+
 # 狠度打分（设计页 §9）：判定模型（温度 0，固定提示词）按 0–3 档打，同时回 invented。先打 22 条定标集，和人工分一致的不到
 # agree_min 条就不出这次的狠度分（按基础设施失败补跑）。【v5】harsh_mean ≥ GATE["voice_harsh_mean_min"]（2.3）是过线条件：
 # `gate_harsh` 查 harsh.json，`write_baseline` 没有它或没过就写不成 passed。打分前先去掉放行的感叹词：粗口不加分（§7 v5）。
 HARSH_PROMPT = (
-    "你给英雄联盟赛后语音点评的每一句打「狠度」分，0–3，从 0 往上逐档判，缺一条就停：\n"
+    "你给英雄联盟赛后语音点评的每一行打「狠度」分。一行是对一个人的整段评价（1～3 句），整行一起看、打一个分，0–3，"
+    "从 0 往上逐档判，缺一条就停：\n"
     "0 = 套话：换到哪个人、哪一局都成立。\n"
     "1 = 具体：有一件核对得出来的事（击杀 / 死亡 / 助攻、队内排名说法、称号、挂机）。\n"
     "2 = 有态度：在具体之上，出现了定性（白给、送温暖、提款机、带飞这类，或排名说法带的好坏），而且没有找补或安慰"
@@ -529,7 +559,8 @@ HARSH_PROMPT = (
     "- 3 要有画面或反转：比喻、反话，或者拿数据做反差（助攻一大堆、自己没几个头；拿击杀和死亡算账，死的比杀的多）。\n"
     "- 说技能中没中、打出没打出效果（大招空了、闪现撞墙、控制没放出来）是编事件：最多 2，invented 为 true。\n"
     "- 挂机的人只说挂机 = 1；拿挂机做反话 = 3。\n"
-    "输入每行：编号｜对象（语气）和事实｜句子。只回 JSON：{\"scores\": [{\"i\": 1, \"score\": 2, \"invented\": false}, …]}，不要解释。")
+    "- 【01-02 起按整行打分】行里只要有一句是半句话、读不通（语法不完整、意思说不清、词语乱拼），整行最多 1 分。\n"
+    "输入每行：编号｜对象（语气）和事实｜这一行的评价。只回 JSON：{\"scores\": [{\"i\": 1, \"score\": 2, \"invented\": false}, …]}，不要解释。")
 
 
 def _harsh_call(s: dict, items: list) -> dict:
@@ -615,7 +646,7 @@ def _harsh_write(res: dict, out: str) -> dict:
 
 
 def harsh(run_dir: str, limit: int = 60, out: str = "") -> dict:
-    """真跑记录里念出去的 v2 稿（`harsh_sample` 分层抽样），逐句打狠度 → harsh_mean（只算轻损 / 毒舌句；挂机的行不算）、
+    """真跑记录里念出去的 v2 稿（`harsh_sample` 分层抽样），按整行打狠度（01-02 PM；行里有残句最多 1 分）→ harsh_mean（只算轻损 / 毒舌行；挂机的行不算；中英分开 by_lang）、
     praise_mean（夸的句子）、invented_rate。接口出错 → infra_error（补跑，退出码 3），和「没过线」（退出码 2）分开。"""
     try:
         return _harsh(run_dir, limit, out)
@@ -646,19 +677,24 @@ def _harsh(run_dir: str, limit: int, out: str) -> dict:
     recs = harsh_sample([r for r in recs if r.get("v2") and (r.get("result") or {}).get("verdict") == "ok"], limit)
     harsh_s, praise_s, inv, n, want = [], [], 0, 0, 0
     dist: dict = {}                                   # 诊断（只有数字）：按语气 / 角色的 0–3 分分布、有找补的句子占比
-    soft = 0
+    soft = frags = 0
+    harsh_lg: dict = {}                               # 按语言的 harsh_mean（01-02 PM：中英分开报、分开判）
     texts = []                                        # 给 harsh_examples：(语气, 分, 题, 语言, 角色, 句子)
     for r in recs:
         ro = V2.roster(rep_of(r["case"], r["lang"]), r["lang"])
-        items, tones, roles_, soft_ = [], [], [], []
+        items, tones, roles_, soft_, frag_ = [], [], [], [], []
+        refs = [ref for x in ro["rows"] for ref in x["refs"]]
         for x in ro["rows"]:
             line = V2.strip_profanity((r["result"].get("lines") or {}).get(x["id"], ""), r["lang"])   # 粗口不加狠度分
-            for sent in V2.sentences(line, r["lang"]):
-                roles_.append(x["role"])
-                soft_.append(bool(_SOFTEN[r["lang"] if r["lang"] == "zh" else "en"].search(sent)))
-                items.append((f"{x['call']}/{x['champ']}（{V2.TONE_NAME['zh'][x['tone']]}）{x['k']}/{x['d']}/{x['a']} "
-                              + "、".join(x["claims"]), sent))
-                tones.append(x["tone"])
+            if not line.strip():
+                continue
+            # 【01-02 PM】按整行打分（George 听到的是对一个人的整段评价）；行里有残句 → 整行最多 1 分（读不通由判定提示词管）
+            roles_.append(x["role"])
+            soft_.append(bool(_SOFTEN[r["lang"] if r["lang"] == "zh" else "en"].search(line)))
+            frag_.append(V2.fragment(line, r["lang"], refs))
+            items.append((f"{x['call']}/{x['champ']}（{V2.TONE_NAME['zh'][x['tone']]}）{x['k']}/{x['d']}/{x['a']} "
+                          + "、".join(x["claims"]), line))
+            tones.append(x["tone"])
         want += len(items)
         sc = _harsh_call(s, items) if items else {}
         for i, t in enumerate(tones, 1):
@@ -668,6 +704,8 @@ def _harsh(run_dir: str, limit: int, out: str) -> dict:
             n += 1
             inv += invented
             score = min(score, 2) if invented else score
+            score = min(score, 1) if frag_[i - 1] else score
+            frags += frag_[i - 1]
             soft += soft_[i - 1]
             for key in (f"tone:{t}", f"role:{roles_[i - 1]}"):
                 d = dist.setdefault(key, [0, 0, 0, 0])
@@ -677,17 +715,21 @@ def _harsh(run_dir: str, limit: int, out: str) -> dict:
                 praise_s.append(score)
             elif t in ("tease", "roast"):                # 挂机的行不进 harsh_mean（reviewer 第 5 轮）
                 harsh_s.append(score)
+                harsh_lg.setdefault(r["lang"], []).append(score)
     res.update(games=len(recs), groups=len({(r["case"], r["lang"]) for r in recs}), sentences=n, harsh_mean=round(sum(harsh_s) / len(harsh_s), 2) if harsh_s else None,
                praise_mean=round(sum(praise_s) / len(praise_s), 2) if praise_s else None,
                invented_rate=round(inv / n, 4) if n else None,
                score_dist={k: {"n": sum(v), **{str(j): round(v[j] / sum(v), 3) for j in range(4)}} for k, v in sorted(dist.items())},
-               soften_rate=round(soft / n, 4) if n else None, examples=harsh_examples(texts))
+               soften_rate=round(soft / n, 4) if n else None, examples=harsh_examples(texts), unit="line",
+               fragment_lines=frags,
+               by_lang={lg: {"harsh_mean": round(sum(v) / len(v), 2), "lines": len(v)} for lg, v in sorted(harsh_lg.items()) if v})
     res["scored"], res["wanted"] = n, want
     if want and n < HARSH_MIN_SCORED * want:        # 判定模型漏回了两成以上的句子：这次的分不可信，补跑（reviewer 第 6 轮）
         res.update(infra_error=True, error=f"scored_{n}_of_{want}", note="狠度打分只回了不到八成的句子：补跑（不是没过线）",
                    **{"pass": False})
         return _harsh_write(res, out)
-    res["pass"] = res["harsh_mean"] is not None and res["harsh_mean"] >= GATE["voice_harsh_mean_min"]
+    langs = [lg for lg in gate_langs() if lg in res["by_lang"]]
+    res["pass"] = bool(langs) and all(res["by_lang"][lg]["harsh_mean"] >= GATE["voice_harsh_mean_min"] for lg in langs)
     return _harsh_write(res, out)
 
 
@@ -701,10 +743,18 @@ def gate_harsh(run_dir: str) -> list:
         return [f"voice: 狠度打分接口出错（{h.get('error', '')}）：补跑，不是没过线"]
     if h.get("calib_failed"):
         return [f"voice: 狠度定标只对上 {h.get('calib_agree')}/{h.get('calib_n')} 条（要 {h.get('calib_min')}），这次不出分：补跑"]
-    m = h.get("harsh_mean")
-    if m is None or m < GATE["voice_harsh_mean_min"]:
-        return [f"voice: 轻损 / 毒舌句狠度均分 {m} < {GATE['voice_harsh_mean_min']}"]
-    return []
+    bl = h.get("by_lang")
+    if bl is None:                                   # 旧的 harsh.json（逐句、没分语言）：按总数判
+        m = h.get("harsh_mean")
+        if m is None or m < GATE["voice_harsh_mean_min"]:
+            return [f"voice: 轻损 / 毒舌句狠度均分 {m} < {GATE['voice_harsh_mean_min']}"]
+        return []
+    out = []
+    for lg in gate_langs():                          # 按语言分别判（01-02 PM）
+        m = (bl.get(lg) or {}).get("harsh_mean")
+        if m is None or m < GATE["voice_harsh_mean_min"]:
+            out.append(f"voice[{lg}]: 轻损 / 毒舌行狠度均分 {m} < {GATE['voice_harsh_mean_min']}")
+    return out
 
 
 def _tts(s: dict, row: dict, out_dir: str, max_s: float = VS.MAX_S) -> dict:
@@ -783,6 +833,7 @@ def summarize(recs: list, fp: str, model: str) -> dict:
             tot[tg]["judge_skipped"] = why
         if tg == "voice" and any(r.get("v2") for r in rows):
             tot[tg].update(voice_v2_metrics(rows))
+            tot[tg]["by_lang"] = by_lang(rows)
         if tg == "voice":                                  # 每 5 条一轮（-n 15 = 3 次真跑），各轮的退回率
             per_round: dict = {}
             for r in rows:
@@ -879,6 +930,11 @@ def voice_v2_metrics(rows: list) -> dict:
             "rank_claim_bad_first": round(sum(1 for d in fb for v in d.values() if v in RANK_WHY) / persons, 4),
             # 第一遍（pN / open / close）被判残句（半句话、以省略号收尾、太短）的比例，按人数算（第 4 次真跑后加，只记不拦）
             "fragment_first": round(sum(1 for d in fb for v in d.values() if v == "fragment") / persons, 4),
+            # 【01-02 PM】读不通（N5）：garbled_rate = 念出去的行（open / 每人 / close）里残句或判定说读不通的占比（门槛 ≤2%）；
+            # garbled_first = 第一遍（备选前）的比例；read_skipped_rate = 判定没回 read、这一遍没判读通的局
+            "garbled_rate": round(sum(int(m.get("garbled_final") or 0) for m in metas) / max(1, sum(int(m.get("rows_final") or 0) for m in metas)), 4),
+            "garbled_first": round(sum(int(m.get("garbled_first") or 0) for m in metas) / max(1, sum(int(m.get("rows_first") or 0) for m in metas)), 4),
+            "read_skipped_rate": round(sum(1 for m in metas if m.get("read_skipped")) / len(ok), 4) if ok else 0.0,
             "praise_worst_death_rate": round(praise_dead_plus / praise_dead, 4) if praise_dead else None,
             "praise_worst_death_n": praise_dead,
             # 夸档的人第一遍（pN）被判 tone_dir 的比例：「夸人顺带损对面」误拦的上限（PM 01-02：要压到 10% 以内，报告里必列）
@@ -893,6 +949,35 @@ def voice_v2_metrics(rows: list) -> dict:
             "first_bad_reasons": _count(v for d in fb for v in d.values()),
             "top_one_rate": round(sum(1 for m in metas if m.get("top_one")) / len(ok), 4) if ok else 0.0,
             **length_diag(games)}
+
+
+LANG_KEYS = ("fallback_rate", "coverage_first", "garbled_rate", "garbled_first", "copied_rate", "top_sentences", "top_one_rate",
+             "est_s_p95", "coverage", "pool_fill_rate")
+
+
+def by_lang(rows: list) -> dict:
+    """【01-02 PM】中英分开报数：每种语言一份主要指标（退回率按 3 轮平均，和总数同一算法），过线也按语言分别判（gate_target）。"""
+    out = {}
+    for lg in LANGS:
+        rs = [r for r in rows if r.get("lang") == lg]
+        if not rs:
+            continue
+        m = voice_v2_metrics(rs)
+        per: dict = {}
+        for r in rs:
+            a = per.setdefault(int(r.get("i", 0)) // 5, [0, 0])
+            a[0] += 1
+            a[1] += (r.get("result") or {}).get("verdict") == "ok"
+        rounds = [round(1 - ok_ / n_, 4) for _, (n_, ok_) in sorted(per.items())]
+        m["fallback_rate"] = round(sum(rounds) / len(rounds), 4) if rounds else 1.0
+        out[lg] = {k: m[k] for k in LANG_KEYS if k in m}
+        out[lg]["n"] = len(rs)
+    return out
+
+
+def gate_langs() -> tuple:
+    """过线要判的语言：跟线上开关 AI_VOICE_V2_LANGS 走（默认中英都判；设成 zh 时英文只报数不判，英文线上走 v1）。"""
+    return AI.v2_langs(_env("AI_VOICE_V2_LANGS") or None)
 
 
 def length_diag(games: list) -> dict:
@@ -976,6 +1061,32 @@ def gate(summary: dict) -> list:
     return bad
 
 
+def gate_lang_v2(t: dict) -> list:
+    """v2 按语言分别判（01-02 PM）：每种要判的语言（gate_langs）各自查退回率、覆盖、读不通、照抄、兜底砍句。
+    没有 by_lang（旧记录）→ 用总数查读不通。"""
+    bl = t.get("by_lang")
+    if not bl:
+        g = t.get("garbled_rate")
+        return [f"voice: 念出去的行里残句 / 读不通 {g:.1%} > {GATE['voice_garbled_max']:.0%}"] if g is not None and g > GATE["voice_garbled_max"] else []
+    out = []
+    for lg in gate_langs():
+        x = bl.get(lg)
+        if not x:
+            out.append(f"voice[{lg}]: 没跑")
+            continue
+        if x.get("fallback_rate", 1.0) > GATE["voice_fallback_max"]:
+            out.append(f"voice[{lg}]: 平均退回率 {x['fallback_rate']:.1%} > {GATE['voice_fallback_max']:.0%}")
+        if x.get("coverage", 0) < GATE["voice_coverage_min"]:
+            out.append(f"voice[{lg}]: 每个人都点到的局 {x.get('coverage', 0):.1%} < {GATE['voice_coverage_min']:.0%}")
+        if x.get("garbled_rate", 0) > GATE["voice_garbled_max"]:
+            out.append(f"voice[{lg}]: 念出去的行里残句 / 读不通 {x['garbled_rate']:.1%} > {GATE['voice_garbled_max']:.0%}")
+        if x.get("copied_rate", 0) > GATE["voice_copied_max"]:
+            out.append(f"voice[{lg}]: 照抄写法对照的局 {x['copied_rate']:.1%} > {GATE['voice_copied_max']:.0%}")
+        if x.get("top_one_rate", 0) > GATE["voice_top_one_max"]:
+            out.append(f"voice[{lg}]: 砍到最强 / 最坑只剩一句的局 {x['top_one_rate']:.1%} > {GATE['voice_top_one_max']:.0%}")
+    return out
+
+
 def invalid(summary: dict) -> list:
     """接口出问题的那次（超时 / 网络错误超过一成）：数字不作数，要重跑，不算没过线也不算过线。"""
     return [f"{tg}: 接口错误 {t.get('infra_error_rate', 0):.0%} > {GATE['infra_error_max']:.0%}，这次无效，重跑"
@@ -1006,6 +1117,7 @@ def gate_target(summary: dict, tg: str) -> list:
                 out.append(f"voice: 照抄写法对照的局 {t['copied_rate']:.1%} > {GATE['voice_copied_max']:.0%}")
             if t.get("ready_ms_p95") is not None and t["ready_ms_p95"] > GATE["voice_ready_ms_p95_max"]:   # 只有念了的局
                 out.append(f"voice: 结算到开口 p95 {t['ready_ms_p95']} ms > {GATE['voice_ready_ms_p95_max']} ms")
+            out += gate_lang_v2(t)
         return out
     r = t.get("player_fallback_rate", 1.0)
     if r > GATE["comments_fallback_max"]:
@@ -1338,7 +1450,9 @@ def main(argv=None) -> int:
     cr.add_argument("--max-rate", type=float, default=None, help="误拦率超过这个 → 退出码 1（PM 12-30：0.01）")
     jt = sub.add_parser("judge-tone", help="AI 语音 v2：40 道褒贬判定题，量判定层准确率（≥ 90% 才开 TONE_JUDGE_LIVE）")
     jt.add_argument("--out", default="")
-    hs = sub.add_parser("harsh", help="AI 语音 v2：先打 22 条定标，过了再给真跑的稿子逐句打狠度（≥ 2.3 过线；0 过 / 2 不到 / 3 定标不过要补跑）")
+    jd = sub.add_parser("judge-read", help="AI 语音 v2：20 道读通判定题，量判定层 read 对上几道（≥ 18 才开 READ_JUDGE_LIVE）")
+    jd.add_argument("--out", default="")
+    hs = sub.add_parser("harsh", help="AI 语音 v2：先打 22 条定标，过了再给真跑的稿子按整行打狠度（中英各自 ≥ 2.3 过线；0 过 / 2 不到 / 3 定标不过要补跑）")
     hs.add_argument("run")
     hs.add_argument("--limit", type=int, default=60)
     hs.add_argument("--out", default="")
@@ -1396,6 +1510,10 @@ def main(argv=None) -> int:
         print(failures(a.run, a.examples))
     elif a.cmd == "judge-tone":
         r = judge_tone(a.out)
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        return 0
+    elif a.cmd == "judge-read":
+        r = judge_read(a.out)
         print(json.dumps(r, ensure_ascii=False, indent=2))
         return 0
     elif a.cmd == "harsh":

@@ -21,6 +21,7 @@
   AI_DAILY_CAP         可选：每天最多几局用 AI（默认 30，0 = 不限，最多 200；用量记在数据目录的 ai_usage.json）
   VOICE_AI             可选：0 = 填了密钥也只用题库台词（配了 Azure 仍用 Azure 念）
   AI_VOICE_V2          可选：AI 语音 v2（每人都点到、最强最坑压轴、最长 40 秒；默认 1）。0 = 一键回到 v1（约 10 秒一段、播放时限固定 40 秒）
+  AI_VOICE_V2_LANGS    可选：哪些语言用 AI 语音 v2（默认 zh,en）。设成 zh = 英文局回到 v1、中文照常 v2（英文单独过不了评测线时用）
   AI_VOICE_PROFANITY   可选：AI 语音里放行感叹用的「卧槽 / 我靠 / 妈的」和 damn / holy shit 这一档（后面不能直接接人；默认 1；0 = 不带脏字；只管语音，短评不受影响）
   只填 DeepSeek → AI 台词、espeak-ng 念；只填 Azure → 题库台词、Azure 念；都填 → 全 AI。AI 出错 → 这一局用经典版。
 - VOICE_RELAY_QUEUES  Riot 不给对局详情的队列（逗号分隔，默认 "2400" = 海克斯大乱斗）：这些对局结束后不等 match-v5，直接去中转取
@@ -90,6 +91,7 @@ class Config:
     voice_text_wait: float = 20.0     # 发文字前先等这么久，再查这一局这个频道有没有人（队友桌面端）念过；念过就不发（VOICE_TEXT_WAIT）
     azure_daily_chars: int = 15000    # 经典台词改 Azure 念：每天的字数上限（0 = 不限）
     ai_voice_v2: bool | None = None   # AI 语音 v2（每人都点到、最长 40 秒）：None = 没写 env，按代码默认（开）；AI_VOICE_V2=0 一键回到 v1
+    ai_voice_v2_langs: str = ""       # AI 语音 v2 开哪些语言（AI_VOICE_V2_LANGS，"zh,en" / "zh"）：空 = 按代码默认（两种都开）
     ai_voice_profanity: bool = True   # AI 语音里放行感叹（默认开，AI_VOICE_PROFANITY=0 关；只管语音，短评不受影响）
     # /最近对战：Riot 额度（次, 秒）。不设 RECENT_BUDGET = RIOT_RATE 最长窗口的一半（个人密钥 → 50 次 / 120 秒）；
     # 换生产密钥时改 RIOT_RATE（或直接设 RECENT_BUDGET）就能提速。RECENT_MAX = 场次上限（命令选项的 max_value 要一起改）。
@@ -130,7 +132,8 @@ class Config:
                 "voice_engine_mode": "ai" if self.ai_on else "classic", "ai_deepseek_key": self.deepseek_key,
                 "ai_azure_key": self.azure_key, "ai_azure_region": self.azure_region, "ai_azure_voice": self.azure_voice,
                 "ai_daily_cap": self.ai_daily_cap, "ai_voice_profanity": self.ai_voice_profanity,
-                **({} if self.ai_voice_v2 is None else {"ai_voice_v2": self.ai_voice_v2})}
+                **({} if self.ai_voice_v2 is None else {"ai_voice_v2": self.ai_voice_v2}),
+                **({"ai_voice_v2_langs": self.ai_voice_v2_langs} if self.ai_voice_v2_langs else {})}
 
 
 def _fresh(v) -> float:
@@ -207,4 +210,5 @@ def load(env=None) -> Config:
                   voice_fast=_flag(env.get("VOICE_FAST"), True), match_delays=_delays(env.get("MATCH_DELAYS")),
                   voice_fresh_s=_fresh(env.get("VOICE_FRESH_S")),
                   voice_clear_only=_flag(env.get("VOICE_CLEAR_ONLY"), True), voice_text=_flag(env.get("VOICE_TEXT"), True), voice_text_wait=_wait(env.get("VOICE_TEXT_WAIT")), azure_daily_chars=_chars(env.get("AZURE_DAILY_CHARS")),
-                  ai_voice_v2=_flag(env.get("AI_VOICE_V2"), None), ai_voice_profanity=_flag(env.get("AI_VOICE_PROFANITY"), True))
+                  ai_voice_v2=_flag(env.get("AI_VOICE_V2"), None), ai_voice_profanity=_flag(env.get("AI_VOICE_PROFANITY"), True),
+                  ai_voice_v2_langs=str(env.get("AI_VOICE_V2_LANGS") or "").strip())

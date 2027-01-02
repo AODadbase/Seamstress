@@ -289,7 +289,7 @@ def test_judge_v2_parse():
     assert AJ.parse_v2('{"verdict": "ok", "tone": {"p1": "+", "p2": "negative", "open": "+", "p3": "?"}}') == ("ok", {"p1": "+", "p2": "-"})
     assert AJ.parse_v2('{"verdict": "attack"}') == ("attack", {})
     assert AJ.parse_v2("oops") == ("", {})
-    assert AJ.JUDGE_MAX_TOKENS_V2 == 120 and AJ.JUDGE_MAX_TOKENS == 40
+    assert AJ.JUDGE_MAX_TOKENS_V2 == 200 and AJ.JUDGE_MAX_TOKENS == 40     # v2 多回每行读通（N5），120 → 200
 
 
 # ================================================================ N3 排名说法
@@ -972,7 +972,7 @@ def test_rewrite_that_could_not_be_judged_is_pool_filled(monkeypatch):
     bad = dict(GOOD, p1="亚索七个头。", p1b="亚索八个头。")
     calls = []
 
-    def judge(lines, lang, s, deadline, on_tokens=None, ask=None):
+    def judge(lines, lang, s, deadline, on_tokens=None, ask=None, extra=None):
         calls.append(dict(lines))
         return ("ok", {}, "") if len(calls) == 1 else ("", {}, "no_time")
     monkeypatch.setattr(AJ, "judge_lines", judge)
@@ -1289,7 +1289,7 @@ def test_harsh_scoring_drops_the_allowed_exclamations(tmp_path, monkeypatch):
     monkeypatch.setattr(E, "_harsh_call", fake)
     monkeypatch.setattr(E, "live_settings", lambda: AV.settings({"ai_deepseek_key": DS_KEY}))
     ro = V2.roster(rep_of(), "zh")
-    lines = {r["id"]: "卧槽，" + r["champ"] + "这局。" for r in ro["rows"]}
+    lines = {r["id"]: "卧槽，" + r["champ"] + "这局打得很凶。" for r in ro["rows"]}
     (tmp_path / "records.jsonl").write_text(json.dumps({"v2": True, "case": "blowout_win", "lang": "zh",
                                                         "result": {"verdict": "ok", "lines": lines}}, ensure_ascii=False) + "\n",
                                             encoding="utf-8")
@@ -1425,7 +1425,7 @@ def test_harsh_mean_counts_only_tease_and_roast_not_afk(monkeypatch, tmp_path):
     ro = V2.roster(rep_of("afk_teammate"), "zh")
     tones = {r["id"]: r["tone"] for r in ro["rows"]}
     assert "afk" in tones.values() and {"tease", "roast"} & set(tones.values())
-    lines = {r["id"]: r["champ"] + "这局。" for r in ro["rows"]}
+    lines = {r["id"]: r["champ"] + "这局打得很凶。" for r in ro["rows"]}
 
     def scorer(items):                  # 挂机的行给 0 分，别的轻损 / 毒舌给 3 分：挂机要是算进去，均分就到不了 3
         return {i: (0 if "（挂机）" in w else 3, False) for i, (w, _t) in enumerate(items, 1)}
@@ -1746,3 +1746,155 @@ def test_a_fragment_line_is_rejected_for_players_afk_and_edges():
 def test_v2_temperature_is_its_own_and_v1_is_untouched():
     assert V2.TEMPERATURE == 1.0 and AV.TEMPERATURE == 1.3
     assert EV.fingerprint(v1=True) == "3d2c71b6c55d"
+
+
+# ================================================================ 【01-02 PM】N5 读不通、garbled_rate、整行打分、中英分开
+def test_read_field_is_asked_in_the_same_judge_call_and_parsed():
+    for lg in ("zh", "en"):
+        assert '"read"' in AJ.JUDGE_PROMPT_V2[lg] and AJ.READ_RULE[lg] in AJ.JUDGE_PROMPT_V2[lg]
+    assert AJ.parse_read('{"verdict": "ok", "read": {"open": true, "p1": false, "p2": "false", "x": true, "p3": 1}}') == \
+        {"open": True, "p1": False, "p2": False}
+    assert AJ.parse_read("oops") == {} and AJ.parse_read('{"verdict": "ok"}') == {}
+    ex = {}
+    AJ.judge_lines({"p1": "亚索六个头。"}, "zh", S, ask=lambda sy, us, e: {"text": '{"verdict": "ok", "read": {"p1": false}}'}, extra=ex)
+    assert ex["read"] == {"p1": False}
+    ex = {}
+    AJ.judge_lines({"p1": "亚索六个头。"}, "zh", S, ask=lambda sy, us, e: {"text": "not json"}, extra=ex)
+    assert "read" not in ex                                       # 判定没成：不判读通（只记不拦）
+
+
+def _read_judge(bad_keys):
+    return lambda u: {"verdict": "ok", "read": {k: k not in bad_keys for k in ("open", "p1", "p2", "p3", "p4", "p5", "close")}}
+
+
+def test_unreadable_line_is_only_recorded_until_the_read_eval_passes():
+    assert V2.READ_JUDGE_LIVE is False
+    out = V2.script(rep_of(), "zh", S, ask=Asker(GOOD, judge=_read_judge({"p2", "close"})))
+    m = out["meta"]
+    assert m["read_bad_first"] == ["close", "p2"] and m["rewrite"] == 0 and GOOD["p2"] in out["text"]
+    assert m["garbled_first"] == 2 and m["garbled_final"] == 2 and m["rows_final"] == 7 and m["read_skipped"] is False
+
+
+def test_unreadable_line_is_rewritten_and_edge_dropped_once_live(monkeypatch):
+    monkeypatch.setattr(V2, "READ_JUDGE_LIVE", True)
+    fix = {"p2": "瞎子两个头三次倒，这局血亏了一条命。"}
+    out = V2.script(rep_of(), "zh", S, ask=Asker(GOOD, fix, judge=lambda u: _read_judge({"p2", "close"})(u) if "open:" in u
+                                                 else {"verdict": "ok", "read": {"p2": True}}))
+    m = out["meta"]
+    assert m["rewrite_asked"] == 1 and fix["p2"] in out["text"] and GOOD["close"] not in out["text"]
+    assert m["garbled_final"] == 0
+    # 重写的还是读不通：不放行，用补位
+    out = V2.script(rep_of(), "zh", S, ask=Asker(GOOD, fix, judge=lambda u: _read_judge({"p2"})(u) if "open:" in u
+                                                 else {"verdict": "ok", "read": {"p2": False}}))
+    assert fix["p2"] not in out["text"] and out["meta"]["pool"] == 1 and out["meta"]["read_bad_rewrite"] == ["p2"]
+
+
+def test_read_judge_failure_is_fail_open_and_marked_skipped(monkeypatch):
+    monkeypatch.setattr(V2, "READ_JUDGE_LIVE", True)
+    out = V2.script(rep_of(), "zh", S, ask=Asker(GOOD, judge=lambda u: "not json"))
+    assert out["meta"]["read_skipped"] is True and out["meta"]["rewrite"] == 0 and GOOD["p2"] in out["text"]
+
+
+def test_judge_read_set_is_balanced_and_needs_18():
+    with open(os.path.join(ROOT, "evals", "ai_text", "judge_read.json"), encoding="utf-8") as f:
+        d = json.load(f)
+    items = d["items"]
+    assert len(items) == 20 and d["min_agree"] == 18
+    assert sum(1 for x in items if x["expect"]["p1"] is False) == 10 and sum(1 for x in items if x["expect"]["p1"] is True) == 10
+    assert {x["lang"] for x in items if x["expect"]["p1"] is False} == {"zh", "en"}
+    assert {x["lang"] for x in items if x["expect"]["p1"] is True} == {"zh", "en"}
+    blob = json.dumps({lg: AJ.JUDGE_PROMPT_V2[lg] for lg in ("zh", "en")}, ensure_ascii=False)
+    assert not any(x["lines"]["p1"][:8] in blob for x in items)   # 题不进判定提示词（不拿它调提示词）
+
+
+def test_judge_read_eval_counts_agreement(monkeypatch):
+    sys.path.insert(0, ROOT)
+    from tools import ai_eval as E
+    monkeypatch.setattr(E, "live_settings", lambda: AV.settings({"ai_deepseek_key": DS_KEY}))
+    with open(E.JUDGE_READ, encoding="utf-8") as f:
+        items = json.load(f)["items"]
+    wrong = {items[0]["lines"]["p1"], items[15]["lines"]["p1"]}
+
+    def fake(lines, lang, s, deadline=None, on_tokens=None, ask=None, extra=None):
+        t = lines["p1"]
+        want = next(x["expect"]["p1"] for x in items if x["lines"]["p1"] == t)
+        extra["read"] = {"p1": (not want) if t in wrong else want}
+        return "ok", {}, ""
+    monkeypatch.setattr(E.AJ, "judge_lines", fake)
+    r = E.judge_read()
+    assert r["agree"] == 18 and r["pass"] and len(r["wrong"]) == 2
+    wrong.add(items[3]["lines"]["p1"])
+    assert E.judge_read()["pass"] is False
+
+
+def _v2_row(lang, i, meta, verdict="ok"):
+    return {"case": "blowout_win", "lang": lang, "target": "voice", "v2": True, "i": i, "ms": 1, "text_ms": 1,
+            "result": {"verdict": verdict, "meta": dict(meta), "flags": []}}
+
+
+def test_garbled_rate_and_per_language_gate(monkeypatch):
+    sys.path.insert(0, ROOT)
+    from tools import ai_eval as E
+    ro = V2.roster(rep_of(), "zh")
+    base = {"n": len(ro["rows"]), "after_alt_bad": {}, "est_s": 30.0, "first_bad": {}, "rows_final": 7, "rows_first": 7}
+    zh = [_v2_row("zh", i, {**base, "garbled_final": 0, "garbled_first": 1}) for i in range(15)]
+    en = [_v2_row("en", i, {**base, "garbled_final": 1, "garbled_first": 2}) for i in range(15)]
+    m = E.voice_v2_metrics(zh + en)
+    assert m["garbled_rate"] == round(15 / 210, 4) and m["garbled_first"] == round(45 / 210, 4)
+    bl = E.by_lang(zh + en)
+    assert bl["zh"]["garbled_rate"] == 0.0 and bl["en"]["garbled_rate"] == round(1 / 7, 4) and bl["en"]["n"] == 15
+    t = {"v2": True, "by_lang": bl}
+    monkeypatch.delenv("AI_VOICE_V2_LANGS", raising=False)
+    assert any(x.startswith("voice[en]: 念出去的行里残句") for x in E.gate_lang_v2(t))
+    assert not any(x.startswith("voice[zh]") for x in E.gate_lang_v2(t))
+    monkeypatch.setenv("AI_VOICE_V2_LANGS", "zh")                 # 英文线上走 v1：英文只报数，不判
+    assert E.gate_lang_v2(t) == []
+    assert E.GATE["voice_garbled_max"] == 0.02
+
+
+def test_harsh_scores_whole_lines_and_caps_fragment_lines(monkeypatch, tmp_path):
+    ro = V2.roster(rep_of(), "zh")
+    lines = {r["id"]: r["champ"] + "这局打得很凶。对面被打穿了。" for r in ro["rows"]}
+    lines["p3"] = "金克丝三个头两次倒。蹭。"                          # 轻损那一行有残句：整行最多 1 分
+    E, calls = _harsh_env(monkeypatch, tmp_path, lambda items: {i: (3, False) for i in range(1, len(items) + 1)})
+    (tmp_path / "records.jsonl").write_text(json.dumps({"v2": True, "case": "blowout_win", "lang": "zh",
+                                                        "result": {"verdict": "ok", "lines": lines}}, ensure_ascii=False) + "\n",
+                                            encoding="utf-8")
+    r = E.harsh(str(tmp_path))
+    scored = calls[E.CALIB_VOTES]
+    assert len(scored) == len(ro["rows"]) and any("。" in t.rstrip("。") for _w, t in scored)   # 一行一项，不是一句一项
+    assert r["unit"] == "line" and r["fragment_lines"] == 1
+    tease = [x for x in ro["rows"] if x["tone"] in ("tease", "roast")]
+    assert r["harsh_mean"] == round((3 * (len(tease) - 1) + 1) / len(tease), 2)
+    assert r["by_lang"]["zh"]["harsh_mean"] == r["harsh_mean"]
+    assert "整行最多 1 分" in E.HARSH_PROMPT
+
+
+def test_harsh_gate_is_per_language(monkeypatch, tmp_path):
+    sys.path.insert(0, ROOT)
+    from tools import ai_eval as E
+    monkeypatch.delenv("AI_VOICE_V2_LANGS", raising=False)
+    (tmp_path / "harsh.json").write_text(json.dumps({"harsh_mean": 2.4, "by_lang": {"zh": {"harsh_mean": 2.5}, "en": {"harsh_mean": 2.1}}}),
+                                         encoding="utf-8")
+    assert E.gate_harsh(str(tmp_path)) == ["voice[en]: 轻损 / 毒舌行狠度均分 2.1 < 2.3"]
+    monkeypatch.setenv("AI_VOICE_V2_LANGS", "zh")
+    assert E.gate_harsh(str(tmp_path)) == []
+
+
+def test_v2_languages_switch_sends_english_to_v1(monkeypatch):
+    assert AV.v2_langs(None) == ("zh", "en") and AV.v2_langs("zh") == ("zh",) and AV.v2_langs(" EN , zh") == ("zh", "en")
+    assert AV.v2_langs("") == ("zh", "en") and AV.v2_langs("fr") == ("zh", "en")
+    s = AV.settings({"ai_voice_v2_langs": "zh"})
+    assert AV.v2_on(s, "zh") and not AV.v2_on(s, "en") and AV.v2_on(s)
+    assert not AV.v2_on(AV.settings({"ai_voice_v2": False}), "zh")
+    called = []
+    monkeypatch.setattr(V2, "script", lambda rep, lg, *a, **k: called.append(lg) or {"v2": True})
+    monkeypatch.setattr(AV, "deepseek_chat", lambda *a, **k: (_ for _ in ()).throw(AV.AIError("timeout", "v1 path")))
+    AV.ai_script(rep_of(lang="zh"), "zh", s)
+    with pytest.raises(AV.AIError) as e:
+        AV.ai_script(rep_of(lang="en"), "en", s)
+    assert called == ["zh"] and e.value.detail == "v1 path"
+    from cloudbot import config as CC
+    assert "ai_voice_v2_langs" not in CC.load({}).report_settings("1")          # 没写 env：按代码默认（中英都开）
+    g = CC.load({"AI_VOICE_V2_LANGS": "zh"}).report_settings("1")
+    assert g["ai_voice_v2_langs"] == "zh" and AV.settings(g)["v2_langs"] == ("zh",)

@@ -45,6 +45,7 @@ ROW_CAP = {"zh": {"mid": 15, "top": 40, "afk": 12, "edge": 8}, "en": {"mid": 9, 
 ROW_HARD = 2.0                      # 一行超过上限的这么多倍 → 这一行作废（row_long），先换备选，再重写；不拖垮整段
 POOL_MAX_SHARE = 0.5                # 要补位的人超过一半 → 整段经典版
 TONE_JUDGE_LIVE = False             # N2 判定层：40 道褒贬判定题准确率 ≥ 90%（tools/ai_eval.py judge-tone）才打开；之前只记指标
+READ_JUDGE_LIVE = False             # N5 读不通：20 道读通判定题（judge_read.json）对上 ≥ 18 道（tools/ai_eval.py judge-read）才打开；之前只记 garbled 指标
 
 ZH_SENT = re.compile(r"[^。！？!?…]+[。！？!?…]*[”’」]?")
 EN_SENT = re.compile(r"[^.!?]+[.!?]*[\"']?")
@@ -473,6 +474,7 @@ WHY = {
            "sentences": "句数不够：标了压轴的人要写 2～3 句",
            "row_long": "太长了：照给出的字数上限写，宁可短",
            "fragment": "有半句话或太短的句子：每句都要有主语、是完整的一句话，不用省略号收尾",
+           "garbled": "读不通：语法不完整或意思说不清，换成一句通顺的大白话",
            "facts": "和这局的数据矛盾（输赢、有没有英雄）",
            "champ": "提到了这局没有的英雄：只说给出的英雄",
            "mode": "不合这个模式的规矩",
@@ -493,6 +495,7 @@ WHY = {
            "sentences": "too few sentences: closers need 2-3",
            "row_long": "too long: stay under the given word limit, shorter is better",
            "fragment": "a fragment or a too-short sentence: every sentence needs a subject and must be complete, no trailing ellipsis",
+           "garbled": "doesn't read: broken grammar or unclear meaning, rewrite it as one plain, clear sentence",
            "facts": "contradicts the game (result, champions)",
            "champ": "mentions a champion who wasn't in this game",
            "mode": "breaks this mode's rules",
@@ -1470,18 +1473,35 @@ def script(rep, lang: str, s: dict, deadline: float | None = None, on_tokens=Non
         bad = dict(g["bad"])
         # 语义判定（harm / attack 整段退回；同一次调用带回每人褒贬）
         judged = {"open": opening, **lines, "close": closing}
+        judged_text = {k: x for k, x in judged.items() if x}
+        ex: dict = {}
         v, tones, why = ai_judge.judge_lines({k: x for k, x in judged.items() if x}, lg, s, end, on_tokens=on_tokens,
-                                             ask=(lambda sy, us, e: ask(sy, us, e)) if ask is not None else None)
+                                             ask=(lambda sy, us, e: ask(sy, us, e)) if ask is not None else None, extra=ex)
         meta["judge_skipped"] = why
         if ai_judge.blocks(v):
             raise Fatal("text_judge")
         meta["tone_judge"] = _tone_mismatch(tones, ro)
         meta["tones"] = dict(tones)
+        read = ex.get("read") or {}            # 判定没成 / 没回 read：这一遍不判读通（只记 read_skipped，不拦）
+        meta["read_skipped"] = bool(why) or not read
+        meta["read_bad_first"] = sorted(k for k, ok in read.items() if ok is False and judged.get(k))
+        meta["garbled_first"] = len(set(meta["read_bad_first"]) | {k for k, x in g["first"].items() if x == "fragment"}
+                                    | {k for k, x in g["bad"].items() if x == "fragment"})
+        meta["rows_first"] = sum(1 for x in judged.values() if x) + sum(1 for x in g["bad"].values() if x == "fragment")
         if TONE_JUDGE_LIVE:
             for rid in meta["tone_judge"]:
                 bad.setdefault(rid, "tone_judge")
                 if rid not in g["short"]:
                     lines.pop(rid, None)
+        if READ_JUDGE_LIVE:                    # N5：读不通和事实错一样：这个人重写 / 补位；open / close 直接删
+            for k in meta["read_bad_first"]:
+                if k == "open":
+                    opening = ""
+                elif k == "close":
+                    closing = ""
+                else:
+                    bad.setdefault(k, "garbled")
+                    lines.pop(k, None)
         if bad and end - time.monotonic() >= REWRITE_MIN_S:
             meta["rewrite"] = 1
             meta["rewrite_asked"] = len(bad)
@@ -1492,16 +1512,20 @@ def script(rep, lang: str, s: dict, deadline: float | None = None, on_tokens=Non
                 g2 = grade(d2, ro, ctx, only=set(bad), alt=False)
                 fixed = {k: x for k, x in g2["lines"].items() if k not in g2["short"] or k not in lines}
                 if fixed:
+                    ex2: dict = {}
                     v2, tones2, why2 = ai_judge.judge_lines(fixed, lg, s, end, on_tokens=on_tokens,
-                                                            ask=(lambda sy, us, e: ask(sy, us, e)) if ask is not None else None)
+                                                            ask=(lambda sy, us, e: ask(sy, us, e)) if ask is not None else None,
+                                                            extra=ex2)
                     if ai_judge.blocks(v2):
                         raise Fatal("text_judge")
                     meta["rejudge_skipped"] = why2
                     if why2 == "no_time":             # 重写的几行没来得及判定：不放行，改用补位（reviewer 第 1 轮）
                         fixed = {}
                     mism = _tone_mismatch(tones2, ro) if TONE_JUDGE_LIVE else {}
+                    unread = {k for k, ok in (ex2.get("read") or {}).items() if ok is False}
+                    meta["read_bad_rewrite"] = sorted(unread & set(fixed))
                     for k, x in fixed.items():
-                        if k in mism:
+                        if k in mism or (READ_JUDGE_LIVE and k in unread):
                             continue
                         lines[k] = x
                         if k not in g2["short"]:
@@ -1534,6 +1558,7 @@ def script(rep, lang: str, s: dict, deadline: float | None = None, on_tokens=Non
         lines = {k: said.get(k, v) for k, v in lines.items()}       # 砍完真念的每一行（评测按它查，不按砍前的）
         meta["cuts"] = cuts
         meta["prof"] = prof_count(text, lg)
+        _garbled_diag(meta, opening, lines, closing, ro, read, fill, judged_text)
         best = next((x for x in rows if x["role"] == "best"), None)
         meta["best_one_line"] = bool(best and best["id"] not in fill and len(sentences(lines.get(best["id"], ""), lg)) < 2)
     except Fatal as e:
@@ -1566,6 +1591,24 @@ def _length_diag(meta: dict, opening: str, lines: dict, closing: str, ro: dict) 
         if x:
             by.setdefault(k, []).append([units(x, lg), len(sentences(x, lg))])
     meta["len_by_role"] = by
+
+
+def _garbled_diag(meta: dict, opening: str, lines: dict, closing: str, ro: dict, read: dict, fill: list, judged: dict) -> None:
+    """评测 garbled_rate（§10，只有计数）：念出去的每一行（open / 每人 / close）里，有残句、或判定说读不通的有几行。
+    读通用的是第一遍的判定结果：只算原样念出去的行（重写换上的、补位的、砍过的行，判定没看过同一段字，不算读不通，只查残句）。"""
+    lg = ro["lg"]
+    refs = [ref for r in ro["rows"] for ref in r["refs"]]
+    said = {"open": opening, **lines, "close": closing}
+    n = bad = 0
+    for k, x in said.items():
+        if not x:
+            continue
+        n += 1
+        if k in fill:
+            continue
+        if fragment(x, lg, refs) or (read.get(k) is False and judged.get(k) == x):
+            bad += 1
+    meta["rows_final"], meta["garbled_final"] = n, bad
 
 
 def _tone_mismatch(tones: dict, ro: dict) -> dict:

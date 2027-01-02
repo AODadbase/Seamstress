@@ -221,7 +221,8 @@ class CloudBot:
                     if cfg.ai_on and cfg.deepseek_key:
                         from seamstress import ai_voice as _av
                         v2 = _av.V2_DEFAULT if cfg.ai_voice_v2 is None else cfg.ai_voice_v2
-                        log.info("AI 语音：%s", "v2（AI_VOICE_V2=1）" if v2 else "v1（AI_VOICE_V2=0）")
+                        langs = _av.v2_langs(cfg.ai_voice_v2_langs or None)
+                        log.info("AI 语音：%s", ("v2（AI_VOICE_V2=1，语言 " + ",".join(langs) + "）") if v2 else "v1（AI_VOICE_V2=0）")
             for g in c.guilds:
                 if getattr(g, "unavailable", False) and self.disconnected_at is not None:
                     self.unavailable_at.setdefault(str(g.id), self.disconnected_at)   # 恢复时离开时刻还按断线的时刻算

@@ -356,6 +356,7 @@ v2 的 AI 台词按人写：开场一句 → 中间几个人各 1～2 句 → �
   4. 下一局日志里的台词时长回到 20 秒以内。
   恢复 v2：删掉这一行（或写 `AI_VOICE_V2=1`）再重启，启动日志是「AI 语音：v2（AI_VOICE_V2=1）」。
   v1 和 v2 的提示词、校验、时长上限、播放时限完全分开，关掉 v2 不用重新跑评测。
+- 只让英文回到 v1（英文单独过不了评测线时用，中文照常 v2）：env 加一行 `AI_VOICE_V2_LANGS=zh`，重启后启动日志是「AI 语音：v2（AI_VOICE_V2=1，语言 zh）」；恢复两种语言都用 v2：删掉这一行（默认 `zh,en`）再重启。桌面端对应隐藏设置 `ai_voice_v2_langs = "zh"`。
 - 桌面端（自带机器人模式的软件）：`config.toml` 的 `[general]` 里写 `ai_voice_v2 = false` 就是 v1；要全体用户都回去，发一个小版本把默认值改成关。
 - 脏话开关 `AI_VOICE_PROFANITY`（**默认开**，George 01-02 选了「带轻度粗口，再狠一档」；桌面端隐藏设置 `ai_voice_profanity`）：
   AI 台词里可以带感叹用的「卧槽」「我靠」「妈的」，英文 damn / damn it / holy shit / oh shit / what the hell；只能单独成句或后面

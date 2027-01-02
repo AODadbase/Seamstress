@@ -13,7 +13,7 @@ George 12-21：给语音播报的 AI 建测试框架，轻量就够。PM 裁定�
 | 已知坏句 | `known_bad.json` | 大多数类 ≥ 5 条（挂机点名、短评敏感词 / 评分词少一些），必须全部被**它那一类的检查**拦下（检查器自己的变异测试） |
 | 回放 | `replay/*.jsonl` | 记下的输出和当时的判定；判定变了 `offline` 不过、CI 红 |
 | 基线 | `BASELINE.json` | 最近一次过线的真跑结果（或者 PM 的缺密钥豁免），带提示词指纹 |
-| 脚本 | `tools/ai_eval.py` | `fingerprint` / `offline` / `live` / `compare` / `baseline` / `waive` / `judge-replay` / `judge-tone` / `harsh` |
+| 脚本 | `tools/ai_eval.py` | `fingerprint` / `offline` / `live` / `compare` / `baseline` / `waive` / `judge-replay` / `judge-tone` / `judge-read` / `harsh` |
 | 真跑 | `.github/workflows/ai-eval.yml` | 改到 AI 文案文件的 PR 自动跑；也能手动跑 |
 
 ## 数字核对管到哪（PM 第 7 轮裁定）
@@ -199,7 +199,8 @@ George 12-24：机器人念过一次「这把我方都没有英雄」。原因�
   `tone_mismatch_first`、`rank_claim_bad_first`、`praise_worst_death_rate`、`tone_judge_mismatch`；只记不拦：`ai_ese_rate`；`copied_rate` 【01-02 PM】进门槛（≤ 10%）。
 - 新门槛（v2 才查）：退回率 ≤ 15%、`coverage` ≥ 98%、`est_s_p95` ≤ 40、`ready_ms_p95` ≤ 15000（只算带 TTS 念了的局；这次一局都没念就不查）、接口错误 ≤ 10%。
 - `judge-tone`：`judge_tone.json` 40 道褒贬题（中 24 英 16），量判定层「这句是夸还是损」的准确率；≥ 90% 以前 `TONE_JUDGE_LIVE` 关着（判定只记不拦）。
-- `harsh <run 目录>`：先让模型给 `harsh_calib.json` 的 22 条定标句打狠度，和人打的分**完全一致**的至少 19 条（`agree_min`）才继续，给真跑的稿子逐句打分。**【v5，George 01-02】轻损 / 毒舌句均分 `harsh_mean` ≥ 2.3 是过线条件**：workflow 在 live 过线后接着跑 harsh，`baseline` 没有 harsh.json 或没过就写不成 passed；定标不过不出分，退出码 3，当作基础设施失败补跑。打分前先去掉放行的感叹词（卧槽 / 我靠 / 妈的、damn / holy shit …），粗口不加分。汇总里另有 `score_dist`（按语气 / 角色的 0–3 分分布）和 `soften_rate`（带找补词的句子占比），只记不拦。
+- `judge-read`：`judge_read.json` 20 道读通题（10 道读不通、10 道读得通，中英都有），量判定层回的 `read`（这一行读不读得通，§4 N5）对上几道；≥ 18 道以前 `READ_JUDGE_LIVE` 关着（读不通只记 `garbled_first` / `garbled_rate`，不拦）。不许拿它调判定提示词。
+- `harsh <run 目录>`：先让模型给 `harsh_calib.json` 的 22 条定标句打狠度，和人打的分**完全一致**的至少 19 条（`agree_min`）才继续，给真跑的稿子**按整行**打分（【PM 01-02】一行是对一个人的整段评价；行里有残句或读不通，整行最多 1 分；中英分开出 `by_lang`，按语言分别过线）。**【v5，George 01-02】轻损 / 毒舌行均分 `harsh_mean` ≥ 2.3 是过线条件（中英各自）**：workflow 在 live 过线后接着跑 harsh，`baseline` 没有 harsh.json 或没过就写不成 passed；定标不过不出分，退出码 3，当作基础设施失败补跑。打分前先去掉放行的感叹词（卧槽 / 我靠 / 妈的、damn / holy shit …），粗口不加分。汇总里另有 `score_dist`（按语气 / 角色的 0–3 分分布）和 `soften_rate`（带找补词的句子占比），只记不拦。
 - **【01-02 第三次真跑之后】定标改成打 3 遍、逐条多数票**（`CALIB_VOTES`；三遍各不相同取中位数），再和人工分比：温度 0 两次之间仍会差 1 条（第二次 19/22、第三次 18/22，提示词没变）。三遍里回了的不到两遍 → 补跑（退出码 3）。`calib_rows` 记每条的人工分、多数分和三遍的分。只改评测方法，不动判定提示词。
   - 费用估计：定标 22 条一次约 2k 输入 + 1k 输出 token，3 遍约 9k token，可以忽略。正式打分约 367 句、60 次调用，一遍约 66k 输入 + 17k 输出 token（不到一次真跑 DeepSeek 用量的 4%，真跑约 2.2M 输入 + 0.2M 输出）；3 遍多数票要 ×3。**正式打分先只跑 1 遍**，等定标多数票稳定了再看要不要也上多数票。
   - 定标第 8 条「安妮八次白给，一整局都在给对面送经验。」PM 01-02 改判为 2：「送经验」是定性的延伸，不是画面或反转。
@@ -233,3 +234,4 @@ George 12-24：机器人念过一次「这把我方都没有英雄」。原因�
 
 只放在仓库 Settings › Secrets and variables › Actions：`DEEPSEEK_API_KEY`（必须）、`AZURE_TTS_KEY`、`AZURE_TTS_REGION`（配音，可选）。
 不要发到聊天里、不要写进任何文件。脚本只从环境变量读，记录里不存请求头。
+- 【PM 01-02】`garbled_rate`（念出去的行里残句或读不通的占比）≤ 2% 是过线条件；`garbled_first`、`read_skipped_rate` 只记。summary 的 `voice.by_lang` 按 zh / en 各出一份主要指标，过线按语言分别判；要判哪些语言跟 env `AI_VOICE_V2_LANGS` 走（默认 `zh,en`；设成 `zh` 时英文只报数，线上英文走 v1）。

@@ -179,6 +179,7 @@ DEFAULT_GENERAL = {
     "ai_daily_cap": 30,               # 每天最多几局用 AI（真实对局；0 = 不限，最多 200）
     "ai_deepseek_model": "",          # 隐藏：只在 config.toml 里改；空 = ai_voice.DEEPSEEK_MODEL
     "ai_voice_v2": True,              # 隐藏：AI 语音 v2（每人都点到、最长 40 秒）；false = 回到 v1（ai-voice-v2 设计页 §14）
+    "ai_voice_v2_langs": "zh,en",     # 隐藏：AI 语音 v2 开哪些语言；"zh" = 英文局回到 v1（英文单独过不了评测线时用，01-02 PM）
     "ai_voice_profanity": True,       # 隐藏：AI 语音放行感叹（卧槽 / 我靠 / 妈的；damn / holy shit …；默认开，George 01-02 定；只管语音）
     # ---- AI 战报短评（ai_comments.py）：DeepSeek 写每人一句（和 AI 语音共用 ai_deepseek_key 和每日上限）；没有密钥 = 句子池 ----
     "report_ai_comments": False,

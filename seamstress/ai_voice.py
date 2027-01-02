@@ -124,7 +124,7 @@ def settings(g: dict) -> dict:
     model = str(g.get("ai_deepseek_model") or "").strip() or DEEPSEEK_MODEL
     return {"mode": mode, "ds_key": ds if KEY_RE.match(ds) else "", "az_key": az if KEY_RE.match(az) else "",
             "region": region if REGION_RE.match(region) else "", "voice": voice if VOICE_RE.match(voice) else "",
-            "cap": cap, "model": model, "v2": _flag(g.get("ai_voice_v2"), V2_DEFAULT),
+            "cap": cap, "model": model, "v2": _flag(g.get("ai_voice_v2"), V2_DEFAULT), "v2_langs": v2_langs(g.get("ai_voice_v2_langs")),
             "profanity": _flag(g.get("ai_voice_profanity"), True)}
 
 
@@ -141,8 +141,28 @@ def _flag(v, default: bool) -> bool:
     return str(v).strip().lower() in ("1", "true", "yes", "on")
 
 
-def v2_on(s: dict) -> bool:
-    return bool((s or {}).get("v2", V2_DEFAULT))
+# 【01-02 PM】v2 按语言开：设置 `ai_voice_v2_langs`（云端 env AI_VOICE_V2_LANGS），默认 "zh,en"。英文单独过不了线时设成 "zh"：
+# 英文局走 v1（v1 提示词、校验、20 秒上限、固定 40 秒播放时限），中文照常 v2。总开关 ai_voice_v2 关了两种语言都是 v1。
+V2_LANGS_DEFAULT = ("zh", "en")
+
+
+def v2_langs(v) -> tuple:
+    """"zh,en" / "zh" / ["en"] → ("zh", "en") 里的子集（顺序固定）；没写、写空或一个都认不出 → 默认两种都开。"""
+    if v is None:
+        return V2_LANGS_DEFAULT
+    xs = v if isinstance(v, (list, tuple, set)) else re.split(r"[\s,;|/]+", str(v))
+    got = {str(x).strip().lower() for x in xs if str(x).strip()}
+    out = tuple(lg for lg in ("zh", "en") if lg in got)
+    return out or V2_LANGS_DEFAULT
+
+
+def v2_on(s: dict, lang: str | None = None) -> bool:
+    """v2 开没开；给了 lang 就再看这种语言在不在 v2_langs 里。"""
+    if not bool((s or {}).get("v2", V2_DEFAULT)):
+        return False
+    if lang is None:
+        return True
+    return ("zh" if lang == "zh" else "en") in tuple((s or {}).get("v2_langs") or V2_LANGS_DEFAULT)
 
 
 def budget_s(s: dict) -> float:
@@ -1134,7 +1154,7 @@ def ai_script(rep, lang: str, s: dict, budget_s: float = VS.TARGET_S, deadline: 
     if skip:
         return {"lang": lg, "text": "", "parts": [], "est": 0.0, "ids": {}, "skip": skip, "ai": True}
     recent = [x for x in C.recent_ids(rep.game_id, HIST_KEY, rep) if isinstance(x, str)][-5:]
-    if v2_on(s):                                       # v2（设计页 ai-voice-v2）：按人分行 JSON、逐人核对
+    if v2_on(s, lg):                                   # v2（设计页 ai-voice-v2）：按人分行 JSON、逐人核对；AI_VOICE_V2_LANGS 没开这种语言 → v1
         from . import ai_voice2 as V2
         return V2.script(rep, lg, s, deadline, on_tokens=on_tokens, recent=recent)
     system, user = prompt(rep, lg, budget_s, recent)

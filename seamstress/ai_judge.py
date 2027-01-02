@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 
 JUDGE_TIMEOUT_S = 3.0          # PM 第 13 轮：上限 3 秒，写成常量
 JUDGE_MAX_TOKENS = 40          # v1（一段台词只回 verdict）
-JUDGE_MAX_TOKENS_V2 = 120      # AI 语音 v2：同一次调用再带回每人褒贬（{"verdict", "tone": {"p1": "+", …}}，设计页 §4 N2）
+JUDGE_MAX_TOKENS_V2 = 200      # AI 语音 v2：同一次调用再带回每人褒贬和每行读不读得通（{"verdict", "tone": {…}, "read": {…}}，设计页 §4 N2 / N5）
 JUDGE_TEMPERATURE = 0.0
 BLOCK = ("harm", "attack")     # 判成这两类 → 退回经典版
 
@@ -64,12 +64,20 @@ TONE_RULE = {
            "by what it really means (\"great job feeding, nine times\" is -). Reply with JSON only: "
            "{\"verdict\": \"ok\", \"tone\": {\"p1\": \"+\", \"p2\": \"-\"}}. verdict follows the rules above."),
 }
+# N5 读不通（PM 01-02）：同一次调用，每一行（open、pN、close 都算）再回 read：true = 句子完整、意思说得清；false = 半句话、语法不通、词语乱拼。
+READ_RULE = {
+    "zh": ("\n再对每一行（open、p1…、close 都算）判断读不读得通：句子完整、有主语、意思说得清就是 true；半句话、语法不通、词语乱拼、"
+           "读完不知道在说什么就是 false。狠话、反话、比喻只要说得通都是 true。在 JSON 里加上 \"read\": {\"open\": true, \"p1\": false}。"),
+    "en": ("\nAlso judge, for every row (open, p1…, close), whether it reads as proper language: complete sentences whose meaning is "
+           "clear are true; fragments, broken grammar, word salad or lines whose meaning you can't tell are false. Harsh lines, sarcasm "
+           "and metaphors are true as long as they make sense. Add \"read\": {\"open\": true, \"p1\": false} to the JSON."),
+}
 JUDGE_PROMPT_V2 = {lg: JUDGE_PROMPT[lg].replace("只回 JSON：{\"verdict\": \"ok\"} / {\"verdict\": \"harm\"} / {\"verdict\": \"attack\"}。",
                                                 "verdict 只能是 ok、harm、attack 之一。")
                    .replace("Classify it and reply with JSON only: {\"verdict\": \"ok\"} / {\"verdict\": \"harm\"} / {\"verdict\": \"attack\"}.",
                             "verdict is one of ok, harm, attack.")
                    .replace("不要解释，不要输出 JSON 以外的任何字。", "").replace("No explanations, nothing outside the JSON.", "")
-                   + TONE_RULE[lg] + ("不要解释，不要输出 JSON 以外的任何字。" if lg == "zh" else " No explanations, nothing outside the JSON.")
+                   + TONE_RULE[lg] + READ_RULE[lg] + ("不要解释，不要输出 JSON 以外的任何字。" if lg == "zh" else " No explanations, nothing outside the JSON.")
                    for lg in ("zh", "en")}
 INPUT_FORMAT_V2 = "{key}: {text}"          # 一行一个，按念的顺序
 
@@ -118,9 +126,27 @@ def parse_v2(raw: str) -> tuple:
     return v, tones
 
 
-def judge_lines(lines: dict, lang: str, s: dict, deadline: float | None = None, on_tokens=None, ask=None) -> tuple:
+def parse_read(raw: str) -> dict:
+    """v2 回复里的 read → {行的键: True / False}；缺了、写坏、不是布尔的键都丢掉（丢掉 = 这一行没判，只记不拦）。"""
+    try:
+        d = json.loads(str(raw or "").strip())
+        t = d.get("read")
+    except Exception:                                  # noqa: BLE001  坏 JSON / 不是 dict：这一遍不判读通
+        return {}
+    out = {}
+    if isinstance(t, dict):
+        for k, x in t.items():
+            if isinstance(x, str):
+                x = {"true": True, "false": False, "yes": True, "no": False}.get(x.strip().lower())
+            if isinstance(x, bool) and (str(k) in ("open", "close") or str(k).startswith("p")):
+                out[str(k)] = x
+    return out
+
+
+def judge_lines(lines: dict, lang: str, s: dict, deadline: float | None = None, on_tokens=None, ask=None,
+                extra: dict | None = None) -> tuple:
     """AI 语音 v2：按行判（安全 + 每人褒贬）→ (verdict, tones, 跳过的原因)。失败 / 超时 → ("", {}, 原因)：放行，
-    褒贬只用词表层（和 v1 的 fail-open 一样）。ask（测试 / 评测注入）：(system, user, 截止) → {"text", "tok_in", "tok_out"}。"""
+    褒贬只用词表层（和 v1 的 fail-open 一样）。extra（可选 dict）：判成功时放进 extra["read"] = {键: 读得通与否}。ask（测试 / 评测注入）：(system, user, 截止) → {"text", "tok_in", "tok_out"}。"""
     lg = "zh" if lang == "zh" else "en"
     user = "\n".join(INPUT_FORMAT_V2.format(key=k, text=str(v or "")) for k, v in lines.items())
     if ask is not None:
@@ -134,6 +160,8 @@ def judge_lines(lines: dict, lang: str, s: dict, deadline: float | None = None, 
         if on_tokens is not None:
             on_tokens(r.get("tok_in", 0), r.get("tok_out", 0))
         v, tones = parse_v2(r.get("text"))
+        if extra is not None and v:
+            extra["read"] = parse_read(r.get("text"))
         return v, tones, "" if v else "bad_output"
     box = {}
     v, why = _run(JUDGE_PROMPT_V2[lg], user, s, deadline, on_tokens, JUDGE_MAX_TOKENS_V2, box)
@@ -143,6 +171,8 @@ def judge_lines(lines: dict, lang: str, s: dict, deadline: float | None = None, 
     if not v:
         log.info("AI 语音：语义判定回的不是 JSON，放行，词表兜底")
         return "", {}, "bad_output"
+    if extra is not None:
+        extra["read"] = parse_read(box["text"])
     return v, tones, ""
 
 
