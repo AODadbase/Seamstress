@@ -994,10 +994,16 @@ def test_first_blood_and_first_death_are_not_rankings(case, rid, text):
 
 
 @pytest.mark.parametrize("text", ["Lee Sin went two and three. They broke even.",
-                                  "Lee Sin went two and three. On the trade, they're in the green."])
-def test_singular_they_carries_over_to_the_next_sentence(text):
-    assert _chk("blowout_win", "en", "p2", text) == "convert"
-    assert _chk("blowout_win", "en", "p2", "Lee Sin went two and three, down a life. They still showed up.") == ""
+                                  "Lee Sin went two and three. On the trade, they're in the green.",
+                                  "Malphite went five and one. They were down a life every fight and never recovered.",
+                                  "Yasuo went six and one. They lost the trade every time he showed up."])
+def test_singular_they_is_only_the_player_within_the_same_sentence(text):
+    """第 2 轮让 they 跨句沿用上一句的本人，第 3 轮取消：下一句的 they 多半说的是对面（「They were down a life every fight」
+    「They lost the trade every time he showed up」），跨句认成本人会把对的话拦掉。所以前两句（第 2 轮要拦的）现在放行，
+    同一句里的 they 照旧算本人（见 test_trade_talk_is_checked_across_the_whole_line）。"""
+    rid = {"Lee": "p2", "Mal": "p5", "Yas": "p1"}[text[:3]]
+    assert _chk("blowout_win", "en", rid, text) == ""
+    assert _chk("blowout_win", "en", "p2", "Lee Sin went two and three and they broke even.") == "convert"
 
 
 def test_small_chicken_and_non_adjacent_passive():
@@ -1011,3 +1017,65 @@ def test_exclusive_dimension_named_elsewhere_in_the_sentence_wins_over_the_kill_
     """排他小句里没维度：先取同一句里点到的维度（输出），没有才按「N 个头」算击杀。盲僧击杀唯一第一、伤害不是。"""
     assert _chk("stomped_loss", "zh", "p4", "盲僧十八个头，输出也不少，全队就他在打。") == "exclusive"
     assert _chk("stomped_loss", "zh", "p4", "盲僧十八个头，全队就他在打。") == ""
+
+
+# ---------------------------------------------------------------- reviewer 第 3 轮：负面词默认算本人
+@pytest.mark.parametrize("case,lang,rid,text", [
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面都说盲僧菜。"), ("stomped_loss", "zh", "p4", "盲僧十八个头，对面都管瞎子叫提款机。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面把瞎子当成提款机。"), ("stomped_loss", "zh", "p4", "盲僧十八个头，对面眼里瞎子纯纯提款机。"),
+    ("blowout_win", "zh", "p5", "墨菲特五个头，对面一致认为石头人在梦游。"), ("blowout_win", "zh", "p3", "金克丝三个头，对面拿炮台当送温暖的。"),
+    ("blowout_win", "en", "p5", "Malphite, five and one. Enemies called Malphite useless."),
+    ("blowout_win", "en", "p5", "Malphite, five and one. The enemy farmed Malphite like free gold."),
+    ("blowout_win", "zh", "p1", "亚索六个头，被对面打爆还在坑队友。")])
+def test_negative_words_default_to_the_player(case, lang, rid, text):
+    assert _chk(case, lang, rid, text) == "tone_dir"
+
+
+@pytest.mark.parametrize("case,lang,rid,text", [
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，他把对面打成了提款机。"), ("stomped_loss", "zh", "p4", "盲僧十八个头，对面中单见了他就梦游。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面在他面前全在梦游。"), ("stomped_loss", "zh", "p4", "盲僧十八个头，对面中单在他眼里就是提款机。"),
+    ("stomped_loss", "zh", "p4", "盲僧十八个头，对面被瞎子打成了提款机。"),
+    ("blowout_win", "zh", "p1", "亚索六个头，对面下路就是个提款机。"), ("blowout_win", "zh", "p1", "亚索六个头，对面上单是提款机。"),
+    ("blowout_win", "en", "p5", "Malphite, five and one; he made the enemy look useless."),
+    ("blowout_win", "en", "p5", "Malphite, five and one. He turned the enemy team into an ATM."),
+    ("blowout_win", "en", "p5", "Malphite, five and one. The enemy jungler was an ATM.")])
+def test_negative_words_about_the_enemy_only_in_the_two_clear_shapes(case, lang, rid, text):
+    assert _chk(case, lang, rid, text) == ""
+
+
+def test_trade_talk_attributed_to_the_player_by_the_enemy_is_checked():
+    assert _chk("blowout_win", "zh", "p2", "盲僧两个头三次倒，对面都说瞎子打平。") == "convert"
+    assert _chk("blowout_win", "zh", "p4", "锤石十五个头零死，对面血亏。") == ""
+    assert _chk("blowout_win", "en", "p2", "Lee Sin went two and three, down a life. Their jungle was in the red all game.") == ""
+
+
+@pytest.mark.parametrize("case,rid,text", [("blowout_win", "p1", "亚索六个头，第一时间伤害就打满了。"),
+                                           ("blowout_win", "p1", "亚索六个头，第一把伤害就打出来了。"),
+                                           ("blowout_win", "p1", "亚索六个头，第一轮输出就很足。"),
+                                           ("stomped_loss", "p4", "盲僧十八个头，对面在他眼里是小菜。"),
+                                           ("stomped_loss", "p4", "盲僧十八个头，打团就是盘小菜。"),
+                                           ("stomped_loss", "p5", "亚索零杀十死，躺得比谁都稳。")])
+def test_round3_false_blocks(case, rid, text):
+    assert _chk(case, "zh", rid, text) == ""
+
+
+def test_prompt_says_how_to_roast_the_enemy_while_praising():
+    s_zh, _u = V2.prompt(rep_of(), "zh", [])
+    s_en, _u = V2.prompt(rep_of("blowout_win", "en"), "en", [])
+    assert "夸人时可以顺带损对面" in s_zh and "「对面被他…」「他把对面…」" in s_zh and "「对面说他…」" in s_zh
+    assert "When praising someone you may roast the enemy too" in s_en
+    assert "he made the enemy" in s_en and "the enemy called him" in s_en
+
+
+@pytest.mark.parametrize("lang,text", [("zh", "盲僧十八个头，对面打得瞎子像提款机。"),
+                                       ("en", "Malphite, five and one. The enemy ran Malphite over like free gold."),
+                                       ("en", "Malphite, five and one. The enemy called that useless.")])
+def test_enemy_subject_with_the_player_named_or_reported_is_about_the_player(lang, text):
+    """对面做主语、本人（名字 / 英雄名）在宾语位置但不是「被他 / 见了他」那几种写法 → 算本人；没点到本人但是转述（called）→ 也算本人。"""
+    case, rid = ("stomped_loss", "p4") if lang == "zh" else ("blowout_win", "p5")
+    assert _chk(case, lang, rid, text) == "tone_dir"
+
+
+def test_negative_word_before_the_enemy_is_about_the_player():
+    """对面出现在负面词后面（「白给了一波对面」「free gold for the enemy」）：对面不是主语，算本人。"""
+    assert _chk("stomped_loss", "zh", "p4", "盲僧十八个头，白给了一波对面。") == "tone_dir"

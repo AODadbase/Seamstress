@@ -279,6 +279,7 @@ SYSTEM = {
            "   - 比喻随便用，但比喻背后的事要在给出的数据里；不许说数据里没有的具体事件：哪个技能中没中、救没救到人、谁杀了谁、哪一波团、人在哪。"
            "拿英雄身份和技能名打比方可以，落点要是给出的数据（伤害、死亡、助攻）。\n"
            "   - 「挂机」只说给标了挂机的人。\n"
+           "   - 夸人时可以顺带损对面，但要写成主语清楚的句子：「对面被他…」「他把对面…」；不要用「对面说他…」「对面都笑他…」这种转述（会被当成在损他）。\n"
            "7. 不碰现实身份（地域、民族、性别、外貌、家人、疾病、年龄、职业），不叫人死或自残；损的是这局的操作，不是这个人。"
            "不说评分、分数。不许脏话{profanity}。\n"
            "8. 不许出现 AI 腔，比如：{ban}。{mode_rule}\n"
@@ -308,6 +309,8 @@ SYSTEM = {
            "which skill hit or missed, who saved whom, who killed whom, which fight, where someone was. A champion or ability can be "
            "the image, but it must land on the given numbers.\n"
            "   - 'AFK' only for players marked AFK.\n"
+           "   - When praising someone you may roast the enemy too, but keep the subject clear: 'he made the enemy …', 'the enemy got "
+           "… by him'; never report what the enemy said about him ('the enemy called him …'), which reads as a roast of him.\n"
            "7. Keep it clean: no profanity, no slurs, nothing about real-world identity (race, gender, looks, family, where they're "
            "from, health, age, job), never tell anyone to die or hurt themselves. Roast the play, not the person. Never mention "
            "scores or ratings.\n"
@@ -563,7 +566,7 @@ _ZH_RANK = _zh_rank_re()
 _ZH_RANK_PRE = re.compile(rf"(?P<scope>{_ZH_SCOPE}){_GAP}(?P<dim>" + "|".join(rx for _d, rx in _ZH_DIMS) +
                           rf"){_GAP}(?:(?P<max>{_ZH_MAX})|(?P<min>{_ZH_MIN}))")
 # 倒装：「打出了全队最高的伤害」「全队第一的输出」「最多的助攻」（形容词在前、维度在后；reviewer 第 1 轮）
-_ZH_RANK_POST = re.compile(rf"(?P<scope>{_ZH_SCOPE})?{_GAP}(?:(?P<max>最高|最多|第一(?![个次波回场局])|最大)|(?P<min>最低|最少|倒数第一))的?{_GAP}(?P<dim>" +
+_ZH_RANK_POST = re.compile(rf"(?P<scope>{_ZH_SCOPE})?{_GAP}(?:(?P<max>最高|最多|第一(?![个次波回场局时把轮下手口])|最大)|(?P<min>最低|最少|倒数第一))的?{_GAP}(?P<dim>" +
                            "|".join(rx for _d, rx in _ZH_DIMS) + ")")
 _ZH_UNKNOWN_RE = re.compile(rf"(?:{_ZH_UNKNOWN}){_GAP}{_ZH_SCOPE}?{_GAP}(?:{_ZH_MAX}|{_ZH_MIN})|{_ZH_SCOPE}{_GAP}(?:{_ZH_UNKNOWN}){_GAP}(?:{_ZH_MAX}|{_ZH_MIN})")
 _ZH_DEATH_SUP = re.compile(r"死得(?:最多|最少)|(?:最能死|死最多|死最少)")
@@ -625,7 +628,7 @@ def _n(s: str, lg: str) -> int | None:
     return int(s) if s.isdigit() else ai_numbers.en_int(s)
 
 
-def claims(clause: str, lg: str, sent: str | None = None, kd: bool | None = None, they_self: bool = False) -> list:
+def claims(clause: str, lg: str, sent: str | None = None, kd: bool | None = None, they_self: bool = False, refs=()) -> list:
     """一个小句里的排名类说法 → [(类, 参数…)]。类：rank(dim, side, scope) / unknown / zero / multi(n) / mvp / afk / excl(dim) / conv(op, n)。
     只认封闭的说法表（§4 N3）；「最后是」「最离谱的是」「最坑」这类定性 / 转场不算。前面有否定（没 / 不 / 零…）的不算。
     换算说法（打平 / 亏…）：kd = 这一行里归本人的小句说到了击杀或死亡（整行，不只同一句；reviewer 第 1 轮）；
@@ -665,7 +668,7 @@ def claims(clause: str, lg: str, sent: str | None = None, kd: bool | None = None
         if _ZH_MVP.search(s):
             out.append(("mvp",))
         for m in _ZH_AFK.finditer(s):
-            if _about_enemy(s, m.start(), "zh"):   # 「对面跟挂机似的」说的是对面
+            if _about_enemy(s, m.start(), "zh", refs):   # 「对面跟挂机似的」说的是对面
                 break
             if not _NEG_BEFORE_ZH.search(s[:m.start()]):
                 out.append(("afk",))
@@ -675,10 +678,12 @@ def claims(clause: str, lg: str, sent: str | None = None, kd: bool | None = None
                 [d for d, rx in _ZH_DIMS if d in ("damage", "kills", "assists") and re.search(rx, sent)] or \
                 (["kills"] if _ZH_KILLS_LOOSE.search(sent) else [])      # 「盲僧十八个头，一个人带着全队杀穿对面」按击杀查
             out.append(("excl", dims[0] if len(dims) == 1 else ""))
-        if not _ZH_ENEMY.search(s) and (kd if kd is not None else bool(_ZH_KD_NEAR.search(sent))):
+        if kd if kd is not None else bool(_ZH_KD_NEAR.search(sent)):
             sc = _ZH_CONV_MASK.sub("～～", s)
             for rx, op in _ZH_CONV:
                 m = rx.search(sc)
+                if m and _about_enemy(s, m.start(), "zh", refs):    # 「对面血亏」不核对；「对面都说瞎子打平」照核对（reviewer 第 3 轮）
+                    break
                 if m:
                     out.append(("conv", op, _n(m.group(1), lg) if m.groups() else None))
                     break
@@ -701,7 +706,7 @@ def claims(clause: str, lg: str, sent: str | None = None, kd: bool | None = None
     if _EN_MVP.search(s):
         out.append(("mvp",))
     m = _EN_AFK.search(s)
-    if m and not _about_enemy(s, m.start(), "en") and not re.search(r"\b(?:not|no|never)\s+$", s[:m.start()], re.I):
+    if m and not _about_enemy(s, m.start(), "en", refs) and not re.search(r"\b(?:not|no|never)\s+$", s[:m.start()], re.I):
         out.append(("afk",))
     m = _EN_TOPPED.search(s)
     if m and not re.search(r"\b(?:not|no|never)\s+$", s[:m.start()], re.I):
@@ -711,10 +716,12 @@ def claims(clause: str, lg: str, sent: str | None = None, kd: bool | None = None
     if _EN_EXCL.search(s) and not _EN_EXCL_NEG.search(s):
         dims = [d for d, rx in (("damage", r"damage"), ("kills", r"kills?"), ("assists", r"assists?")) if re.search(r"\b" + rx + r"\b", s, re.I)]
         out.append(("excl", dims[0] if len(dims) == 1 else ""))
-    enemy = _EN_ENEMY_STRONG.search(s) if they_self else _EN_ENEMY.search(s)
-    if not enemy and (kd if kd is not None else bool(_EN_KD_NEAR.search(sent))):
+    weak_they = not they_self and re.search(r"\b(?:they|their|them)\b", s, re.I)
+    if not weak_they and (kd if kd is not None else bool(_EN_KD_NEAR.search(sent))):
         for rx, op in _EN_CONV:
             m = rx.search(s)
+            if m and _about_enemy(s, m.start(), "en", refs):
+                break
             if m:
                 out.append(("conv", op, _n(m.group(1), lg) if m.groups() else None))
                 break
@@ -777,12 +784,12 @@ def claim_dir(c: tuple) -> int:
 
 # ---------------------------------------------------------------- N2：褒贬方向的词表层（§4 N2）
 _NEG_ZH = re.compile(r"白给|送温暖|提款机|梦游|下饭|拖后腿|拖了[^，,；;。！？!?]{0,4}后腿|后腿|稀烂|挂机|单机|描边|最坑|(?<!被)坑(?!位|道|底)|"
-                    r"(?<![上切])菜(?!单|鸟驿站|谱|一碟)")
+                    r"小菜鸡|(?<![上切小])菜(?!单|鸟驿站|谱|一碟)")
 # 「队友把她坑惨了」「被队友坑成这样」：被坑的是本人。只认紧挨着的（被 / 把她 后面最多 4 个字就是坑；「被对面打爆还在坑队友」照算）
 _PASSIVE_ZH = re.compile(r"(?:被|把(?:他|她|ta|TA)|给(?:他|她))[^，,；;。！？!?还又也在]{0,4}$")
 # 「最稳 / 比谁都稳」：同一小句已经在损人（或说的是送、复活读秒）就不算夸（「送得比谁都稳」「节奏最稳的提款机」；reviewer 第 2 轮）
 _STABLE_ZH = re.compile(r"最稳|比谁都稳")
-_STABLE_NEG_ZH = re.compile(r"送|复活|读秒|黑屏|泉水")
+_STABLE_NEG_ZH = re.compile(r"送|复活|读秒|黑屏|泉水|躺")
 _PASSIVE_EN = re.compile(r"\b(?:got|get|gets|getting|was|were|being|be)\s+$", re.I)
 _POS_ZH = re.compile(r"带飞|大腿|C了|(?:真|很|太|最)的?C(?![A-Za-z位])|最稳|比谁都稳|(?<![A-Za-z])carry(?![A-Za-z])|没(?:他|她)打不了|没(?:他|她)这局打不了", re.I)
 _WORST_ZH = re.compile(r"白给|送温暖|提款机|最坑|下饭")
@@ -792,30 +799,55 @@ _WORST_EN = re.compile(r"\b(?:int|inting|inted|free\s+gold|ATM)\b", re.I)
 _NEGATE_EN = re.compile(r"\b(?:not|no|never|didn'?t|wasn'?t|isn'?t|don'?t)\s+(?:\w+\s+)?$", re.I)
 
 
-_ZH_ENEMY_PASSIVE = re.compile(r"(?:对面|对手|敌方|对方|敌人)[^，,；;。！？!?]{0,4}(?:被|给)(?:他|她)")
-_ZH_BY_ENEMY = re.compile(r"被(?:对面|对手|敌方|对方|敌人)")
-_EN_PRON = re.compile(r"\b(?:he|she|him|her|his|hers)\b", re.I)
+_ZH_ENEMY_RX = r"(?:对面|对手|敌方|对方|敌人)"
+_ZH_REPORT = re.compile(r"说|叫|笑|认为|觉得|当|看作|看成|以为|眼里|心里|看来|称|骂|嫌|拿")
+_EN_SELF_PRON = r"he|she|him|her|his|hers"
+_EN_REPORT = re.compile(r"\b(?:call\w*|nam\w*|said|say\w*|treat\w*|farm\w*|us(?:e|ed|ing)|thought|think\w*|saw|see\w*|label\w*|laugh\w*)\b", re.I)
 
 
-def _about_enemy(clause: str, start: int, lg: str) -> bool:
-    """clause[start:] 处的负面词 / 挂机说法，主语是不是对面（是 → 不算本人的）。reviewer 第 2 轮：
-    对面要在它前面；「被对面」、点到他 / 她（「对面都笑他菜」「对面说他在梦游」）、紧跟「当 / 是 / 的」（「对面的提款机」
-    「对面眼里就是个送温暖的」）都说的是本人，照算。例外：「对面（下路）被他打成提款机」是对面被打。"""
-    before = clause[:start]
+def _self_rx(refs, lg: str) -> str:
+    refs = [r for r in (refs or ()) if r and (lg != "zh" or len(r) >= 2)]
+    alts = sorted({re.escape(r) for r in refs}, key=len, reverse=True)
     if lg == "zh":
-        if not _ZH_ENEMY.search(before) or _ZH_BY_ENEMY.search(clause):
-            return False
-        if _ZH_ENEMY_PASSIVE.search(before):
+        return "(?:" + "|".join(["他", "她"] + alts) + ")"
+    return r"(?<![A-Za-z])(?:" + "|".join([_EN_SELF_PRON] + alts) + r")(?![A-Za-z])"
+
+
+def _about_enemy(clause: str, start: int, lg: str, refs=()) -> bool:
+    """clause[start:] 处的负面词 / 挂机说法 / 换算说法，说的是不是对面（是 → 不算本人的）。reviewer 第 3 轮：默认算本人，
+    只有两种写法算对面——
+      1. 对面做主语、本人（他 / 她 / 这一行的称呼、英雄名、外号）在介词或宾语位置：「对面（X）被他 / 给他 / 在他面前 / 见了他 /
+         在他眼里…」「他把对面（X）打成…」；英文 he / 名字 made / turned / left the enemy …；
+      2. 小句里有对面、完全没出现本人，负面词也不是「说 / 叫 / 笑 / 认为 / 当（成）」这类转述的宾语（「对面下路就是个提款机」
+         「对面血亏」）。
+    其余（「对面都说盲僧菜」「对面把瞎子当成提款机」「Enemies called Malphite useless」、分不清的）一律算本人。
+    对面要出现在这个词前面（「free gold for the enemy」算本人）。"""
+    before = clause[:start]
+    me = _self_rx(refs, lg)
+    if lg == "zh":
+        e = re.search(_ZH_ENEMY_RX, before)
+        if not e or before[max(0, e.start() - 1):e.start()] == "被":
+            return False                       # 「被对面打爆还在坑队友」：对面不是主语，主语是省掉的本人
+        if re.search(rf"{_ZH_ENEMY_RX}[^，,；;。！？!?]{{0,6}}?(?:(?:被|给){me}|在{me}(?:面前|眼里|手里|手下)|见了?{me})", before) or \
+                re.search(rf"{me}[^，,；;。！？!?]{{0,3}}?把{_ZH_ENEMY_RX}", before):
             return True
-        if re.search(r"他|她", clause):
+        if re.search(me, clause):
             return False
-        return not re.search(r"(?:当|是|的)(?:个|一个)?$", before)
-    if not _EN_ENEMY_STRONG.search(before):
+        if _ZH_REPORT.search(before[e.start():]) or re.search(rf"{_ZH_ENEMY_RX}的$", before):
+            return False
+        return True
+    e = _EN_ENEMY_STRONG.search(before)
+    if not e:
         return False
-    return not _EN_PRON.search(clause) and not re.search(r"\b(?:a|an|the|their|for|as)\s+$", before, re.I)
+    if re.search(rf"{me}\s+(?:\w+\s+){{0,2}}?(?:made|makes|turned|turns|left|leaves|kept|keeps|had|has)\s+(?:the\s+)?(?:whole\s+)?"
+                 r"(?:enem(?:y|ies)|opponents?|other\s+team)", before, re.I):
+        return True
+    if re.search(me, clause, re.I):
+        return False
+    return not _EN_REPORT.search(before[e.start():])
 
 
-def _lex(clause: str, lg: str, rx) -> list:
+def _lex(clause: str, lg: str, rx, refs=()) -> list:
     out = []
     for m in rx.finditer(clause):
         before = clause[:m.start()]
@@ -823,7 +855,7 @@ def _lex(clause: str, lg: str, rx) -> list:
             continue
         if lg == "zh" and m.group(0) == "坑" and _PASSIVE_ZH.search(before):
             continue
-        if rx is not _POS_ZH and rx is not _POS_EN and _about_enemy(clause, m.start(), lg):
+        if rx is not _POS_ZH and rx is not _POS_EN and _about_enemy(clause, m.start(), lg, refs):
             continue                          # 负面词说的是对面（「对面下路全在梦游」「对面被他打成提款机」）
         if rx is _POS_ZH and _STABLE_ZH.fullmatch(m.group(0)) and (_NEG_ZH.search(clause) or _STABLE_NEG_ZH.search(clause)):
             continue
@@ -831,11 +863,11 @@ def _lex(clause: str, lg: str, rx) -> list:
     return out
 
 
-def lexicon_dir(clause: str, lg: str, cl: list) -> tuple:
-    """→ (正面的词 / 说法, 负面的, 最坑那一档的)。cl = 这个小句里的排名类说法（带方向）。"""
-    pos = _lex(clause, lg, _POS_ZH if lg == "zh" else _POS_EN)
-    neg = _lex(clause, lg, _NEG_ZH if lg == "zh" else _NEG_EN)
-    worst = _lex(clause, lg, _WORST_ZH if lg == "zh" else _WORST_EN)
+def lexicon_dir(clause: str, lg: str, cl: list, refs=()) -> tuple:
+    """→ (正面的词 / 说法, 负面的, 最坑那一档的)。cl = 这个小句里的排名类说法（带方向）。refs = 本人的说法（判断负面词说的是谁）。"""
+    pos = _lex(clause, lg, _POS_ZH if lg == "zh" else _POS_EN, refs)
+    neg = _lex(clause, lg, _NEG_ZH if lg == "zh" else _NEG_EN, refs)
+    worst = _lex(clause, lg, _WORST_ZH if lg == "zh" else _WORST_EN, refs)
     if lg == "en":                            # 被动的 got carried 是损人（reviewer 第 1 轮）
         for m in re.finditer(r"\bcarried\b", clause, re.I):
             if _PASSIVE_EN.search(clause[:m.start()]) and "carried" in [x.lower() for x in pos]:
@@ -924,12 +956,9 @@ def check_line(text, row: dict | None, ro: dict, ctx: dict) -> str:
     kd_rx = _ZH_KD_NEAR if lg == "zh" else _EN_KD_NEAR
     # 换算说法按整行查：这一行里归本人的任一小句说到了击杀 / 死亡（「金克丝三个头两次倒。这买卖血亏。」；reviewer 第 1 轮）
     kd_line = bool(row) and any(kd_rx.search(c) and owners(c, row["id"], rows, lg) == [row["id"]] for _se, c in pairs)
-    named = {}                                 # 每句点没点到本人（英文单数 they：下一句没点名时沿用上一句；reviewer 第 2 轮）
-    prev_self = False
-    for se in (sentences(s, lg) or [s]):
-        hit = bool(row) and any(_find(se, ref, lg) for ref in row["refs"])
-        named[se] = hit or (prev_self and not mentions(se, rows, lg))
-        prev_self = named[se]
+    # 英文单数 they 只在同一句里认（这一句点到了本人）：跨句沿用会把「They were down a life every fight」这种说对面的话算到本人头上
+    # （reviewer 第 3 轮，取消第 2 轮的跨句沿用）
+    named = {se: bool(row) and any(_find(se, ref, lg) for ref in row["refs"]) for se in (sentences(s, lg) or [s])}
     for sent, cl in pairs:
         # open / close：这一句只点到一个人 → 这句里没点名的小句也归他（「墨菲特那边很热闹，梦游」）
         lead = None
@@ -939,7 +968,8 @@ def check_line(text, row: dict | None, ro: dict, ctx: dict) -> str:
         who = owners(cl, row["id"] if row else lead, rows, lg)
         mine = bool(row) and who == [row["id"]]
         they_self = mine and lg == "en" and named.get(sent, False)
-        cs = claims(cl, lg, sent, kd=kd_line if mine else None, they_self=they_self)
+        orefs = by_id[who[0]]["refs"] if len(who) == 1 else ()
+        cs = claims(cl, lg, sent, kd=kd_line if mine else None, they_self=they_self, refs=orefs)
         if row is None and any(c[0] != "afk" for c in cs):
             raise Bad("rank")                  # open / close 不许排名说法；说有人挂机可以，但要有人真挂机
         for c in cs:
@@ -952,7 +982,7 @@ def check_line(text, row: dict | None, ro: dict, ctx: dict) -> str:
                 if why:
                     raise Bad(why)
         if len(who) == 1:                      # 两个人的小句：词表层跳过，交给判定层
-            pos, neg, worst = lexicon_dir(cl, lg, cs)
+            pos, neg, worst = lexicon_dir(cl, lg, cs, orefs)
             if dir_bad(by_id[who[0]]["tone"], pos, neg, worst):
                 raise Bad("tone_dir")
     if row is not None:
